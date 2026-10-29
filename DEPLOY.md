@@ -1,6 +1,15 @@
-# Triển khai HRMSS lên VPS trắng (Ubuntu, truy cập qua IP)
+# Triển khai HRMSS lên VPS trắng (Ubuntu 24.04, truy cập qua IP)
 
-Gồm 3 container: PostgreSQL, Redis, Backend API. Trên VPS chỉ cần cài Docker; Postgres/Redis/Node đều chạy trong container.
+Cấu trúc trên VPS:
+
+```
+/opt/hrmss/
+├── infra/      Caddy (cổng 80/443) + mạng Docker dùng chung "web"
+├── server/     repo này: backend + PostgreSQL + Redis
+└── frontend/   repo FE (sau này)
+```
+
+Caddy là cửa vào duy nhất từ Internet: `/api/*` → `hrmss-backend:5000`, còn lại → FE. Postgres/Redis/backend không mở cổng ra Internet.
 
 Làm lần lượt từng bước, bước trước chạy xong không lỗi mới sang bước sau.
 
@@ -8,147 +17,155 @@ Làm lần lượt từng bước, bước trước chạy xong không lỗi m�
 
 ## Bước 1. SSH vào VPS
 
-Trên máy bạn:
+SSH của VPS chạy ở cổng 26266:
 
 ```bash
-ssh root@<VPS_IP>
+ssh -p 26266 root@<VPS_IP>
 ```
 
 ## Bước 2. Cập nhật hệ thống
 
 ```bash
-sudo apt-get update
-sudo apt-get upgrade -y
-sudo apt-get install -y ca-certificates curl git
+apt-get update
+apt-get upgrade -y
+apt-get install -y ca-certificates curl git
 ```
 
 ## Bước 3. Thêm kho cài đặt chính thức của Docker
 
 ```bash
-sudo install -m 0755 -d /etc/apt/keyrings
-sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
-sudo chmod a+r /etc/apt/keyrings/docker.asc
-echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo $VERSION_CODENAME) stable" | sudo tee /etc/apt/sources.list.d/docker.list > /dev/null
-sudo apt-get update
+install -m 0755 -d /etc/apt/keyrings
+curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+chmod a+r /etc/apt/keyrings/docker.asc
+echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo $VERSION_CODENAME) stable" > /etc/apt/sources.list.d/docker.list
+apt-get update
 ```
-
-> VPS chạy Debian thì thay cả hai chỗ `ubuntu` trong URL bằng `debian`.
 
 ## Bước 4. Cài Docker + Docker Compose
 
 ```bash
-sudo apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
-sudo systemctl enable --now docker
-```
-
-Kiểm tra:
-
-```bash
+apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+systemctl enable --now docker
 docker --version
 docker compose version
-sudo docker run --rm hello-world     # in ra "Hello from Docker!" là được
+docker run --rm hello-world     # in ra "Hello from Docker!" là được
 ```
 
-## Bước 5. (Nếu không dùng root) Cho user dùng docker không cần sudo
+## Bước 5. Tạo thư mục project và mạng Docker dùng chung
 
 ```bash
-sudo usermod -aG docker $USER
-exit
+mkdir -p /opt/hrmss/infra
+docker network create web
 ```
 
-Rồi SSH vào lại, chạy `docker ps` không báo lỗi permission là được.
+## Bước 6. Clone repo bằng Deploy Key
 
-## Bước 6. Lấy code về VPS
+Tạo khóa SSH trên VPS:
 
 ```bash
-cd ~
-git clone <repo-url> hrmss
-cd hrmss
-ls        # phải thấy docker-compose.yml, .env.example, backend/, database/
+ssh-keygen -t ed25519 -C "hrmss-vps" -f ~/.ssh/id_ed25519 -N ""
+cat ~/.ssh/id_ed25519.pub
 ```
 
-## Bước 7. Tạo file cấu hình .env
+Copy dòng `ssh-ed25519 ...`, vào GitHub repo → **Settings → Deploy keys → Add deploy key**, dán vào, **không** tick "Allow write access".
 
 ```bash
+ssh -T git@github.com          # gõ yes; thấy "successfully authenticated" là được
+cd /opt/hrmss
+git clone git@github.com:nguyenngoclinh07032003/server.git server
+ls -a server                   # phải có .env.example, DEPLOY.md, docker-compose.yml, backend, database
+```
+
+> Repo FE sau này: GitHub chỉ cho một Deploy Key dùng cho một repo, nên tạo thêm khóa riêng cho FE.
+
+## Bước 7. Cấu hình Caddy (infra)
+
+```bash
+cd /opt/hrmss/infra
+
+cat > Caddyfile <<'EOF'
+# Chưa có domain: phục vụ HTTP qua IP ở cổng 80.
+# Có domain: thay ":80" bằng "ten-mien.com" để Caddy tự lấy chứng chỉ HTTPS.
+:80 {
+	encode gzip
+
+	handle /api/* {
+		reverse_proxy hrmss-backend:5000
+	}
+
+	# Khi có FE: xóa dòng respond, bỏ comment dòng reverse_proxy (đổi tên container cho đúng).
+	handle {
+		respond "HRMSS - frontend chua trien khai" 200
+		# reverse_proxy hrmss-frontend:80
+	}
+}
+EOF
+
+cat > docker-compose.yml <<'EOF'
+services:
+  caddy:
+    image: caddy:2-alpine
+    container_name: caddy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      - web
+
+volumes:
+  caddy_data:
+  caddy_config:
+
+networks:
+  web:
+    external: true
+EOF
+
+docker compose up -d
+curl http://localhost/          # in ra "HRMSS - frontend chua trien khai"
+```
+
+Sửa Caddyfile sau này thì chạy: `docker compose exec caddy caddy reload --config /etc/caddy/Caddyfile`
+
+## Bước 8. Tạo file .env cho server
+
+```bash
+cd /opt/hrmss/server
 cp .env.example .env
 openssl rand -hex 24      # copy chuỗi in ra để làm mật khẩu DB
 nano .env
 ```
 
-Trong `nano`, sửa:
+Sửa:
 
 - `DB_PASSWORD=` → dán chuỗi vừa tạo
-- `CORS_ORIGIN=` → địa chỉ frontend sẽ gọi API, ví dụ `http://<VPS_IP>:5173` (chưa có frontend thì cứ để vậy, sửa sau)
+- `CORS_ORIGIN=` → `http://<VPS_IP>` (địa chỉ trình duyệt mở FE, không có cổng)
 
-Lưu: `Ctrl+O`, `Enter`, thoát: `Ctrl+X`. Sau đó khóa quyền đọc file:
+Lưu: `Ctrl+O`, `Enter`, thoát: `Ctrl+X`. Rồi: `chmod 600 .env`
 
-```bash
-chmod 600 .env
-```
-
-> Nếu VPS đã có sẵn PostgreSQL cài ngoài Docker và đang chiếm cổng 5432 (`sudo ss -ltnp | grep 5432` có kết quả), đổi `DB_PUBLISH_PORT=5433` trong `.env`.
-
-## Bước 8. Khởi động PostgreSQL
+## Bước 9. Khởi động PostgreSQL và kiểm tra
 
 ```bash
 docker compose up -d postgres
-docker compose logs -f postgres
-```
-
-Chờ thấy dòng `database system is ready to accept connections`, bấm `Ctrl+C` để thoát xem log (container vẫn chạy).
-
-Lần chạy đầu Postgres tự chạy `database/hrmss_full.sql`, tạo schema `hrmss` với 32 bảng.
-
-## Bước 9. Kiểm tra database
-
-```bash
-docker compose ps postgres          # STATUS phải là "healthy"
+docker compose logs -f postgres     # chờ "database system is ready to accept connections", Ctrl+C
+docker compose ps postgres          # STATUS "healthy"
 docker compose exec postgres psql -U postgres -d hrmss -c "SELECT count(*) FROM information_schema.tables WHERE table_schema='hrmss';"
 ```
 
-Kết quả `32` là đúng.
+Kết quả `32` là đúng. File SQL **chỉ chạy khi volume còn trống**; muốn tạo lại từ đầu (MẤT HẾT DỮ LIỆU): `docker compose down -v` rồi chạy lại.
 
-> File SQL **chỉ chạy khi volume còn trống**. Nếu đổi user/mật khẩu/tên DB trong `.env` sau bước 8 và muốn tạo lại từ đầu (MẤT HẾT DỮ LIỆU): `docker compose down -v` rồi làm lại bước 8.
-
-## Bước 10. Bật tường lửa
-
-```bash
-sudo ufw allow OpenSSH
-sudo ufw allow 5000/tcp       # cổng API, bỏ qua nếu chưa chạy backend
-sudo ufw enable
-sudo ufw status
-```
-
-Postgres chỉ mở trên `127.0.0.1` của VPS, Redis không mở cổng nào, nên không lộ ra Internet.
-
-## Bước 11. Kết nối database từ máy bạn
-
-Trên **máy bạn** (không phải VPS), mở SSH tunnel và để nguyên cửa sổ này:
-
-```bash
-ssh -L 5432:127.0.0.1:5432 root@<VPS_IP>
-```
-
-Trong DBeaver / pgAdmin tạo kết nối:
-
-| Mục      | Giá trị                          |
-| -------- | -------------------------------- |
-| Host     | `localhost`                      |
-| Port     | `5432`                           |
-| Database | `hrmss`                          |
-| User     | `postgres`                       |
-| Password | giá trị `DB_PASSWORD` trong `.env` |
-
-> Máy bạn đang chạy Postgres ở 5432 thì đổi tunnel thành `-L 15432:127.0.0.1:5432` và kết nối port `15432`.
-
----
-
-## Chạy backend (khi cần)
+## Bước 10. Chạy Redis + Backend
 
 ```bash
 docker compose up -d --build
-docker compose ps                    # cả 3 container "healthy"
-curl http://localhost:5000/          # {"message":"Đã kết nối đến server"}
+docker compose ps                   # cả 3 container "healthy"
+curl http://localhost/api/v1/       # đi qua Caddy tới backend (trả JSON)
 ```
 
 Tạo tài khoản ADMIN đầu tiên:
@@ -162,14 +179,45 @@ docker compose run --rm \
   backend node scripts/bootstrap-admin.js
 ```
 
+## Bước 11. Tường lửa
+
+**Mở cổng SSH 26266 trước khi bật**, nếu không sẽ tự khóa mình ngoài VPS:
+
+```bash
+ufw allow 26266/tcp
+ufw allow 80/tcp
+ufw allow 443/tcp
+ufw enable
+ufw status
+```
+
+## Bước 12. Kết nối database từ máy bạn
+
+Postgres chỉ mở trên `127.0.0.1` của VPS. Trên **máy bạn** mở SSH tunnel và để nguyên cửa sổ:
+
+```bash
+ssh -p 26266 -L 15432:127.0.0.1:5432 root@<VPS_IP>
+```
+
+DBeaver / pgAdmin: Host `localhost`, Port `15432`, Database `hrmss`, User `postgres`, Password = `DB_PASSWORD` trong `.env`.
+
+---
+
 ## Vận hành
 
 ```bash
+cd /opt/hrmss/server
 git pull && docker compose up -d --build backend        # cập nhật code
 docker compose logs -f backend                          # xem log
 docker compose exec postgres pg_dump -U postgres hrmss > backup_$(date +%F).sql   # sao lưu DB
 ```
 
+## Thêm FE sau này
+
+Trong `docker-compose.yml` của repo FE, cho container FE (ví dụ `hrmss-frontend`, Nginx cổng 80) vào mạng `web` (`networks: [web]` + khai báo `web: external: true`), không cần mở cổng. Rồi sửa Caddyfile như ghi chú ở bước 7 và reload Caddy. FE gọi API bằng đường dẫn tương đối `/api/v1/...`.
+
 ## Khi có domain + HTTPS
 
-Đặt reverse proxy (Nginx/Caddy) có chứng chỉ trước cổng 5000, rồi trong `.env`: `NODE_ENV=production`, `REFRESH_COOKIE_SECURE=true`, `CORS_ORIGIN=https://<domain-frontend>`. Backend từ chối chạy production mà không có cookie Secure.
+1. Trỏ bản ghi A của domain về IP VPS.
+2. Caddyfile: thay `:80` bằng `ten-mien.com`, reload Caddy (tự lấy chứng chỉ Let's Encrypt).
+3. `server/.env`: `NODE_ENV=production`, `REFRESH_COOKIE_SECURE=true`, `CORS_ORIGIN=https://ten-mien.com`, rồi `docker compose up -d backend`.

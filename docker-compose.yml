@@ -36,14 +36,16 @@ services:
       retries: 5
 
   # 3. Dịch vụ BACKEND API (Node.js 20 Express - src/server.js)
+  # Không mở cổng ra ngoài: Caddy (infra) gọi vào hrmss-backend:5000 qua mạng "web".
   backend:
     build:
       context: ./backend
       dockerfile: Dockerfile
     container_name: hrmss-backend
     restart: unless-stopped
-    ports:
-      - "${API_PORT:-5000}:5000"
+    networks:
+      - default
+      - web
     environment:
       - NODE_ENV=${NODE_ENV:-development}
       - PORT=5000
@@ -71,3 +73,8 @@ services:
 volumes:
   redisdata:
   pgdata:
+
+networks:
+  # Mạng dùng chung với Caddy và FE, tạo trước bằng: docker network create web
+  web:
+    external: true
