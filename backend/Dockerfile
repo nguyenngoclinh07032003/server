@@ -8,14 +8,16 @@ WORKDIR /app
 COPY package*.json ./
 
 # Cài đặt dependencies cho môi trường chạy thực tế
-RUN npm install --omit=dev
+RUN npm install --omit=dev && npm cache clean --force
 
 # Copy toàn bộ mã nguồn backend vào container
 COPY . .
 
+# Chạy bằng user không phải root để giảm rủi ro nếu ứng dụng bị khai thác
+USER node
+
 # Mở port 5000
 EXPOSE 5000
 
-# Khởi chạy server (node src/server.js)
-CMD ["npm", "start"]
-
+# Chạy node trực tiếp (không qua npm) để nhận SIGTERM và tắt server êm khi docker stop
+CMD ["node", "src/server.js"]
