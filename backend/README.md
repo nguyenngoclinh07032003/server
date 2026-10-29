@@ -11,24 +11,14 @@
 
 User nhattq là tài khoản quản trị bootstrap cluster Development, có SUPERUSER. Không dùng cấu hình này ở Production. Các mật khẩu mẫu dễ nhớ chỉ dùng Development/Test.
 
-## Chạy sau restart
-Tại root dự án:
-```powershell
-npm run dev:services
-npm run dev
-```
-Launcher dùng PostgreSQL 17 và Redis portable hiện có trong .local. Không tạo lại cluster, không reset dữ liệu. Nếu cổng 5000 đang được dùng, dừng API cũ trước khi chạy thêm.
+## Chạy
+Tại root dự án (PostgreSQL và Redis đã chạy sẵn): `npm run dev`. Nếu cổng 5000 đang được dùng, dừng API cũ trước khi chạy thêm. Triển khai VPS bằng Docker: xem DEPLOY.md.
 
-## Schema và seed
+## Schema
 - database/hrmss_full.sql: baseline DB đầy đủ hrmss, 32 bảng.
 - database/hrmss_auth.sql (và database.sql): baseline DB hrmss_auth, 6 bảng.
 - Chỉ chạy baseline vào DB trống. Không chạy nối tiếp hai baseline trong cùng DB.
-
-```powershell
-npm run seed:dev --workspace backend -- hrmss
-npm run seed:dev --workspace backend -- hrmss_auth
-```
-Mỗi DB có đúng một account cho mỗi role. Seed đọc .local/dev-accounts.json, không overwrite khi dữ liệu hiện có khác fixture; chạy lại không tạo trùng. Full DB còn có một customer liên kết tài khoản CUSTOMER; mỗi DB có một trạng thái vị trí Technician tắt chia sẻ. Chưa seed toàn bộ quy trình sửa chữa/thanh toán.
+- Tạo ADMIN đầu tiên: `npm run bootstrap:admin --workspace backend` với các biến BOOTSTRAP_USERNAME, BOOTSTRAP_EMAIL, BOOTSTRAP_FULL_NAME, BOOTSTRAP_PASSWORD.
 
 ## API đã có
 | Method | URL sau /api/v1 | Quyền |
@@ -76,7 +66,6 @@ Response thành công: success, code, message, data, meta.requestId. Lỗi thêm
 npm test: unit/API tests; integration PostgreSQL chỉ chạy khi có PG_TEST_DATABASE_URL trỏ DB test riêng đã nạp schema. Không dùng DB đang làm việc cho các bài này.
 
 Test vòng đời refresh với Redis thật (namespace ngẫu nhiên, tự dọn): `$env:REDIS_SESSION_TEST='1'; node --test backend/test/refresh-session.test.js`. Dữ liệu user được giả lập; nếu đồng thời đặt PG_TEST_DATABASE_URL tới DB TEST riêng, bài HTTP login/refresh/logout-all dùng cả PostgreSQL và Redis thật. Bỏ biến REDIS_SESSION_TEST sau khi chạy. Không dùng FLUSHDB/FLUSHALL.
-node backend/scripts/verify-dev.js: kiểm thử HTTP với DB/Redis thực, tạo fixture tạm và dọn chúng sau test; không chạy liên tục vì giới hạn login. Đã đạt 84 check, xác minh cả hash/role ở hai DB. Kết quả ở .local/dev-verification.json.
 
 ## Chưa triển khai
 Danh sách/sửa/khóa/đổi role tài khoản qua API, bảo vệ ADMIN cuối cùng, sửa hồ sơ/đổi mật khẩu, audit quản trị, FE, các nghiệp vụ sửa chữa/thanh toán đầy đủ.
