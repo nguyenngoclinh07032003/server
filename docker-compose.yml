@@ -1,11 +1,10 @@
 services:
   # 1. Dịch vụ REDIS (In-memory Cache, Session Family & Token Blacklist)
+  # Không mở cổng ra Internet: chỉ backend trong mạng Docker nội bộ truy cập được.
   redis:
     image: redis:7-alpine
     container_name: hrmss-redis
-    restart: always
-    ports:
-      - "6379:6379"
+    restart: unless-stopped
     volumes:
       - redisdata:/data
     command: redis-server --appendonly yes
@@ -15,17 +14,18 @@ services:
       timeout: 3s
       retries: 5
 
-  # 2. Dịch vụ POSTGRESQL (Tự động khởi tạo 32 bảng từ database/hrmss_full.sql)
+  # 2. Dịch vụ POSTGRESQL (Tự động khởi tạo 32 bảng từ database/hrmss_full.sql khi volume còn trống)
+  # Chỉ mở cổng trên 127.0.0.1 của VPS để quản trị qua SSH tunnel, không lộ ra Internet.
   postgres:
     image: postgres:16-alpine
     container_name: hrmss-postgres
-    restart: always
+    restart: unless-stopped
     environment:
       POSTGRES_USER: ${DB_USER:-postgres}
-      POSTGRES_PASSWORD: ${DB_PASSWORD:-123}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
       POSTGRES_DB: ${DB_NAME:-hrmss}
     ports:
-      - "5432:5432"
+      - "127.0.0.1:${DB_PUBLISH_PORT:-5432}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./database/hrmss_full.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
@@ -41,42 +41,33 @@ services:
       context: ./backend
       dockerfile: Dockerfile
     container_name: hrmss-backend
-    restart: always
+    restart: unless-stopped
     ports:
-      - "5000:5000"
+      - "${API_PORT:-5000}:5000"
     environment:
-      - NODE_ENV=development
+      - NODE_ENV=${NODE_ENV:-development}
       - PORT=5000
-      - CORS_ORIGIN=http://localhost:5173
-      - REFRESH_COOKIE_SECURE=false
-      - REFRESH_COOKIE_SAME_SITE=lax
+      - CORS_ORIGIN=${CORS_ORIGIN:?Set CORS_ORIGIN in .env}
+      - REFRESH_COOKIE_SECURE=${REFRESH_COOKIE_SECURE:-false}
+      - REFRESH_COOKIE_SAME_SITE=${REFRESH_COOKIE_SAME_SITE:-lax}
       - DB_HOST=postgres
       - DB_PORT=5432
       - DB_USER=${DB_USER:-postgres}
-      - DB_PASSWORD=${DB_PASSWORD:-123}
+      - DB_PASSWORD=${DB_PASSWORD}
       - DB_NAME=${DB_NAME:-hrmss}
       - REDIS_URL=redis://redis:6379
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5000/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
     depends_on:
       postgres:
         condition: service_healthy
       redis:
         condition: service_healthy
 
-  # 4. Dịch vụ FRONTEND (React SPA phục vụ bởi Nginx Production)
-  frontend:
-    build:
-      context: ./frontend
-      dockerfile: Dockerfile
-      args:
-        VITE_API_URL: http://localhost:5000
-    container_name: hrmss-frontend
-    restart: always
-    ports:
-      - "5173:80"
-    depends_on:
-      - backend
-
 volumes:
   redisdata:
   pgdata:
-
