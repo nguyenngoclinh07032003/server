@@ -9,7 +9,7 @@ export function createAdminAccountController(service, sessionService) {
         status: 201,
         code: 'ACCOUNT_CREATED',
         message: 'Đã tạo tài khoản nội bộ.',
-        data: await service.createAccount(req.auth.account.user_id, req.validated.body),
+        data: await service.createAccount(req.auth.account.user_id, req.body),
       }),
     ),
 
@@ -17,7 +17,7 @@ export function createAdminAccountController(service, sessionService) {
       success(res, {
         code: 'ACCOUNTS_RETRIEVED',
         message: 'Đã tải danh sách tài khoản.',
-        data: await service.listAccounts(req.validated.query),
+        data: await service.listAccounts(req.query),
       }),
     ),
 
@@ -33,7 +33,7 @@ export function createAdminAccountController(service, sessionService) {
       success(res, {
         code: 'ACCOUNT_DETAIL_RETRIEVED',
         message: 'Đã tải thông tin chi tiết tài khoản.',
-        data: await service.getAccountDetail(req.validated.params.id),
+        data: await service.getAccountDetail(req.params.id),
       }),
     ),
 
@@ -43,8 +43,8 @@ export function createAdminAccountController(service, sessionService) {
         message: 'Đã cập nhật trạng thái tài khoản.',
         data: await service.updateAccountStatus(
           req.auth.account.user_id,
-          req.validated.params.id,
-          req.validated.body,
+          req.params.id,
+          req.body,
           sessionService,
         ),
       }),

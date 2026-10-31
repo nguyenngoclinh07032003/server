@@ -17,7 +17,8 @@ test('real Redis session lifecycle (isolated namespace, simulated users)', { ski
   const repository = createSessionRepository({ client, connect: async () => {}, namespace });
   const user = { user_id: '123', username: 'session_test', role_code: 'CUSTOMER', account_status: 'ACTIVE',
     password_hash: await hashPassword('Example123!') };
-  const service = createSessionService({ sessions: repository, users: {
+  const service = createSessionService({ sessions: repository,
+    permissions: { findPermissionsByUserId: async () => ['repair.read'] }, users: {
     findCredentialsByIdentifier: async () => user,
     findAccountById: async () => ({ ...user }),
   } });

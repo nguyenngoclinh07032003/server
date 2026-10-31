@@ -12,9 +12,9 @@ export function errorHandler(error,_req,res,_next) {
   else if(error.type==='entity.too.large') safe=new AppError(413,'PAYLOAD_TOO_LARGE','Dữ liệu vượt giới hạn.');
   else if(error.name==='SequelizeUniqueConstraintError'||error.code==='23505') safe=new AppError(409,'RESOURCE_CONFLICT','Dữ liệu đã tồn tại.');
   else if(!(error instanceof AppError)) {
-    logger.error('http.unhandled_error', { requestId: res.locals.requestId, ...errorFields(error) });
+    logger.error('http.unhandled_error', errorFields(error));
     safe=new AppError(500,'INTERNAL_ERROR','Có lỗi hệ thống.');
   }
   res.status(safe.status).json({success:false,code:safe.code,message:safe.message,
-    data:null,errors:safe.details,meta:{requestId:res.locals.requestId}});
+    data:null,errors:safe.details});
 }

@@ -21,7 +21,8 @@ Tại root dự án (PostgreSQL và Redis đã chạy sẵn): `npm run dev`. N�
 | POST | /auth/signup | Công khai, luôn CUSTOMER |
 | POST | /auth/login | Công khai |
 | POST | /auth/refresh | Refresh cookie + Origin hợp lệ, body {} |
-| GET | /auth/profile (alias /auth/me) | Bearer token hợp lệ, hồ sơ của chính mình |
+| GET | /auth/me | Bearer token hợp lệ; đầy đủ account, profile, permissions của chính mình |
+| GET | /auth/profile | Bearer token hợp lệ; chỉ đầy đủ thông tin profile của chính mình |
 | POST | /auth/logout | Bearer token hoặc refresh cookie + Origin, body {} |
 | POST | /auth/logout-all | Bearer token, body {} |
 | POST | /admin/accounts | ACTIVE ADMIN + user.create |
@@ -35,8 +36,16 @@ Signup body: username, email, password, confirm_password, full_name, phone (9–
 
 Phiên Redis dùng opaque Bearer token TTL 15 phút và refresh token ngẫu nhiên trong cookie HttpOnly `hrmss_refresh`. Mỗi login tạo nhóm phiên riêng, hết hạn tuyệt đối sau 7 ngày; rotation không gia hạn. Redis chỉ lưu hash token. Role/status lấy lại từ DB mỗi request và khi refresh. Giới hạn login 20/IP/15 phút.
 
+### Hồ sơ của người đang đăng nhập
+GET /auth/me dùng Bearer và trả data gồm account, profile, permissions:
+- account: user_id, username, email, account_status, role (role_id, role_code, role_name), created_at, updated_at.
+- profile: user_id, full_name, phone, address, ava_storage_reference, created_at, updated_at. Nếu chưa có user_information thì profile=null; trường chưa điền giữ null theo DB.
+- permissions: mảng mã quyền hiện tại lấy từ DB ở mỗi lần đọc hồ sơ.
+GET /auth/profile dùng cùng Bearer và chỉ trả data là object profile gồm user_id, full_name, phone, address, ava_storage_reference, created_at, updated_at; nếu chưa có hồ sơ thì data=null. Không kèm account/role/permissions.
+Không trả access_token/expires_in, refresh token, password/password_hash, meta hoặc requestId trong hai response này. Danh tính lấy từ Bearer đã xác thực; không nhận user_id từ query/body.
+
 ### Refresh và thu hồi phiên
-- Login/refresh giữ envelope và các trường access_token, expires_in, account (user_id, username và role_code tối thiểu); refresh token chỉ xuất hiện trong Set-Cookie, không trong JSON.
+- Login/refresh giữ envelope success, code, message, data. Data chỉ gồm access_token, expires_in, user_id, role (mã role dạng chuỗi) và permissions (mảng mã quyền lấy từ DB). Không trả account, username/email/hồ sơ, refresh token hoặc meta/requestId. Refresh token chỉ xuất hiện trong Set-Cookie. ID nằm trong giới hạn số nguyên an toàn trả dạng số; BIGINT lớn hơn giữ dạng chuỗi để không mất chính xác.
 - POST /auth/refresh dùng body {}, cookie và Origin đúng CORS_ORIGIN. FE gọi fetch với credentials: 'include'; không cần Bearer. Refresh token chỉ dùng một lần; Lua rotation nguyên tử. FE phải gộp yêu cầu refresh để tránh refresh đồng thời, kể cả giữa nhiều tab.
 - Hash refresh đã dùng tồn tại đến hết hạn để phát hiện replay. Dùng lại token cũ thu hồi cả nhóm, bao gồm access token mới. Access token trước rotation vẫn hợp lệ đến hết TTL nếu nhóm chưa bị thu hồi.
 - Logout bằng Bearer vẫn tương thích; khi access token hết hạn có thể logout bằng refresh cookie + Origin. Logout thu hồi nhóm hiện tại và xóa cookie. Logout-all thu hồi các nhóm hiện có của user, bao gồm access token kiểu cũ; login sau đó tạo phiên mới bình thường.
@@ -56,8 +65,8 @@ Phiên Redis dùng opaque Bearer token TTL 15 phút và refresh token ngẫu nhi
 - Kiểm tra blacklist nằm trong repository cùng các thao tác Lua; Redis lỗi trả 503, không cho qua bước xác thực. API và định dạng response không thay đổi.
 
 ## Cấu trúc
-route -> controller -> service -> repository -> database; model chỉ cấu hình bảng/cột/khóa/cột ẩn. SQL có tham số, credentials login tách khỏi dữ liệu công khai. Mọi API bảo vệ cần kiểm tra authentication + permission + ownership phù hợp.
-Response thành công: success, code, message, data, meta.requestId. Lỗi thêm errors, data=null. 400 input, 401 auth, 403 quyền, 404 route, 409 trùng, 413 body lớn, 429 rate limit, 500 nội bộ, 503 dependency.
+route -> controller -> service -> repository -> database. Body/query/ID nghiệp vụ được validate tại service; route giữ guard xác thực/phân quyền/Origin và kiểm tra query/body rỗng, tránh parse cùng schema hai lần; model chỉ cấu hình bảng/cột/khóa/cột ẩn. SQL có tham số, credentials login tách khỏi dữ liệu công khai. Mọi API bảo vệ cần kiểm tra authentication + permission + ownership phù hợp.
+Response thành công: success, code, message, data. Không tạo/trả requestId hoặc header X-Request-Id; logger cũng không chứa requestId. Lỗi thêm errors, data=null. 400 input, 401 auth, 403 quyền, 404 route, 409 trùng, 413 body lớn, 429 rate limit, 500 nội bộ, 503 dependency.
 
 ## Kiểm thử
 npm test: unit/API tests; integration PostgreSQL chỉ chạy khi có PG_TEST_DATABASE_URL trỏ DB test riêng đã nạp schema. Không dùng DB đang làm việc cho các bài này.
@@ -72,6 +81,6 @@ Sửa hồ sơ/đổi mật khẩu, đổi role, audit quản trị, FE và các
 ## Nâng cấp và test
 - DB cũ chạy `database/migrations/20261030_user_information_address.sql` để có address TEXT; giữ nguyên dữ liệu. Baseline mới đã có cột này.
 - Khóa/vô hiệu hóa tài khoản thu hồi phiên; mở lại cần login mới. Transaction bảo vệ ADMIN hoạt động cuối cùng kể cả có yêu cầu đồng thời.
-- Logger JSON dùng giờ Việt Nam (+07:00), requestId và sự kiện phiên; không ghi mật khẩu/token/body. LOG_LEVEL=debug để theo dõi service.
+- Logger JSON dùng giờ Việt Nam (+07:00), sự kiện phiên; không ghi mật khẩu/token/body. LOG_LEVEL=debug để theo dõi service.
 - `npm run test:full`: PostgreSQL/Redis local; tạo DB test riêng và tự dọn. Không chạy với DB production.
-- Hướng dẫn Postman: backend/docs/POSTMAN.md; collection 42 request. Không export mật khẩu/token thật.
+- Hướng dẫn Postman: backend/docs/POSTMAN.md; collection 44 request. Không export mật khẩu/token thật.

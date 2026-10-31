@@ -16,13 +16,13 @@ async function withApi(run) {
   }
 }
 
-test('root connection message, request ID and no-store header', () =>
+test('root connection message and no-store header', () =>
   withApi(async base => {
     const r = await fetch(base + '/api/v1');
     const b = await r.json();
     assert.equal(r.status, 200);
     assert.equal(b.message, 'Đã kết nối đến server');
-    assert.ok(r.headers.get('x-request-id'));
+    assert.equal(r.headers.get('x-request-id'), null);
     assert.equal(r.headers.get('cache-control'), 'no-store');
   }));
 

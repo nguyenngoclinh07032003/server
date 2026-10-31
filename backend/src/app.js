@@ -18,7 +18,6 @@ export function createApp({
     cors({
       origin: env.CORS_ORIGIN,
       credentials: true,
-      exposedHeaders: ["X-Request-Id"],
     }),
   );
   app.use(express.json({ limit: "32kb", strict: true }));

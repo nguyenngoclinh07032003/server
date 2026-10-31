@@ -12,3 +12,9 @@ export function authenticate(sessionService) {
     next();
   });
 }
+
+// Logout hỗ trợ Bearer hoặc refresh cookie; Bearer có mặt phải được xác thực.
+export function authenticateIfBearer(sessionService) {
+  const verify = authenticate(sessionService);
+  return (req, res, next) => req.headers.authorization ? verify(req, res, next) : next();
+}
