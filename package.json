@@ -8,6 +8,7 @@
   "scripts": {
     "dev": "npm run dev --workspace backend",
     "start": "npm run start --workspace backend",
-    "test": "npm test --workspace backend"
+    "test": "npm test --workspace backend",
+    "test:full": "npm run test:full --workspace backend"
   }
 }

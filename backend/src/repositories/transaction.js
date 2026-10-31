@@ -1,17 +1,6 @@
-import { pool } from '../config/database.js';
+import { sequelize } from '../config/sequelize.js';
 
-
-// Chạy nghiệp vụ do service truyền vào trên cùng một kết nối và transaction.
-// Thành công thì COMMIT, có lỗi thì ROLLBACK; luôn trả kết nối về pool.
-export async function withTransaction(work) {
-  const client = await pool.connect();
-  try {
-    await client.query('BEGIN');
-    const result = await work(client);
-    await client.query('COMMIT');
-    return result;
-  } catch (error) {
-    await client.query('ROLLBACK').catch(() => {});
-    throw error;
-  } finally { client.release(); }
+// Tự COMMIT khi thành công, ROLLBACK khi lỗi; service truyền transaction xuống repository.
+export function withTransaction(work) {
+  return sequelize.transaction(work);
 }

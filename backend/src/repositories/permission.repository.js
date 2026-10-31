@@ -1,37 +1,24 @@
-import { UserAccountModel, RoleModel, PermissionModel, RolePermissionModel } from '../models/index.js';
-import { pool } from '../config/database.js';
+import { ormContext } from './orm-context.js';
 
-// Tập hợp truy vấn vai trò và quyền; chỉ cấp quyền cho tài khoản ACTIVE.
-export function createPermissionRepository(db = pool) {
+// Đọc quyền trực tiếp từ DB để thay đổi role/quyền có hiệu lực ngay trên phiên hiện tại.
+export function createPermissionRepository(context) {
+  const { models, options } = ormContext(context);
+  const { user_account: Account, role: Role, permission: Permission } = models;
+  async function permissionsFor(userId, permissionCode) {
+    const account = await Account.findOne({ ...options, attributes: ['user_id'],
+      where: { user_id: userId, account_status: 'ACTIVE' },
+      include: [{ model: Role, as: 'role', attributes: ['role_id'], required: true,
+        include: [{ model: Permission, as: 'permissions', attributes: ['permission_code'],
+          through: { attributes: [] }, required: false,
+          ...(permissionCode ? { where: { permission_code: permissionCode } } : {}) }] }] });
+    return account?.role?.permissions.map(permission => permission.permission_code).sort() ?? [];
+  }
   return {
-    
-    // Lấy các mã quyền hiện tại của tài khoản.
-    async findPermissionsByUserId(userId) {
-      const { rows } = await db.query(`SELECT p.permission_code
-        FROM hrmss.${UserAccountModel.table} u
-        JOIN hrmss.${RolePermissionModel.table} rp ON rp.role_id = u.role_id
-        JOIN hrmss.${PermissionModel.table} p ON p.permission_id = rp.permission_id
-        WHERE u.user_id = $1 AND u.account_status = 'ACTIVE'
-        ORDER BY p.permission_code`, [userId]);
-      return rows.map(row => row.permission_code);
-    },
-    
-    // Kiểm tra tài khoản ACTIVE có quyền cụ thể hay không.
-    async hasPermission(userId, permissionCode) {
-      const { rows: [result] } = await db.query(`SELECT EXISTS (
-        SELECT 1 FROM hrmss.${UserAccountModel.table} u
-        JOIN hrmss.${RolePermissionModel.table} rp ON rp.role_id = u.role_id
-        JOIN hrmss.${PermissionModel.table} p ON p.permission_id = rp.permission_id
-        WHERE u.user_id = $1 AND u.account_status = 'ACTIVE' AND p.permission_code = $2
-      ) AS allowed`, [userId, permissionCode]);
-      return result.allowed;
-    },
-    
-    // Lấy danh mục vai trò theo thứ tự ID.
-    async listRoles() {
-      const { rows } = await db.query(`SELECT role_id::text, role_code, role_name, description
-        FROM hrmss.${RoleModel.table} ORDER BY role_id`);
-      return rows;
+    findPermissionsByUserId: userId => permissionsFor(userId),
+    async hasPermission(userId, permissionCode) { return (await permissionsFor(userId, permissionCode)).length > 0; },
+    listRoles() {
+      return Role.findAll({ ...options, attributes: ['role_id', 'role_code', 'role_name', 'description'],
+        order: [['role_id', 'ASC']], raw: true });
     },
   };
 }

@@ -79,6 +79,7 @@ CREATE TABLE user_account (
 CREATE TABLE user_information (
   user_id BIGINT PRIMARY KEY REFERENCES user_account(user_id) ON DELETE CASCADE,
   full_name VARCHAR(200) NOT NULL CHECK (length(btrim(full_name)) > 0),
+  address TEXT NULL,
   phone VARCHAR(30) NULL,
   ava_storage_reference VARCHAR(255) NULL,
   created_at TIMESTAMP(6) WITHOUT TIME ZONE NOT NULL DEFAULT (statement_timestamp() AT TIME ZONE 'UTC'),

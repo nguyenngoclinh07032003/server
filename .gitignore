@@ -15,3 +15,5 @@ HUONG_DAN_DOCKER.txt
 DRAWIO_IMPORT_CODE.txt
 *.md
 *.docx
+# Tai lieu test API can di cung collection de chay integration test.
+!backend/docs/POSTMAN.md
