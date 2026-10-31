@@ -8,6 +8,7 @@ const UserInformationModel = createReadModel({
     'user_id',
     'full_name',
     'phone',
+    'address',
     'ava_storage_reference',
     'created_at',
     'updated_at',

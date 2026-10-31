@@ -10,7 +10,8 @@
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
     "test": "node --test",
-    "bootstrap:admin": "node scripts/bootstrap-admin.js"
+    "bootstrap:admin": "node scripts/bootstrap-admin.js",
+    "test:full": "node scripts/verify-isolated.js"
   },
   "dependencies": {
     "cors": "^2.8.5",
@@ -18,6 +19,7 @@
     "express": "^4.21.2",
     "pg": "^8.16.0",
     "redis": "^4.7.0",
-    "zod": "^3.24.2"
+    "zod": "^3.24.2",
+    "sequelize": "^6.37.8"
   }
 }
