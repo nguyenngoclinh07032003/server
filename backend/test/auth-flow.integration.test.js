@@ -61,7 +61,7 @@ test('HTTP tổng luồng với đủ role, PostgreSQL và Redis thật', { skip
     await once(server, 'listening');
     const base = `http://127.0.0.1:${server.address().port}/api/v1`;
     // Kiểm tra envelope cho mọi phản hồi, không chỉ mã HTTP.
-    async function request(path, { body, token, cookie, origin = env.CORS_ORIGIN } = {}) {
+    async function request(path, { body, token, cookie, origin = env.CORS_ORIGIN[0] } = {}) {
       const response = await fetch(base + path, { method: body === undefined ? 'GET' : 'POST',
         headers: { 'Content-Type': 'application/json', ...(origin ? { Origin: origin } : {}),
           ...(token ? { Authorization: 'Bearer ' + token } : {}), ...(cookie ? { Cookie: cookie } : {}) },

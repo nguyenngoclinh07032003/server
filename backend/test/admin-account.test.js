@@ -57,7 +57,7 @@ test('Admin APIs với Sequelize, phân quyền, thu hồi phiên và bảo vệ
     const base = `http://127.0.0.1:${server.address().port}/api/v1`;
     async function request(path, { method = 'GET', token, body } = {}) {
       const response = await fetch(base + path, { method, headers: {
-        'Content-Type': 'application/json', Origin: env.CORS_ORIGIN,
+        'Content-Type': 'application/json', Origin: env.CORS_ORIGIN[0],
         ...(token ? { Authorization: 'Bearer ' + token } : {}),
       }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
       const result = await response.json();

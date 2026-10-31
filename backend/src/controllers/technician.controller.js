@@ -24,7 +24,7 @@ export function createTechnicianController(service) {
       success(res, {
         code: 'LOCATION_UPDATED',
         message: 'Cập nhật tọa độ vị trí thành công.',
-        data: { location: await service.updateLocation(req.auth.account.user_id, req.validated.body) },
+        data: { location: await service.updateLocation(req.auth.account.user_id, req.body) },
       })
     ),
 
@@ -32,7 +32,7 @@ export function createTechnicianController(service) {
     listMyShifts: asyncHandler(async (req, res) =>
       success(res, {
         code: 'SHIFT_LIST',
-        data: { items: await service.listMyShifts(req.auth.account.user_id, req.validated.query) },
+        data: { items: await service.listMyShifts(req.auth.account.user_id, req.query) },
       })
     ),
 
@@ -40,7 +40,7 @@ export function createTechnicianController(service) {
     listMyAssignments: asyncHandler(async (req, res) =>
       success(res, {
         code: 'ASSIGNMENT_LIST',
-        data: { items: await service.listMyAssignments(req.auth.account.user_id, req.validated.query) },
+        data: { items: await service.listMyAssignments(req.auth.account.user_id, req.query) },
       })
     ),
 
@@ -61,7 +61,7 @@ export function createTechnicianController(service) {
           assignment: await service.updateAssignmentStatus(
             req.auth.account.user_id,
             req.params.id,
-            req.validated.body
+            req.body
           ),
         },
       })
@@ -73,7 +73,7 @@ export function createTechnicianController(service) {
         status: 201,
         code: 'DIAGNOSIS_RECORDED',
         message: 'Lưu biên bản chẩn đoán thành công.',
-        data: { diagnosis: await service.recordDiagnosis(req.auth.account.user_id, req.validated.body) },
+        data: { diagnosis: await service.recordDiagnosis(req.auth.account.user_id, req.body) },
       })
     ),
 
@@ -84,7 +84,7 @@ export function createTechnicianController(service) {
         message: 'Lưu biên bản chẩn đoán thành công.',
         data: {
           diagnosis: await service.recordDiagnosis(req.auth.account.user_id, {
-            ...req.validated.body,
+            ...req.body,
             visit_id: String(req.params.id),
           }),
         },
@@ -109,7 +109,7 @@ export function createTechnicianController(service) {
           material_usage: await service.recordMaterialUsage(
             req.auth.account.user_id,
             req.params.id,
-            req.validated.body
+            req.body
           ),
         },
       })
@@ -124,7 +124,7 @@ export function createTechnicianController(service) {
           visit: await service.updateVisitWorkResult(
             req.auth.account.user_id,
             req.params.id,
-            req.validated.body
+            req.body
           ),
         },
       })
@@ -139,7 +139,7 @@ export function createTechnicianController(service) {
           visit: await service.requestVisitExtension(
             req.auth.account.user_id,
             req.params.id,
-            req.validated.body
+            req.body
           ),
         },
       })

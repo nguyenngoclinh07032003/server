@@ -23,7 +23,7 @@ export function createCustomerController(service) {
         status: 201,
         code: 'ADDRESS_CREATED',
         message: 'Thêm địa chỉ thành công.',
-        data: { address: await service.addAddress(req.auth.account.user_id, req.validated.body) },
+        data: { address: await service.addAddress(req.auth.account.user_id, req.body) },
       })
     ),
 
@@ -31,7 +31,7 @@ export function createCustomerController(service) {
       success(res, {
         code: 'ADDRESS_UPDATED',
         message: 'Cập nhật địa chỉ thành công.',
-        data: { address: await service.updateAddress(req.auth.account.user_id, req.params.id, req.validated.body) },
+        data: { address: await service.updateAddress(req.auth.account.user_id, req.params.id, req.body) },
       })
     ),
 

@@ -25,7 +25,7 @@ export function createServiceRequestController(service) {
         status: 201,
         code: 'REQUEST_CREATED',
         message: 'Tạo yêu cầu sửa chữa thành công.',
-        data: { request: await service.createRequest(req.auth.account.user_id, req.validated.body) },
+        data: { request: await service.createRequest(req.auth.account.user_id, req.body) },
       })
     ),
 
@@ -33,7 +33,7 @@ export function createServiceRequestController(service) {
     listMyRequests: asyncHandler(async (req, res) =>
       success(res, {
         code: 'REQUEST_LIST',
-        data: await service.listMyRequests(req.auth.account.user_id, req.validated.query),
+        data: await service.listMyRequests(req.auth.account.user_id, req.query),
       })
     ),
 
@@ -54,7 +54,7 @@ export function createServiceRequestController(service) {
           request: await service.cancelMyRequest(
             req.auth.account.user_id,
             req.params.id,
-            req.validated.body
+            req.body
           ),
         },
       })
@@ -77,7 +77,7 @@ export function createServiceRequestController(service) {
           quotation: await service.decideQuotation(
             req.auth.account.user_id,
             req.params.id,
-            req.validated.body
+            req.body
           ),
         },
       })
@@ -87,7 +87,7 @@ export function createServiceRequestController(service) {
     listMyServiceHistory: asyncHandler(async (req, res) =>
       success(res, {
         code: 'SERVICE_HISTORY_LIST',
-        data: await service.listMyServiceHistory(req.auth.account.user_id, req.validated.query),
+        data: await service.listMyServiceHistory(req.auth.account.user_id, req.query),
       })
     ),
   };

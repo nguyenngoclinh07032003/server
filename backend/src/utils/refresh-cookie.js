@@ -39,10 +39,7 @@ export function checkAuthOrigin(req, _res, next) {
 
   const isLocalhost = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
   const isHrmssDomain = /^https?:\/\/([a-z0-9-]+\.)*hrmss\.cyou(:\d+)?$/.test(origin);
-  let isConfiguredOrigin = false;
-  try {
-    isConfiguredOrigin = origin === new URL(env.CORS_ORIGIN).origin;
-  } catch {}
+  const isConfiguredOrigin = env.CORS_ORIGIN.includes(origin);
 
   if (!isLocalhost && !isHrmssDomain && !isConfiguredOrigin) {
     return next(new AppError(403, 'ORIGIN_FORBIDDEN', 'Nguồn yêu cầu không hợp lệ.'));

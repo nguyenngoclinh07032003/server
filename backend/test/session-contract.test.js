@@ -34,7 +34,7 @@ test('login contract, shared Bearer across endpoints and live role enforcement',
   const base = `http://127.0.0.1:${server.address().port}/api/v1`;
   try {
     const response = await fetch(base + '/auth/login', { method: 'POST',
-      headers: { 'Content-Type': 'application/json', Origin: env.CORS_ORIGIN },
+      headers: { 'Content-Type': 'application/json', Origin: env.CORS_ORIGIN[0] },
       body: JSON.stringify({ identifier: ' ADMIN_FIXTURE ', password }) });
     assert.equal(response.status, 200);
     const body = await response.json();
