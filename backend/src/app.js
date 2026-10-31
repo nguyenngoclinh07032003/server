@@ -25,10 +25,12 @@ export function createApp({
         // Cho phép request không có origin (server-to-server, mobile app, Postman)
         // hoặc origin nằm trong danh sách CORS_ORIGIN
         // hoặc bất kỳ cổng nào từ localhost / 127.0.0.1
+        // hoặc các domain thuộc hrmss.cyou
         if (
           !origin ||
           allowedOrigins.includes(origin) ||
-          /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)
+          /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin) ||
+          /^https?:\/\/([a-z0-9-]+\.)*hrmss\.cyou(:\d+)?$/.test(origin)
         ) {
           return callback(null, true);
         }
