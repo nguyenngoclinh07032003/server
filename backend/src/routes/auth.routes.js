@@ -22,6 +22,7 @@ export function createAuthRoutes(service, sessionService) {
   router.post('/login', checkAuthOrigin, validate({ body: loginSchema, query: emptyQuerySchema }), session.login);
   router.post('/refresh', checkAuthOrigin,
     validate({ body: emptyQuerySchema, query: emptyQuerySchema }), session.refresh);
+  router.get('/profile', authenticate(sessionService), validate({ query: emptyQuerySchema }), session.me);
   router.get('/me', authenticate(sessionService), validate({ query: emptyQuerySchema }), session.me);
   router.patch('/me/profile', authenticate(sessionService),
     validate({ body: updateProfileSchema, query: emptyQuerySchema }), controller.updateProfile);

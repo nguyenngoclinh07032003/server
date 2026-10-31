@@ -1,137 +1,126 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import { randomBytes } from 'node:crypto';
+import fs from 'node:fs/promises';
 import pg from 'pg';
+import { createClient } from 'redis';
+import { TestDatabase } from '../testing/database.js';
 import { createApp } from '../src/app.js';
 import { createSessionService } from '../src/services/session.service.js';
 import { createAdminAccountService } from '../src/services/admin-account.service.js';
 import { createUserRepository } from '../src/repositories/user.repository.js';
-import { hashPassword, verifyPassword } from '../src/utils/password.js';
+import { createPermissionRepository } from '../src/repositories/permission.repository.js';
+import { createSessionRepository } from '../src/repositories/session.repository.js';
+import { hashPassword } from '../src/utils/password.js';
+import { env } from '../src/config/env.js';
 
-test('admin account management, live authorization and session revocation', {skip:!process.env.PG_TEST_DATABASE_URL}, async()=>{
- const db=new pg.Client({connectionString:process.env.PG_TEST_DATABASE_URL});await db.connect();
- const transaction=async work=>{await db.query('BEGIN');try{const out=await work(db);await db.query('COMMIT');return out;}catch(e){await db.query('ROLLBACK');throw e;}};
- const sessionsMap=new Map();
- const sessions={allowLogin:async()=>true, create:async({accessHash,userId})=>sessionsMap.set(accessHash,userId),find:async hash=>sessionsMap.get(hash),remove:async hash=>sessionsMap.delete(hash)};
- const sessionService=createSessionService({sessions,users:createUserRepository(db)});
- const service=createAdminAccountService({transaction});
- const server=createApp({sessionService,adminAccountService:service}).listen(0,'127.0.0.1');await once(server,'listening');
- const base=`http://127.0.0.1:${server.address().port}/api/v1`;
- const body={username:'admin_api_child',email:'admin_api_child@example.com',password:'ExamplePass123!',confirm_password:'ExamplePass123!',full_name:'Test Internal',role:'ADMIN'};
- const request=(path,token,data)=>fetch(base+path,{method:data===undefined?'GET':'POST',headers:{...(token?{Authorization:`Bearer ${token}`} : {}),'Content-Type':'application/json'},...(data===undefined?{}:{body:JSON.stringify(data)})});
- let ownerId;
- try{
-  const users=createUserRepository(db);
-  ownerId=await users.insertAccount({username:'admin_api_owner',email:'admin_api_owner@example.com',passwordHash:await hashPassword(body.password),roleCode:'ADMIN'});
-  await users.insertProfile({userId:ownerId,full_name:'Owner',phone:null});
-  const noAuth=await request('/admin/accounts',null,body);assert.equal(noAuth.status,401);
-  const wrong=await request('/auth/login',null,{identifier:'admin_api_owner',password:'WrongPassword!'});assert.equal(wrong.status,401);
-  const login=await request('/auth/login',null,{identifier:' ADMIN_API_OWNER ',password:body.password});assert.equal(login.status,200);
-  const token=(await login.json()).data.access_token;
-  assert.ok(!sessionsMap.has(token));
-  for(const role of ['ADMIN','MANAGER','OFFICE_STAFF','TECHNICIAN']){
-    const username='admin_api_'+role.toLowerCase();
-    const response=await request('/admin/accounts',token,{...body,username,email:username+'@example.com',role});
-    assert.equal(response.status,201);const result=await response.json();assert.equal(result.data.account.role.role_code,role);
-    assert.ok(!JSON.stringify(result).includes('password_hash'));
-    const account=await users.findCredentialsByIdentifier(username);
-    assert.equal(await verifyPassword(body.password,account.password_hash),true);
-    const childLogin=await request('/auth/login',null,{identifier:username,password:body.password});assert.equal(childLogin.status,200);
-    const childToken=(await childLogin.json()).data.access_token;
-    if(role!=='ADMIN')assert.equal((await request('/admin/accounts',childToken,body)).status,403);
+// DB/namespace riêng để test trạng thái ADMIN không ảnh hưởng fixture của các bài khác.
+test('Admin APIs với Sequelize, phân quyền, thu hồi phiên và bảo vệ ADMIN cuối', {
+  skip: !process.env.PG_TEST_DATABASE_URL || process.env.REDIS_SESSION_TEST !== '1',
+}, async t => {
+  const name = 'hrmss_admin_test_' + randomBytes(8).toString('hex');
+  const admin = new pg.Client({ connectionString: process.env.PG_TEST_DATABASE_URL });
+  const url = new URL(process.env.PG_TEST_DATABASE_URL); url.pathname = '/' + name;
+  const db = new TestDatabase({ connectionString: url.href });
+  const client = createClient({ url: env.REDIS_URL, socket: { reconnectStrategy: false } });
+  client.on('error', () => {});
+  const namespace = name + ':';
+  let server, created = false;
+  await admin.connect();
+  try {
+    await admin.query(`CREATE DATABASE "${name}"`); created = true;
+    const initializer = new pg.Client({ connectionString: url.href });
+    await initializer.connect();
+    try { await initializer.query(await fs.readFile(new URL('../../database/hrmss_auth.sql', import.meta.url), 'utf8')); }
+    finally { await initializer.end(); }
+    await db.connect();
+    await client.connect();
+    const users = createUserRepository(db);
+    const sessionService = createSessionService({ users,
+      sessions: createSessionRepository({ client, connect: async () => {}, namespace }) });
+    const transaction = work => db.sequelize.transaction(work);
+    const service = createAdminAccountService({ transaction,
+      repository: context => createUserRepository(context ?? db),
+      permissionRepository: context => createPermissionRepository(context ?? db) });
+    const password = 'AdminTest-' + randomBytes(8).toString('hex');
+    const passwordHash = await hashPassword(password);
+    async function account(username, role) {
+      const id = await users.insertAccount({ username, email: username + '@example.test', passwordHash, roleCode: role });
+      await users.insertProfile({ userId: id, full_name: username, phone: '0900000001', address: 'Hà Nội, Việt Nam' });
+      return { id, username };
+    }
+    const owner = await account('admin_owner', 'ADMIN');
+    const customer = await account('customer_test', 'CUSTOMER');
+    server = createApp({ sessionService, adminAccountService: service }).listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const base = `http://127.0.0.1:${server.address().port}/api/v1`;
+    async function request(path, { method = 'GET', token, body } = {}) {
+      const response = await fetch(base + path, { method, headers: {
+        'Content-Type': 'application/json', Origin: env.CORS_ORIGIN,
+        ...(token ? { Authorization: 'Bearer ' + token } : {}),
+      }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+      const result = await response.json();
+      assert.equal(result.success, response.ok);
+      assert.ok(!JSON.stringify(result).includes('password_hash'));
+      return { status: response.status, result };
+    }
+    async function login(user) {
+      const response = await request('/auth/login', { method: 'POST', body: { identifier: user.username, password } });
+      assert.equal(response.status, 200);
+      assert.equal(response.result.data.token_type, undefined);
+      assert.equal(response.result.data.profile, undefined);
+      return response.result.data.access_token;
+    }
+    const ownerToken = await login(owner), customerToken = await login(customer);
+    await t.test('ADMIN only, danh sách/lọc/phân trang và chi tiết có address', async () => {
+      assert.equal((await request('/admin/accounts')).status, 401);
+      for (const path of ['/admin/accounts', '/admin/accounts/roles', '/admin/accounts/' + owner.id]) {
+        assert.equal((await request(path, { token: customerToken })).status, 403);
+      }
+      const list = await request('/admin/accounts?role=CUSTOMER&search=customer_test&limit=1&page=1', { token: ownerToken });
+      assert.equal(list.status, 200); assert.equal(list.result.data.pagination.total, 1);
+      assert.equal(list.result.data.items[0].user_id, customer.id);
+      const empty = await request('/admin/accounts?search=customer_test&page=99&limit=1', { token: ownerToken });
+      assert.equal(empty.result.data.pagination.total, 1); assert.deepEqual(empty.result.data.items, []);
+      const roles = await request('/admin/accounts/roles', { token: ownerToken });
+      assert.equal(roles.result.data.roles.length, 5);
+      const detail = await request('/admin/accounts/' + customer.id, { token: ownerToken });
+      assert.equal(detail.result.data.profile.address, 'Hà Nội, Việt Nam');
+      assert.ok(Array.isArray(detail.result.data.permissions));
+      assert.equal((await request('/admin/accounts/99999999', { token: ownerToken })).status, 404);
+      assert.equal((await request('/admin/accounts?limit=101', { token: ownerToken })).status, 400);
+    });
+    await t.test('khóa/mở thu hồi phiên cũ và bảo vệ ADMIN cuối', async () => {
+      const status = (id, value, token = ownerToken) => request('/admin/accounts/' + id + '/status', {
+        method: 'PATCH', token, body: { status: value },
+      });
+      assert.equal((await status(customer.id, 'LOCKED', customerToken)).status, 403);
+      assert.equal((await status(customer.id, 'INVALID')).status, 400);
+      assert.equal((await status(owner.id, 'LOCKED')).result.code, 'LAST_ADMIN_PROTECTED');
+      assert.equal((await status(customer.id, 'LOCKED')).status, 200);
+      assert.equal((await request('/auth/profile', { token: customerToken })).status, 401);
+      assert.equal((await request('/auth/login', { method: 'POST', body: { identifier: customer.username, password } })).status, 401);
+      assert.equal((await status(customer.id, 'ACTIVE')).status, 200);
+      assert.equal((await request('/auth/profile', { token: customerToken })).status, 401);
+      await login(customer);
+    });
+    await t.test('hai yêu cầu đồng thời vẫn giữ một ADMIN ACTIVE', async () => {
+      const second = await account('admin_second', 'ADMIN');
+      const secondToken = await login(second);
+      const results = await Promise.all([[owner, ownerToken], [second, secondToken]].map(([user, token]) =>
+        request('/admin/accounts/' + user.id + '/status', { method: 'PATCH', token, body: { status: 'INACTIVE' } })));
+      assert.deepEqual(results.map(r => r.status).sort(), [200, 409]);
+      assert.equal(await users.countActiveAdmins(), 1);
+    });
+  } finally {
+    if (server) { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
+    if (client.isOpen) {
+      for await (const key of client.scanIterator({ MATCH: namespace + '*' })) await client.del(key);
+      await client.quit();
+    }
+    await db.end();
+    if (created) await admin.query(`DROP DATABASE "${name}"`);
+    await admin.end();
   }
-  assert.equal((await request('/admin/accounts',token,{...body,role:'CUSTOMER'})).status,400);
-  const customerId=await users.insertAccount({username:'admin_api_customer',email:'admin_api_customer@example.com',passwordHash:await hashPassword(body.password),roleCode:'CUSTOMER'});
-  const customerSession=await sessionService.login({identifier:'admin_api_customer',password:body.password});
-  assert.equal((await request('/admin/accounts',customerSession.access_token,body)).status,403);
-  await db.query("UPDATE hrmss.user_account SET account_status='LOCKED' WHERE user_id=$1",[ownerId]);
-  assert.equal((await request('/admin/accounts',token,body)).status,401);
-  await db.query("UPDATE hrmss.user_account SET account_status='ACTIVE',role_id=(SELECT role_id FROM hrmss.role WHERE role_code='MANAGER') WHERE user_id=$1",[ownerId]);
-  assert.equal((await request('/admin/accounts',token,body)).status,403);
-  await db.query("UPDATE hrmss.user_account SET role_id=(SELECT role_id FROM hrmss.role WHERE role_code='ADMIN') WHERE user_id=$1",[ownerId]);
-  const logout=await request('/auth/logout',token,{});assert.equal(logout.status,200);
-  assert.equal((await request('/admin/accounts',token,body)).status,401);
-  assert.equal(await users.findProfileByUserId(customerId),null);
- }finally{
-  server.closeAllConnections();await new Promise(resolve=>server.close(resolve));
-  await db.query("DELETE FROM hrmss.user_account WHERE username LIKE 'admin!_api!_%' ESCAPE '!'");await db.end();
- }
-});
-
-test('Redis outage rejects login with 503, rate limit with 429',async()=>{
- const unavailable=createSessionService({sessions:{allowLogin:async()=>{throw Error('private URL');}},users:{}});
- await assert.rejects(unavailable.login({identifier:'x',password:'ExamplePass123!'}),{status:503,code:'SESSION_UNAVAILABLE'});
- const limited=createSessionService({sessions:{allowLogin:async()=>false},users:{}});
- await assert.rejects(limited.login({identifier:'x',password:'ExamplePass123!'}),{status:429});
-});
-
-test('user retrieval, admin list/detail/roles and status lock with session revocation',async()=>{
- const mockAdmin={user_id:'1',username:'admin01',email:'admin01@hrmss.vn',account_status:'ACTIVE',created_at:'2026-01-01T00:00:00Z',role_id:'1',role_code:'ADMIN',role_name:'System Administrator',full_name:'Admin One',phone:'0901234567'};
- const mockStaff={user_id:'2',username:'staff01',email:'staff01@hrmss.vn',account_status:'ACTIVE',created_at:'2026-01-02T00:00:00Z',role_id:'3',role_code:'OFFICE_STAFF',role_name:'Office Staff',full_name:'Staff One',phone:null};
- const mockProfile={user_id:'1',full_name:'Admin One',phone:'0901234567',created_at:'2026-01-01T00:00:00Z',updated_at:'2026-01-01T00:00:00Z'};
- let revokedUserId=null;
- const mockRepo={
-  findAccountById:async id=>id==='1'?mockAdmin:(id==='2'?mockStaff:null),
-  findAccountByIdForShare:async id=>id==='1'?mockAdmin:(id==='2'?mockStaff:null),
-  findProfileByUserId:async id=>id==='1'?mockProfile:null,
-  listAccounts:async()=>({items:[mockAdmin,mockStaff],total:2}),
-  countActiveAdmins:async()=>1,
-  updateAccountStatus:async(id,status)=>{if(id==='2'){mockStaff.account_status=status;return mockStaff;}return null;}
- };
- const mockPermRepo={
-  findPermissionsByUserId:async()=>[{permission_code:'user.create',permission_name:'Create User'}],
-  listRoles:async()=>[{role_id:'1',role_code:'ADMIN',role_name:'System Administrator'},{role_id:'3',role_code:'OFFICE_STAFF',role_name:'Office Staff'}],
-  hasPermission:async()=>true
- };
- const validToken='a'.repeat(64);
- const sessionService={
-  authenticate:async token=>token===validToken?{user_id:'1',username:'admin01',email:'admin01@hrmss.vn',account_status:'ACTIVE',role:{role_id:'1',role_code:'ADMIN',role_name:'System Administrator'}}:(() => {throw Object.assign(Error('Unauthorized'),{status:401,code:'UNAUTHORIZED'});})(),
-  getProfile:async userId=>userId==='1'?{user_id:'1',full_name:'Admin One',phone:'0901234567'}:null,
-  logoutAll:async userId=>{revokedUserId=userId;}
- };
- const adminAccountService=createAdminAccountService({
-  transaction:async work=>work({}),
-  repository:()=>mockRepo,
-  permissionRepository:()=>mockPermRepo
- });
- const server=createApp({sessionService,adminAccountService}).listen(0,'127.0.0.1');
- await once(server,'listening');
- const base=`http://127.0.0.1:${server.address().port}/api/v1`;
- const headers={Authorization:`Bearer ${validToken}`,'Content-Type':'application/json'};
- try{
-  const meRes=await fetch(`${base}/auth/me`,{headers});
-  assert.equal(meRes.status,200);
-  const meBody=await meRes.json();
-  assert.equal(meBody.data.account.username,'admin01');
-  assert.equal(meBody.data.profile.full_name,'Admin One');
-
-  const listRes=await fetch(`${base}/admin/accounts?page=1&limit=20`,{headers});
-  assert.equal(listRes.status,200);
-  const listBody=await listRes.json();
-  assert.equal(listBody.data.items.length,2);
-  assert.equal(listBody.data.pagination.total,2);
-
-  const rolesRes=await fetch(`${base}/admin/accounts/roles`,{headers});
-  assert.equal(rolesRes.status,200);
-  const rolesBody=await rolesRes.json();
-  assert.equal(rolesBody.data.roles.length,2);
-
-  const detailRes=await fetch(`${base}/admin/accounts/1`,{headers});
-  assert.equal(detailRes.status,200);
-  const detailBody=await detailRes.json();
-  assert.equal(detailBody.data.account.username,'admin01');
-  assert.equal(detailBody.data.profile.full_name,'Admin One');
-
-  const selfLockRes=await fetch(`${base}/admin/accounts/1/status`,{method:'PATCH',headers,body:JSON.stringify({status:'LOCKED'})});
-  assert.equal(selfLockRes.status,409);
-
-  const lockStaffRes=await fetch(`${base}/admin/accounts/2/status`,{method:'PATCH',headers,body:JSON.stringify({status:'LOCKED'})});
-  assert.equal(lockStaffRes.status,200);
-  const lockStaffBody=await lockStaffRes.json();
-  assert.equal(lockStaffBody.data.account.account_status,'LOCKED');
-  assert.equal(revokedUserId,'2');
- }finally{
-  server.closeAllConnections();
-  await new Promise(resolve=>server.close(resolve));
- }
 });

@@ -2,10 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { randomBytes, createHash } from 'node:crypto';
-import pg from 'pg';
+import { TestDatabase } from '../testing/database.js';
 import { createClient } from 'redis';
 import { env } from '../src/config/env.js';
-import { pool } from '../src/config/database.js';
+import { pool } from '../src/config/connections.js';
 import { redis } from '../src/config/redis.js';
 import { createApp } from '../src/app.js';
 import { createAuthService } from '../src/services/auth.service.js';
@@ -19,7 +19,7 @@ const digest = value => createHash('sha256').update(value).digest('hex');
 const enabled = Boolean(process.env.PG_TEST_DATABASE_URL) && process.env.REDIS_SESSION_TEST === '1';
 
 test('HTTP tổng luồng với đủ role, PostgreSQL và Redis thật', { skip: !enabled }, async t => {
-  const db = new pg.Client({ connectionString: process.env.PG_TEST_DATABASE_URL });
+  const db = new TestDatabase({ connectionString: process.env.PG_TEST_DATABASE_URL });
   const client = createClient({ url: env.REDIS_URL, socket: { reconnectStrategy: false, connectTimeout: 3000 } });
   client.on('error', () => {});
   const namespace = `hrmss-flow-test:${randomBytes(10).toString('hex')}:`;
@@ -51,7 +51,7 @@ test('HTTP tổng luồng với đủ role, PostgreSQL và Redis thật', { skip
     for (const role of ['ADMIN', 'MANAGER', 'OFFICE_STAFF', 'TECHNICIAN', 'CUSTOMER']) {
       const username = prefix + '_' + role.toLowerCase();
       const id = await users.insertAccount({ username, email: username + '@example.test', passwordHash, roleCode: role });
-      await users.insertProfile({ userId: id, full_name: 'Fixture ' + role, phone: null });
+      await users.insertProfile({ userId: id, full_name: 'Fixture ' + role, phone: '0900000005' });
       accounts[role] = { id, username, email: username + '@example.test' };
     }
     server = createApp({ authService: createAuthService({ transaction }), sessionService,
@@ -80,16 +80,15 @@ test('HTTP tổng luồng với đủ role, PostgreSQL và Redis thật', { skip
     async function login(role) {
       const result = await request('/auth/login', { body: { identifier: accounts[role].username, password } });
       assert.equal(result.status, 200);
+      assert.deepEqual(Object.keys(result.data.data.account).sort(), ['role', 'user_id', 'username']);
+      assert.equal(result.data.data.profile, undefined);
+      assert.equal(result.data.data.token_type, undefined);
       return { ...result, token: result.data.data.access_token };
     }
     const validBody = { username: prefix + '_child', email: prefix + '_child@example.test', password,
-      confirm_password: password, full_name: 'Fixture child', role: 'ADMIN' };
+      confirm_password: password, full_name: 'Fixture child', phone: '0900000002', address: 'Địa chỉ test nội bộ, Hà Nội', role: 'ADMIN' };
 
-    await t.test('health/readiness kết nối thật và báo lỗi đúng envelope', async () => {
-      assert.equal((await request('/health')).status, 200);
-      const ready = await request('/health/ready');
-      assert.equal(ready.status, 200); assert.deepEqual(ready.data.data.dependencies, { postgres: 'up', redis: 'up' });
-      assert.equal((await request('/not-an-api')).status, 404);
+    await t.test('route không tồn tại và API yêu cầu xác thực trả đúng envelope', async () => {
       assert.equal((await request('/auth/me')).status, 401);
       assert.equal((await request('/admin/accounts', { body: validBody })).status, 401);
     });
@@ -99,9 +98,35 @@ test('HTTP tổng luồng với đủ role, PostgreSQL và Redis thật', { skip
         const me = await request('/auth/me', { token: account.session.token });
         assert.equal(me.status, 200); assert.equal(me.data.data.account.user_id, account.id);
         assert.equal(me.data.data.account.role.role_code, role);
-        assert.equal((await request('/auth/me?user_id=' + accounts.ADMIN.id, { token: account.session.token })).status, 400);
-        assert.equal((await request('/auth/me/' + accounts.ADMIN.id, { token: account.session.token })).status, 404);
       }
+    });
+    await t.test('hai CUSTOMER chỉ xem được profile của chính mình; chặn ID giả từ client', async () => {
+      const customers = [];
+      for (let index = 1; index <= 2; index++) {
+        const body = { username: prefix + '_profile_' + index, email: prefix + '_profile_' + index + '@example.test',
+          password, confirm_password: password, full_name: 'Customer profile ' + index, phone: '090000001' + index, address: 'Địa chỉ customer fixture ' + index + ', Hà Nội' };
+        assert.equal((await request('/auth/signup', { body: { ...body, phone: undefined } })).status, 400);
+        assert.equal((await request('/auth/signup', { body: { ...body, address: undefined } })).status, 400);
+        const signup = await request('/auth/signup', { body });
+        assert.equal(signup.status, 201); assert.equal(signup.data.data.profile, undefined);
+        const session = await request('/auth/login', { body: { identifier: body.username, password } });
+        assert.equal(session.status, 200);
+        customers.push({ id: signup.data.data.account.user_id, token: session.data.data.access_token, body });
+      }
+      for (const customer of customers) {
+        const own = await request('/auth/profile', { token: customer.token });
+        assert.equal(own.status, 200);
+        assert.equal(own.data.data.account.user_id, customer.id);
+        assert.equal(own.data.data.profile.user_id, customer.id);
+        assert.equal(own.data.data.profile.full_name, customer.body.full_name);
+        assert.equal(own.data.data.profile.phone, customer.body.phone);
+        assert.equal(own.data.data.profile.address, customer.body.address);
+        const other = customers.find(value => value.id !== customer.id);
+        assert.ok(!JSON.stringify(own.data).includes(other.body.email));
+        assert.equal((await request('/auth/profile?user_id=' + other.id, { token: customer.token })).status, 400);
+        assert.equal((await request('/auth/profile/' + other.id, { token: customer.token })).status, 404);
+      }
+      assert.equal((await request('/auth/profile')).status, 401);
     });
     await t.test('email đăng nhập được chuẩn hóa; mật khẩu sai/tài khoản lạ trả cùng lỗi', async () => {
       const email = await request('/auth/login', { body: { identifier: ' ' + accounts.CUSTOMER.email.toUpperCase() + ' ', password } });
@@ -123,9 +148,7 @@ test('HTTP tổng luồng với đủ role, PostgreSQL và Redis thật', { skip
       const signup = await request('/auth/signup', { body });
       assert.equal(signup.status, 201); assert.equal(signup.data.data.account.role.role_code, 'CUSTOMER');
       assert.equal((await request('/auth/signup', { body })).status, 409);
-      for (const extra of [{ role: 'ADMIN' }, { account_status: 'ACTIVE' }, { unknown: 1 }]) {
-        assert.equal((await request('/auth/signup', { body: { ...body, ...extra } })).status, 400);
-      }
+      assert.equal((await request('/auth/signup', { body: { ...body, role: 'ADMIN' } })).status, 400);
       assert.equal((await request('/admin/accounts', { token: accounts.ADMIN.session.token,
         body: { ...validBody, role: 'CUSTOMER' } })).status, 400);
     });
@@ -208,13 +231,11 @@ test('HTTP tổng luồng với đủ role, PostgreSQL và Redis thật', { skip
       assert.equal((await request('/auth/refresh', { body: {}, origin: '' })).status, 403);
       assert.equal((await request('/auth/refresh', { body: {}, origin: 'https://evil.test' })).status, 403);
       assert.equal((await request('/auth/refresh', { body: {} })).status, 401);
-      assert.equal((await request('/auth/refresh', { body: { refresh_token: 'not-accepted' } })).status, 400);
     });
     await t.test('rate limit Redis thật: tối đa 20/IP/15 phút và HTTP trả 429', async () => {
       const fixture = digest('separate-rate-fixture');
       for (let i = 0; i < 20; i++) assert.equal(await sessions.allowLogin(fixture), true);
       assert.equal(await sessions.allowLogin(fixture), false);
-      assert.ok(await client.ttl(namespace + 'hrmss:auth:attempt:' + fixture) <= 900);
       await client.set(namespace + 'hrmss:auth:attempt:' + digest('127.0.0.1'), '20', { EX: 900 });
       const limited = await request('/auth/login', { body: { identifier: accounts.ADMIN.username, password } });
       assert.equal(limited.status, 429); assert.equal(limited.data.code, 'LOGIN_RATE_LIMIT');

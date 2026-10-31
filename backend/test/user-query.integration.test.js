@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import pg from 'pg';
+import { TestDatabase } from '../testing/database.js';
 import createReadRepository from '../src/repositories/read.repository.js';
 import { UserAccountModel, RolePermissionModel } from '../src/models/index.js';
 import { createUserRepository } from '../src/repositories/user.repository.js';
@@ -8,7 +8,7 @@ import { createPermissionRepository } from '../src/repositories/permission.repos
 import { createUserQueryService } from '../src/services/user-query.service.js';
 
 test('PostgreSQL user/profile/permission queries', {skip:!process.env.PG_TEST_DATABASE_URL}, async () => {
-  const db=new pg.Client({connectionString:process.env.PG_TEST_DATABASE_URL});
+  const db=new TestDatabase({connectionString:process.env.PG_TEST_DATABASE_URL});
   await db.connect();
   try {
     await db.query('BEGIN');
@@ -47,3 +47,33 @@ test('PostgreSQL user/profile/permission queries', {skip:!process.env.PG_TEST_DA
     await db.query('ROLLBACK').catch(()=>{});await db.end();
   }
 });
+
+// Kiểm tra managed transaction mặc định, không chỉ transaction fixture được truyền vào service.
+test('Sequelize managed transaction commits, rolls back and preserves DB defaults',
+  { skip: !process.env.PG_TEST_DATABASE_URL }, async () => {
+    const { withTransaction } = await import('../src/repositories/transaction.js');
+    const { getModels } = await import('../src/models/sequelize.models.js');
+    const username = 'orm_' + Date.now().toString(36);
+    let userId;
+    try {
+      userId = await withTransaction(async transaction => {
+        const users = createUserRepository(transaction);
+        const id = await users.insertAccount({ username, email: username + '@example.test', passwordHash: 'fixture_hash', roleCode: 'CUSTOMER' });
+        await users.insertProfile({ userId: id, full_name: 'ORM fixture', phone: null });
+        assert.equal((await users.findAccountByIdForShare(id)).username, username);
+        return id;
+      });
+      const users = createUserRepository();
+      const account = await users.findAccountById(userId);
+      assert.ok(account.created_at); assert.equal(account.account_status, 'ACTIVE');
+      assert.ok(!('password_hash' in account));
+      await assert.rejects(withTransaction(async transaction => {
+        const repository = createUserRepository(transaction);
+        const id = await repository.insertAccount({ username: username + '_rollback', email: null, passwordHash: 'fixture_hash', roleCode: 'CUSTOMER' });
+        await repository.insertProfile({ userId: id, full_name: 'x'.repeat(201), phone: null });
+      }));
+      assert.equal(await users.findCredentialsByIdentifier(username + '_rollback'), null);
+    } finally {
+      if (userId) await getModels().user_account.destroy({ where: { user_id: userId } });
+    }
+  });

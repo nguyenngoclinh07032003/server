@@ -17,13 +17,28 @@ export function createApp({
   const app = express();
   app.disable("x-powered-by");
   app.use(requestContext);
+
+  const allowedOrigins = env.CORS_ORIGIN.split(",").map((o) => o.trim());
   app.use(
     cors({
-      origin: env.CORS_ORIGIN,
+      origin: (origin, callback) => {
+        // Cho phép request không có origin (server-to-server, mobile app, Postman)
+        // hoặc origin nằm trong danh sách CORS_ORIGIN
+        // hoặc bất kỳ cổng nào từ localhost / 127.0.0.1
+        if (
+          !origin ||
+          allowedOrigins.includes(origin) ||
+          /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)
+        ) {
+          return callback(null, true);
+        }
+        return callback(new Error(`CORS blocked for origin: ${origin}`));
+      },
       credentials: true,
       exposedHeaders: ["X-Request-Id"],
     }),
   );
+
   app.use(express.json({ limit: "32kb", strict: true }));
   app.get("/", (_req, res) => {
     res.status(200).json({ message: "Đã kết nối đến server" });

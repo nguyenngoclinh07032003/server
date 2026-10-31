@@ -1,15 +1,9 @@
 # HRMSS — Development hiện tại
 
 ## Kết nối
-- PostgreSQL mới: 127.0.0.1:5432, user/owner nhattq; mật khẩu lấy từ backend/.env (không commit).
-- DB hrmss: 32 bảng đầy đủ trong schema hrmss.
-- DB hrmss_auth: 6 bảng User/auth trong schema hrmss; BE dùng DB này.
-- API: http://localhost:5000/api/v1. Health: /health, readiness: /health/ready.
-- Redis giữ nguyên 127.0.0.1:6380, mật khẩu trong backend/.env.
-- Server PostgreSQL cũ (Windows Service postgresql-x64-17) chuyển sang 5434, giữ nguyên dữ liệu.
-- Cluster Development cũ cổng 55440 đã dừng, dữ liệu còn ở .local/postgres do thao tác xóa bị chặn. Cluster mới đang dùng .local/postgres-dev. Không bật cluster cũ.
-
-User nhattq là tài khoản quản trị bootstrap cluster Development, có SUPERUSER. Không dùng cấu hình này ở Production. Các mật khẩu mẫu dễ nhớ chỉ dùng Development/Test.
+Cấu hình PostgreSQL/Redis/API qua biến môi trường; không dùng thông tin kết nối cá nhân trong source.
+API dùng `/api/v1`. GET `/api/v1/` kiểm tra HTTP; kết nối PostgreSQL/Redis được kiểm tra khi khởi động.
+Repository dùng Sequelize và ánh xạ schema `hrmss`; không tự gọi sync/alter trên DB có sẵn.
 
 ## Chạy
 Tại root dự án (PostgreSQL và Redis đã chạy sẵn): `npm run dev`. Nếu cổng 5000 đang được dùng, dừng API cũ trước khi chạy thêm. Triển khai VPS bằng Docker: xem DEPLOY.md.
@@ -23,23 +17,26 @@ Tại root dự án (PostgreSQL và Redis đã chạy sẵn): `npm run dev`. N�
 ## API đã có
 | Method | URL sau /api/v1 | Quyền |
 |---|---|---|
-| GET | /health | Công khai |
-| GET | /health/ready | Công khai |
+| GET | / | Công khai |
 | POST | /auth/signup | Công khai, luôn CUSTOMER |
 | POST | /auth/login | Công khai |
 | POST | /auth/refresh | Refresh cookie + Origin hợp lệ, body {} |
-| GET | /auth/me | Bearer token hợp lệ |
+| GET | /auth/profile (alias /auth/me) | Bearer token hợp lệ, hồ sơ của chính mình |
 | POST | /auth/logout | Bearer token hoặc refresh cookie + Origin, body {} |
 | POST | /auth/logout-all | Bearer token, body {} |
 | POST | /admin/accounts | ACTIVE ADMIN + user.create |
+| GET | /admin/accounts | ADMIN; page, limit, search, role, status |
+| GET | /admin/accounts/roles | ADMIN |
+| GET | /admin/accounts/:id | ADMIN |
+| PATCH | /admin/accounts/:id/status | ADMIN; body status: ACTIVE/INACTIVE/LOCKED |
 
 Login body: {"identifier":"<username hoặc email>","password":"<password>"}. Lấy data.access_token gửi Authorization: Bearer <token>.
-Signup/create body: username, email, password, confirm_password, full_name, phone (tùy chọn). API tạo nội bộ thêm role: ADMIN/MANAGER/OFFICE_STAFF/TECHNICIAN. Signup không nhận role/status. Password 8–64 ký tự, không trim. Account/profile cùng transaction; password async scrypt có salt, mapper không trả hash.
+Signup body: username, email, password, confirm_password, full_name, phone (9–15 chữ số) và address (5–500 ký tự). Tạo nội bộ cho phép phone/address tùy chọn. API tạo nội bộ thêm role: ADMIN/MANAGER/OFFICE_STAFF/TECHNICIAN. Signup không nhận role/status. Password 8–64 ký tự, không trim. Account/profile cùng transaction; password async scrypt có salt, mapper không trả hash.
 
 Phiên Redis dùng opaque Bearer token TTL 15 phút và refresh token ngẫu nhiên trong cookie HttpOnly `hrmss_refresh`. Mỗi login tạo nhóm phiên riêng, hết hạn tuyệt đối sau 7 ngày; rotation không gia hạn. Redis chỉ lưu hash token. Role/status lấy lại từ DB mỗi request và khi refresh. Giới hạn login 20/IP/15 phút.
 
 ### Refresh và thu hồi phiên
-- Login/refresh giữ envelope và các trường access_token, token_type, expires_in, account; refresh token chỉ xuất hiện trong Set-Cookie, không trong JSON.
+- Login/refresh giữ envelope và các trường access_token, expires_in, account (user_id, username và role_code tối thiểu); refresh token chỉ xuất hiện trong Set-Cookie, không trong JSON.
 - POST /auth/refresh dùng body {}, cookie và Origin đúng CORS_ORIGIN. FE gọi fetch với credentials: 'include'; không cần Bearer. Refresh token chỉ dùng một lần; Lua rotation nguyên tử. FE phải gộp yêu cầu refresh để tránh refresh đồng thời, kể cả giữa nhiều tab.
 - Hash refresh đã dùng tồn tại đến hết hạn để phát hiện replay. Dùng lại token cũ thu hồi cả nhóm, bao gồm access token mới. Access token trước rotation vẫn hợp lệ đến hết TTL nếu nhóm chưa bị thu hồi.
 - Logout bằng Bearer vẫn tương thích; khi access token hết hạn có thể logout bằng refresh cookie + Origin. Logout thu hồi nhóm hiện tại và xóa cookie. Logout-all thu hồi các nhóm hiện có của user, bao gồm access token kiểu cũ; login sau đó tạo phiên mới bình thường.
@@ -68,6 +65,13 @@ npm test: unit/API tests; integration PostgreSQL chỉ chạy khi có PG_TEST_DA
 Test vòng đời refresh với Redis thật (namespace ngẫu nhiên, tự dọn): `$env:REDIS_SESSION_TEST='1'; node --test backend/test/refresh-session.test.js`. Dữ liệu user được giả lập; nếu đồng thời đặt PG_TEST_DATABASE_URL tới DB TEST riêng, bài HTTP login/refresh/logout-all dùng cả PostgreSQL và Redis thật. Bỏ biến REDIS_SESSION_TEST sau khi chạy. Không dùng FLUSHDB/FLUSHALL.
 
 ## Chưa triển khai
-Danh sách/sửa/khóa/đổi role tài khoản qua API, bảo vệ ADMIN cuối cùng, sửa hồ sơ/đổi mật khẩu, audit quản trị, FE, các nghiệp vụ sửa chữa/thanh toán đầy đủ.
+Sửa hồ sơ/đổi mật khẩu, đổi role, audit quản trị, FE và các nghiệp vụ sửa chữa/thanh toán đầy đủ.
 
 .env, .local, node_modules và log đã gitignore. Không commit mật khẩu thực hoặc file report tài khoản Development.
+
+## Nâng cấp và test
+- DB cũ chạy `database/migrations/20261030_user_information_address.sql` để có address TEXT; giữ nguyên dữ liệu. Baseline mới đã có cột này.
+- Khóa/vô hiệu hóa tài khoản thu hồi phiên; mở lại cần login mới. Transaction bảo vệ ADMIN hoạt động cuối cùng kể cả có yêu cầu đồng thời.
+- Logger JSON dùng giờ Việt Nam (+07:00), requestId và sự kiện phiên; không ghi mật khẩu/token/body. LOG_LEVEL=debug để theo dõi service.
+- `npm run test:full`: PostgreSQL/Redis local; tạo DB test riêng và tự dọn. Không chạy với DB production.
+- Hướng dẫn Postman: backend/docs/POSTMAN.md; collection 42 request. Không export mật khẩu/token thật.
