@@ -18,7 +18,7 @@ export function createApp({
   app.disable("x-powered-by");
   app.use(requestContext);
 
-  const allowedOrigins = env.CORS_ORIGIN.split(",").map((o) => o.trim());
+  const allowedOrigins = env.CORS_ORIGIN;
   app.use(
     cors({
       origin: (origin, callback) => {
