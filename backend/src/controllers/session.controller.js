@@ -3,11 +3,11 @@ import { success } from '../utils/response.js';
 import { readRefreshCookie, setRefreshCookie, clearRefreshCookie } from '../utils/refresh-cookie.js';
 
 
-// Đặt refresh token vào cookie HttpOnly; chỉ trả access token và thông tin công khai trong JSON.
+// Chỉ xuất các trường phiên công khai; refresh token được giữ trong cookie HttpOnly.
 function sendTokens(res, code, result) {
-  const { refreshToken, refreshExpiresIn, ...data } = result;
+  const { refreshToken, refreshExpiresIn, access_token, expires_in, user_id, role, permissions } = result;
   setRefreshCookie(res, refreshToken, refreshExpiresIn);
-  return success(res, { code, data });
+  return success(res, { code, data: { access_token, expires_in, user_id, role, permissions } });
 }
 
 
@@ -15,7 +15,7 @@ function sendTokens(res, code, result) {
 export function createSessionController(service) {
   return {
     // Đăng nhập và cấp cookie cho nhóm phiên mới.
-    login: asyncHandler(async (req, res) => sendTokens(res, 'LOGIN_SUCCESS', await service.login(req.validated.body, req.ip))),
+    login: asyncHandler(async (req, res) => sendTokens(res, 'LOGIN_SUCCESS', await service.login(req.body, req.ip))),
     
     // Đổi cặp token; chỉ xóa cookie khi phiên không hợp lệ, giữ lại nếu dịch vụ tạm lỗi.
     refresh: asyncHandler(async (req, res) => {
@@ -23,11 +23,10 @@ export function createSessionController(service) {
       catch (error) { if (error.status === 401) clearRefreshCookie(res); throw error; }
     }),
     
-    // Trả tài khoản đã được middleware xác thực, đồng thời cấp luôn access_token mới để FE rải vào session
-    me: asyncHandler(async (req, res) => {
-      const result = await service.verifyAndRotateToken(req.auth.token);
-      return success(res, { data: result });
-    }),
+    // Trả account, profile và permissions của người đang đăng nhập.
+    me: asyncHandler(async (req, res) => success(res, { data: await service.me(req.auth.account.user_id) })),
+    // Chỉ trả hồ sơ đầy đủ của chủ token, không kèm thông tin tài khoản/quyền.
+    profile: asyncHandler(async (req, res) => success(res, { data: await service.profile(req.auth.account.user_id) })),
     
     // Thu hồi nhóm phiên hiện tại bằng Bearer hoặc cookie rồi xóa cookie trên trình duyệt.
     logout: asyncHandler(async (req, res) => {

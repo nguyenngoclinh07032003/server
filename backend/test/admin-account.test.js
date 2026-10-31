@@ -37,7 +37,7 @@ test('Admin APIs với Sequelize, phân quyền, thu hồi phiên và bảo vệ
     await db.connect();
     await client.connect();
     const users = createUserRepository(db);
-    const sessionService = createSessionService({ users,
+    const sessionService = createSessionService({ users, permissions: createPermissionRepository(db),
       sessions: createSessionRepository({ client, connect: async () => {}, namespace }) });
     const transaction = work => db.sequelize.transaction(work);
     const service = createAdminAccountService({ transaction,

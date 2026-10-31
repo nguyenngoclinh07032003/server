@@ -37,7 +37,6 @@ export function createApp({
         return callback(new Error(`CORS blocked for origin: ${origin}`));
       },
       credentials: true,
-      exposedHeaders: ["X-Request-Id"],
     }),
   );
 

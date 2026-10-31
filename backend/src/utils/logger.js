@@ -8,7 +8,7 @@ export function vietnamTime(date = new Date()) {
 
 export const logContext = new AsyncLocalStorage();
 const levels = { debug: 10, info: 20, warn: 30, error: 40, silent: 100 };
-const allowed = new Set(['requestId', 'userId', 'sessionRef', 'method', 'route', 'status',
+const allowed = new Set(['userId', 'sessionRef', 'method', 'route', 'status',
   'durationMs', 'operation', 'reason', 'errorType', 'errorCode', 'host', 'port', 'database',
   'schema', 'dbUser', 'poolMax', 'tls', 'expiresIn']);
 // Chỉ nhận metadata đã cho phép: không serialize body, header, Error, token hay cấu hình có mật khẩu.

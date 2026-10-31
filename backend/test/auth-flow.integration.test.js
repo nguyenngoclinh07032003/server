@@ -13,6 +13,7 @@ import { createAdminAccountService } from '../src/services/admin-account.service
 import { createSessionService } from '../src/services/session.service.js';
 import { createSessionRepository } from '../src/repositories/session.repository.js';
 import { createUserRepository } from '../src/repositories/user.repository.js';
+import { createPermissionRepository } from '../src/repositories/permission.repository.js';
 import { hashPassword } from '../src/utils/password.js';
 
 const digest = value => createHash('sha256').update(value).digest('hex');
@@ -43,7 +44,8 @@ test('HTTP tổng luồng với đủ role, PostgreSQL và Redis thật', { skip
     };
     const users = createUserRepository(db);
     const sessions = createSessionRepository({ client, connect: async () => {}, namespace });
-    const sessionService = createSessionService({ sessions, users });
+    const permissions = createPermissionRepository(db);
+    const sessionService = createSessionService({ sessions, users, permissions });
     const password = 'Test-' + randomBytes(12).toString('hex');
     const passwordHash = await hashPassword(password);
     const prefix = 'flow_' + randomBytes(5).toString('hex');
@@ -67,7 +69,9 @@ test('HTTP tổng luồng với đủ role, PostgreSQL và Redis thật', { skip
       const data = await response.json();
       assert.equal(data.success, response.ok);
       assert.equal(typeof data.code, 'string'); assert.equal(typeof data.message, 'string');
-      assert.equal(data.meta.requestId, response.headers.get('x-request-id'));
+      assert.equal(Object.hasOwn(data, 'meta'), false);
+      assert.equal(Object.hasOwn(data, 'requestId'), false);
+      assert.equal(response.headers.get('x-request-id'), null);
       assert.equal(response.headers.get('cache-control'), 'no-store');
       assert.ok(!JSON.stringify(data).includes('password_hash'));
       assert.ok(!JSON.stringify(data).includes(password));
@@ -80,7 +84,12 @@ test('HTTP tổng luồng với đủ role, PostgreSQL và Redis thật', { skip
     async function login(role) {
       const result = await request('/auth/login', { body: { identifier: accounts[role].username, password } });
       assert.equal(result.status, 200);
-      assert.deepEqual(Object.keys(result.data.data.account).sort(), ['role', 'user_id', 'username']);
+      assert.deepEqual(Object.keys(result.data.data).sort(), ['access_token', 'expires_in', 'permissions', 'role', 'user_id']);
+      assert.equal(result.data.data.user_id, Number(accounts[role].id));
+      assert.equal(result.data.data.role, role);
+      assert.equal(result.data.data.expires_in, 900);
+      assert.match(result.data.data.access_token, /^[a-f0-9]{64}$/);
+      assert.deepEqual(result.data.data.permissions, await permissions.findPermissionsByUserId(accounts[role].id));
       assert.equal(result.data.data.profile, undefined);
       assert.equal(result.data.data.token_type, undefined);
       return { ...result, token: result.data.data.access_token };
@@ -98,6 +107,10 @@ test('HTTP tổng luồng với đủ role, PostgreSQL và Redis thật', { skip
         const me = await request('/auth/me', { token: account.session.token });
         assert.equal(me.status, 200); assert.equal(me.data.data.account.user_id, account.id);
         assert.equal(me.data.data.account.role.role_code, role);
+        assert.deepEqual(me.data.data.permissions, await permissions.findPermissionsByUserId(account.id));
+        assert.equal(me.data.data.access_token, undefined);
+        assert.equal(me.data.data.account.email, account.email);
+        assert.equal(me.data.data.profile.full_name, 'Fixture ' + role);
       }
     });
     await t.test('hai CUSTOMER chỉ xem được profile của chính mình; chặn ID giả từ client', async () => {
@@ -116,11 +129,12 @@ test('HTTP tổng luồng với đủ role, PostgreSQL và Redis thật', { skip
       for (const customer of customers) {
         const own = await request('/auth/profile', { token: customer.token });
         assert.equal(own.status, 200);
-        assert.equal(own.data.data.account.user_id, customer.id);
-        assert.equal(own.data.data.profile.user_id, customer.id);
-        assert.equal(own.data.data.profile.full_name, customer.body.full_name);
-        assert.equal(own.data.data.profile.phone, customer.body.phone);
-        assert.equal(own.data.data.profile.address, customer.body.address);
+        assert.equal(own.data.data.user_id, customer.id);
+        assert.equal(own.data.data.full_name, customer.body.full_name);
+        assert.equal(own.data.data.phone, customer.body.phone);
+        assert.equal(own.data.data.address, customer.body.address);
+        assert.equal(own.data.data.account, undefined);
+        assert.equal(own.data.data.permissions, undefined);
         const other = customers.find(value => value.id !== customer.id);
         assert.ok(!JSON.stringify(own.data).includes(other.body.email));
         assert.equal((await request('/auth/profile?user_id=' + other.id, { token: customer.token })).status, 400);
@@ -177,6 +191,10 @@ test('HTTP tổng luồng với đủ role, PostgreSQL và Redis thật', { skip
       await db.query(`UPDATE hrmss.user_account SET role_id=(SELECT role_id FROM hrmss.role WHERE role_code='TECHNICIAN') WHERE user_id=$1`, [accounts.MANAGER.id]);
       const me = await request('/auth/me', { token: accounts.MANAGER.session.token });
       assert.equal(me.data.data.account.role.role_code, 'TECHNICIAN');
+      const refreshed = await request('/auth/refresh', { body: {}, cookie: accounts.MANAGER.session.cookie });
+      assert.equal(refreshed.status, 200);
+      assert.equal(refreshed.data.data.role, 'TECHNICIAN');
+      assert.deepEqual(refreshed.data.data.permissions, await permissions.findPermissionsByUserId(accounts.MANAGER.id));
       await db.query(`UPDATE hrmss.user_account SET role_id=(SELECT role_id FROM hrmss.role WHERE role_code='MANAGER') WHERE user_id=$1`, [accounts.MANAGER.id]);
     });
     await t.test('tài khoản LOCKED bị chặn login, /me và refresh', async () => {

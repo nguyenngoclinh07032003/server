@@ -12,6 +12,7 @@ import { createApp } from '../src/app.js';
 import { createUserRepository } from '../src/repositories/user.repository.js';
 import { createSessionRepository } from '../src/repositories/session.repository.js';
 import { createSessionService } from '../src/services/session.service.js';
+import { createPermissionRepository } from '../src/repositories/permission.repository.js';
 import { hashPassword } from '../src/utils/password.js';
 import { getModels } from '../src/models/sequelize.models.js';
 
@@ -42,7 +43,8 @@ test('Postman cốt lõi chạy đúng thứ tự với PostgreSQL/Redis thật'
         await users.insertProfile({ userId: id, full_name: 'Postman fixture', phone: '0900000004' });
       }
       const sessions = createSessionRepository({ client, connect: async () => {}, namespace });
-      server = createApp({ sessionService: createSessionService({ sessions, users }) }).listen(0, '127.0.0.1');
+      server = createApp({ sessionService: createSessionService({ sessions, users,
+        permissions: createPermissionRepository(db) }) }).listen(0, '127.0.0.1');
       await once(server, 'listening');
       variables.set('base_url', `http://127.0.0.1:${server.address().port}/api/v1`);
       const replace = value => value.replace(/{{([^}]+)}}/g, (_, key) => {

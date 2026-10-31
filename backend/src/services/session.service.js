@@ -2,10 +2,12 @@ import { loggedService, logger, errorFields } from '../utils/logger.js';
 import { randomBytes, createHash } from 'node:crypto';
 import { createSessionRepository } from '../repositories/session.repository.js';
 import { createUserRepository } from '../repositories/user.repository.js';
+import { createPermissionRepository } from '../repositories/permission.repository.js';
 import { verifyPassword, hashPassword } from '../utils/password.js';
 import { AppError } from '../utils/app-error.js';
 import { toPublicAccount } from '../mappers/user.mapper.js';
 import { toSessionResult } from '../mappers/session.mapper.js';
+import { loginSchema } from '../validators/auth.validator.js';
 // Băm token/IP trước khi dùng làm khóa Redis; không lưu token thô.
 const digest = value => createHash('sha256').update(value).digest('hex');
 // Dùng chung thông báo lỗi để không tiết lộ tài khoản hay bước xác thực bị sai.
@@ -20,7 +22,8 @@ function tokens() {
   return { accessToken: randomBytes(32).toString('hex'), refreshToken: randomBytes(32).toString('hex') };
 }
 // Xử lý nghiệp vụ đăng nhập, làm mới token và thu hồi phiên.
-export function createSessionService({ sessions = createSessionRepository(), users = createUserRepository() } = {}) {
+export function createSessionService({ sessions = createSessionRepository(), users = createUserRepository(),
+  permissions = createPermissionRepository() } = {}) {
   let dummyHash;
   // Chuyển lỗi Redis thành 503; không bỏ qua xác thực khi dịch vụ phiên gặp sự cố.
   async function sessionOperation(work) {
@@ -31,7 +34,11 @@ export function createSessionService({ sessions = createSessionRepository(), use
   }
   return loggedService({
     // Giới hạn số lần thử, kiểm tra mật khẩu/trạng thái rồi tạo nhóm phiên mới.
-    async login({ identifier, password }, ip = 'unknown') {
+    async login(input, ip = 'unknown') {
+      const parsed = loginSchema.safeParse(input);
+      if (!parsed.success) throw new AppError(400, 'VALIDATION_ERROR', 'Dữ liệu không hợp lệ.',
+        parsed.error.issues.map(issue => ({ field: issue.path.join('.'), message: issue.message })));
+      const { identifier, password } = parsed.data;
       await sessionOperation(async () => {
         if (!await sessions.allowLogin(digest(ip))) throw new AppError(429, 'LOGIN_RATE_LIMIT', 'Thử đăng nhập quá nhiều lần, vui lòng thử lại sau.');
       });
@@ -43,12 +50,13 @@ export function createSessionService({ sessions = createSessionRepository(), use
         logger.warn('session.login_rejected', { userId: user?.user_id, reason: !user || !valid ? 'invalid_credentials' : 'account_inactive' });
         throw unauthorized();
       }
+      const permissionCodes = await permissions.findPermissionsByUserId(user.user_id);
       const pair = tokens();
       const familyId = randomBytes(32).toString('hex');
       await sessionOperation(() => sessions.create({ accessHash: digest(pair.accessToken), refreshHash: digest(pair.refreshToken),
         familyId, userId: user.user_id, accessSeconds, refreshSeconds }));
       logger.info('session.created', { userId: user.user_id, sessionRef: digest(familyId).slice(0, 16), expiresIn: refreshSeconds });
-      return toSessionResult(pair, user, refreshSeconds, accessSeconds);
+      return toSessionResult(pair, user, permissionCodes, refreshSeconds, accessSeconds);
     },
     // Kiểm tra lại tài khoản ACTIVE rồi yêu cầu Redis rotation nguyên tử.
     // TTL trả về là thời gian còn lại của nhóm; không gia hạn mốc 7 ngày.
@@ -63,6 +71,7 @@ export function createSessionService({ sessions = createSessionRepository(), use
         logger.warn('session.refresh_blocked', { userId: state.userId, reason: !user ? 'account_deleted' : 'account_inactive' });
         throw unauthorized();
       }
+      const permissionCodes = await permissions.findPermissionsByUserId(user.user_id);
       const pair = tokens();
       const ttl = await sessionOperation(() => sessions.rotate({ previousHash, refreshHash: digest(pair.refreshToken),
         accessHash: digest(pair.accessToken), state, accessSeconds }));
@@ -72,42 +81,29 @@ export function createSessionService({ sessions = createSessionRepository(), use
         throw unauthorized();
       }
       logger.info('session.rotated', { userId: state.userId, sessionRef: digest(state.familyId).slice(0, 16) });
-      return toSessionResult(pair, user, Math.floor(ttl / 1000), accessSeconds);
+      return toSessionResult(pair, user, permissionCodes, Math.floor(ttl / 1000), accessSeconds);
     },
     // Kiểm tra phiên/BL rồi đọc lại tài khoản từ DB để áp dụng role và trạng thái hiện tại.
     async authenticate(token) {
-      if (typeof token !== 'string' || !/^[a-f0-9]{64}$/.test(token)) throw unauthorized();
+      if (!validToken(token)) throw unauthorized();
       const userId = await sessionOperation(() => sessions.find(digest(token)));
       if (!userId) throw unauthorized();
       const user = await users.findAccountById(userId);
       if (!user || user.account_status !== 'ACTIVE') throw unauthorized();
       return toPublicAccount(user);
     },
-    // Verify & Profile: Cấp thêm access_token mới tinh để FE lưu vào session khi vào trang mới
-    async verifyAndRotateToken(token) {
-      const user = await this.authenticate(token);
-      const newAccessToken = randomBytes(32).toString('hex');
-      await sessionOperation(() => sessions.rotateAccessToken({
-        oldAccessHash: digest(token),
-        newAccessHash: digest(newAccessToken),
-        accessSeconds,
-      }));
-      const roleCode = user.role?.role_code || user.role_code || user.role;
-      return {
-        access_token: newAccessToken,
-        expires_in: accessSeconds,
-        user_id: user.user_id,
-        role: roleCode,
-      };
-    },
-    // Chỉ đọc hồ sơ của user gắn với Bearer; không cung cấp API đọc tùy ý theo user_id.
-    async profile(userId) {
-      if (typeof users.findProfileByUserId === 'function') {
-        return await users.findProfileByUserId(userId);
-      }
+    // Trả toàn bộ account/profile công khai qua mapper và quyền hiện tại của chủ Bearer.
+    async me(userId) {
       const data = await users.findOwnProfileByUserId(userId);
       if (!data) throw unauthorized();
-      return data;
+      const permissionCodes = await permissions.findPermissionsByUserId(userId);
+      return { ...data, permissions: permissionCodes };
+    },
+    // Endpoint hồ sơ chỉ trả các trường user_information đã được public mapper lọc.
+    async profile(userId) {
+      const data = await users.findOwnProfileByUserId(userId);
+      if (!data) throw unauthorized();
+      return data.profile;
     },
     async getProfile(userId) {
       return this.profile(userId);
