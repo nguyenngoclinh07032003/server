@@ -92,23 +92,12 @@ export function createSessionService({ sessions = createSessionRepository(), use
         newAccessHash: digest(newAccessToken),
         accessSeconds,
       }));
-      let profile = null;
-      if (typeof users.findProfileByUserId === 'function') {
-        profile = await users.findProfileByUserId(user.user_id);
-      } else if (typeof users.findOwnProfileByUserId === 'function') {
-        profile = await users.findOwnProfileByUserId(user.user_id);
-      }
-      const roleCode = user.role?.role_code || user.role;
+      const roleCode = user.role?.role_code || user.role_code || user.role;
       return {
         access_token: newAccessToken,
-        accessToken: newAccessToken,
-        token_type: 'Bearer',
         expires_in: accessSeconds,
-        account: user,
-        role: roleCode,
-        role_code: roleCode,
         user_id: user.user_id,
-        profile,
+        role: roleCode,
       };
     },
     // Chỉ đọc hồ sơ của user gắn với Bearer; không cung cấp API đọc tùy ý theo user_id.
