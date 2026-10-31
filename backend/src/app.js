@@ -11,6 +11,8 @@ export function createApp({
   sessionService,
   adminAccountService,
   customerService,
+  serviceRequestService,
+  technicianService,
 } = {}) {
   const app = express();
   app.disable("x-powered-by");
@@ -33,6 +35,8 @@ export function createApp({
       sessionService,
       adminAccountService,
       customerService,
+      serviceRequestService,
+      technicianService,
     ),
   );
   app.use(notFound);
