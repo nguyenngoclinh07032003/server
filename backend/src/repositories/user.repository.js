@@ -84,33 +84,18 @@ export function createUserRepository(context) {
         : database.transaction({ isolationLevel: Transaction.ISOLATION_LEVELS.REPEATABLE_READ }, read);
     },
 
-    // Cập nhật mật khẩu tài khoản.
-    async updatePassword(userId, passwordHash) {
-      await db.query(`UPDATE hrmss.${UserAccountModel.table}
-        SET password_hash = $2, updated_at = (statement_timestamp() AT TIME ZONE 'UTC')
-        WHERE user_id = $1`, [userId, passwordHash]);
+    async findCredentialsByUserId(userId) {
+      return toAccountRow(await Account.unscoped().findOne({ ...options,
+        where: { user_id: userId }, include: [includeRole],
+        lock: options.transaction ? { level: Transaction.LOCK.UPDATE, of: Account } : undefined }));
     },
-
-    // Cập nhật thông tin hồ sơ cá nhân.
-    async updateProfile(userId, { full_name, phone, ava_storage_reference }) {
-      const sets = [];
-      const values = [userId];
-      if (full_name !== undefined) {
-        values.push(full_name);
-        sets.push(`full_name = $${values.length}`);
-      }
-      if (phone !== undefined) {
-        values.push(phone);
-        sets.push(`phone = $${values.length}`);
-      }
-      if (ava_storage_reference !== undefined) {
-        values.push(ava_storage_reference);
-        sets.push(`ava_storage_reference = $${values.length}`);
-      }
-      if (sets.length === 0) return this.findProfileByUserId(userId);
-      sets.push(`updated_at = (statement_timestamp() AT TIME ZONE 'UTC')`);
-      await db.query(`UPDATE hrmss.${UserInformationModel.table}
-        SET ${sets.join(', ')} WHERE user_id = $1`, values);
+    async updatePassword(userId, passwordHash) {
+      await Account.update({ password_hash: passwordHash }, { ...options,
+        where: { user_id: userId }, fields: ['password_hash'] });
+    },
+    async updateProfile(userId, input) {
+      await Profile.update(input, { ...options, where: { user_id: userId },
+        fields: ['full_name', 'phone', 'ava_storage_reference'] });
       return this.findProfileByUserId(userId);
     },
   };

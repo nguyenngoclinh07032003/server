@@ -32,6 +32,8 @@ test('Customer & Guest: public services, dashboard, requests, cancel, quotation 
   const userRepo = {
     findAccountById: async (id) => (id === '10' ? mockUser : null),
     findCredentialsByIdentifier: async () => ({ ...mockUser, password_hash: currentPasswordHash }),
+    findAccountByIdForShare: async id => id === '10' ? mockUser : null,
+    findCredentialsByUserId: async id => id === '10' ? { ...mockUser, password_hash: currentPasswordHash } : null,
     findProfileByUserId: async (id) => (id === '10' ? mockProfile : null),
     updatePassword: async (_id, hash) => {
       currentPasswordHash = hash;
@@ -159,6 +161,7 @@ test('Customer & Guest: public services, dashboard, requests, cancel, quotation 
   const mockTx = async (cb) => cb({});
 
   const authService = createAuthService({
+    transaction: mockTx,
     repository: () => userRepo,
   });
 

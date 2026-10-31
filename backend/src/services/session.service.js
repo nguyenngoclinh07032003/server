@@ -105,9 +105,6 @@ export function createSessionService({ sessions = createSessionRepository(), use
       if (!data) throw unauthorized();
       return data.profile;
     },
-    async getProfile(userId) {
-      return this.profile(userId);
-    },
     // Thu hồi nhóm phiên hiện tại thông qua hash của access token.
     async logout(token) {
       await sessionOperation(() => sessions.remove(digest(token)));

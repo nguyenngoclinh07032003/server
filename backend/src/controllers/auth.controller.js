@@ -1,4 +1,5 @@
 import { asyncHandler } from '../utils/async-handler.js';
+import { clearRefreshCookie } from '../utils/refresh-cookie.js';
 import { success } from '../utils/response.js';
 
 // Điều phối các yêu cầu xác thực và thông tin người dùng.
@@ -16,9 +17,10 @@ export function createAuthController(service, sessionService) {
 
     changePassword: asyncHandler(async (req, res) => {
       await service.changePassword(req.auth.account.user_id, req.body, sessionService);
+      clearRefreshCookie(res);
       return success(res, {
         code: 'PASSWORD_CHANGED',
-        message: 'Đổi mật khẩu thành công. Vui lòng đăng nhập lại trên các thiết bị khác.',
+        message: 'Đổi mật khẩu thành công. Vui lòng đăng nhập lại trên tất cả thiết bị.',
       });
     }),
   };

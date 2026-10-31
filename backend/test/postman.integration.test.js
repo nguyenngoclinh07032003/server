@@ -26,7 +26,7 @@ test('Postman cốt lõi chạy đúng thứ tự với PostgreSQL/Redis thật'
     const prefix = 'postman_' + randomBytes(6).toString('hex');
     const namespace = prefix + ':';
     const password = 'Fixture-' + randomBytes(12).toString('hex');
-    const variables = new Map([['origin', env.CORS_ORIGIN], ['demo_password', password],
+    const variables = new Map([['origin', env.CORS_ORIGIN[0]], ['demo_password', password],
       ['admin_identifier', prefix + '_admin'], ['admin_password', password],
       ['customer_identifier', prefix + '_customer'], ['customer_password', password],
       ['signup_username', prefix + '_signup'], ['signup_email', prefix + '_signup@example.test'],
