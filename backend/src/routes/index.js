@@ -4,12 +4,15 @@ import { createAdminAccountService } from '../services/admin-account.service.js'
 import { createSessionService } from '../services/session.service.js';
 import { createAuthRoutes } from './auth.routes.js';
 import { createAuthService } from '../services/auth.service.js';
+import { createCustomerRoutes } from './customer.routes.js';
+import { createCustomerService } from '../services/customer.service.js';
 
-// Gắn các tuyến xác thực và quản trị vào router API v1.
+// Gắn các tuyến API vào router API v1.
 export function createRoutes(
   authService = createAuthService(),
   sessionService = createSessionService(),
   adminAccountService = createAdminAccountService(),
+  customerService = createCustomerService(),
 ) {
   const router = Router();
   router.get('/', (_req, res) => {
@@ -17,5 +20,6 @@ export function createRoutes(
   });
   router.use('/auth', createAuthRoutes(authService, sessionService));
   router.use('/admin/accounts', createAdminAccountRoutes(adminAccountService, sessionService));
+  router.use('/customer', createCustomerRoutes(customerService, sessionService));
   return router;
 }

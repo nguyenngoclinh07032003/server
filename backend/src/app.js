@@ -10,6 +10,7 @@ export function createApp({
   authService,
   sessionService,
   adminAccountService,
+  customerService,
 } = {}) {
   const app = express();
   app.disable("x-powered-by");
@@ -27,7 +28,12 @@ export function createApp({
   });
   app.use(
     "/api/v1",
-    createRoutes(authService, sessionService, adminAccountService),
+    createRoutes(
+      authService,
+      sessionService,
+      adminAccountService,
+      customerService,
+    ),
   );
   app.use(notFound);
   app.use(errorHandler);

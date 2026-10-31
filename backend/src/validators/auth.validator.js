@@ -42,3 +42,39 @@ export const loginSchema = z
   .strict();
 // Buộc query hoặc body tương ứng là đối tượng rỗng.
 export const emptyQuerySchema = z.object({}).strict();
+
+// Cập nhật thông tin hồ sơ cá nhân.
+export const updateProfileSchema = z
+  .object({
+    full_name: z.string().trim().min(1).max(200).optional(),
+    phone: z.string().trim().min(1).max(30).nullable().optional(),
+    ava_storage_reference: z.string().trim().max(255).nullable().optional(),
+  })
+  .strict()
+  .refine(
+    (data) => Object.keys(data).length > 0,
+    "Phải cung cấp ít nhất một trường để cập nhật.",
+  );
+
+// Đổi mật khẩu tài khoản hiện tại.
+export const changePasswordSchema = z
+  .object({
+    current_password: z.string().min(8).max(64),
+    new_password: z.string().min(8).max(64),
+    confirm_password: z.string().min(8).max(64),
+  })
+  .strict()
+  .refine(
+    (value) => value.new_password === value.confirm_password,
+    {
+      path: ["confirm_password"],
+      message: "Xác nhận mật khẩu mới không khớp.",
+    },
+  )
+  .refine(
+    (value) => value.current_password !== value.new_password,
+    {
+      path: ["new_password"],
+      message: "Mật khẩu mới không được trùng với mật khẩu hiện tại.",
+    },
+  );

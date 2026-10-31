@@ -102,5 +102,35 @@ export function createUserRepository(db = pool) {
         WHERE user_id = $1`, [userId, status]);
       return this.findAccountById(userId);
     },
+
+    // Cập nhật mật khẩu tài khoản.
+    async updatePassword(userId, passwordHash) {
+      await db.query(`UPDATE hrmss.${UserAccountModel.table}
+        SET password_hash = $2, updated_at = (statement_timestamp() AT TIME ZONE 'UTC')
+        WHERE user_id = $1`, [userId, passwordHash]);
+    },
+
+    // Cập nhật thông tin hồ sơ cá nhân.
+    async updateProfile(userId, { full_name, phone, ava_storage_reference }) {
+      const sets = [];
+      const values = [userId];
+      if (full_name !== undefined) {
+        values.push(full_name);
+        sets.push(`full_name = $${values.length}`);
+      }
+      if (phone !== undefined) {
+        values.push(phone);
+        sets.push(`phone = $${values.length}`);
+      }
+      if (ava_storage_reference !== undefined) {
+        values.push(ava_storage_reference);
+        sets.push(`ava_storage_reference = $${values.length}`);
+      }
+      if (sets.length === 0) return this.findProfileByUserId(userId);
+      sets.push(`updated_at = (statement_timestamp() AT TIME ZONE 'UTC')`);
+      await db.query(`UPDATE hrmss.${UserInformationModel.table}
+        SET ${sets.join(', ')} WHERE user_id = $1`, values);
+      return this.findProfileByUserId(userId);
+    },
   };
 }
