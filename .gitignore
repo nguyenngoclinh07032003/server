@@ -23,3 +23,4 @@ Caddyfile
 caddyfile
 test_sliding_token.js
 patch_*.py
+.github/
