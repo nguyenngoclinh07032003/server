@@ -23,8 +23,11 @@ export function createSessionController(service) {
       catch (error) { if (error.status === 401) clearRefreshCookie(res); throw error; }
     }),
     
-    // Trả tài khoản đã được middleware xác thực.
-    me: asyncHandler(async (req, res) => success(res, { data: await service.profile(req.auth.account.user_id) })),
+    // Trả tài khoản đã được middleware xác thực, đồng thời cấp luôn access_token mới để FE rải vào session
+    me: asyncHandler(async (req, res) => {
+      const result = await service.verifyAndRotateToken(req.auth.token);
+      return success(res, { data: result });
+    }),
     
     // Thu hồi nhóm phiên hiện tại bằng Bearer hoặc cookie rồi xóa cookie trên trình duyệt.
     logout: asyncHandler(async (req, res) => {

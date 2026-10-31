@@ -55,6 +55,16 @@ export function createSessionRepository({ client = redis, connect = connectRedis
         return 1`, [accessKey(accessHash), familyKey(familyId), refreshKey(refreshHash), generationKey(userId)],
       [userId, familyId, refreshHash, accessSeconds, refreshSeconds, randomBytes(32).toString('hex')]);
     },
+
+    // Cấp access token mới kế thừa phiên hiện tại (dùng cho cơ chế tạo token mới khi chuyển trang/verify)
+    async rotateAccessToken({ oldAccessHash, newAccessHash, accessSeconds }) {
+      return evaluate(`
+        local val = redis.call('GET', KEYS[1])
+        if not val then return 0 end
+        redis.call('SET', KEYS[2], val, 'EX', ARGV[1])
+        return 1
+      `, [accessKey(oldAccessHash), accessKey(newAccessHash)], [accessSeconds]);
+    },
     
     // Tìm access token, kiểm tra BL và nhóm phiên trước khi trả user_id.
     // Nếu nhóm/generation đã bị thu hồi, ghi BL của token theo TTL còn lại rồi từ chối.

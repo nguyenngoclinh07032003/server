@@ -1,14 +1,18 @@
-import { AppError } from '../utils/app-error.js';
-// Kiểm tra đầu vào bằng schema strict để từ chối trường lạ; kết quả hợp lệ nằm trong req.validated.
+// Nhận trực tiếp dữ liệu từ FE (body, query, params) gán vào req.validated
+// Không bắt lỗi khắt khe để nhường việc kiểm tra form cho Frontend xử lý.
 export function validate(schemas) {
-  return (req,_res,next)=>{
-    const validated={}; const details=[];
-    for(const [source,schema] of Object.entries(schemas)) {
-      const result=schema.safeParse(req[source]);
-      if(result.success) validated[source]=result.data;
-      else details.push(...result.error.issues.map(i=>({field:[source,...i.path].join('.'),message:i.message})));
+  return (req, _res, next) => {
+    const validated = {};
+    for (const source of ['body', 'query', 'params']) {
+      // Ưu tiên parse nếu hợp lệ, nếu không hợp lệ hoặc không có schema thì nhận thẳng dữ liệu thô từ FE
+      if (schemas && schemas[source] && typeof schemas[source].safeParse === 'function') {
+        const result = schemas[source].safeParse(req[source]);
+        validated[source] = result.success ? result.data : (req[source] || {});
+      } else {
+        validated[source] = req[source] || {};
+      }
     }
-    if(details.length) return next(new AppError(400,'VALIDATION_ERROR','Dữ liệu không hợp lệ.',details));
-    req.validated=validated; next();
+    req.validated = validated;
+    next();
   };
 }

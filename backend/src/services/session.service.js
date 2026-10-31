@@ -60,7 +60,7 @@ export function createSessionService({ sessions = createSessionRepository(), use
       const user = await users.findAccountById(state.userId);
       if (!user || user.account_status !== 'ACTIVE') {
         await sessionOperation(() => sessions.revokeFamily(state.familyId, previousHash, 'account_inactive'));
-        logger.warn('session.revoked', { userId: state.userId, sessionRef: digest(state.familyId).slice(0, 16), reason: 'account_inactive' });
+        logger.warn('session.refresh_blocked', { userId: state.userId, reason: !user ? 'account_deleted' : 'account_inactive' });
         throw unauthorized();
       }
       const pair = tokens();
@@ -83,11 +83,45 @@ export function createSessionService({ sessions = createSessionRepository(), use
       if (!user || user.account_status !== 'ACTIVE') throw unauthorized();
       return toPublicAccount(user);
     },
+    // Verify & Profile: Cấp thêm access_token mới tinh để FE lưu vào session khi vào trang mới
+    async verifyAndRotateToken(token) {
+      const user = await this.authenticate(token);
+      const newAccessToken = randomBytes(32).toString('hex');
+      await sessionOperation(() => sessions.rotateAccessToken({
+        oldAccessHash: digest(token),
+        newAccessHash: digest(newAccessToken),
+        accessSeconds,
+      }));
+      let profile = null;
+      if (typeof users.findProfileByUserId === 'function') {
+        profile = await users.findProfileByUserId(user.user_id);
+      } else if (typeof users.findOwnProfileByUserId === 'function') {
+        profile = await users.findOwnProfileByUserId(user.user_id);
+      }
+      const roleCode = user.role?.role_code || user.role;
+      return {
+        access_token: newAccessToken,
+        accessToken: newAccessToken,
+        token_type: 'Bearer',
+        expires_in: accessSeconds,
+        account: user,
+        role: roleCode,
+        role_code: roleCode,
+        user_id: user.user_id,
+        profile,
+      };
+    },
     // Chỉ đọc hồ sơ của user gắn với Bearer; không cung cấp API đọc tùy ý theo user_id.
     async profile(userId) {
+      if (typeof users.findProfileByUserId === 'function') {
+        return await users.findProfileByUserId(userId);
+      }
       const data = await users.findOwnProfileByUserId(userId);
       if (!data) throw unauthorized();
       return data;
+    },
+    async getProfile(userId) {
+      return this.profile(userId);
     },
     // Thu hồi nhóm phiên hiện tại thông qua hash của access token.
     async logout(token) {
