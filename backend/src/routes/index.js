@@ -12,6 +12,7 @@ import { createTechnicianRoutes } from "./technician.routes.js";
 import { createTechnicianService } from "../services/technician.service.js";
 import { createRoleRoutes, createPermissionRoutes } from "./role.routes.js";
 import { Router } from "express";
+import { createSettingsRoutes } from "./settings.routes.js";
 
 // Gắn các tuyến xác thực và quản trị vào router API v1.
 export function createRoutes(
@@ -37,6 +38,7 @@ export function createRoutes(
   router.use("/permissions", createPermissionRoutes());
 
   router.use("/auth", createAuthRoutes(authService, sessionService));
+  router.use("/settings", createSettingsRoutes(adminAccountService, sessionService));
   router.use(
     "/admin/accounts",
     createAdminAccountRoutes(adminAccountService, sessionService),

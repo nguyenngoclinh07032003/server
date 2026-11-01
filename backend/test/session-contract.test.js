@@ -78,9 +78,26 @@ test('login contract, shared Bearer across endpoints and live role enforcement',
     assert.deepEqual((await (await fetch(base + '/auth/me?user_id=999', { headers })).json()).data.account, profile.account);
     assert.equal((await fetch(base + '/auth/me')).status, 401);
     assert.equal((await fetch(base + '/admin/accounts/roles', { headers })).status, 200);
+    assert.equal((await fetch(base + '/settings/roles')).status, 401);
+    for (const role of ['ADMIN', 'MANAGER', 'OFFICE_STAFF', 'TECHNICIAN']) {
+      user.role_code = role;
+      const settings = await fetch(base + '/settings/roles', { headers });
+      assert.equal(settings.status, 200);
+      assert.deepEqual((await settings.json()).data, { roles: ['ADMIN'] });
+      if (role !== 'ADMIN') {
+        const roles = await fetch(base + '/admin/accounts/roles', { headers });
+        assert.equal(roles.status, 200);
+        assert.deepEqual((await roles.json()).data, { roles: ['ADMIN'] });
+        assert.equal((await fetch(base + '/admin/accounts', { headers })).status, 403);
+        assert.equal((await fetch(base + '/admin/accounts', { method: 'POST', headers })).status, 403);
+      }
+    }
     user.role_code = 'CUSTOMER';
+    assert.equal((await fetch(base + '/settings/roles', { headers })).status, 403);
     assert.equal((await fetch(base + '/admin/accounts/roles', { headers })).status, 403);
     user.account_status = 'LOCKED';
+    user.role_code = 'ADMIN';
+    assert.equal((await fetch(base + '/settings/roles', { headers })).status, 401);
     assert.equal((await fetch(base + '/auth/me', { headers })).status, 401);
     assert.equal((await fetch(base + '/auth/profile', { headers })).status, 401);
   } finally {
