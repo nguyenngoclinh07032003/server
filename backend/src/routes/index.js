@@ -10,6 +10,7 @@ import { createServiceRequestService } from "../services/service-request.service
 import { createServiceRequestController } from "../controllers/service-request.controller.js";
 import { createTechnicianRoutes } from "./technician.routes.js";
 import { createTechnicianService } from "../services/technician.service.js";
+import { createRoleRoutes, createPermissionRoutes } from "./role.routes.js";
 import { Router } from "express";
 
 // Gắn các tuyến xác thực và quản trị vào router API v1.
@@ -30,6 +31,10 @@ export function createRoutes(
 
   // #1 Public Service List (Guest Access)
   router.get("/services", serviceRequestController.listServices);
+
+  // Tuyến Roles & Permissions (Cài đặt vai trò và quyền hạn RBAC)
+  router.use("/roles", createRoleRoutes());
+  router.use("/permissions", createPermissionRoutes());
 
   router.use("/auth", createAuthRoutes(authService, sessionService));
   router.use(

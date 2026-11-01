@@ -341,23 +341,117 @@ Tất cả các API của hệ thống đều tuân thủ chặt chẽ định d
   - **Thu hồi phiên tức thì (Session Revocation)**: Khi Admin đổi trạng thái tài khoản sang `INACTIVE` hoặc `LOCKED`, Backend tự động thu hồi (revoke) toàn bộ session trong Redis của user đó. Nếu user đó đang đăng nhập, ngay lập tức sẽ bị văng ra ngoài mà không cần đợi hết hạn token.
   - **Bảo vệ Admin cuối cùng (`LAST_ADMIN_PROTECTED`)**: Backend ngăn chặn hành vi vô hiệu hóa hoặc khóa tài khoản Admin hoạt động duy nhất còn lại trong hệ thống. Nếu Admin cố tình khóa chính mình hoặc Admin cuối cùng, API trả về lỗi `409 LAST_ADMIN_PROTECTED` với thông báo: *"Không thể khóa hoặc vô hiệu hóa ADMIN hoạt động cuối cùng."*
 
-#### 6. Lấy danh mục các vai trò trong hệ thống (Role Options)
-* **Endpoint**: `GET /admin/accounts/roles`
-* **Response Format**:
+#### 6. Lấy danh mục vai trò & ma trận quyền hạn (Roles & RBAC Settings)
+Frontend gọi 1 lần khi load trang Settings hoặc khi khởi tạo ứng dụng:
+
+* **Endpoint lấy danh sách vai trò (Roles)**: `GET /roles` (hoặc `GET /admin/accounts/roles`)
+  * Trả về danh sách vai trò hệ thống kèm ID, code, name và mảng `permissionIds`:
   ```json
   {
     "success": true,
-    "code": "OK",
-    "message": "Thành công.",
-    "data": {
-      "roles": [
-        "ADMIN",
-        "MANAGER",
-        "OFFICE_STAFF",
-        "TECHNICIAN",
-        "CUSTOMER"
-      ]
-    }
+    "code": "ROLES_LIST",
+    "message": "Đã tải danh sách vai trò.",
+    "data": [
+      {
+        "id": "1",
+        "role_id": 1,
+        "code": "CUSTOMER",
+        "role_code": "CUSTOMER",
+        "name": "Customer",
+        "role_name": "Customer",
+        "description": "Khách hàng sử dụng dịch vụ",
+        "userCount": 0,
+        "permissionIds": ["1", "2", "15", "16"],
+        "isSystem": true
+      },
+      {
+        "id": "2",
+        "role_id": 2,
+        "code": "TECHNICIAN",
+        "role_code": "TECHNICIAN",
+        "name": "Technician",
+        "role_name": "Technician",
+        "description": "Kỹ thuật viên",
+        "userCount": 0,
+        "permissionIds": ["1", "2", "10", "17", "18"],
+        "isSystem": true
+      },
+      {
+        "id": "3",
+        "role_id": 3,
+        "code": "OFFICE_STAFF",
+        "role_code": "OFFICE_STAFF",
+        "name": "Office Staff",
+        "role_name": "Office Staff",
+        "description": "Nhân viên văn phòng",
+        "userCount": 0,
+        "permissionIds": ["1", "2", "19", "20"],
+        "isSystem": true
+      },
+      {
+        "id": "4",
+        "role_id": 4,
+        "code": "MANAGER",
+        "role_code": "MANAGER",
+        "name": "Manager",
+        "role_name": "Manager",
+        "description": "Quản lý dịch vụ",
+        "userCount": 0,
+        "permissionIds": ["1", "2", "3", "11", "13", "14", "19", "20"],
+        "isSystem": true
+      },
+      {
+        "id": "5",
+        "role_id": 5,
+        "code": "ADMIN",
+        "role_code": "ADMIN",
+        "name": "Admin",
+        "role_name": "Admin",
+        "description": "Quản trị viên hệ thống",
+        "userCount": 1,
+        "permissionIds": ["1", "2", "3", "4", "5", "6", "7", "8", "9", "12"],
+        "isSystem": true
+      }
+    ]
+  }
+  ```
+
+* **Endpoint lấy danh mục quyền hạn (Permissions Catalog)**: `GET /roles/permissions` (hoặc `GET /permissions`)
+  * Trả về danh sách toàn bộ các quyền hạn phân theo module nghiệp vụ (`user_management`, `role_permission`, `service_orders`, `technicians`, `system_settings`):
+  ```json
+  {
+    "success": true,
+    "code": "ROLE_PERMISSIONS_LIST",
+    "message": "Đã tải danh sách quyền hạn vai trò.",
+    "data": [
+      {
+        "id": "1",
+        "permission_id": 1,
+        "code": "profile.read.own",
+        "permission_code": "profile.read.own",
+        "name": "Read own profile",
+        "description": "Read own profile",
+        "module": "user_management"
+      },
+      {
+        "id": "4",
+        "permission_id": 4,
+        "code": "user.create",
+        "permission_code": "user.create",
+        "name": "Create staff accounts",
+        "description": "Create staff accounts",
+        "module": "user_management"
+      },
+      {
+        "id": "7",
+        "permission_id": 7,
+        "code": "role.read",
+        "permission_code": "role.read",
+        "name": "Read roles",
+        "description": "Read roles",
+        "module": "role_permission"
+      }
+    ]
   }
   ```
 

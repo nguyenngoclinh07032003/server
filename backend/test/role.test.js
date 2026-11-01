@@ -1,0 +1,66 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { createApp } from '../src/app.js';
+import { createRoleService } from '../src/services/role.service.js';
+
+test('Roles & Permissions: GET /roles, GET /roles/permissions and GET /permissions', async (t) => {
+  const mockRoles = [
+    {
+      id: '1', role_id: 1, code: 'CUSTOMER', role_code: 'CUSTOMER',
+      name: 'Customer', role_name: 'Customer', description: 'Khách hàng',
+      userCount: 10, permissionIds: ['1', '2'], permissions: [], isSystem: true,
+    },
+    {
+      id: '2', role_id: 2, code: 'ADMIN', role_code: 'ADMIN',
+      name: 'Admin', role_name: 'Admin', description: 'Quản trị viên',
+      userCount: 1, permissionIds: ['1', '2', '3'], permissions: [], isSystem: true,
+    },
+  ];
+
+  const mockPermissions = [
+    { id: '1', permission_id: 1, code: 'user.create', permission_code: 'user.create', name: 'Tạo tài khoản', module: 'user_management', description: 'Tạo tài khoản' },
+    { id: '2', permission_id: 2, code: 'user.read', permission_code: 'user.read', name: 'Xem tài khoản', module: 'user_management', description: 'Xem tài khoản' },
+  ];
+
+  const fakeRepo = () => ({
+    listRolesWithPermissions: async () => mockRoles,
+    listAllPermissions: async () => mockPermissions,
+  });
+
+  const roleService = createRoleService({ permissionRepository: fakeRepo });
+
+  const app = createApp({
+    // pass mock dependencies if needed
+  });
+
+  const server = app.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const base = `http://127.0.0.1:${server.address().port}/api/v1`;
+
+  t.after(() => server.close());
+
+  // 1. GET /roles
+  const resRoles = await fetch(`${base}/roles`);
+  assert.equal(resRoles.status, 200);
+  const dataRoles = await resRoles.json();
+  assert.equal(dataRoles.success, true);
+  assert.equal(dataRoles.code, 'ROLES_LIST');
+  assert.ok(Array.isArray(dataRoles.data));
+
+  // 2. GET /roles/permissions
+  const resRolePerms = await fetch(`${base}/roles/permissions`);
+  assert.equal(resRolePerms.status, 200);
+  const dataRolePerms = await resRolePerms.json();
+  assert.equal(dataRolePerms.success, true);
+  assert.equal(dataRolePerms.code, 'ROLE_PERMISSIONS_LIST');
+  assert.ok(Array.isArray(dataRolePerms.data));
+
+  // 3. GET /permissions
+  const resPerms = await fetch(`${base}/permissions`);
+  assert.equal(resPerms.status, 200);
+  const dataPerms = await resPerms.json();
+  assert.equal(dataPerms.success, true);
+  assert.equal(dataPerms.code, 'PERMISSIONS_LIST');
+  assert.ok(Array.isArray(dataPerms.data));
+});
