@@ -27,7 +27,8 @@ Tại root dự án (PostgreSQL và Redis đã chạy sẵn): `npm run dev`. N�
 | POST | /auth/logout-all | Bearer token, body {} |
 | POST | /admin/accounts | ACTIVE ADMIN + user.create |
 | GET | /admin/accounts | ADMIN; page, limit, search, role, status |
-| GET | /admin/accounts/roles | ADMIN |
+| GET | /admin/accounts/roles | ADMIN, MANAGER, OFFICE_STAFF, TECHNICIAN; trả data.roles |
+| GET | /settings/roles | ADMIN, MANAGER, OFFICE_STAFF, TECHNICIAN; trả data.roles, CUSTOMER nhận 403 |
 | GET | /admin/accounts/:id | ADMIN |
 | PATCH | /admin/accounts/:id/status | ADMIN; body status: ACTIVE/INACTIVE/LOCKED |
 
