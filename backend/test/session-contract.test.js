@@ -42,6 +42,7 @@ test('login contract, shared Bearer across endpoints and live role enforcement',
     assert.deepEqual(body, { success: true, code: 'LOGIN_SUCCESS', message: 'Thành công.', data: {
       access_token: body.data.access_token, expires_in: 900, user_id: 11, role: 'ADMIN',
       permissions: ['user.create', 'user.read'],
+      account: { user_id: 11, username: 'admin_fixture', email: 'private@example.test', role: { role_code: 'ADMIN' } },
     } });
     assert.match(body.data.access_token, /^[a-f0-9]{64}$/);
     assert.ok(stored.has(createHash('sha256').update(body.data.access_token).digest('hex')));

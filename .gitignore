@@ -16,6 +16,7 @@ DRAWIO_IMPORT_CODE.txt
 *.md
 *.docx
 # Tai lieu test API can di cung collection de chay integration test.
+!PROMPT_FRONTEND_INTEGRATION.md
 !backend/docs/POSTMAN.md
 !backend/docs/BACKEND_COMPREHENSIVE_GUIDE.md
 
