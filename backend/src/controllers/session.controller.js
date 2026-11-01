@@ -5,9 +5,9 @@ import { readRefreshCookie, setRefreshCookie, clearRefreshCookie } from '../util
 
 // Chỉ xuất các trường phiên công khai; refresh token được giữ trong cookie HttpOnly.
 function sendTokens(res, code, result) {
-  const { refreshToken, refreshExpiresIn, access_token, expires_in, user_id, role, permissions, account } = result;
+  const { refreshToken, refreshExpiresIn, access_token, expires_in, user_id, role, permissions } = result;
   setRefreshCookie(res, refreshToken, refreshExpiresIn);
-  return success(res, { code, data: { access_token, expires_in, user_id, role, permissions, account } });
+  return success(res, { code, data: { access_token, expires_in, user_id, role, permissions } });
 }
 
 

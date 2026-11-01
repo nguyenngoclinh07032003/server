@@ -88,7 +88,7 @@ Trong file `package.json`, các thư viện được chọn lọc kỹ càng ph�
 ### Các thư viện có sẵn (Node.js Built-in Modules):
 
 - **`node:crypto`**: Cung cấp hàm băm `createHash('sha256')`, hàm sinh chuỗi ngẫu nhiên an toàn `randomBytes(32)` và thuật toán mã hóa mật khẩu `scrypt`. _(HRMSS chọn `scrypt` vì có khả năng kháng tấn công phần cứng GPU/ASIC vượt trội hơn bcrypt)._
-- **`node:async_hooks` (`AsyncLocalStorage`)**: Lưu trữ ngữ cảnh request (`logContext`) xuyên suốt các hàm bất đồng bộ mà không cần phải truyền biến `requestId` thủ công qua từng hàm.
+- **`node:async_hooks` (`AsyncLocalStorage`)**: Lưu trữ ngữ cảnh log xuyên suốt các hàm bất đồng bộ. Response, logger và header không sử dụng `requestId`.
 - **`node:test` & `node:assert`**: Bộ công cụ viết và chạy kiểm thử tự động (Unit Test / Integration Test) tích hợp sẵn trong Node 20+, không cần cài thêm Jest hay Mocha nặng nề.
 
 ---

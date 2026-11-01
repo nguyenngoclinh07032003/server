@@ -42,7 +42,6 @@ test('login contract, shared Bearer across endpoints and live role enforcement',
     assert.deepEqual(body, { success: true, code: 'LOGIN_SUCCESS', message: 'Thành công.', data: {
       access_token: body.data.access_token, expires_in: 900, user_id: 11, role: 'ADMIN',
       permissions: ['user.create', 'user.read'],
-      account: { user_id: 11, username: 'admin_fixture', email: 'private@example.test', role: { role_code: 'ADMIN' } },
     } });
     assert.match(body.data.access_token, /^[a-f0-9]{64}$/);
     assert.ok(stored.has(createHash('sha256').update(body.data.access_token).digest('hex')));
@@ -122,6 +121,28 @@ test('session result preserves BIGINT precision and remaining token lifetime', (
   assert.equal(result.user_id, '9223372036854775807');
   assert.equal(result.expires_in, 120);
   assert.deepEqual(result.permissions, []);
+  assert.equal(Object.hasOwn(result, 'account'), false);
+});
+
+test('refresh exposes only the agreed session fields even if service returns extra account data', async () => {
+  const data = { access_token: 'a'.repeat(64), expires_in: 900, user_id: 11, role: 'ADMIN', permissions: ['user.read'] };
+  const server = createApp({ sessionService: {
+    refresh: async () => ({ ...data, account: { email: 'hidden@example.test' },
+      refreshToken: 'b'.repeat(64), refreshExpiresIn: 3600 }),
+  } }).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  try {
+    const response = await fetch(`http://127.0.0.1:${server.address().port}/api/v1/auth/refresh`, {
+      method: 'POST', headers: { Origin: env.CORS_ORIGIN[0], Cookie: 'hrmss_refresh=' + 'c'.repeat(64) },
+    });
+    assert.equal(response.status, 200);
+    assert.deepEqual((await response.json()).data, data);
+    assert.equal(response.headers.get('x-request-id'), null);
+    assert.match(response.headers.get('set-cookie'), /HttpOnly/i);
+  } finally {
+    server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve));
+  }
 });
 
 test('own profile supports missing optional profile and reads current permissions', async () => {
