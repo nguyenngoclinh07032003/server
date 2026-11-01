@@ -37,3 +37,4 @@ ALTER TABLE hrmss.user_information
   ADD COLUMN IF NOT EXISTS bank_name VARCHAR(100) NULL;
 
 CREATE INDEX IF NOT EXISTS idx_user_information_position_id ON hrmss.user_information (position_id);
+
