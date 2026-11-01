@@ -76,12 +76,20 @@ Tất cả các API của hệ thống đều tuân thủ chặt chẽ định d
          "expires_in": 900,
          "user_id": 1,
          "role": "ADMIN",
-         "permissions": ["user.create", "user.read"]
+         "permissions": ["user.create", "user.read"],
+         "account": {
+           "user_id": 1,
+           "username": "admin",
+           "email": "admin@hrmss.cyou",
+           "role": {
+             "role_code": "ADMIN"
+           }
+         }
        }
      }
      ```
    - *Điều hướng giao diện*:
-     - `role === "ADMIN"`: Điều hướng vào **Admin Portal** (`/admin/dashboard` hoặc `/admin/accounts`).
+     - `role === "ADMIN"` (hoặc `account.role.role_code === "ADMIN"`): Điều hướng vào **Admin Portal** (`/admin/dashboard` hoặc `/admin/accounts`).
      - `role === "CUSTOMER"`: Điều hướng vào **Customer Portal** (`/customer/dashboard`).
      - `role === "TECHNICIAN"`: Điều hướng vào **Technician Portal** (`/technician/dashboard`).
 3. **Đăng ký tài khoản Khách hàng (Màn hình #3)**:
@@ -215,7 +223,7 @@ Tất cả các API của hệ thống đều tuân thủ chặt chẽ định d
   }
   ```
 - **Khôi phục phiên khi F5 / Reload trang**:
-  Khi người dùng tải lại trang Admin, gọi `POST /auth/refresh` (cookie `hrmss_refresh` được tự động gửi kèm qua `withCredentials: true`) để lấy access token mới, sau đó dùng token đó gọi `GET /auth/me` lấy account, profile và permissions. `/auth/me` không cấp token mới.
+  Khi người dùng tải lại trang Admin, gọi `POST /auth/refresh` (cookie `hrmss_refresh` được tự động gửi kèm qua `withCredentials: true`), sau đó gọi `GET /auth/me` để lấy lại `access_token`, thông tin tài khoản và danh sách quyền `permissions`.
 
 #### 2. Danh sách tài khoản người dùng & Phân trang / Tìm kiếm / Lọc (Màn hình #16 - UC 12)
 * **Endpoint**: `GET /admin/accounts`
