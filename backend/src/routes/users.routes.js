@@ -3,6 +3,9 @@ import { Op } from 'sequelize';
 import { getModels } from '../models/sequelize.models.js';
 import { asyncHandler } from '../utils/async-handler.js';
 import { hashPassword } from '../utils/password.js';
+import { authenticate } from '../middlewares/authenticate.js';
+import { requireRole, requireAnyRole } from '../middlewares/authorize.js';
+import { AppError } from '../utils/app-error.js';
 
 export function createUsersRoutes(sessionService) {
   const router = Router();
@@ -50,8 +53,21 @@ export function createUsersRoutes(sessionService) {
     };
   }
 
+  // =========================================================================
+  // TẦNG 1: BẮT BUỘC ĐĂNG NHẬP (AUTHENTICATION)
+  // Mọi request vào /users bắt buộc phải có Bearer Token phiên đăng nhập còn hạn.
+  // Chưa đăng nhập -> Trả ngay mã 401 UNAUTHENTICATED.
+  // =========================================================================
+  router.use(authenticate(sessionService));
+
+  // =========================================================================
+  // TẦNG 2: PHÂN QUYỀN ĐỌC DỮ LIỆU (READ RBAC)
+  // Chỉ cho phép ADMIN và MANAGER xem thông tin danh sách nhân viên, chức vụ, vai trò.
+  // Các vai trò khác như CUSTOMER hoặc TECHNICIAN táy máy gọi URL sẽ bị chặn với mã 403 FORBIDDEN.
+  // =========================================================================
+
   // 1. GET /users/roles - Danh sách vai trò cho bộ lọc
-  router.get('/roles', asyncHandler(async (_req, res) => {
+  router.get('/roles', requireAnyRole('ADMIN', 'MANAGER'), asyncHandler(async (_req, res) => {
     const roles = await models.role.findAll({
       order: [['role_id', 'ASC']],
     });
@@ -64,13 +80,12 @@ export function createUsersRoutes(sessionService) {
   }));
 
   // 2. GET /users/positions - Danh sách chức vụ
-  router.get('/positions', asyncHandler(async (_req, res) => {
+  router.get('/positions', requireAnyRole('ADMIN', 'MANAGER'), asyncHandler(async (_req, res) => {
     const positions = await models.position.findAll({
       where: { is_active: true },
       order: [['name', 'ASC']],
     });
 
-    // Lấy số lượng nhân viên của từng chức vụ
     const profiles = await models.user_information.findAll({
       attributes: ['position_id'],
       where: { position_id: { [Op.ne]: null } },
@@ -92,63 +107,8 @@ export function createUsersRoutes(sessionService) {
     return res.status(200).json(result);
   }));
 
-  // 3. POST /users/positions - Tạo chức vụ mới
-  router.post('/positions', asyncHandler(async (req, res) => {
-    const { name, description, defaultSalary } = req.body;
-    if (!name || !name.trim()) {
-      return res.status(400).json({ message: 'Tên chức vụ không được để trống.' });
-    }
-    const created = await models.position.create({
-      name: name.trim(),
-      description: description?.trim() || null,
-      default_salary: defaultSalary ? Number(defaultSalary) : null,
-      is_active: true,
-    });
-    return res.status(201).json({
-      id: Number(created.position_id),
-      name: created.name,
-      description: created.description,
-      userCount: 0,
-      defaultSalary: created.default_salary ? String(created.default_salary) : null,
-    });
-  }));
-
-  // 4. PATCH /users/positions/:id - Cập nhật chức vụ
-  router.patch('/positions/:id', asyncHandler(async (req, res) => {
-    const { name, description, defaultSalary } = req.body;
-    const pos = await models.position.findByPk(req.params.id);
-    if (!pos) return res.status(404).json({ message: 'Không tìm thấy chức vụ.' });
-
-    const updates = {};
-    if (name !== undefined) updates.name = name.trim();
-    if (description !== undefined) updates.description = description ? description.trim() : null;
-    if (defaultSalary !== undefined) updates.default_salary = defaultSalary ? Number(defaultSalary) : null;
-
-    await pos.update(updates);
-    return res.status(200).json({
-      id: Number(pos.position_id),
-      name: pos.name,
-      description: pos.description,
-      userCount: 0,
-      defaultSalary: pos.default_salary ? String(pos.default_salary) : null,
-    });
-  }));
-
-  // 5. DELETE /users/positions/:id - Xóa / Ẩn chức vụ
-  router.delete('/positions/:id', asyncHandler(async (req, res) => {
-    const pos = await models.position.findByPk(req.params.id);
-    if (!pos) return res.status(404).json({ message: 'Không tìm thấy chức vụ.' });
-
-    const inUse = await models.user_information.count({ where: { position_id: req.params.id } });
-    if (inUse > 0) {
-      return res.status(422).json({ code: 'POSITION_IN_USE', message: 'Chức vụ đang có nhân sự đảm nhiệm, không thể xóa.' });
-    }
-    await pos.update({ is_active: false });
-    return res.status(204).send();
-  }));
-
-  // 6. GET /users/next-employee-code - Gợi ý mã NV tiếp theo
-  router.get('/next-employee-code', asyncHandler(async (_req, res) => {
+  // 3. GET /users/next-employee-code - Gợi ý mã NV tiếp theo
+  router.get('/next-employee-code', requireAnyRole('ADMIN', 'MANAGER'), asyncHandler(async (_req, res) => {
     const users = await models.user_account.findAll({
       attributes: ['user_id', 'employee_code'],
       raw: true,
@@ -168,8 +128,8 @@ export function createUsersRoutes(sessionService) {
     return res.status(200).json({ code: nextCode });
   }));
 
-  // 7. GET /users - Lấy danh sách nhân sự (Hỗ trợ phân trang, lọc, tìm kiếm)
-  router.get('/', asyncHandler(async (req, res) => {
+  // 4. GET /users - Lấy danh sách nhân sự (Hỗ trợ phân trang, lọc, tìm kiếm)
+  router.get('/', requireAnyRole('ADMIN', 'MANAGER'), asyncHandler(async (req, res) => {
     const page = Math.max(1, parseInt(req.query.page, 10) || 1);
     const limit = Math.min(100, Math.max(10, parseInt(req.query.limit, 10) || 20));
     const offset = (page - 1) * limit;
@@ -263,8 +223,8 @@ export function createUsersRoutes(sessionService) {
     return res.status(200).json(response);
   }));
 
-  // 8. GET /users/:id - Chi tiết nhân sự
-  router.get('/:id', asyncHandler(async (req, res) => {
+  // 5. GET /users/:id - Chi tiết nhân sự
+  router.get('/:id', requireAnyRole('ADMIN', 'MANAGER'), asyncHandler(async (req, res) => {
     const u = await models.user_account.findByPk(req.params.id, {
       include: [
         { model: models.role, as: 'role' },
@@ -279,8 +239,68 @@ export function createUsersRoutes(sessionService) {
     return res.status(200).json(formatUser(u));
   }));
 
+  // =========================================================================
+  // TẦNG 3: PHÂN QUYỀN THAO TÁC GHI / XÓA / ĐỔI MẬT KHẨU (MUTATE RBAC)
+  // BẮT BUỘC DUY NHẤT VAI TRÒ ADMIN MỚI ĐƯỢC PHÉP THỰC HIỆN!
+  // =========================================================================
+
+  // 6. POST /users/positions - Tạo chức vụ mới
+  router.post('/positions', requireRole('ADMIN'), asyncHandler(async (req, res) => {
+    const { name, description, defaultSalary } = req.body;
+    if (!name || !name.trim()) {
+      return res.status(400).json({ message: 'Tên chức vụ không được để trống.' });
+    }
+    const created = await models.position.create({
+      name: name.trim(),
+      description: description?.trim() || null,
+      default_salary: defaultSalary ? Number(defaultSalary) : null,
+      is_active: true,
+    });
+    return res.status(201).json({
+      id: Number(created.position_id),
+      name: created.name,
+      description: created.description,
+      userCount: 0,
+      defaultSalary: created.default_salary ? String(created.default_salary) : null,
+    });
+  }));
+
+  // 7. PATCH /users/positions/:id - Cập nhật chức vụ
+  router.patch('/positions/:id', requireRole('ADMIN'), asyncHandler(async (req, res) => {
+    const { name, description, defaultSalary } = req.body;
+    const pos = await models.position.findByPk(req.params.id);
+    if (!pos) return res.status(404).json({ message: 'Không tìm thấy chức vụ.' });
+
+    const updates = {};
+    if (name !== undefined) updates.name = name.trim();
+    if (description !== undefined) updates.description = description ? description.trim() : null;
+    if (defaultSalary !== undefined) updates.default_salary = defaultSalary ? Number(defaultSalary) : null;
+
+    await pos.update(updates);
+    return res.status(200).json({
+      id: Number(pos.position_id),
+      name: pos.name,
+      description: pos.description,
+      userCount: 0,
+      defaultSalary: pos.default_salary ? String(pos.default_salary) : null,
+    });
+  }));
+
+  // 8. DELETE /users/positions/:id - Xóa / Ẩn chức vụ
+  router.delete('/positions/:id', requireRole('ADMIN'), asyncHandler(async (req, res) => {
+    const pos = await models.position.findByPk(req.params.id);
+    if (!pos) return res.status(404).json({ message: 'Không tìm thấy chức vụ.' });
+
+    const inUse = await models.user_information.count({ where: { position_id: req.params.id } });
+    if (inUse > 0) {
+      return res.status(422).json({ code: 'POSITION_IN_USE', message: 'Chức vụ đang có nhân sự đảm nhiệm, không thể xóa.' });
+    }
+    await pos.update({ is_active: false });
+    return res.status(204).send();
+  }));
+
   // 9. POST /users - Tạo nhân sự mới
-  router.post('/', asyncHandler(async (req, res) => {
+  router.post('/', requireRole('ADMIN'), asyncHandler(async (req, res) => {
     const {
       username, password, email, fullName, employeeCode,
       department, positionId, hireDate, employmentStatus, roleIds, profile,
@@ -333,11 +353,24 @@ export function createUsersRoutes(sessionService) {
     return res.status(201).json(formatUser(fullUser));
   }));
 
-  // 10. PATCH /users/:id/status - Cập nhật trạng thái
-  router.patch('/:id/status', asyncHandler(async (req, res) => {
+  // 10. PATCH /users/:id/status - Cập nhật trạng thái (Khóa / Mở khóa)
+  router.patch('/:id/status', requireRole('ADMIN'), asyncHandler(async (req, res) => {
     const { isActive, employmentStatus } = req.body;
-    const u = await models.user_account.findByPk(req.params.id);
+    const u = await models.user_account.findByPk(req.params.id, {
+      include: [{ model: models.role, as: 'role' }],
+    });
     if (!u) return res.status(404).json({ message: 'Không tìm thấy người dùng.' });
+
+    // Bảo vệ không cho khóa Quản trị viên (ADMIN) cuối cùng
+    if (isActive !== undefined && !isActive && u.role?.role_code === 'ADMIN') {
+      const activeAdmins = await models.user_account.count({
+        where: { account_status: 'ACTIVE' },
+        include: [{ model: models.role, as: 'role', where: { role_code: 'ADMIN' } }],
+      });
+      if (activeAdmins <= 1) {
+        throw new AppError(400, 'CANNOT_LOCK_LAST_ADMIN', 'Không thể vô hiệu hóa Quản trị viên (ADMIN) cuối cùng.');
+      }
+    }
 
     if (isActive !== undefined) {
       await u.update({ account_status: isActive ? 'ACTIVE' : 'LOCKED' });
@@ -360,7 +393,7 @@ export function createUsersRoutes(sessionService) {
   }));
 
   // 11. PATCH /users/:id - Cập nhật thông tin nhân sự
-  router.patch('/:id', asyncHandler(async (req, res) => {
+  router.patch('/:id', requireRole('ADMIN'), asyncHandler(async (req, res) => {
     const { email, fullName, employeeCode, department, positionId, hireDate, profile } = req.body;
     const u = await models.user_account.findByPk(req.params.id);
     if (!u) return res.status(404).json({ message: 'Không tìm thấy người dùng.' });
@@ -398,7 +431,7 @@ export function createUsersRoutes(sessionService) {
   }));
 
   // 12. POST /users/:id/reset-password - Đặt lại mật khẩu
-  router.post('/:id/reset-password', asyncHandler(async (req, res) => {
+  router.post('/:id/reset-password', requireRole('ADMIN'), asyncHandler(async (req, res) => {
     const { password } = req.body;
     if (!password) return res.status(400).json({ message: 'Mật khẩu mới là bắt buộc.' });
 
@@ -416,7 +449,7 @@ export function createUsersRoutes(sessionService) {
   }));
 
   // 13. POST /users/:id/roles - Gán vai trò
-  router.post('/:id/roles', asyncHandler(async (req, res) => {
+  router.post('/:id/roles', requireRole('ADMIN'), asyncHandler(async (req, res) => {
     const { roleId } = req.body;
     const u = await models.user_account.findByPk(req.params.id);
     if (!u) return res.status(404).json({ message: 'Không tìm thấy người dùng.' });
@@ -427,9 +460,22 @@ export function createUsersRoutes(sessionService) {
   }));
 
   // 14. DELETE /users/:id - Xóa người dùng (Vô hiệu hóa)
-  router.delete('/:id', asyncHandler(async (req, res) => {
-    const u = await models.user_account.findByPk(req.params.id);
+  router.delete('/:id', requireRole('ADMIN'), asyncHandler(async (req, res) => {
+    const u = await models.user_account.findByPk(req.params.id, {
+      include: [{ model: models.role, as: 'role' }],
+    });
     if (!u) return res.status(404).json({ message: 'Không tìm thấy người dùng.' });
+
+    if (u.role?.role_code === 'ADMIN') {
+      const activeAdmins = await models.user_account.count({
+        where: { account_status: 'ACTIVE' },
+        include: [{ model: models.role, as: 'role', where: { role_code: 'ADMIN' } }],
+      });
+      if (activeAdmins <= 1) {
+        throw new AppError(400, 'CANNOT_DELETE_LAST_ADMIN', 'Không thể xóa Quản trị viên (ADMIN) cuối cùng.');
+      }
+    }
+
     await u.update({ account_status: 'LOCKED' });
     return res.status(204).send();
   }));
