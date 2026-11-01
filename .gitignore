@@ -25,3 +25,5 @@ caddyfile
 test_sliding_token.js
 patch_*.py
 .github/
+front-end-project/
+frontend/

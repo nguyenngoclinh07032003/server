@@ -6,6 +6,7 @@
 ---
 
 ## MỤC LỤC
+
 1. [Tổng quan Kiến trúc Hệ thống (System Architecture)](#1-tổng-quan-kiến-trúc-hệ-thống)
 2. [Chi tiết các Thư viện (Dependencies) trong package.json](#2-chi-tiết-các-thư-viện-dependencies)
 3. [Giải thích chi tiết Toàn bộ Từng File trong Backend](#3-giải-thích-chi-tiết-từng-file)
@@ -34,20 +35,20 @@ Backend HRMSS được xây dựng theo **Mô hình Phân tầng (Layered Archit
 flowchart TD
     Client["Client (Web Browser / Mobile App)"] -->|"HTTP Request"| Gateway["Caddy Reverse Proxy (HTTPS / SSL)"]
     Gateway -->|"Reverse Proxy :5000"| ExpressApp["Express Application (app.js)"]
-    
+
     subgraph Middlewares["Middlewares (Trạm kiểm soát)"]
         Cors["CORS"] --> RequestContext["Request Context & Logging"]
         RequestContext --> AuthOrigin["Check Auth Origin"]
         AuthOrigin --> Authenticate["Authenticate (Bearer Token)"]
         Authenticate --> Authorize["Authorize (Role / RBAC)"]
     end
-    
+
     ExpressApp --> Middlewares
     Middlewares --> Routes["Routes (Định tuyến API)"]
-    
+
     Routes --> Controllers["Controllers (Điều phối HTTP)"]
     Controllers --> Services["Services (Logic Nghiệp vụ)"]
-    
+
     subgraph Persistence["Tầng Dữ liệu (Persistence Layer)"]
         Services --> Repositories["Repositories (Truy vấn)"]
         Repositories -->|"SQL Queries / ORM"| Postgres[("PostgreSQL 16")]
@@ -59,6 +60,7 @@ flowchart TD
 ```
 
 ### Tại sao lại chia thành 4 tầng riêng biệt?
+
 1. **Single Responsibility (Đơn nhiệm)**: Mỗi tầng chỉ làm đúng 1 việc:
    - **Route**: Chỉ định nghĩa đường dẫn URL (`/api/v1/auth/login`).
    - **Controller**: Đọc `req.body`, `req.params`, gọi Service và trả về JSON qua `res`.
@@ -73,18 +75,19 @@ flowchart TD
 
 Trong file `package.json`, các thư viện được chọn lọc kỹ càng phục vụ các mục đích cụ thể:
 
-| Tên Package | Phiên bản | Mục đích sử dụng | Tại sao lại chọn thư viện này? |
-| :--- | :--- | :--- | :--- |
-| **`express`** | `^4.21.2` | Web Framework chính của Node.js | Cực kỳ nhẹ, tốc độ cao, hỗ trợ hệ thống middleware mạnh mẽ, phổ biến nhất thế giới. |
-| **`sequelize`** | `^6.37.8` | Object-Relational Mapping (ORM) | Giúp định nghĩa bảng CSDL bằng Javascript Class/Model, tự động ánh xạ quan hệ (1-1, 1-n, n-n), hỗ trợ Transaction an toàn. |
-| **`pg`** | `^8.16.0` | Driver PostgreSQL cho Node.js | Cung cấp Connection Pool kết nối trực tiếp đến PostgreSQL, hỗ trợ cả câu truy vấn thô (raw SQL) khi cần tối ưu hiệu năng. |
-| **`redis`** | `^4.7.0` | Client kết nối cơ sở dữ liệu In-memory Redis | Dùng để lưu trữ Session Token và Blacklist với tốc độ mili-giây, hỗ trợ chạy các đoạn mã **Lua Script** trực tiếp trong RAM. |
-| **`zod`** | `^3.24.2` | Thư viện xác thực Schema dữ liệu (Data Validation) | Khác với `joi`, Zod an toàn kiểu dữ liệu (Type-Safe), định nghĩa schema trực quan, tốc độ xử lý nhanh và thông báo lỗi rõ ràng. |
-| **`cors`** | `^2.8.5` | Middleware quản lý chính sách Cross-Origin | Ngăn chặn các website độc hại bên ngoài gọi trộm API của server, chỉ mở quyền cho các origin tin cậy (như `hrmss.cyou` hoặc `localhost`). |
-| **`dotenv`** | `^16.4.7` | Nạp biến môi trường | Đọc các cấu hình bí mật từ file `.env` vào biến `process.env` mà không phải hardcode mật khẩu vào mã nguồn. |
+| Tên Package     | Phiên bản | Mục đích sử dụng                                   | Tại sao lại chọn thư viện này?                                                                                                            |
+| :-------------- | :-------- | :------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------- |
+| **`express`**   | `^4.21.2` | Web Framework chính của Node.js                    | Cực kỳ nhẹ, tốc độ cao, hỗ trợ hệ thống middleware mạnh mẽ, phổ biến nhất thế giới.                                                       |
+| **`sequelize`** | `^6.37.8` | Object-Relational Mapping (ORM)                    | Giúp định nghĩa bảng CSDL bằng Javascript Class/Model, tự động ánh xạ quan hệ (1-1, 1-n, n-n), hỗ trợ Transaction an toàn.                |
+| **`pg`**        | `^8.16.0` | Driver PostgreSQL cho Node.js                      | Cung cấp Connection Pool kết nối trực tiếp đến PostgreSQL, hỗ trợ cả câu truy vấn thô (raw SQL) khi cần tối ưu hiệu năng.                 |
+| **`redis`**     | `^4.7.0`  | Client kết nối cơ sở dữ liệu In-memory Redis       | Dùng để lưu trữ Session Token và Blacklist với tốc độ mili-giây, hỗ trợ chạy các đoạn mã **Lua Script** trực tiếp trong RAM.              |
+| **`zod`**       | `^3.24.2` | Thư viện xác thực Schema dữ liệu (Data Validation) | Khác với `joi`, Zod an toàn kiểu dữ liệu (Type-Safe), định nghĩa schema trực quan, tốc độ xử lý nhanh và thông báo lỗi rõ ràng.           |
+| **`cors`**      | `^2.8.5`  | Middleware quản lý chính sách Cross-Origin         | Ngăn chặn các website độc hại bên ngoài gọi trộm API của server, chỉ mở quyền cho các origin tin cậy (như `hrmss.cyou` hoặc `localhost`). |
+| **`dotenv`**    | `^16.4.7` | Nạp biến môi trường                                | Đọc các cấu hình bí mật từ file `.env` vào biến `process.env` mà không phải hardcode mật khẩu vào mã nguồn.                               |
 
 ### Các thư viện có sẵn (Node.js Built-in Modules):
-- **`node:crypto`**: Cung cấp hàm băm `createHash('sha256')`, hàm sinh chuỗi ngẫu nhiên an toàn `randomBytes(32)` và thuật toán mã hóa mật khẩu `scrypt`. *(HRMSS chọn `scrypt` vì có khả năng kháng tấn công phần cứng GPU/ASIC vượt trội hơn bcrypt).*
+
+- **`node:crypto`**: Cung cấp hàm băm `createHash('sha256')`, hàm sinh chuỗi ngẫu nhiên an toàn `randomBytes(32)` và thuật toán mã hóa mật khẩu `scrypt`. _(HRMSS chọn `scrypt` vì có khả năng kháng tấn công phần cứng GPU/ASIC vượt trội hơn bcrypt)._
 - **`node:async_hooks` (`AsyncLocalStorage`)**: Lưu trữ ngữ cảnh request (`logContext`) xuyên suốt các hàm bất đồng bộ mà không cần phải truyền biến `requestId` thủ công qua từng hàm.
 - **`node:test` & `node:assert`**: Bộ công cụ viết và chạy kiểm thử tự động (Unit Test / Integration Test) tích hợp sẵn trong Node 20+, không cần cài thêm Jest hay Mocha nặng nề.
 
@@ -93,6 +96,7 @@ Trong file `package.json`, các thư viện được chọn lọc kỹ càng ph�
 ## 3. GIẢI THÍCH CHI TIẾT TỪNG FILE
 
 ### 3.1. Điểm khởi động (Entrypoint)
+
 - **`src/server.js`**:
   - **Mục đích**: Là file đầu tiên được chạy khi gõ lệnh `npm start`.
   - **Phương thức & Cơ chế**:
@@ -110,9 +114,10 @@ Trong file `package.json`, các thư viện được chọn lọc kỹ càng ph�
 ---
 
 ### 3.2. Cấu hình hệ thống (`src/config/`)
+
 - **`connections.js`**: Khởi tạo Connection Pool cho PostgreSQL (`new pg.Pool`) với tối đa 10 kết nối, gán schema mặc định là `hrmss`, cấu hình parser ngày giờ UTC.
 - **`database.js`**: File tương thích ngược (shim) xuất lại `pool` và `checkConnections` từ `connections.js`.
-- **`env.js`**: 
+- **`env.js`**:
   - Sử dụng Zod để kiểm tra toàn bộ biến môi trường (`PORT`, `DB_HOST`, `DB_USER`, `REDIS_URL`,...).
   - Nếu thiếu bất kỳ biến bắt buộc nào trong file `.env`, chương trình sẽ báo lỗi cụ thể và dừng ngay lập tức, ngăn ngừa lỗi khó debug lúc runtime.
 - **`redis.js`**: Khởi tạo kết nối Redis client, quản lý trạng thái kết nối và tự động thử lại khi mất mạng.
@@ -121,7 +126,9 @@ Trong file `package.json`, các thư viện được chọn lọc kỹ càng ph�
 ---
 
 ### 3.3. Tầng Điều phối (`src/controllers/`)
+
 Controller chỉ làm nhiệm vụ giao tiếp HTTP: nhận dữ liệu từ `req`, gọi `service`, và trả về kết quả bằng `res`.
+
 - **`auth.controller.js`**:
   - `signup`: Nhận thông tin đăng ký của khách hàng, gọi `authService.signup`.
   - `updateProfile`: Nhận thông tin cập nhật tên, số điện thoại, avatar của user đang đăng nhập.
@@ -140,7 +147,9 @@ Controller chỉ làm nhiệm vụ giao tiếp HTTP: nhận dữ liệu từ `re
 ---
 
 ### 3.4. Tầng Dịch vụ Nghiệp vụ (`src/services/`)
+
 Nơi chứa toàn bộ luật nghiệp vụ (Business Rules). Không phụ thuộc vào Express hay HTTP.
+
 - **`session.service.js`**:
   - `login({ identifier, password }, ip)`:
     1. Kiểm tra rate limit chống spam đăng nhập qua Redis (`allowLogin`).
@@ -160,7 +169,9 @@ Nơi chứa toàn bộ luật nghiệp vụ (Business Rules). Không phụ thu�
 ---
 
 ### 3.5. Tầng Truy xuất Dữ liệu (`src/repositories/`)
+
 Chỉ chứa các câu lệnh SQL hoặc thao tác trực tiếp với Redis.
+
 - **`session.repository.js`**:
   - Sử dụng **Lua Script** chạy nguyên tử trực tiếp trong Redis.
   - Quản lý **Token Family**: Mỗi lần login tạo ra một `familyId`. Nếu phát hiện refresh token cũ bị dùng lại (dấu hiệu bị hack), Redis lập tức thu hồi toàn bộ Family đó (hủy toàn bộ token của hacker và nạn nhân).
@@ -171,7 +182,9 @@ Chỉ chứa các câu lệnh SQL hoặc thao tác trực tiếp với Redis.
 ---
 
 ### 3.6. Tầng Chuyển đổi Dữ liệu (`src/mappers/`)
+
 Bảo vệ dữ liệu, chống rò rỉ các trường nhạy cảm:
+
 - **`user.mapper.js`**:
   - `toPublicAccount(row)`: Chỉ trả về `user_id`, `username`, `email`, `account_status`, `role`. Tuyệt đối **không bao giờ trả `password_hash`**.
   - `toPublicProfile(row)`: Chỉ trả về `full_name`, `phone`, `ava_storage_reference`.
@@ -181,6 +194,7 @@ Bảo vệ dữ liệu, chống rò rỉ các trường nhạy cảm:
 ---
 
 ### 3.7. Tầng Trạm gác (`src/middlewares/`)
+
 - **`authenticate.js`**: Lấy Bearer token từ header `Authorization`, kiểm tra trong Redis, gắn thông tin tài khoản hợp lệ vào `req.auth`.
 - **`authorize.js`**: Chứa hàm `requireRole('ADMIN')` để chặn ngay các request không có quyền hạn tương ứng.
 - **`require-permission.js`**: Kiểm tra quyền hạn chi tiết (ví dụ: `SERVICE_REQUEST_CREATE`, `USER_UPDATE`).
@@ -200,7 +214,9 @@ Bảo vệ dữ liệu, chống rò rỉ các trường nhạy cảm:
 ---
 
 ### 3.8. Tầng Mô hình (`src/models/`)
+
 Khai báo cấu trúc các bảng trong cơ sở dữ liệu qua Sequelize:
+
 - `userAccount.model.js`: Bảng tài khoản người dùng (`hrmss.user_accounts`).
 - `userInformation.model.js`: Bảng hồ sơ thông tin cá nhân (`hrmss.user_information`).
 - `role.model.js`: Bảng danh mục vai trò (`CUSTOMER`, `TECHNICIAN`, `OFFICE_STAFF`, `MANAGER`, `ADMIN`).
@@ -211,6 +227,7 @@ Khai báo cấu trúc các bảng trong cơ sở dữ liệu qua Sequelize:
 ---
 
 ### 3.9. Tuyến đường API (`src/routes/`)
+
 - `routes/index.js`: Điểm gom toàn bộ các nhánh route con vào tiền tố `/api/v1`.
 - `auth.routes.js`: Định nghĩa các URL `/api/v1/auth/*`.
 - `admin-account.routes.js`: Định nghĩa `/api/v1/admin/accounts/*`.
@@ -221,13 +238,16 @@ Khai báo cấu trúc các bảng trong cơ sở dữ liệu qua Sequelize:
 ---
 
 ### 3.10. Kiểm tra Dữ liệu (`src/validators/`)
+
 Sử dụng Zod để ràng buộc quy tắc dữ liệu:
+
 - `auth.validator.js`: Kiểm tra định dạng username (từ 3-30 ký tự chữ và số), mật khẩu (tối thiểu 8 ký tự, có chữ hoa, chữ thường, số và ký tự đặc biệt), định dạng email chuẩn.
 - `customer.validator.js`, `service-request.validator.js`, `technician.validator.js`: Kiểm tra tính hợp lệ của dữ liệu tạo yêu cầu dịch vụ, số điện thoại, địa chỉ.
 
 ---
 
 ### 3.11. Tiện ích dùng chung (`src/utils/`)
+
 - **`app-error.js`**: Class kế thừa từ `Error` chuẩn của JS, bổ sung thêm mã lỗi HTTP status (`400, 401, 403, 404, 409, 500`) và mã định danh (`code`).
 - **`async-handler.js`**: Hàm bọc (Wrapper) cho các controller async. Giúp tự động bắt các lỗi `Promise rejection` và chuyển tới `next(error)`, tránh việc phải viết khối `try/catch` lặp đi lặp lại ở mọi controller.
 - **`password.js`**: Sử dụng `scrypt` của Node.js kết hợp với muối ngẫu nhiên (salt 16 bytes) để mã hóa mật khẩu một chiều an toàn tuyệt đối.
@@ -270,6 +290,7 @@ sequenceDiagram
 ```
 
 ### So sánh Opaque Token + Redis với JWT:
+
 1. **Khả năng thu hồi tức thì (Instant Kill-Switch)**:
    - Với JWT, một khi token đã cấp, server **không thể thu hồi** cho đến khi nó tự hết hạn (trừ khi xây dựng blacklist phức tạp).
    - Với Redis Opaque Token: Khi Admin khóa tài khoản hoặc User bấm Logout, Backend xóa key trên Redis lập tức trong < 1ms. Request tiếp theo của token đó bị chặn 401 ngay lập tức.
@@ -284,26 +305,28 @@ sequenceDiagram
 graph TB
     Internet(("Internet / Người dùng")) -->|"Cổng 80 (HTTP) -> Tự động chuyển hướng"| Caddy
     Internet -->|"Cổng 443 (HTTPS / SSL Let's Encrypt)"| Caddy["Caddy Web Server (Reverse Proxy)"]
-    
+
     subgraph VPS["Máy chủ VPS (103.161.17.241)"]
         subgraph DockerNetworkWeb["Docker Network: web"]
             Caddy -->|"Proxy nội bộ: hrmss-backend:5000"| BackendContainer["Container: hrmss-backend (Node.js 20)"]
         end
-        
+
         subgraph DockerNetworkDefault["Docker Network: default (Nội bộ cô lập)"]
             BackendContainer -->|"redis://redis:6379"| RedisContainer[("Container: hrmss-redis")]
             BackendContainer -->|"postgres:5432"| PostgresContainer[("Container: hrmss-postgres")]
         end
-        
+
         SSH["SSH Quản trị (:26266)"] -.-> VPS
     end
 ```
 
 ### 5.1. Máy chủ VPS là gì?
+
 - **VPS (Virtual Private Server)**: Là một máy chủ ảo chạy hệ điều hành Linux (Ubuntu) hoạt động 24/7 trên Internet, có IP công khai tĩnh (`103.161.17.241`).
 - Quản trị qua SSH an toàn: Cổng SSH đã được đổi sang cổng riêng biệt `26266` để tránh bị hacker quét cổng 22 mặc định.
 
 ### 5.2. Docker & Docker Compose hoạt động như thế nào?
+
 - **Dockerfile**: Bản công thức chỉ dẫn cách đóng gói ứng dụng Node.js:
   - Dùng image cơ sở siêu nhẹ `node:20-alpine` (chỉ khoảng 150MB).
   - Tách bước copy `package*.json` và chạy `npm install` trước để tận dụng **Docker Build Cache** (khi chỉ sửa code mà không cài thêm thư viện, việc build lại chỉ mất 1-2 giây).
@@ -313,11 +336,14 @@ graph TB
   3. `hrmss-redis`: Bộ nhớ đệm và quản lý session trong RAM, lưu dữ liệu bền vững qua volume `redisdata`.
 
 ### 5.3. Cơ chế mạng trong Docker (Docker Networks)
+
 - **Mạng `default`**: Mạng nội bộ kết nối `backend` <-> `postgres` <-> `redis`. Các container nói chuyện với nhau bằng chính tên dịch vụ (`DB_HOST=postgres`, `REDIS_URL=redis://redis:6379`).
 - **Mạng `web`**: Mạng chia sẻ giữa Caddy và Backend để Caddy có thể chuyển hướng request vào `hrmss-backend:5000`.
 
 ### 5.4. Caddy Reverse Proxy & HTTPS tự động
+
 Thay vì cấu hình Nginx phức tạp và phải cài đặt Certbot thủ công để gia hạn SSL mỗi 90 ngày:
+
 - **Caddy Web Server** tự động liên hệ với tổ chức **Let's Encrypt** để cấp và tự gia hạn chứng chỉ SSL miễn phí cho tên miền `server.hrmss.cyou`.
 - **CORS Preflight**: Caddy bắt các request `OPTIONS` từ trình duyệt và trả về ngay mã `204 No Content` kèm đầy đủ các header CORS cho phép (`Access-Control-Allow-Origin: {header.origin}`, `Access-Control-Allow-Credentials: true`). Nhờ vậy, backend Node.js không bị tốn tài nguyên xử lý các request preflight của trình duyệt.
 
@@ -326,6 +352,7 @@ Thay vì cấu hình Nginx phức tạp và phải cài đặt Certbot thủ cô
 ## TỔNG KẾT
 
 Kiến trúc Backend HRMSS đã được chuẩn hóa đạt tiêu chuẩn chuyên nghiệp cho đồ án Capstone:
+
 - **Phân tách trách nhiệm sạch sẽ** (Route -> Controller -> Service -> Repository).
 - **Bảo mật nhiều lớp**: Mật khẩu mã hóa `scrypt`, Session lưu trữ an toàn trong Redis, Cookie `HttpOnly/Secure/SameSite=None`, chống CSRF và giới hạn Rate-limit.
 - **Hạ tầng tự động hóa**: Container hóa hoàn toàn bằng Docker, Gateway Caddy tự động cấp SSL HTTPS, sẵn sàng cho việc mở rộng và tích hợp với Frontend.
