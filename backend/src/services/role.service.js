@@ -1,5 +1,6 @@
 import { createPermissionRepository } from '../repositories/permission.repository.js';
 import { loggedService } from '../utils/logger.js';
+import { AppError } from '../utils/app-error.js';
 
 export function createRoleService({
   permissionRepository = createPermissionRepository,
@@ -8,6 +9,15 @@ export function createRoleService({
     async listRoles() {
       const repo = permissionRepository();
       return repo.listRolesWithPermissions();
+    },
+
+    async getRoleDetail(id) {
+      const repo = permissionRepository();
+      const role = await repo.findRoleById(id);
+      if (!role) {
+        throw new AppError(404, 'ROLE_NOT_FOUND', 'Không tìm thấy vai trò.');
+      }
+      return role;
     },
 
     async listPermissions() {
@@ -24,4 +34,3 @@ export function createRoleService({
     },
   }, 'roleService');
 }
-

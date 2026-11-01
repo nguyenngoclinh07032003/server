@@ -11,6 +11,14 @@ export function createRoleController(service) {
       }),
     ),
 
+    getRoleDetail: asyncHandler(async (req, res) =>
+      success(res, {
+        code: 'ROLE_DETAIL',
+        message: 'Đã tải thông tin chi tiết vai trò.',
+        data: await service.getRoleDetail(req.params.id),
+      }),
+    ),
+
     listRolePermissions: asyncHandler(async (req, res) =>
       success(res, {
         code: 'ROLE_PERMISSIONS_LIST',
@@ -28,4 +36,3 @@ export function createRoleController(service) {
     ),
   };
 }
-

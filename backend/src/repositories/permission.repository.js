@@ -29,6 +29,66 @@ export function createPermissionRepository(context) {
       return Role.findAll({ ...options, attributes: ['role_id', 'role_code', 'role_name', 'description'],
         order: [['role_id', 'ASC']], raw: true });
     },
+    async findRoleById(id) {
+      try {
+        const r = await Role.findOne({
+          ...options,
+          where: { role_id: id },
+          attributes: ['role_id', 'role_code', 'role_name', 'description'],
+          include: [{
+            model: Permission,
+            as: 'permissions',
+            attributes: ['permission_id', 'permission_code', 'description'],
+            through: { attributes: [] },
+            required: false,
+          }],
+        });
+        if (!r) return null;
+        const perms = (r.permissions || []).map(p => ({
+          id: String(p.permission_id),
+          permission_id: Number(p.permission_id),
+          code: p.permission_code,
+          permission_code: p.permission_code,
+          name: p.description,
+          description: p.description,
+          module: inferModule(p.permission_code),
+        }));
+        const permIds = perms.map(p => String(p.permission_id));
+        return {
+          id: String(r.role_id),
+          role_id: Number(r.role_id),
+          code: r.role_code,
+          role_code: r.role_code,
+          name: r.role_name,
+          role_name: r.role_name,
+          description: r.description || '',
+          userCount: 0,
+          user_count: 0,
+          permissionIds: permIds,
+          permission_ids: permIds,
+          permissions: perms,
+          isSystem: true,
+        };
+      } catch {
+        const r = await Role.findByPk(id, { ...options, raw: true });
+        if (!r) return null;
+        return {
+          id: String(r.role_id),
+          role_id: Number(r.role_id),
+          code: r.role_code,
+          role_code: r.role_code,
+          name: r.role_name,
+          role_name: r.role_name,
+          description: r.description || '',
+          userCount: 0,
+          user_count: 0,
+          permissionIds: [],
+          permission_ids: [],
+          permissions: [],
+          isSystem: true,
+        };
+      }
+    },
     async listRolesWithPermissions() {
       try {
         const roles = await Role.findAll({

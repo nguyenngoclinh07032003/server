@@ -12,6 +12,9 @@ export function createRoleRoutes(service = createRoleService()) {
   // GET /roles/permissions -> Danh sách quyền vai trò (hoặc ma trận quyền)
   router.get('/permissions', controller.listRolePermissions);
 
+  // GET /roles/:id -> Chi tiết vai trò theo ID
+  router.get('/:id', controller.getRoleDetail);
+
   return router;
 }
 
@@ -24,4 +27,3 @@ export function createPermissionRoutes(service = createRoleService()) {
 
   return router;
 }
-

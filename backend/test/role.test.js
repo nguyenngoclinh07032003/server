@@ -4,7 +4,7 @@ import { once } from 'node:events';
 import { createApp } from '../src/app.js';
 import { createRoleService } from '../src/services/role.service.js';
 
-test('Roles & Permissions: GET /roles, GET /roles/permissions and GET /permissions', async (t) => {
+test('Roles & Permissions: GET /roles, GET /roles/permissions, GET /permissions and GET /roles/:id', async (t) => {
   const mockRoles = [
     {
       id: '1', role_id: 1, code: 'CUSTOMER', role_code: 'CUSTOMER',
@@ -26,6 +26,7 @@ test('Roles & Permissions: GET /roles, GET /roles/permissions and GET /permissio
   const fakeRepo = () => ({
     listRolesWithPermissions: async () => mockRoles,
     listAllPermissions: async () => mockPermissions,
+    findRoleById: async (id) => mockRoles.find(r => r.id === String(id) || r.role_id === Number(id)) ?? null,
   });
 
   const roleService = createRoleService({ permissionRepository: fakeRepo });
@@ -63,5 +64,12 @@ test('Roles & Permissions: GET /roles, GET /roles/permissions and GET /permissio
   assert.equal(dataPerms.success, true);
   assert.equal(dataPerms.code, 'PERMISSIONS_LIST');
   assert.ok(Array.isArray(dataPerms.data));
-});
 
+  // 4. GET /roles/1
+  const resRole1 = await fetch(`${base}/roles/1`);
+  assert.equal(resRole1.status, 200);
+  const dataRole1 = await resRole1.json();
+  assert.equal(dataRole1.success, true);
+  assert.equal(dataRole1.code, 'ROLE_DETAIL');
+  assert.equal(dataRole1.data.role_id, 1);
+});
