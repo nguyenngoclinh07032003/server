@@ -24,3 +24,4 @@ export function createPermissionRoutes(service = createRoleService()) {
 
   return router;
 }
+

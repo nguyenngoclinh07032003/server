@@ -64,3 +64,4 @@ test('Roles & Permissions: GET /roles, GET /roles/permissions and GET /permissio
   assert.equal(dataPerms.code, 'PERMISSIONS_LIST');
   assert.ok(Array.isArray(dataPerms.data));
 });
+
