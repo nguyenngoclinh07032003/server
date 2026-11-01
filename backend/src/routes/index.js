@@ -11,6 +11,7 @@ import { createServiceRequestController } from "../controllers/service-request.c
 import { createTechnicianRoutes } from "./technician.routes.js";
 import { createTechnicianService } from "../services/technician.service.js";
 import { createRoleRoutes, createPermissionRoutes } from "./role.routes.js";
+import { createUsersRoutes } from "./users.routes.js";
 import { Router } from "express";
 import { createSettingsRoutes } from "./settings.routes.js";
 
@@ -36,6 +37,9 @@ export function createRoutes(
   // Tuyến Roles & Permissions (Cài đặt vai trò và quyền hạn RBAC)
   router.use("/roles", createRoleRoutes());
   router.use("/permissions", createPermissionRoutes());
+
+  // Tuyến Users & Positions (Quản lý thành viên & chức vụ cho FE UserTable)
+  router.use("/users", createUsersRoutes(sessionService));
 
   router.use("/auth", createAuthRoutes(authService, sessionService));
   router.use("/settings", createSettingsRoutes(adminAccountService, sessionService));
