@@ -11,7 +11,7 @@ function inferModule(code) {
 
 // Đọc quyền trực tiếp từ DB để thay đổi role/quyền có hiệu lực ngay trên phiên hiện tại.
 export function createPermissionRepository(context) {
-  const { models, options } = ormContext(context);
+  const { models, database, options } = ormContext(context);
   const { user_account: Account, role: Role, permission: Permission } = models;
   async function permissionsFor(userId, permissionCode) {
     const account = await Account.findOne({ ...options, attributes: ['user_id'],
@@ -31,18 +31,21 @@ export function createPermissionRepository(context) {
     },
     async findRoleById(id) {
       try {
-        const r = await Role.findOne({
-          ...options,
-          where: { role_id: id },
-          attributes: ['role_id', 'role_code', 'role_name', 'description'],
-          include: [{
-            model: Permission,
-            as: 'permissions',
-            attributes: ['permission_id', 'permission_code', 'description'],
-            through: { attributes: [] },
-            required: false,
-          }],
-        });
+        const [r, userCount] = await Promise.all([
+          Role.findOne({
+            ...options,
+            where: { role_id: id },
+            attributes: ['role_id', 'role_code', 'role_name', 'description'],
+            include: [{
+              model: Permission,
+              as: 'permissions',
+              attributes: ['permission_id', 'permission_code', 'description'],
+              through: { attributes: [] },
+              required: false,
+            }],
+          }),
+          Account.count({ ...options, where: { role_id: id } }).catch(() => 0),
+        ]);
         if (!r) return null;
         const perms = (r.permissions || []).map(p => ({
           id: String(p.permission_id),
@@ -62,8 +65,10 @@ export function createPermissionRepository(context) {
           name: r.role_name,
           role_name: r.role_name,
           description: r.description || '',
-          userCount: 0,
-          user_count: 0,
+          permissionCount: perms.length,
+          permission_count: perms.length,
+          userCount: Number(userCount) || 0,
+          user_count: Number(userCount) || 0,
           permissionIds: permIds,
           permission_ids: permIds,
           permissions: perms,
@@ -80,6 +85,8 @@ export function createPermissionRepository(context) {
           name: r.role_name,
           role_name: r.role_name,
           description: r.description || '',
+          permissionCount: 0,
+          permission_count: 0,
           userCount: 0,
           user_count: 0,
           permissionIds: [],
@@ -91,18 +98,32 @@ export function createPermissionRepository(context) {
     },
     async listRolesWithPermissions() {
       try {
-        const roles = await Role.findAll({
-          ...options,
-          attributes: ['role_id', 'role_code', 'role_name', 'description'],
-          include: [{
-            model: Permission,
-            as: 'permissions',
-            attributes: ['permission_id', 'permission_code', 'description'],
-            through: { attributes: [] },
-            required: false,
-          }],
-          order: [['role_id', 'ASC']],
-        });
+        const [roles, userCounts] = await Promise.all([
+          Role.findAll({
+            ...options,
+            attributes: ['role_id', 'role_code', 'role_name', 'description'],
+            include: [{
+              model: Permission,
+              as: 'permissions',
+              attributes: ['permission_id', 'permission_code', 'description'],
+              through: { attributes: [] },
+              required: false,
+            }],
+            order: [['role_id', 'ASC']],
+          }),
+          Account.findAll({
+            ...options,
+            attributes: ['role_id', [database.fn('COUNT', database.col('user_id')), 'count']],
+            group: ['role_id'],
+            raw: true,
+          }).catch(() => []),
+        ]);
+
+        const countMap = {};
+        for (const uc of userCounts) {
+          countMap[String(uc.role_id)] = parseInt(uc.count, 10) || 0;
+        }
+
         return roles.map(r => {
           const perms = (r.permissions || []).map(p => ({
             id: String(p.permission_id),
@@ -114,6 +135,7 @@ export function createPermissionRepository(context) {
             module: inferModule(p.permission_code),
           }));
           const permIds = perms.map(p => String(p.permission_id));
+          const usersInRole = countMap[String(r.role_id)] || 0;
           return {
             id: String(r.role_id),
             role_id: Number(r.role_id),
@@ -122,8 +144,10 @@ export function createPermissionRepository(context) {
             name: r.role_name,
             role_name: r.role_name,
             description: r.description || '',
-            userCount: 0,
-            user_count: 0,
+            permissionCount: perms.length,
+            permission_count: perms.length,
+            userCount: usersInRole,
+            user_count: usersInRole,
             permissionIds: permIds,
             permission_ids: permIds,
             permissions: perms,
@@ -140,6 +164,8 @@ export function createPermissionRepository(context) {
           name: r.role_name,
           role_name: r.role_name,
           description: r.description || '',
+          permissionCount: 0,
+          permission_count: 0,
           userCount: 0,
           user_count: 0,
           permissionIds: [],
