@@ -17,6 +17,7 @@ DRAWIO_IMPORT_CODE.txt
 *.docx
 # Tai lieu test API can di cung collection de chay integration test.
 !backend/docs/POSTMAN.md
+!backend/docs/BACKEND_COMPREHENSIVE_GUIDE.md
 
 # Local test & proxy configs
 Caddyfile
