@@ -24,8 +24,6 @@ export const loginSchema = z.object({
   identifier: z.string().trim().toLowerCase().min(1).max(254),
   password: z.string().min(8).max(64),
 }).strict();
-// Buộc query hoặc body tương ứng là đối tượng rỗng.
-export const emptyQuerySchema = z.object({}).strict();
 
 // Cập nhật thông tin hồ sơ cá nhân.
 export const updateProfileSchema = z

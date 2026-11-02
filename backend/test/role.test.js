@@ -1,10 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { createApp } from '../src/app.js';
 import { createRoleService } from '../src/services/role.service.js';
+import express from 'express';
+import { createRoleRoutes, createPermissionRoutes } from '../src/routes/role.routes.js';
+import { errorHandler, notFound } from '../src/middlewares/error-handler.js';
 
-test('Roles & Permissions: GET /roles, GET /roles/permissions, GET /permissions and GET /roles/:id', async (t) => {
+test('Roles & Permissions: role list, detail and permission endpoints', async (t) => {
   const mockRoles = [
     {
       id: '1', role_id: 1, code: 'CUSTOMER', role_code: 'CUSTOMER',
@@ -31,15 +33,17 @@ test('Roles & Permissions: GET /roles, GET /roles/permissions, GET /permissions 
 
   const roleService = createRoleService({ permissionRepository: fakeRepo });
 
-  const app = createApp({
-    // pass mock dependencies if needed
-  });
+  const app = express();
+  app.use('/api/v1/roles', createRoleRoutes(roleService));
+  app.use('/api/v1/permissions', createPermissionRoutes(roleService));
+  app.use(notFound);
+  app.use(errorHandler);
 
   const server = app.listen(0, '127.0.0.1');
   await once(server, 'listening');
   const base = `http://127.0.0.1:${server.address().port}/api/v1`;
 
-  t.after(() => server.close());
+  t.after(() => { server.closeAllConnections(); return new Promise(resolve => server.close(resolve)); });
 
   // 1. GET /roles
   const resRoles = await fetch(`${base}/roles`);
@@ -61,9 +65,8 @@ test('Roles & Permissions: GET /roles, GET /roles/permissions, GET /permissions 
   const resPerms = await fetch(`${base}/permissions`);
   assert.equal(resPerms.status, 200);
   const dataPerms = await resPerms.json();
-  assert.equal(dataPerms.success, true);
   assert.equal(dataPerms.code, 'PERMISSIONS_LIST');
-  assert.ok(Array.isArray(dataPerms.data));
+  assert.deepEqual(dataPerms.data, mockPermissions);
 
   // 4. GET /roles/1
   const resRole1 = await fetch(`${base}/roles/1`);
