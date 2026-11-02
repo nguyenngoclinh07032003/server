@@ -14,6 +14,10 @@ import { createRoleRoutes, createPermissionRoutes } from "./role.routes.js";
 import { Router } from "express";
 import { createSettingsRoutes } from "./settings.routes.js";
 import { createUsersRoutes } from "./users.routes.js";
+import { createServiceCategoryRoutes } from "./service-category.routes.js";
+import { createServiceCategoryService } from "../services/service-category.service.js";
+import { createTechnicianSpecialtyRoutes } from "./technician-specialty.routes.js";
+import { createTechnicianSpecialtyService } from "../services/technician-specialty.service.js";
 
 // Gắn các tuyến xác thực và quản trị vào router API v1.
 export function createRoutes(
@@ -23,6 +27,8 @@ export function createRoutes(
   customerService = createCustomerService(),
   serviceRequestService = createServiceRequestService(),
   technicianService = createTechnicianService(),
+  serviceCategoryService = createServiceCategoryService(),
+  technicianSpecialtyService = createTechnicianSpecialtyService(),
 ) {
   const router = Router();
   const serviceRequestController = createServiceRequestController(serviceRequestService);
@@ -46,6 +52,16 @@ export function createRoutes(
   router.use(
     "/admin/accounts",
     createAdminAccountRoutes(adminAccountService, sessionService),
+  );
+  // Tuyến Quản lý Danh mục Dịch vụ (Khánh)
+  router.use(
+    "/admin/service-categories",
+    createServiceCategoryRoutes(serviceCategoryService, sessionService),
+  );
+  // Tuyến Quản lý Chuyên môn Thợ Kỹ thuật (Khánh)
+  router.use(
+    "/admin/technicians",
+    createTechnicianSpecialtyRoutes(technicianSpecialtyService, sessionService),
   );
   // Mount createServiceRequestRoutes trước createCustomerRoutes để /customer/services công khai không bị chặn bởi authenticate
   router.use(

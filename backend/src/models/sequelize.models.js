@@ -39,14 +39,33 @@ export function getModels(database = sequelize) {
     location_recorded_at: DataTypes.DATE, location_received_at: DataTypes.DATE,
     location_session_expires_at: DataTypes.DATE, location_state_version: DataTypes.BIGINT, ...times,
   }, { defaultScope: { attributes: ['user_id', 'created_at', 'updated_at'] } });
+  const ServiceCategory = database.define('service_category', {
+    category_id: id(true), category_name: DataTypes.STRING(200), description: DataTypes.TEXT,
+    is_active: DataTypes.BOOLEAN, ...times,
+  });
+  const Service = database.define('service', {
+    service_id: id(true), category_id: DataTypes.BIGINT, service_name: DataTypes.STRING(200),
+    description: DataTypes.TEXT, base_price: DataTypes.DECIMAL(15, 2), is_active: DataTypes.BOOLEAN, ...times,
+  });
+  const TechnicianSpecialty = database.define('technician_specialty', {
+    technician_id: id(), category_id: id(), maintained_by: DataTypes.BIGINT, ...times,
+  });
   UserAccount.belongsTo(Role, { as: 'role', foreignKey: 'role_id' });
   UserAccount.hasOne(UserInformation, { as: 'profile', foreignKey: 'user_id' });
   UserInformation.belongsTo(Position, { as: 'position', foreignKey: 'position_id' });
   Position.hasMany(UserInformation, { as: 'employees', foreignKey: 'position_id' });
   Role.belongsToMany(Permission, { as: 'permissions', through: RolePermission, foreignKey: 'role_id', otherKey: 'permission_id' });
+  ServiceCategory.hasMany(Service, { as: 'services', foreignKey: 'category_id' });
+  Service.belongsTo(ServiceCategory, { as: 'category', foreignKey: 'category_id' });
+  TechnicianSpecialty.belongsTo(ServiceCategory, { as: 'category', foreignKey: 'category_id' });
+  TechnicianSpecialty.belongsTo(UserAccount, { as: 'technician', foreignKey: 'technician_id' });
+  TechnicianSpecialty.belongsTo(UserAccount, { as: 'maintainer', foreignKey: 'maintained_by' });
+  UserAccount.hasMany(TechnicianSpecialty, { as: 'technician_specialties', foreignKey: 'technician_id' });
+  ServiceCategory.hasMany(TechnicianSpecialty, { as: 'specialties', foreignKey: 'category_id' });
   const models = { role: Role, permission: Permission, role_permission: RolePermission,
     user_account: UserAccount, user_information: UserInformation, user_location_state: UserLocationState,
-    position: Position };
+    position: Position, service_category: ServiceCategory, service: Service,
+    technician_specialty: TechnicianSpecialty };
   registry.set(database, models);
   return models;
 }
