@@ -16,12 +16,22 @@ export function getModels(database = sequelize) {
   const RolePermission = database.define('role_permission', {
     role_id: id(), permission_id: id(), ...times,
   });
+  const Position = database.define('position', {
+    position_id: id(true), name: DataTypes.STRING(100), description: DataTypes.TEXT,
+    default_salary: DataTypes.DECIMAL(12, 2), is_active: DataTypes.BOOLEAN, ...times,
+  });
   const UserAccount = database.define('user_account', {
     user_id: id(true), role_id: DataTypes.BIGINT, username: DataTypes.STRING(100), email: DataTypes.STRING(254),
-    password_hash: DataTypes.STRING(255), account_status: DataTypes.STRING(30), ...times,
+    password_hash: DataTypes.STRING(255), account_status: DataTypes.STRING(30),
+    employee_code: DataTypes.STRING(50), last_login_at: DataTypes.DATE, ...times,
   }, { defaultScope: { attributes: { exclude: ['password_hash'] } } });
   const UserInformation = database.define('user_information', {
-    user_id: id(), full_name: DataTypes.STRING(200), address: DataTypes.TEXT, phone: DataTypes.STRING(30), ava_storage_reference: DataTypes.STRING(255), ...times,
+    user_id: id(), full_name: DataTypes.STRING(200), address: DataTypes.TEXT, phone: DataTypes.STRING(30),
+    ava_storage_reference: DataTypes.STRING(255), position_id: DataTypes.BIGINT,
+    department: DataTypes.STRING(100), hire_date: DataTypes.DATEONLY,
+    employment_status: DataTypes.STRING(30), id_card_number: DataTypes.STRING(30),
+    date_of_birth: DataTypes.DATEONLY, bank_account: DataTypes.STRING(50),
+    bank_name: DataTypes.STRING(100), ...times,
   });
   const UserLocationState = database.define('user_location_state', {
     user_id: id(), location_sharing_enabled: DataTypes.BOOLEAN, latitude: DataTypes.DECIMAL(10, 7),
@@ -31,9 +41,12 @@ export function getModels(database = sequelize) {
   }, { defaultScope: { attributes: ['user_id', 'created_at', 'updated_at'] } });
   UserAccount.belongsTo(Role, { as: 'role', foreignKey: 'role_id' });
   UserAccount.hasOne(UserInformation, { as: 'profile', foreignKey: 'user_id' });
+  UserInformation.belongsTo(Position, { as: 'position', foreignKey: 'position_id' });
+  Position.hasMany(UserInformation, { as: 'employees', foreignKey: 'position_id' });
   Role.belongsToMany(Permission, { as: 'permissions', through: RolePermission, foreignKey: 'role_id', otherKey: 'permission_id' });
   const models = { role: Role, permission: Permission, role_permission: RolePermission,
-    user_account: UserAccount, user_information: UserInformation, user_location_state: UserLocationState };
+    user_account: UserAccount, user_information: UserInformation, user_location_state: UserLocationState,
+    position: Position };
   registry.set(database, models);
   return models;
 }

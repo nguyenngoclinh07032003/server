@@ -13,6 +13,7 @@ import { createTechnicianService } from "../services/technician.service.js";
 import { createRoleRoutes, createPermissionRoutes } from "./role.routes.js";
 import { Router } from "express";
 import { createSettingsRoutes } from "./settings.routes.js";
+import { createUsersRoutes } from "./users.routes.js";
 
 // Gắn các tuyến xác thực và quản trị vào router API v1.
 export function createRoutes(
@@ -36,6 +37,9 @@ export function createRoutes(
   // Tuyến Roles & Permissions (Cài đặt vai trò và quyền hạn RBAC)
   router.use("/roles", createRoleRoutes());
   router.use("/permissions", createPermissionRoutes());
+
+  // Tuyến Quản lý Nhân sự & Vị trí chức vụ (Dành cho Front-end Portal)
+  router.use("/users", createUsersRoutes(sessionService));
 
   router.use("/auth", createAuthRoutes(authService, sessionService));
   router.use("/settings", createSettingsRoutes(adminAccountService, sessionService));
