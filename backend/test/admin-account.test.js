@@ -75,7 +75,7 @@ test('Admin APIs với Sequelize, phân quyền, thu hồi phiên và bảo vệ
     const ownerToken = await login(owner), customerToken = await login(customer);
     await t.test('ADMIN only, danh sách/lọc/phân trang và chi tiết có address', async () => {
       assert.equal((await request('/admin/accounts')).status, 401);
-      for (const path of ['/admin/accounts', '/admin/accounts/roles', '/admin/accounts/' + owner.id]) {
+      for (const path of ['/admin/accounts', '/settings/roles', '/admin/accounts/' + owner.id]) {
         assert.equal((await request(path, { token: customerToken })).status, 403);
       }
       const list = await request('/admin/accounts?role=CUSTOMER&search=customer_test&limit=1&page=1', { token: ownerToken });
@@ -83,7 +83,7 @@ test('Admin APIs với Sequelize, phân quyền, thu hồi phiên và bảo vệ
       assert.equal(list.result.data.items[0].user_id, customer.id);
       const empty = await request('/admin/accounts?search=customer_test&page=99&limit=1', { token: ownerToken });
       assert.equal(empty.result.data.pagination.total, 1); assert.deepEqual(empty.result.data.items, []);
-      const roles = await request('/admin/accounts/roles', { token: ownerToken });
+      const roles = await request('/settings/roles', { token: ownerToken });
       assert.equal(roles.result.data.roles.length, 5);
       const detail = await request('/admin/accounts/' + customer.id, { token: ownerToken });
       assert.equal(detail.result.data.profile.address, 'Hà Nội, Việt Nam');

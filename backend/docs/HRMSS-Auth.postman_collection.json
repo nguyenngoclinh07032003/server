@@ -1074,7 +1074,7 @@
             "auth": {
               "type": "noauth"
             },
-            "url": "{{base_url}}/admin/accounts/roles",
+            "url": "{{base_url}}/settings/roles",
             "description": "Kỳ vọng HTTP 200. Chỉ thao tác tài khoản TECHNICIAN demo vừa tạo trong collection."
           },
           "event": [
