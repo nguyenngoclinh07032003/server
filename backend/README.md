@@ -30,6 +30,11 @@ Tại root dự án (PostgreSQL và Redis đã chạy sẵn): `npm run dev`. N�
 | GET | /settings/roles | ADMIN, MANAGER, OFFICE_STAFF, TECHNICIAN; trả data.roles, CUSTOMER nhận 403 |
 | GET | /admin/accounts/:id | ADMIN |
 | PATCH | /admin/accounts/:id/status | ADMIN; body status: ACTIVE/INACTIVE/LOCKED |
+| GET | /users/me | Bearer hợp lệ; hồ sơ của chủ token, định dạng FE |
+| PATCH | /users/me | Chỉ sửa profile.phone, avatarUrl, dateOfBirth, address của chủ token |
+| POST | /users/:id/reset-password | ADMIN; password 8–64 ký tự, thu hồi phiên và trả số nhóm phiên đã thu hồi |
+
+Các thao tác tạo nhân sự, khóa/xóa và đổi role trong `/users` dùng transaction. Khóa/xóa/đổi role bảo vệ ADMIN cuối cùng bằng khóa role ADMIN dùng chung với `/admin/accounts`. `employmentStatus` lọc cả danh sách tài khoản và tổng số kết quả theo hồ sơ phù hợp.
 
 Login body: {"identifier":"<username hoặc email>","password":"<password>"}. Lấy data.access_token gửi Authorization: Bearer <token>.
 Signup body: username, email, password, confirm_password, full_name, phone (9–15 chữ số) và address (5–500 ký tự). Tạo nội bộ cho phép phone/address tùy chọn. API tạo nội bộ thêm role: ADMIN/MANAGER/OFFICE_STAFF/TECHNICIAN. Signup không nhận role/status. Password 8–64 ký tự, không trim. Account/profile cùng transaction; password async scrypt có salt, mapper không trả hash.
