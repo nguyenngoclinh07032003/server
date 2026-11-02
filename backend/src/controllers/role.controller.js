@@ -3,36 +3,40 @@ import { success } from '../utils/response.js';
 
 export function createRoleController(service) {
   return {
-    listRoles: asyncHandler(async (_req, res) =>
-      success(res, {
+    listRoles: asyncHandler(async (_req, res) => {
+      const result = await service.listRoles();
+      return success(res, {
         code: 'ROLES_LIST',
         message: 'Đã tải danh sách vai trò.',
-        data: await service.listRoles(),
-      }),
-    ),
+        data: result,
+      });
+    }),
 
-    getRoleDetail: asyncHandler(async (req, res) =>
-      success(res, {
+    getRoleDetail: asyncHandler(async (req, res) => {
+      const result = await service.getRoleDetail(req.params.id);
+      return success(res, {
         code: 'ROLE_DETAIL',
         message: 'Đã tải thông tin chi tiết vai trò.',
-        data: await service.getRoleDetail(req.params.id),
-      }),
-    ),
+        data: result,
+      });
+    }),
 
-    listRolePermissions: asyncHandler(async (req, res) =>
-      success(res, {
+    listRolePermissions: asyncHandler(async (req, res) => {
+      const result = await service.listRolePermissions(req.query);
+      return success(res, {
         code: 'ROLE_PERMISSIONS_LIST',
         message: 'Đã tải danh sách quyền hạn vai trò.',
-        data: await service.listRolePermissions(req.query),
-      }),
-    ),
+        data: result,
+      });
+    }),
 
-    listPermissions: asyncHandler(async (_req, res) =>
-      success(res, {
+    listPermissions: asyncHandler(async (_req, res) => {
+      const result = await service.listPermissions();
+      return success(res, {
         code: 'PERMISSIONS_LIST',
         message: 'Đã tải danh mục quyền hạn.',
-        data: await service.listPermissions(),
-      }),
-    ),
+        data: result,
+      });
+    }),
   };
 }

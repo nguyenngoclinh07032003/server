@@ -137,6 +137,7 @@ export function createSessionRepository({ client = redis, connect = connectRedis
     // Thu hồi các phiên của user; không ảnh hưởng user khác hoặc lần login sau mốc thu hồi.
     async revokeAll(userId) {
       await connect();
+      const revokedFamilies = new Set();
       // Đổi generation nguyên tử để chặn ngay các nhóm cũ, kể cả khi đang refresh đồng thời.
       const previous = await evaluate(`
         local previous = redis.call('GET', KEYS[1]) or ''
@@ -148,19 +149,26 @@ export function createSessionRepository({ client = redis, connect = connectRedis
         const match = candidate.slice(key(prefix).length).match(/^(refresh:)?([a-f0-9]{64})$/);
         if (!match) continue;
         const type = match[1] ? 'refresh' : 'access';
-        await client.eval(`${blacklistLua}
+        const revoked = await client.eval(`${blacklistLua}
           local value = redis.call('GET', KEYS[1])
           if not value then return 0 end
+          local sessionId = ARGV[6]
           if string.sub(value, 1, 1) == '{' then
             local state = cjson.decode(value)
             if state.userId ~= ARGV[1] or state.generation ~= ARGV[2] then return 0 end
+            if redis.call('EXISTS', ARGV[3] .. state.familyId) == 1
+              and redis.call('EXISTS', ARGV[4] .. state.familyId) == 0 then
+              sessionId = state.familyId
+            else sessionId = '' end
             revokeFamily(ARGV[3] .. state.familyId, ARGV[4] .. state.familyId, 'logout_all')
           elseif value ~= ARGV[1] then return 0 end
           blacklist(KEYS[1], KEYS[2], 'logout_all')
           if ARGV[5] == 'access' then redis.call('DEL', KEYS[1]) end
-          return 1`, { keys: [candidate, key(blacklistKey(type, match[2]))],
-          arguments: [String(userId), previous, key(familyKey('')), key(blacklistKey('family', '')), type] });
+          return sessionId`, { keys: [candidate, key(blacklistKey(type, match[2]))],
+          arguments: [String(userId), previous, key(familyKey('')), key(blacklistKey('family', '')), type, match[2]] });
+        if (revoked) revokedFamilies.add(String(revoked));
       }
+      return revokedFamilies.size;
     },
 
     // Giới hạn 20 lần login/IP trong 15 phút; INCR và EXPIRE chạy nguyên tử.
