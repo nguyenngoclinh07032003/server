@@ -9,9 +9,8 @@ Repository dùng Sequelize và ánh xạ schema `hrmss`; không tự gọi sync/
 Tại root dự án (PostgreSQL và Redis đã chạy sẵn): `npm run dev`. Nếu cổng 5000 đang được dùng, dừng API cũ trước khi chạy thêm. Triển khai VPS bằng Docker: xem DEPLOY.md.
 
 ## Schema
-- database/hrmss_full.sql: baseline DB đầy đủ hrmss, 32 bảng.
-- database/hrmss_auth.sql (và database.sql): baseline DB hrmss_auth, 6 bảng.
-- Chỉ chạy baseline vào DB trống. Không chạy nối tiếp hai baseline trong cùng DB.
+- database/hrmss.sql: baseline duy nhất của DB hrmss, 10 bảng (role, permission, role_permission, position, user_account, user_information, user_location_state, service_category, service, technician_specialty) kèm dữ liệu danh mục; không chứa tài khoản.
+- Chỉ chạy baseline vào DB trống. Thay đổi schema sau này đặt trong database/migrations/*.sql.
 - Tạo ADMIN đầu tiên: `npm run bootstrap:admin --workspace backend` với các biến BOOTSTRAP_USERNAME, BOOTSTRAP_EMAIL, BOOTSTRAP_FULL_NAME, BOOTSTRAP_PASSWORD.
 
 ## API đã có
@@ -30,6 +29,12 @@ Tại root dự án (PostgreSQL và Redis đã chạy sẵn): `npm run dev`. N�
 | GET | /settings/roles | ADMIN, MANAGER, OFFICE_STAFF, TECHNICIAN; trả data.roles, CUSTOMER nhận 403 |
 | GET | /admin/accounts/:id | ADMIN |
 | PATCH | /admin/accounts/:id/status | ADMIN; body status: ACTIVE/INACTIVE/LOCKED |
+| GET | /services, /customer/services | Công khai; chỉ dịch vụ đang bật thuộc danh mục đang bật |
+| GET | /admin/services | ADMIN; page, limit, search (tên/mô tả), category_id, is_active (true/false) |
+| GET | /admin/services/:id | ADMIN |
+| POST | /admin/services | ADMIN; body category_id, service_name, base_price, description?, is_active? (mặc định true) |
+| PATCH | /admin/services/:id | ADMIN; cập nhật một phần category_id, service_name, description, base_price, is_active |
+| PATCH | /admin/services/:id/status | ADMIN; body is_active: true/false |
 | GET | /users/me | Bearer hợp lệ; hồ sơ của chủ token, định dạng FE |
 | PATCH | /users/me | Chỉ sửa profile.phone, avatarUrl, dateOfBirth, address của chủ token |
 | POST | /users/:id/reset-password | ADMIN; password 8–64 ký tự, thu hồi phiên và trả số nhóm phiên đã thu hồi |
@@ -84,8 +89,8 @@ Sửa hồ sơ/đổi mật khẩu, đổi role, audit quản trị, FE và các
 .env, .local, node_modules và log đã gitignore. Không commit mật khẩu thực hoặc file report tài khoản Development.
 
 ## Nâng cấp và test
-- DB cũ chạy `database/migrations/20261030_user_information_address.sql` để có address TEXT; giữ nguyên dữ liệu. Baseline mới đã có cột này.
+- Trùng tên dịch vụ trong cùng danh mục: service chặn không phân biệt hoa thường; DB có thêm UNIQUE (category_id, service_name).
 - Khóa/vô hiệu hóa tài khoản thu hồi phiên; mở lại cần login mới. Transaction bảo vệ ADMIN hoạt động cuối cùng kể cả có yêu cầu đồng thời.
 - Logger JSON dùng giờ Việt Nam (+07:00), sự kiện phiên; không ghi mật khẩu/token/body. LOG_LEVEL=debug để theo dõi service.
-- `npm run test:full`: PostgreSQL/Redis local; tạo DB test riêng và tự dọn. Không chạy với DB production.
+- `npm run test:full`: PostgreSQL/Redis local; tạo DB test riêng từ database/hrmss.sql và tự dọn. Không chạy với DB production.
 - Hướng dẫn Postman: backend/docs/POSTMAN.md; collection 44 request. Không export mật khẩu/token thật.

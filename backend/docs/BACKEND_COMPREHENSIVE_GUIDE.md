@@ -95,6 +95,12 @@ Trong file `package.json`, các thư viện được chọn lọc kỹ càng ph�
 
 ## 3. GIẢI THÍCH CHI TIẾT TỪNG FILE
 
+> **Lưu ý cấu trúc thư mục mới:** mã nguồn đã chuyển từ chia theo tầng sang chia theo module tính năng. Nội dung từng file bên dưới vẫn đúng, chỉ đường dẫn thay đổi:
+> - `src/routes/index.js` → `src/routes.js`
+> - `src/middlewares/`, `src/utils/`, `src/constants/` → `src/shared/...` (riêng `refresh-cookie.js` → `src/modules/auth/`)
+> - `src/models/`, `orm-context.js`, `transaction.js`, `read.repository.js` → `src/db/`
+> - route/controller/service/repository/validator/mapper của từng nghiệp vụ → `src/modules/<auth|admin-accounts|users|roles|customers|service-requests|technicians>/`
+
 ### 3.1. Điểm khởi động (Entrypoint)
 
 - **`src/server.js`**:
@@ -332,7 +338,7 @@ graph TB
   - Tách bước copy `package*.json` và chạy `npm install` trước để tận dụng **Docker Build Cache** (khi chỉ sửa code mà không cài thêm thư viện, việc build lại chỉ mất 1-2 giây).
 - **Docker Compose (`docker-compose.yml`)**: Điều phối 3 container chạy cùng lúc:
   1. `hrmss-backend`: Ứng dụng Node.js API (không mở cổng trực tiếp ra ngoài Internet).
-  2. `hrmss-postgres`: Cơ sở dữ liệu PostgreSQL. Khi bật lần đầu, tự động đọc file SQL `database/hrmss_full.sql` để tạo sẵn 32 bảng. Cổng DB chỉ mở trên `127.0.0.1` của VPS, người ngoài không thể kết nối trực tiếp.
+  2. `hrmss-postgres`: Cơ sở dữ liệu PostgreSQL. Khi bật lần đầu, tự động đọc file SQL `database/hrmss.sql` để tạo sẵn 10 bảng và dữ liệu danh mục. Cổng DB chỉ mở trên `127.0.0.1` của VPS, người ngoài không thể kết nối trực tiếp.
   3. `hrmss-redis`: Bộ nhớ đệm và quản lý session trong RAM, lưu dữ liệu bền vững qua volume `redisdata`.
 
 ### 5.3. Cơ chế mạng trong Docker (Docker Networks)

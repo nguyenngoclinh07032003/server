@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import express from 'express';
 import { Transaction } from 'sequelize';
-import { createUsersRoutes } from '../src/routes/users.routes.js';
-import { createUsersService } from '../src/services/users.service.js';
-import { errorHandler, notFound } from '../src/middlewares/error-handler.js';
-import { verifyPassword } from '../src/utils/password.js';
+import { createUsersRoutes } from '../src/modules/users/users.routes.js';
+import { createUsersService } from '../src/modules/users/users.service.js';
+import { errorHandler, notFound } from '../src/shared/middlewares/error-handler.js';
+import { verifyPassword } from '../src/shared/utils/password.js';
 
 function fixture() {
   const roles = [{ role_id: '1', role_code: 'ADMIN' }, { role_id: '2', role_code: 'TECHNICIAN' }];
@@ -149,5 +149,121 @@ test('employmentStatus filter requires matching profiles while unfiltered list r
     assert.equal(options.include[1].where.employment_status, 'on_leave');
     assert.equal((await fetch(base, { headers })).status, 200);
     assert.equal(options.include[1].required, false);
+  } finally { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
+});
+
+test('own avatar accepts http(s) URLs or storage keys and rejects script URLs', async () => {
+  const f = fixture();
+  for (const avatarUrl of ['javascript:alert(1)', 'java\nscript:alert(1)', ' JavaScript:alert(1)',
+    'data:text/html,<script>alert(1)</script>', '//evil.example/a.png']) {
+    await assert.rejects(f.service.updateMe('2', { profile: { avatarUrl } }), { status: 400 }, JSON.stringify(avatarUrl));
+  }
+  for (const avatarUrl of ['https://cdn.example.test/a.png', 'avatars/2.png']) {
+    const result = await f.service.updateMe('2', { profile: { avatarUrl } });
+    assert.equal(result.profile.avatarUrl, avatarUrl);
+  }
+  const cleared = await f.service.updateMe('2', { profile: { avatarUrl: null } });
+  assert.equal(cleared.profile.avatarUrl, null);
+});
+
+test('MANAGER sees customer ID card/bank as null and staff values masked; ADMIN sees all', async () => {
+  const sensitive = { id_card_number: '012345678901', bank_account: '123456789', bank_name: 'VCB' };
+  const users = [
+    { user_id: '1', username: 'admin', account_status: 'ACTIVE', role: { role_id: '1', role_code: 'ADMIN' }, profile: {} },
+    { user_id: '2', username: 'manager', account_status: 'ACTIVE', role: { role_id: '2', role_code: 'MANAGER' }, profile: {} },
+    { user_id: '3', username: 'cust', account_status: 'ACTIVE', role: { role_id: '3', role_code: 'CUSTOMER' }, profile: { ...sensitive } },
+    { user_id: '4', username: 'tech', account_status: 'ACTIVE', role: { role_id: '4', role_code: 'TECHNICIAN' }, profile: { ...sensitive } },
+  ];
+  const models = { user_information: {}, position: {}, role: {}, user_account: {
+    findByPk: async id => users.find(user => user.user_id === String(id)) ?? null,
+    findAndCountAll: async () => ({ count: users.length, rows: users }),
+  } };
+  const sessionService = { authenticate: async token => {
+    const user = users.find(value => value.user_id === token[0]);
+    return { user_id: user.user_id, role: { role_code: user.role.role_code } };
+  } };
+  const app = express();
+  app.use('/users', createUsersRoutes(sessionService, { models, service: createUsersService({ models }) }));
+  app.use(notFound); app.use(errorHandler);
+  const server = app.listen(0, '127.0.0.1'); await once(server, 'listening');
+  const get = (path, userId) => fetch(`http://127.0.0.1:${server.address().port}/users${path}`,
+    { headers: { Authorization: `Bearer ${userId}${'0'.repeat(63)}` } }).then(response => response.json());
+  try {
+    const managerList = await get('/', '2');
+    const managerCustomer = managerList.items.find(user => user.id === 3).profile;
+    assert.deepEqual([managerCustomer.idCardNumber, managerCustomer.bankAccount, managerCustomer.bankName], [null, null, null]);
+    assert.equal(managerList.data.items.find(user => user.id === 3).profile.bankAccount, null);
+    const managerStaff = managerList.items.find(user => user.id === 4).profile;
+    assert.deepEqual([managerStaff.idCardNumber, managerStaff.bankAccount, managerStaff.bankName],
+      ['********8901', '*****6789', 'VCB']);
+    assert.equal((await get('/4', '2')).profile.bankAccount, '*****6789');
+    assert.equal((await get('/4', '1')).profile.bankAccount, '123456789');
+    assert.equal((await get('/3', '2')).profile.idCardNumber, null);
+    assert.equal((await get('/3', '1')).profile.idCardNumber, '012345678901');
+    assert.equal((await get('/', '1')).items.find(user => user.id === 3).profile.bankName, 'VCB');
+  } finally {
+    server.closeAllConnections(); await new Promise(resolve => server.close(resolve));
+  }
+});
+
+test('ADMIN user and position edits validate input, use a transaction and keep response shapes', async () => {
+  const f = fixture();
+  const positions = [{ position_id: '7', name: 'Kỹ thuật viên', description: null, default_salary: null, is_active: true }];
+  Object.assign(f.models.position, {
+    findByPk: async (id, options) => {
+      assert.ok(options?.transaction);
+      const position = positions.find(value => value.position_id === String(id));
+      return position && { ...position, async update(changes) { Object.assign(position, changes); Object.assign(this, changes); } };
+    },
+    create: async (data, options) => {
+      assert.ok(options?.transaction);
+      const position = { ...data, position_id: String(positions.length + 7) }; positions.push(position); return position;
+    },
+  });
+  f.models.user_information.count = async () => 0;
+  const app = express(); app.use(express.json());
+  app.use('/users', createUsersRoutes(f.sessionService, { models: f.models, service: f.service }));
+  app.use(notFound); app.use(errorHandler);
+  const server = app.listen(0, '127.0.0.1'); await once(server, 'listening');
+  const base = `http://127.0.0.1:${server.address().port}/users`;
+  const headers = { Authorization: 'Bearer ' + '1'.repeat(64), 'Content-Type': 'application/json' };
+  const send = (method, path, body) => fetch(base + path, { method, headers, body: body && JSON.stringify(body) });
+  try {
+    // Dữ liệu sai kiểu không được gây lỗi 500.
+    for (const body of [{ email: 123 }, { email: 'not-an-email' }, { hireDate: 'tomorrow' },
+      { positionId: 'abc' }, { profile: { phone: 5 } }, { fullName: 'x'.repeat(201) }]) {
+      assert.equal((await send('PATCH', '/2', body)).status, 400, JSON.stringify(body));
+    }
+    assert.equal((await send('PATCH', '/abc', { fullName: 'A' })).status, 400);
+    assert.equal((await send('PATCH', '/2', { positionId: 99 })).status, 400);
+    assert.equal((await send('GET', '/abc')).status, 400);
+    assert.equal((await send('GET', '?search=a&search=b')).status, 400);
+    assert.equal((await send('GET', '?roleId=abc')).status, 400);
+
+    // Hợp lệ: chuẩn hóa email, chuỗi rỗng -> null/username như trước, bỏ qua trường lạ.
+    const updated = await send('PATCH', '/2', { email: ' New@Example.TEST ', fullName: '', hireDate: '',
+      positionId: '7', roles: [{ id: 1 }], profile: { bankName: '', address: 'Sau' } });
+    assert.equal(updated.status, 200);
+    const user = await updated.json();
+    assert.equal(user.email, 'new@example.test');
+    assert.equal(user.fullName, 'tech');
+    assert.equal(user.profile.address, 'Sau');
+    assert.equal(f.accounts()[1].role_id, '2');
+
+    for (const body of [{ name: 123 }, { name: '   ' }, { name: 'A', defaultSalary: 'abc' }, { name: 'A', defaultSalary: -1 }]) {
+      assert.equal((await send('POST', '/positions', body)).status, 400, JSON.stringify(body));
+    }
+    const created = await send('POST', '/positions', { name: ' Thợ điện ', defaultSalary: '8000000' });
+    assert.equal(created.status, 201);
+    assert.deepEqual(await created.json(),
+      { id: 8, name: 'Thợ điện', description: null, userCount: 0, defaultSalary: '8000000' });
+    assert.equal((await send('PATCH', '/positions/7', { name: 5 })).status, 400);
+    assert.equal((await send('PATCH', '/positions/abc', { name: 'B' })).status, 400);
+    const patched = await send('PATCH', '/positions/7', { description: 'Sửa điện nước' });
+    assert.equal(patched.status, 200);
+    assert.equal((await patched.json()).description, 'Sửa điện nước');
+    assert.equal((await send('DELETE', '/positions/abc')).status, 400);
+    assert.equal((await send('DELETE', '/positions/7')).status, 204);
+    assert.equal(positions[0].is_active, false);
   } finally { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
 });

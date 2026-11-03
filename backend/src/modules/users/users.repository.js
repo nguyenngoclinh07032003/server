@@ -1,0 +1,128 @@
+import { Op, Transaction } from 'sequelize';
+import { getModels } from '../../db/sequelize.models.js';
+
+// Truy vấn tài khoản/hồ sơ/chức vụ cho màn quản trị nhân sự; service truyền transaction khi cần khóa dòng.
+export function createUsersRepository({ models = getModels() } = {}) {
+  const { user_account: Account, user_information: Profile, role: Role, position: Position } = models;
+  const detailInclude = [{ model: Role, as: 'role' },
+    { model: Profile, as: 'profile', include: [{ model: Position, as: 'position' }] }];
+  const sortColumns = { username: ['username'], employee_code: ['employee_code'], last_login_at: ['last_login_at'],
+    full_name: [{ model: Profile, as: 'profile' }, 'full_name'],
+    department: [{ model: Profile, as: 'profile' }, 'department'],
+    hire_date: [{ model: Profile, as: 'profile' }, 'hire_date'] };
+
+  return {
+    listRoles() {
+      return Role.findAll({ order: [['role_id', 'ASC']] });
+    },
+
+    listActivePositions() {
+      return Position.findAll({ where: { is_active: true }, order: [['name', 'ASC']] });
+    },
+
+    // Chỉ lấy position_id của hồ sơ để đếm số nhân sự theo chức vụ.
+    listProfilePositionIds() {
+      return Profile.findAll({ attributes: ['position_id'], where: { position_id: { [Op.ne]: null } }, raw: true });
+    },
+
+    listEmployeeCodes() {
+      return Account.findAll({ attributes: ['user_id', 'employee_code'], raw: true });
+    },
+
+    // Bộ lọc đã được service kiểm tra; profile bắt buộc khi lọc theo employmentStatus.
+    listUsers({ isActive, roleId, employmentStatus, search, sortBy, sortOrder, limit, offset }) {
+      const where = {};
+      if (isActive !== undefined) where.account_status = isActive ? 'ACTIVE' : { [Op.ne]: 'ACTIVE' };
+      if (roleId) where.role_id = roleId;
+      const profileWhere = employmentStatus ? { employment_status: employmentStatus } : undefined;
+      if (search) {
+        // Thoát ký tự đại diện LIKE để tìm đúng chuỗi người dùng nhập.
+        const pattern = `%${search.replace(/[\\%_]/g, '\\$&')}%`;
+        where[Op.or] = ['username', 'email', 'employee_code', '$profile.full_name$', '$profile.department$',
+          '$profile.phone$'].map(column => ({ [column]: { [Op.iLike]: pattern } }));
+      }
+      return Account.findAndCountAll({
+        where,
+        include: [
+          { model: Role, as: 'role', attributes: ['role_id', 'role_code', 'role_name'] },
+          {
+            model: Profile,
+            as: 'profile',
+            where: profileWhere,
+            required: Boolean(profileWhere),
+            include: [{ model: Position, as: 'position', attributes: ['position_id', 'name', 'description', 'default_salary'] }],
+          },
+        ],
+        order: [[...(Object.hasOwn(sortColumns, sortBy) ? sortColumns[sortBy] : ['created_at']), sortOrder]],
+        limit,
+        offset,
+        distinct: true,
+        subQuery: false,
+      });
+    },
+
+    // Tài khoản kèm role, hồ sơ và chức vụ; dùng cho chi tiết và kết quả sau khi ghi.
+    findUserById(userId, transaction) {
+      return Account.findByPk(userId, { include: detailInclude, transaction });
+    },
+
+    // Dùng cùng khóa role ADMIN với admin-account service để bảo vệ giữa cả hai nhóm API.
+    lockAdminRole(transaction) {
+      return Role.findOne({ where: { role_code: 'ADMIN' }, transaction, lock: Transaction.LOCK.NO_KEY_UPDATE });
+    },
+
+    findAccountForShare(userId, transaction) {
+      return Account.findByPk(userId, { transaction,
+        include: [{ model: Role, as: 'role' }], lock: { level: Transaction.LOCK.SHARE, of: Account } });
+    },
+
+    findAccountForUpdate(userId, transaction) {
+      return Account.findByPk(userId, { transaction,
+        include: [{ model: Role, as: 'role' }], lock: { level: Transaction.LOCK.UPDATE, of: Account } });
+    },
+
+    countActiveAdmins(transaction) {
+      return Account.count({ transaction, where: { account_status: 'ACTIVE' },
+        include: [{ model: Role, as: 'role', where: { role_code: 'ADMIN' } }] });
+    },
+
+    findRoleById(roleId, transaction) {
+      return Role.findByPk(roleId, { transaction });
+    },
+
+    findRoleByCode(roleCode, transaction) {
+      return Role.findOne({ where: { role_code: roleCode }, transaction });
+    },
+
+    findPositionById(positionId, transaction) {
+      return Position.findByPk(positionId, { transaction });
+    },
+
+    countProfilesByPosition(positionId, transaction) {
+      return Profile.count({ where: { position_id: positionId }, transaction });
+    },
+
+    createAccount(data, transaction) {
+      return Account.create(data, { transaction });
+    },
+
+    createProfile(data, transaction) {
+      return Profile.create(data, { transaction });
+    },
+
+    createPosition(data, transaction) {
+      return Position.create(data, { transaction });
+    },
+
+    // Trả số dòng hồ sơ đã cập nhật (0 khi chưa có user_information).
+    async updateProfile(userId, fields, transaction) {
+      const [updated] = await Profile.update(fields, { where: { user_id: userId }, transaction });
+      return updated;
+    },
+
+    // Cập nhật bản ghi account/position đã khóa trong cùng transaction.
+    updateRecord(record, changes, transaction) {
+      return record.update(changes, { transaction });
+    },
+  };
+}

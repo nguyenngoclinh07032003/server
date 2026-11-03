@@ -1,0 +1,64 @@
+import { z } from "zod";
+import { userIdSchema } from "../users/user-query.validator.js";
+
+// Cho phép gửi ID dạng chuỗi ("1") hoặc số nguyên dương (1), chuẩn hóa về chuỗi.
+const idInputSchema = z.preprocess(
+  (val) => (typeof val === "number" && Number.isInteger(val) && val > 0 ? String(val) : val),
+  userIdSchema,
+);
+
+// DECIMAL(15,2): tối đa 13 chữ số phần nguyên, 2 chữ số thập phân; giữ dạng chuỗi để không sai số.
+const basePriceSchema = z
+  .union([z.number().finite(), z.string().trim().min(1)])
+  .transform(String)
+  .superRefine((value, ctx) => {
+    if (value.startsWith("-")) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Giá dịch vụ không được âm." });
+    } else if (!/^\d{1,13}(\.\d{1,2})?$/.test(value)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Giá dịch vụ phải là số, tối đa 13 chữ số phần nguyên và 2 chữ số thập phân.",
+      });
+    }
+  });
+
+const serviceNameSchema = z.string().trim().min(1).max(200);
+// Mô tả rỗng được lưu là NULL.
+const descriptionSchema = z.string().trim().max(5000).nullable().transform((value) => value || null);
+
+export const serviceIdParamSchema = z.object({ id: userIdSchema }).strict();
+
+// Tìm kiếm theo tên/mô tả, lọc theo danh mục và trạng thái; từ chối trường query ngoài danh sách.
+export const serviceListQuerySchema = z
+  .object({
+    page: z.coerce.number().int().min(1).max(1000000).default(1),
+    limit: z.coerce.number().int().min(1).max(100).default(20),
+    search: z.string().trim().max(200).default(""),
+    category_id: userIdSchema.optional(),
+    is_active: z.enum(["true", "false"]).transform((value) => value === "true").optional(),
+  })
+  .strict();
+
+export const createServiceSchema = z
+  .object({
+    category_id: idInputSchema,
+    service_name: serviceNameSchema,
+    description: descriptionSchema.optional().default(null),
+    base_price: basePriceSchema,
+    is_active: z.boolean().default(true),
+  })
+  .strict();
+
+// Cập nhật một phần; phải có ít nhất một trường.
+export const updateServiceSchema = z
+  .object({
+    category_id: idInputSchema.optional(),
+    service_name: serviceNameSchema.optional(),
+    description: descriptionSchema.optional(),
+    base_price: basePriceSchema.optional(),
+    is_active: z.boolean().optional(),
+  })
+  .strict()
+  .refine((data) => Object.keys(data).length > 0, "Phải cung cấp ít nhất một trường để cập nhật.");
+
+export const serviceStatusSchema = z.object({ is_active: z.boolean() }).strict();

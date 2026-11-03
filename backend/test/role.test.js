@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { createRoleService } from '../src/services/role.service.js';
+import { createRoleService } from '../src/modules/roles/role.service.js';
 import express from 'express';
-import { createRoleRoutes, createPermissionRoutes } from '../src/routes/role.routes.js';
-import { errorHandler, notFound } from '../src/middlewares/error-handler.js';
+import { createRoleRoutes, createPermissionRoutes } from '../src/modules/roles/role.routes.js';
+import { errorHandler, notFound } from '../src/shared/middlewares/error-handler.js';
+import { AppError } from '../src/shared/utils/app-error.js';
 
 test('Roles & Permissions: role list, detail and permission endpoints', async (t) => {
   const mockRoles = [
@@ -32,21 +33,41 @@ test('Roles & Permissions: role list, detail and permission endpoints', async (t
   });
 
   const roleService = createRoleService({ permissionRepository: fakeRepo });
+  const staffToken = 'a'.repeat(64);
+  const customerToken = 'c'.repeat(64);
+  const sessionService = {
+    authenticate: async (token) => {
+      if (token === staffToken) return { user_id: '5', role: { role_code: 'TECHNICIAN' } };
+      if (token === customerToken) return { user_id: '6', role: { role_code: 'CUSTOMER' } };
+      throw new AppError(401, 'UNAUTHENTICATED', 'Vui lòng đăng nhập.');
+    },
+  };
 
   const app = express();
-  app.use('/api/v1/roles', createRoleRoutes(roleService));
-  app.use('/api/v1/permissions', createPermissionRoutes(roleService));
+  app.use('/api/v1/roles', createRoleRoutes(roleService, sessionService));
+  app.use('/api/v1/permissions', createPermissionRoutes(roleService, sessionService));
   app.use(notFound);
   app.use(errorHandler);
 
   const server = app.listen(0, '127.0.0.1');
   await once(server, 'listening');
   const base = `http://127.0.0.1:${server.address().port}/api/v1`;
+  const get = (path, token = staffToken) =>
+    fetch(`${base}${path}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
 
   t.after(() => { server.closeAllConnections(); return new Promise(resolve => server.close(resolve)); });
 
+  // 0. Không đăng nhập -> 401; CUSTOMER -> 403; ID không phải số -> 400
+  for (const path of ['/roles', '/roles/permissions', '/roles/1', '/permissions']) {
+    assert.equal((await get(path, null)).status, 401, path);
+    assert.equal((await get(path, customerToken)).status, 403, path);
+  }
+  const badId = await get('/roles/abc');
+  assert.equal(badId.status, 400);
+  assert.equal((await badId.json()).code, 'VALIDATION_ERROR');
+
   // 1. GET /roles
-  const resRoles = await fetch(`${base}/roles`);
+  const resRoles = await get(`/roles`);
   assert.equal(resRoles.status, 200);
   const dataRoles = await resRoles.json();
   assert.equal(dataRoles.success, true);
@@ -54,7 +75,7 @@ test('Roles & Permissions: role list, detail and permission endpoints', async (t
   assert.ok(Array.isArray(dataRoles.data));
 
   // 2. GET /roles/permissions
-  const resRolePerms = await fetch(`${base}/roles/permissions`);
+  const resRolePerms = await get(`/roles/permissions`);
   assert.equal(resRolePerms.status, 200);
   const dataRolePerms = await resRolePerms.json();
   assert.equal(dataRolePerms.success, true);
@@ -62,14 +83,14 @@ test('Roles & Permissions: role list, detail and permission endpoints', async (t
   assert.ok(Array.isArray(dataRolePerms.data));
 
   // 3. GET /permissions
-  const resPerms = await fetch(`${base}/permissions`);
+  const resPerms = await get(`/permissions`);
   assert.equal(resPerms.status, 200);
   const dataPerms = await resPerms.json();
   assert.equal(dataPerms.code, 'PERMISSIONS_LIST');
   assert.deepEqual(dataPerms.data, mockPermissions);
 
   // 4. GET /roles/1
-  const resRole1 = await fetch(`${base}/roles/1`);
+  const resRole1 = await get(`/roles/1`);
   assert.equal(resRole1.status, 200);
   const dataRole1 = await resRole1.json();
   assert.equal(dataRole1.success, true);

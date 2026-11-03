@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import createReadRepository from '../src/repositories/read.repository.js';
-import { UserAccountModel, RolePermissionModel, UserLocationStateModel } from '../src/models/index.js';
+import createReadRepository from '../src/db/read.repository.js';
+import { UserAccountModel, RolePermissionModel, UserLocationStateModel } from '../src/db/models/index.js';
 
 function stub(table, observe) {
   return { options: {}, models: { [table]: {

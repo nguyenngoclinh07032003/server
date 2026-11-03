@@ -8,13 +8,13 @@ import { env } from '../src/config/env.js';
 import { pool } from '../src/config/connections.js';
 import { redis } from '../src/config/redis.js';
 import { createApp } from '../src/app.js';
-import { createAuthService } from '../src/services/auth.service.js';
-import { createAdminAccountService } from '../src/services/admin-account.service.js';
-import { createSessionService } from '../src/services/session.service.js';
-import { createSessionRepository } from '../src/repositories/session.repository.js';
-import { createUserRepository } from '../src/repositories/user.repository.js';
-import { createPermissionRepository } from '../src/repositories/permission.repository.js';
-import { hashPassword } from '../src/utils/password.js';
+import { createAuthService } from '../src/modules/auth/auth.service.js';
+import { createAdminAccountService } from '../src/modules/admin-accounts/admin-account.service.js';
+import { createSessionService } from '../src/modules/auth/session.service.js';
+import { createSessionRepository } from '../src/modules/auth/session.repository.js';
+import { createUserRepository } from '../src/modules/users/user.repository.js';
+import { createPermissionRepository } from '../src/modules/roles/permission.repository.js';
+import { hashPassword } from '../src/shared/utils/password.js';
 
 const digest = value => createHash('sha256').update(value).digest('hex');
 const enabled = Boolean(process.env.PG_TEST_DATABASE_URL) && process.env.REDIS_SESSION_TEST === '1';
@@ -84,8 +84,11 @@ test('HTTP tổng luồng với đủ role, PostgreSQL và Redis thật', { skip
     async function login(role) {
       const result = await request('/auth/login', { body: { identifier: accounts[role].username, password } });
       assert.equal(result.status, 200);
-      assert.deepEqual(Object.keys(result.data.data).sort(), ['access_token', 'expires_in', 'permissions', 'role', 'user_id']);
+      assert.deepEqual(Object.keys(result.data.data).sort(), ['access_token', 'account', 'expires_in', 'permissions', 'role', 'user_id']);
       assert.equal(result.data.data.user_id, Number(accounts[role].id));
+      // account tối thiểu cho Admin FE; không kèm hồ sơ hay trạng thái.
+      assert.deepEqual(result.data.data.account, { user_id: Number(accounts[role].id), username: accounts[role].username,
+        email: accounts[role].email, role: { role_code: role } });
       assert.equal(result.data.data.role, role);
       assert.equal(result.data.data.expires_in, 900);
       assert.match(result.data.data.access_token, /^[a-f0-9]{64}$/);
@@ -137,7 +140,11 @@ test('HTTP tổng luồng với đủ role, PostgreSQL và Redis thật', { skip
         assert.equal(own.data.data.permissions, undefined);
         const other = customers.find(value => value.id !== customer.id);
         assert.ok(!JSON.stringify(own.data).includes(other.body.email));
-        assert.equal((await request('/auth/profile?user_id=' + other.id, { token: customer.token })).status, 400);
+        // user_id trên query bị bỏ qua: danh tính chỉ lấy từ Bearer, không lộ hồ sơ người khác.
+        const spoofed = await request('/auth/profile?user_id=' + other.id, { token: customer.token });
+        assert.equal(spoofed.status, 200);
+        assert.equal(spoofed.data.data.user_id, customer.id);
+        assert.ok(!JSON.stringify(spoofed.data).includes(other.body.email));
         assert.equal((await request('/auth/profile/' + other.id, { token: customer.token })).status, 404);
       }
       assert.equal((await request('/auth/profile')).status, 401);
