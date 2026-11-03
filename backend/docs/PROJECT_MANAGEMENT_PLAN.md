@@ -200,3 +200,4 @@ Dưới tư cách là Project Manager, tôi yêu cầu 3 hành động cụ th�
 ---
 
 > *Bản kế hoạch này đã được lưu vào hệ thống tài liệu đồ án tại: [`backend/docs/PROJECT_MANAGEMENT_PLAN.md`](file:///c:/Users/xuank/Downloads/Đồ án SEP490/SEP490_G81/backend/docs/PROJECT_MANAGEMENT_PLAN.md). Toàn đội lấy đây làm kim chỉ nam thực hiện hàng ngày để tiến thẳng tới mục tiêu Điểm A+ Capstone!*
+
