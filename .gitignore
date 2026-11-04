@@ -19,6 +19,7 @@ DRAWIO_IMPORT_CODE.txt
 !PROMPT_FRONTEND_INTEGRATION.md
 !backend/docs/POSTMAN.md
 !backend/docs/BACKEND_COMPREHENSIVE_GUIDE.md
+!AGENTS.md
 
 # Local test & proxy configs
 Caddyfile
