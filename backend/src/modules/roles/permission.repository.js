@@ -18,7 +18,7 @@ function inferModule(code) {
 // Đọc quyền trực tiếp từ DB để thay đổi role/quyền có hiệu lực ngay trên phiên hiện tại.
 export function createPermissionRepository(context) {
   const { models, database, options } = ormContext(context);
-  const { user_account: Account, role: Role, permission: Permission } = models;
+  const { user_account: Account, role: Role, permission: Permission, role_permission: RolePermission } = models;
   async function permissionsFor(userId, permissionCode) {
     const account = await Account.findOne({
       ...options,
@@ -104,7 +104,7 @@ export function createPermissionRepository(context) {
           permissionIds: permIds,
           permission_ids: permIds,
           permissions: perms,
-          isSystem: true,
+          isSystem: r.role_code === 'ADMIN',
         };
       } catch {
         const r = await Role.findByPk(id, { ...options, raw: true });
@@ -124,7 +124,7 @@ export function createPermissionRepository(context) {
           permissionIds: [],
           permission_ids: [],
           permissions: [],
-          isSystem: true,
+          isSystem: r.role_code === 'ADMIN',
         };
       }
     },
@@ -185,7 +185,7 @@ export function createPermissionRepository(context) {
             permissionIds: permIds,
             permission_ids: permIds,
             permissions: perms,
-            isSystem: true,
+            isSystem: r.role_code === 'ADMIN',
           };
         });
       } catch {
@@ -205,9 +205,45 @@ export function createPermissionRepository(context) {
           permissionIds: [],
           permission_ids: [],
           permissions: [],
-          isSystem: true,
+          isSystem: r.role_code === 'ADMIN',
         }));
       }
+    },
+    async updateRolePermissions(roleId, permissionIds) {
+      const numRoleId = Number(roleId);
+      const role = await Role.findByPk(numRoleId, { ...options });
+      if (!role) return null;
+
+      const rawIds = Array.isArray(permissionIds) ? permissionIds : [];
+      const uniqueIds = Array.from(
+        new Set(rawIds.map((id) => Number(id)).filter((id) => Number.isInteger(id) && id > 0)),
+      );
+
+      let validIds = [];
+      if (uniqueIds.length > 0) {
+        const found = await Permission.findAll({
+          ...options,
+          where: { permission_id: uniqueIds },
+          attributes: ['permission_id'],
+          raw: true,
+        });
+        validIds = found.map((p) => Number(p.permission_id));
+      }
+
+      await RolePermission.destroy({
+        ...options,
+        where: { role_id: numRoleId },
+      });
+
+      if (validIds.length > 0) {
+        const rows = validIds.map((pId) => ({
+          role_id: numRoleId,
+          permission_id: pId,
+        }));
+        await RolePermission.bulkCreate(rows, { ...options });
+      }
+
+      return this.findRoleById(numRoleId);
     },
     async listAllPermissions() {
       const perms = await Permission.findAll({
