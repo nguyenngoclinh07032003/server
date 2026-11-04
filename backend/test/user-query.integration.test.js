@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { TestDatabase } from '../testing/database.js';
-import createReadRepository from '../src/repositories/read.repository.js';
-import { UserAccountModel, RolePermissionModel } from '../src/models/index.js';
-import { createUserRepository } from '../src/repositories/user.repository.js';
-import { createPermissionRepository } from '../src/repositories/permission.repository.js';
-import { createUserQueryService } from '../src/services/user-query.service.js';
+import createReadRepository from '../src/db/read.repository.js';
+import { UserAccountModel, RolePermissionModel } from '../src/db/models/index.js';
+import { createUserRepository } from '../src/modules/users/user.repository.js';
+import { createPermissionRepository } from '../src/modules/roles/permission.repository.js';
+import { createUserQueryService } from '../src/modules/users/user-query.service.js';
 
 test('PostgreSQL user/profile/permission queries', {skip:!process.env.PG_TEST_DATABASE_URL}, async () => {
   const db=new TestDatabase({connectionString:process.env.PG_TEST_DATABASE_URL});
@@ -51,8 +51,8 @@ test('PostgreSQL user/profile/permission queries', {skip:!process.env.PG_TEST_DA
 // Kiểm tra managed transaction mặc định, không chỉ transaction fixture được truyền vào service.
 test('Sequelize managed transaction commits, rolls back and preserves DB defaults',
   { skip: !process.env.PG_TEST_DATABASE_URL }, async () => {
-    const { withTransaction } = await import('../src/repositories/transaction.js');
-    const { getModels } = await import('../src/models/sequelize.models.js');
+    const { withTransaction } = await import('../src/db/transaction.js');
+    const { getModels } = await import('../src/db/sequelize.models.js');
     const username = 'orm_' + Date.now().toString(36);
     let userId;
     try {

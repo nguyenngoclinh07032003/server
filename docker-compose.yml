@@ -14,7 +14,7 @@ services:
       timeout: 3s
       retries: 5
 
-  # 2. Dịch vụ POSTGRESQL (Tự động khởi tạo 32 bảng từ database/hrmss_full.sql khi volume còn trống)
+  # 2. Dịch vụ POSTGRESQL (Tự động khởi tạo 10 bảng + dữ liệu danh mục từ database/hrmss.sql khi volume còn trống)
   # Chỉ mở cổng trên 127.0.0.1 của VPS để quản trị qua SSH tunnel, không lộ ra Internet.
   postgres:
     image: postgres:16-alpine
@@ -28,7 +28,7 @@ services:
       - "127.0.0.1:${DB_PUBLISH_PORT:-5432}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
-      - ./database/hrmss_full.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      - ./database/hrmss.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-postgres} -d ${DB_NAME:-hrmss}"]
       interval: 5s

@@ -117,96 +117,18 @@ Tất cả các API của hệ thống đều tuân thủ chặt chẽ định d
 ---
 
 ### 🔵 PHẦN 2: DÀNH CHO KHÁCH HÀNG (CUSTOMER PORTAL / APP)
-*(Yêu cầu Header: `Authorization: Bearer <access_token>` và Role = `CUSTOMER`)*
+*(Yêu cầu Header: `Authorization: Bearer <access_token>`)*
 
-1. **Customer Dashboard (Màn hình #23)**:
-   - `GET /customer/dashboard`
-   - Trả về: Thống kê số lượng đơn chờ xử lý (`pending_requests`), đang làm (`active_requests`), hoàn tất (`completed_requests`), báo giá cần duyệt (`pending_quotations`) và các đơn gần đây (`recent_requests`).
-2. **Tạo yêu cầu sửa chữa mới - Submit Request (Màn hình #24 - UC 17)**:
-   - `POST /customer/requests`
-   - Body:
-     ```json
-     {
-       "address_id": "1", // Hoặc tự nhập địa chỉ mới (service_address, contact_name, contact_phone)
-       "problem_description": "Mô tả sự cố cần sửa chữa...",
-       "preferred_time": "2026-11-05T09:00:00Z", // Tùy chọn ISO 8601
-       "service_ids": ["1", "3"] // Mảng ID dịch vụ đã chọn từ màn hình #1
-     }
-     ```
-3. **Quản lý danh sách & Chi tiết yêu cầu sửa chữa (Màn hình #24)**:
-   - `GET /customer/requests?page=1&limit=10&status=PENDING` (Xem danh sách đơn có phân trang, lọc theo status).
-   - `GET /customer/requests/:id` (Xem chi tiết đơn, trạng thái, thợ được giao, lịch hẹn).
-   - `POST /customer/requests/:id/cancel` (Khách hủy đơn khi còn ở trạng thái `PENDING`):
-     - Body: `{ "reason": "Lý do hủy..." }`
-4. **Xem & Phê duyệt / Từ chối Báo giá (Màn hình #25 - UC 53-57)**:
-   - `GET /customer/quotations` (Xem các báo giá do bên văn phòng gửi tới).
-   - `POST /customer/quotations/:id/decision` (Phê duyệt hoặc từ chối):
-     - Đồng ý: `{ "decision": "APPROVED" }`
-     - Từ chối: `{ "decision": "REJECTED", "rejection_reason": "Giá vật tư quá cao..." }`
-5. **Hồ sơ cá nhân & Đổi mật khẩu (Màn hình #26 - UC 6-7)**:
+1. **Hồ sơ cá nhân & Đổi mật khẩu (Màn hình #26 - UC 6-7)**:
    - `GET /auth/me` (Lấy thông tin tài khoản hiện tại).
    - `PATCH /auth/me/profile` (Cập nhật họ tên, sđt: `{ "full_name": "...", "phone": "..." }`).
    - `POST /auth/change-password` (Đổi mật khẩu: `{ "current_password": "...", "new_password": "...", "confirm_password": "..." }`).
-6. **Sổ địa chỉ sửa chữa (Màn hình #26 - UC 8-11)**:
-   - `GET /customer/addresses` (Danh sách địa chỉ đã lưu).
-   - `POST /customer/addresses` (Thêm địa chỉ mới: `{ "address_text": "...", "contact_name": "...", "contact_phone": "...", "is_default": true }`).
-   - `PATCH /customer/addresses/:id` (Sửa địa chỉ).
-   - `DELETE /customer/addresses/:id` (Xóa địa chỉ).
-7. **Lịch sử sửa chữa & Hóa đơn (Màn hình #26 - UC 104-108)**:
-   - `GET /customer/history?page=1&limit=10` (Danh sách các đơn đã đóng/hoàn tất kèm lịch sử thanh toán).
+2. **Chưa triển khai**: dashboard, yêu cầu sửa chữa, báo giá, sổ địa chỉ và lịch sử sửa chữa (`/customer/*`). Danh mục dịch vụ công khai xem PHẦN 1.
 
 ---
 
 ### 🟠 PHẦN 3: DÀNH CHO KỸ THUẬT VIÊN (TECHNICIAN PORTAL / APP)
-*(Yêu cầu Header: `Authorization: Bearer <access_token>` và Role = `TECHNICIAN`)*
-
-1. **Technician Dashboard (Màn hình #20)**:
-   - `GET /technician/dashboard`
-   - Trả về: Thống kê số lượng việc hôm nay, việc đang làm, việc hoàn thành, ca trực hôm nay và danh sách việc sắp tới.
-2. **Lịch trực & Danh sách công việc (Màn hình #21 - UC 37-41)**:
-   - `GET /technician/shifts?from=2026-11-01T00:00:00Z&to=2026-11-07T23:59:59Z` (Xem lịch phân ca).
-   - `GET /technician/assignments?scope=active` (Danh sách nhiệm vụ được phân công: `active`, `completed`, `all`).
-3. **Chia sẻ vị trí GPS (Màn hình #21)**:
-   - `POST /technician/location`
-   - Body: `{ "latitude": 21.028511, "longitude": 105.854444, "accuracy": 10, "location_sharing_enabled": true }`
-4. **Chi tiết đơn sửa chữa & Đổi trạng thái tiến độ (Màn hình #22 - UC 42-46, 58-75)**:
-   - `GET /technician/assignments/:id` (Xem chi tiết công việc, địa chỉ nhà khách, thông tin liên hệ, vật tư cần làm).
-   - `PATCH /technician/assignments/:id/status` (Đổi tiến độ: Bắt đầu làm / Hoàn thành):
-     - Body: `{ "status": "IN_PROGRESS" | "COMPLETED", "note": "Ghi chú tiến độ..." }`
-5. **Biên bản chẩn đoán kỹ thuật (Màn hình #22 - UC 42-46)**:
-   - `POST /technician/visits/:id/diagnoses` (hoặc `POST /technician/diagnoses`)
-   - Body:
-     ```json
-     {
-       "symptoms": "Triệu chứng máy hỏng...",
-       "findings": "Kết quả kiểm tra chi tiết lỗi kỹ thuật...",
-       "repair_recommendation": "Đề xuất phương án sửa chữa hoặc thay linh kiện..."
-     }
-     ```
-6. **Quản lý sử dụng vật tư (Màn hình #22 - UC 58-65)**:
-   - `GET /technician/materials` (Xem danh mục linh kiện, vật tư có trong kho).
-   - `POST /technician/visits/:id/materials` (Ghi nhận vật tư đã thay thế cho khách):
-     - Body: `{ "material_id": "1", "used_quantity": 2, "notes": "Ghi chú sử dụng..." }`
-7. **Nghiệm thu & Bàn giao kết quả sửa chữa (Màn hình #22 - UC 66-75)**:
-   - `PATCH /technician/visits/:id/work-result`
-   - Body:
-     ```json
-     {
-       "work_performed": "Các hạng mục đã sửa xong...",
-       "testing_result": "Đã chạy thử máy 15 phút, hoạt động bình thường...",
-       "handover_result": "Khách hàng đã kiểm tra và ký nhận...",
-       "remaining_work": "Không còn hạng mục tồn đọng"
-     }
-     ```
-8. **Yêu cầu gia hạn lịch sửa chữa (Màn hình #22)**:
-   - `POST /technician/visits/:id/extension`
-   - Body:
-     ```json
-     {
-       "reason": "Cần thêm thời gian để mua phụ tùng thay thế phù hợp...",
-       "proposed_end": "2026-11-01T19:00:00Z"
-     }
-     ```
+**Chưa triển khai** (`/technician/*`: dashboard, lịch trực, vị trí GPS, công việc, chẩn đoán, vật tư, nghiệm thu, gia hạn).
 
 ---
 
@@ -454,6 +376,43 @@ Frontend gọi 1 lần khi load trang Settings hoặc khi khởi tạo ứng d�
     ]
   }
   ```
+
+#### 7. Quản trị dịch vụ (Service Management)
+Mọi endpoint dưới `/admin/services` cần `Authorization: Bearer <token>` của **ADMIN**. Không token → `401 UNAUTHENTICATED`; role khác → `403 FORBIDDEN`. Không có API xóa cứng; dùng bật/tắt.
+
+**Đối tượng dịch vụ trả về** (ID là số tự tăng; ID vượt giới hạn số an toàn của JavaScript trả dạng chuỗi. Giá luôn là chuỗi thập phân, thời gian ISO 8601 UTC):
+```json
+{
+  "service_id": 12,
+  "category_id": 1,
+  "service_name": "Vệ sinh điều hòa treo tường",
+  "description": "Xịt rửa dàn nóng, dàn lạnh",
+  "base_price": "180000.00",
+  "is_active": true,
+  "category": { "category_id": 1, "category_name": "Điện lạnh", "is_active": true },
+  "created_at": "2026-11-03T01:02:03.123Z",
+  "updated_at": "2026-11-03T01:02:03.123Z"
+}
+```
+
+| Method | Endpoint | Body / Query | Thành công |
+|---|---|---|---|
+| GET | `/admin/services` | Query: `page` (mặc định 1), `limit` (1–100, mặc định 20), `search` (tên/mô tả, không phân biệt hoa thường), `category_id`, `is_active` (`true`/`false`) | 200 `SERVICES_RETRIEVED`, `data: { items: [...], pagination: { page, limit, total, totalPages } }`, sắp xếp ID mới nhất trước |
+| GET | `/admin/services/:id` | – | 200 `SERVICE_DETAIL_RETRIEVED`, `data: { service }` |
+| POST | `/admin/services` | `{ "category_id": "1", "service_name": "...", "base_price": "180000", "description": "..." (tùy chọn), "is_active": true (tùy chọn, mặc định true) }` | 201 `SERVICE_CREATED`, `data: { service }` |
+| PATCH | `/admin/services/:id` | Ít nhất một trong `category_id`, `service_name`, `description` (null để xóa), `base_price`, `is_active` | 200 `SERVICE_UPDATED`, `data: { service }` |
+| PATCH | `/admin/services/:id/status` | `{ "is_active": false }` | 200 `SERVICE_STATUS_UPDATED`, `data: { service }` |
+
+* **Kiểu dữ liệu body**: `category_id` nhận chuỗi số hoặc số nguyên dương; `base_price` nhận số hoặc chuỗi, `>= 0`, tối đa 13 chữ số phần nguyên và 2 chữ số thập phân; `service_name` 1–200 ký tự (tự trim); trường lạ bị từ chối.
+* **Mã lỗi**:
+  - `400 VALIDATION_ERROR`: query/body/ID sai, giá âm (`errors[].field = "base_price"`, message *"Giá dịch vụ không được âm."*), PATCH body rỗng.
+  - `404 SERVICE_NOT_FOUND`: không có dịch vụ. `404 CATEGORY_NOT_FOUND`: `category_id` không tồn tại.
+  - `409 CATEGORY_INACTIVE`: danh mục đang tắt khi tạo dịch vụ, chuyển dịch vụ sang danh mục đó, hoặc bật lại dịch vụ thuộc danh mục đó.
+  - `409 SERVICE_NAME_CONFLICT`: tên đã có trong cùng danh mục (so sánh không phân biệt hoa thường, bỏ khoảng trắng hai đầu). Cùng tên ở danh mục khác vẫn hợp lệ.
+* **Lưu ý nghiệp vụ**:
+  - Tắt danh mục sẽ ẩn mọi dịch vụ của nó khỏi `GET /services` và `GET /customer/services`, nhưng **không** đổi `is_active` của từng dịch vụ. Màn admin nên hiển thị cả `service.is_active` và `service.category.is_active`.
+  - Dịch vụ thuộc danh mục đang tắt vẫn sửa được tên/mô tả/giá và vẫn tắt được; chỉ không bật lại được.
+  - Đổi `base_price` chỉ ảnh hưởng yêu cầu/báo giá tạo sau đó; giá đã lưu trong yêu cầu và báo giá cũ giữ nguyên.
 
 ---
 

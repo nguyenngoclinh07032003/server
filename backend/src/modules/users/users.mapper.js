@@ -1,0 +1,65 @@
+// Vai trò cho bộ lọc FE.
+export function formatRole(role) {
+  return { id: Number(role.role_id), name: role.role_code, description: role.role_name || role.description };
+}
+
+// Chức vụ kèm số nhân sự đảm nhiệm; tạo/sửa chức vụ trả userCount = 0 như trước.
+export function formatPosition(position, userCount = 0) {
+  return {
+    id: Number(position.position_id),
+    name: position.name,
+    description: position.description,
+    userCount,
+    defaultSalary: position.default_salary ? String(position.default_salary) : null,
+  };
+}
+
+// Chỉ giữ 4 ký tự cuối, giống cách hiển thị số thẻ/tài khoản ngân hàng.
+const mask = value => value ? '*'.repeat(Math.max(value.length - 4, 0)) + value.slice(-4) : null;
+
+// Nguyên tắc cần-biết: ADMIN xem đủ; MANAGER không xem CCCD/ngân hàng của khách hàng
+// và chỉ thấy 4 số cuối CCCD/số tài khoản của nhân sự. viewerRole bỏ trống = xem đủ (hồ sơ của chính mình).
+export function formatUser(u, viewerRole) {
+  const prof = u.profile || {};
+  const manager = viewerRole === 'MANAGER';
+  const hideSensitive = manager && u.role?.role_code === 'CUSTOMER';
+  const shown = value => hideSensitive ? null : manager ? mask(value) : value || null;
+  const pos = prof.position;
+  const empCode = u.employee_code || `NV${String(u.user_id).padStart(3, '0')}`;
+  return {
+    id: Number(u.user_id),
+    username: u.username,
+    email: u.email || '',
+    emailVerified: true,
+    mustChangePassword: false,
+    fullName: prof.full_name || u.username,
+    employeeCode: empCode,
+    department: prof.department || null,
+    positionId: prof.position_id ? Number(prof.position_id) : null,
+    position: pos ? {
+      id: Number(pos.position_id),
+      name: pos.name,
+      description: pos.description,
+      defaultSalary: pos.default_salary ? String(pos.default_salary) : null,
+    } : null,
+    hireDate: prof.hire_date || null,
+    employmentStatus: prof.employment_status || 'active',
+    isActive: u.account_status === 'ACTIVE',
+    lastLoginAt: u.last_login_at || null,
+    createdAt: u.created_at,
+    roles: u.role ? [{
+      id: Number(u.role.role_id),
+      name: u.role.role_code,
+      description: u.role.role_name,
+    }] : [],
+    profile: {
+      avatarUrl: prof.ava_storage_reference || null,
+      phone: prof.phone || null,
+      address: prof.address || null,
+      idCardNumber: shown(prof.id_card_number),
+      dateOfBirth: prof.date_of_birth || null,
+      bankAccount: shown(prof.bank_account),
+      bankName: hideSensitive ? null : prof.bank_name || null,
+    },
+  };
+}

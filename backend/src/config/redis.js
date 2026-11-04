@@ -1,4 +1,4 @@
-import { logger, errorFields } from '../utils/logger.js';
+import { logger, errorFields } from '../shared/utils/logger.js';
 import { createClient } from 'redis';
 import { env } from './env.js';
 

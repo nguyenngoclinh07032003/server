@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createUserQueryService } from '../src/services/user-query.service.js';
-import { toPublicAccount } from '../src/mappers/user.mapper.js';
+import { createUserQueryService } from '../src/modules/users/user-query.service.js';
+import { toPublicAccount } from '../src/modules/users/user.mapper.js';
 
 test('rejects invalid IDs and pagination before querying', async () => {
   const service = createUserQueryService({users:{findAccountById(){throw Error('must not query');}}});

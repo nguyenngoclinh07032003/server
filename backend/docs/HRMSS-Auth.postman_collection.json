@@ -331,7 +331,7 @@
                   "pm.test('Vai trò CUSTOMER', function () { pm.expect(pm.response.json().data.role).to.eql('CUSTOMER'); });",
                   "pm.test('Login/refresh không trả hồ sơ cá nhân', function () {",
                   "  if (!Array.isArray(result.permissions) || result.permissions.some(p => typeof p !== 'string')) throw new Error('Sai danh sách quyền');",
-                  "  if (Object.keys(result).sort().join(',') !== 'access_token,expires_in,permissions,role,user_id') throw new Error('Sai trường login/refresh');",
+                  "  if (Object.keys(result).sort().join(',') !== 'access_token,account,expires_in,permissions,role,user_id' || Object.keys(result.account).sort().join(',') !== 'email,role,user_id,username') throw new Error('Sai trường login/refresh');",
                   "});"
                 ]
               }
@@ -444,7 +444,7 @@
                   "pm.test('Vai trò ADMIN', function () { pm.expect(pm.response.json().data.role).to.eql('ADMIN'); });",
                   "pm.test('Login/refresh không trả hồ sơ cá nhân', function () {",
                   "  if (!Array.isArray(result.permissions) || result.permissions.some(p => typeof p !== 'string')) throw new Error('Sai danh sách quyền');",
-                  "  if (Object.keys(result).sort().join(',') !== 'access_token,expires_in,permissions,role,user_id') throw new Error('Sai trường login/refresh');",
+                  "  if (Object.keys(result).sort().join(',') !== 'access_token,account,expires_in,permissions,role,user_id' || Object.keys(result.account).sort().join(',') !== 'email,role,user_id,username') throw new Error('Sai trường login/refresh');",
                   "});"
                 ]
               }
@@ -557,7 +557,7 @@
                   "pm.test('Vai trò CUSTOMER', function () { pm.expect(pm.response.json().data.role).to.eql('CUSTOMER'); });",
                   "pm.test('Login/refresh không trả hồ sơ cá nhân', function () {",
                   "  if (!Array.isArray(result.permissions) || result.permissions.some(p => typeof p !== 'string')) throw new Error('Sai danh sách quyền');",
-                  "  if (Object.keys(result).sort().join(',') !== 'access_token,expires_in,permissions,role,user_id') throw new Error('Sai trường login/refresh');",
+                  "  if (Object.keys(result).sort().join(',') !== 'access_token,account,expires_in,permissions,role,user_id' || Object.keys(result.account).sort().join(',') !== 'email,role,user_id,username') throw new Error('Sai trường login/refresh');",
                   "});"
                 ]
               }
@@ -1468,7 +1468,7 @@
                   "pm.test('Vai trò ADMIN', function () { pm.expect(pm.response.json().data.role).to.eql('ADMIN'); });",
                   "pm.test('Login/refresh không trả hồ sơ cá nhân', function () {",
                   "  if (!Array.isArray(result.permissions) || result.permissions.some(p => typeof p !== 'string')) throw new Error('Sai danh sách quyền');",
-                  "  if (Object.keys(result).sort().join(',') !== 'access_token,expires_in,permissions,role,user_id') throw new Error('Sai trường login/refresh');",
+                  "  if (Object.keys(result).sort().join(',') !== 'access_token,account,expires_in,permissions,role,user_id' || Object.keys(result.account).sort().join(',') !== 'email,role,user_id,username') throw new Error('Sai trường login/refresh');",
                   "});"
                 ]
               }
@@ -1679,7 +1679,7 @@
                   "pm.test('Vai trò ADMIN', function () { pm.expect(pm.response.json().data.role).to.eql('ADMIN'); });",
                   "pm.test('Login/refresh không trả hồ sơ cá nhân', function () {",
                   "  if (!Array.isArray(result.permissions) || result.permissions.some(p => typeof p !== 'string')) throw new Error('Sai danh sách quyền');",
-                  "  if (Object.keys(result).sort().join(',') !== 'access_token,expires_in,permissions,role,user_id') throw new Error('Sai trường login/refresh');",
+                  "  if (Object.keys(result).sort().join(',') !== 'access_token,account,expires_in,permissions,role,user_id' || Object.keys(result.account).sort().join(',') !== 'email,role,user_id,username') throw new Error('Sai trường login/refresh');",
                   "});"
                 ]
               }
@@ -1738,7 +1738,7 @@
                   "pm.test('Vai trò ADMIN', function () { pm.expect(pm.response.json().data.role).to.eql('ADMIN'); });",
                   "pm.test('Login/refresh không trả hồ sơ cá nhân', function () {",
                   "  if (!Array.isArray(result.permissions) || result.permissions.some(p => typeof p !== 'string')) throw new Error('Sai danh sách quyền');",
-                  "  if (Object.keys(result).sort().join(',') !== 'access_token,expires_in,permissions,role,user_id') throw new Error('Sai trường login/refresh');",
+                  "  if (Object.keys(result).sort().join(',') !== 'access_token,account,expires_in,permissions,role,user_id' || Object.keys(result.account).sort().join(',') !== 'email,role,user_id,username') throw new Error('Sai trường login/refresh');",
                   "});"
                 ]
               }
@@ -2140,7 +2140,7 @@
                   "pm.test('Vai trò ADMIN', function () { pm.expect(pm.response.json().data.role).to.eql('ADMIN'); });",
                   "pm.test('Login/refresh không trả hồ sơ cá nhân', function () {",
                   "  if (!Array.isArray(result.permissions) || result.permissions.some(p => typeof p !== 'string')) throw new Error('Sai danh sách quyền');",
-                  "  if (Object.keys(result).sort().join(',') !== 'access_token,expires_in,permissions,role,user_id') throw new Error('Sai trường login/refresh');",
+                  "  if (Object.keys(result).sort().join(',') !== 'access_token,account,expires_in,permissions,role,user_id' || Object.keys(result.account).sort().join(',') !== 'email,role,user_id,username') throw new Error('Sai trường login/refresh');",
                   "});"
                 ]
               }

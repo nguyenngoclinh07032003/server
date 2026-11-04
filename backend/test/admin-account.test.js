@@ -7,12 +7,12 @@ import pg from 'pg';
 import { createClient } from 'redis';
 import { TestDatabase } from '../testing/database.js';
 import { createApp } from '../src/app.js';
-import { createSessionService } from '../src/services/session.service.js';
-import { createAdminAccountService } from '../src/services/admin-account.service.js';
-import { createUserRepository } from '../src/repositories/user.repository.js';
-import { createPermissionRepository } from '../src/repositories/permission.repository.js';
-import { createSessionRepository } from '../src/repositories/session.repository.js';
-import { hashPassword } from '../src/utils/password.js';
+import { createSessionService } from '../src/modules/auth/session.service.js';
+import { createAdminAccountService } from '../src/modules/admin-accounts/admin-account.service.js';
+import { createUserRepository } from '../src/modules/users/user.repository.js';
+import { createPermissionRepository } from '../src/modules/roles/permission.repository.js';
+import { createSessionRepository } from '../src/modules/auth/session.repository.js';
+import { hashPassword } from '../src/shared/utils/password.js';
 import { env } from '../src/config/env.js';
 
 // DB/namespace riêng để test trạng thái ADMIN không ảnh hưởng fixture của các bài khác.
@@ -32,7 +32,7 @@ test('Admin APIs với Sequelize, phân quyền, thu hồi phiên và bảo vệ
     await admin.query(`CREATE DATABASE "${name}"`); created = true;
     const initializer = new pg.Client({ connectionString: url.href });
     await initializer.connect();
-    try { await initializer.query(await fs.readFile(new URL('../../database/hrmss_auth.sql', import.meta.url), 'utf8')); }
+    try { await initializer.query(await fs.readFile(new URL('../../database/hrmss.sql', import.meta.url), 'utf8')); }
     finally { await initializer.end(); }
     await db.connect();
     await client.connect();

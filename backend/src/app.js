@@ -1,43 +1,33 @@
 import express from "express";
 import cors from "cors";
-import { env } from "./config/env.js";
-import { requestContext } from "./middlewares/request-context.js";
-import { errorHandler, notFound } from "./middlewares/error-handler.js";
-import { createRoutes } from "./routes/index.js";
+import { isAllowedOrigin } from "./modules/auth/refresh-cookie.js";
+import { requestContext } from "./shared/middlewares/request-context.js";
+import { errorHandler, notFound } from "./shared/middlewares/error-handler.js";
+import { createRoutes } from "./routes.js";
+import { AppError } from "./shared/utils/app-error.js";
 
 // Tạo ứng dụng Express, gắn middleware và các tuyến API /api/v1.
 export function createApp({
   authService,
   sessionService,
   adminAccountService,
-  customerService,
-  serviceRequestService,
-  technicianService,
-  serviceCategoryService,
-  technicianSpecialtyService,
+  serviceCatalogService,
 } = {}) {
   const app = express();
   app.set('trust proxy', 1);
   app.disable("x-powered-by");
   app.use(requestContext);
 
-  const allowedOrigins = env.CORS_ORIGIN;
   app.use(
     cors({
       origin: (origin, callback) => {
         // Cho phép request không có origin (server-to-server, mobile app, Postman)
         // hoặc origin nằm trong danh sách CORS_ORIGIN
-        // hoặc bất kỳ cổng nào từ localhost / 127.0.0.1
-        // hoặc các domain thuộc hrmss.cyou
-        if (
-          !origin ||
-          allowedOrigins.includes(origin) ||
-          /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin) ||
-          /^https?:\/\/([a-z0-9-]+\.)*hrmss\.cyou(:\d+)?$/.test(origin)
-        ) {
+        if (!origin || isAllowedOrigin(origin)) {
           return callback(null, true);
         }
-        return callback(new Error(`CORS blocked for origin: ${origin}`));
+        // Trả 403 theo hợp đồng lỗi chung thay vì để Error thường thành 500.
+        return callback(new AppError(403, 'ORIGIN_FORBIDDEN', 'Nguồn yêu cầu không hợp lệ.'));
       },
       credentials: true,
     }),
@@ -53,11 +43,7 @@ export function createApp({
       authService,
       sessionService,
       adminAccountService,
-      customerService,
-      serviceRequestService,
-      technicianService,
-      serviceCategoryService,
-      technicianSpecialtyService,
+      serviceCatalogService,
     ),
   );
   app.use(notFound);

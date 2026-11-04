@@ -9,12 +9,12 @@ import { Op } from 'sequelize';
 import { TestDatabase } from '../testing/database.js';
 import { env } from '../src/config/env.js';
 import { createApp } from '../src/app.js';
-import { createUserRepository } from '../src/repositories/user.repository.js';
-import { createSessionRepository } from '../src/repositories/session.repository.js';
-import { createSessionService } from '../src/services/session.service.js';
-import { createPermissionRepository } from '../src/repositories/permission.repository.js';
-import { hashPassword } from '../src/utils/password.js';
-import { getModels } from '../src/models/sequelize.models.js';
+import { createUserRepository } from '../src/modules/users/user.repository.js';
+import { createSessionRepository } from '../src/modules/auth/session.repository.js';
+import { createSessionService } from '../src/modules/auth/session.service.js';
+import { createPermissionRepository } from '../src/modules/roles/permission.repository.js';
+import { hashPassword } from '../src/shared/utils/password.js';
+import { getModels } from '../src/db/sequelize.models.js';
 
 // Chạy request và script collection qua HTTP thật; chỉ hỗ trợ các API pm đang dùng trong file.
 test('Postman cốt lõi chạy đúng thứ tự với PostgreSQL/Redis thật',

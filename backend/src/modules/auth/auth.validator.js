@@ -1,0 +1,68 @@
+import { z } from 'zod';
+// Dùng chung các trường tài khoản; chuẩn hóa username/email nhưng giữ nguyên mật khẩu.
+const accountFields = {
+  username: z.string().trim().toLowerCase().min(1).max(100)
+    .refine(value => !value.includes('@'), 'Username không được chứa @.'),
+  email: z.string().trim().toLowerCase().max(254).email(),
+  password: z.string().min(8).max(64),
+  confirm_password: z.string().min(8).max(64),
+  full_name: z.string().trim().min(1).max(200),
+  address: z.string().trim().min(5).max(500).optional(),
+  phone: z.string().trim().min(1).max(30).optional(),
+};
+// Kiểm tra mật khẩu và xác nhận trùng nhau.
+const passwordsMatch = value => value.password === value.confirm_password;
+const mismatch = { path: ['confirm_password'], message: 'Xác nhận mật khẩu không khớp.' };
+// Schema strict từ chối trường lạ; đăng ký công khai không nhận role/status.
+export const signupSchema = z.object({ ...accountFields, address: z.string().trim().min(5).max(500), phone: z.string().trim().regex(/^\+?[0-9]{9,15}$/, 'Số điện thoại cần 9–15 chữ số, có thể bắt đầu bằng +.') }).strict().refine(passwordsMatch, mismatch);
+// Tài khoản nội bộ chỉ nhận các vai trò ADMIN được phép tạo.
+export const internalAccountSchema = z.object({ ...accountFields,
+  role: z.enum(['MANAGER', 'OFFICE_STAFF', 'TECHNICIAN', 'ADMIN']),
+}).strict().refine(passwordsMatch, mismatch);
+// Chấp nhận username/email và mật khẩu; không chấp nhận tham số thừa.
+export const loginSchema = z.object({
+  identifier: z.string().trim().toLowerCase().min(1).max(254),
+  password: z.string().min(8).max(64),
+}).strict();
+
+// Ảnh đại diện: chỉ URL http(s) hoặc mã lưu trữ (không có scheme, không bắt đầu bằng /),
+// chặn javascript:/data: và URL dạng //host khi FE gắn vào href/src.
+export const storageReferenceSchema = z.string().trim().max(255)
+  .regex(/^(https?:\/\/[^\s"'<>\\]+|[A-Za-z0-9_][A-Za-z0-9._\-/]*)$/i,
+    'Chỉ chấp nhận URL http(s) hoặc mã lưu trữ hợp lệ.');
+
+// Cập nhật thông tin hồ sơ cá nhân.
+export const updateProfileSchema = z
+  .object({
+    full_name: z.string().trim().min(1).max(200).optional(),
+    phone: z.string().trim().min(1).max(30).nullable().optional(),
+    ava_storage_reference: storageReferenceSchema.nullable().optional(),
+  })
+  .strict()
+  .refine(
+    (data) => Object.keys(data).length > 0,
+    "Phải cung cấp ít nhất một trường để cập nhật.",
+  );
+
+// Đổi mật khẩu tài khoản hiện tại.
+export const changePasswordSchema = z
+  .object({
+    current_password: z.string().min(8).max(64),
+    new_password: z.string().min(8).max(64),
+    confirm_password: z.string().min(8).max(64),
+  })
+  .strict()
+  .refine(
+    (value) => value.new_password === value.confirm_password,
+    {
+      path: ["confirm_password"],
+      message: "Xác nhận mật khẩu mới không khớp.",
+    },
+  )
+  .refine(
+    (value) => value.current_password !== value.new_password,
+    {
+      path: ["new_password"],
+      message: "Mật khẩu mới không được trùng với mật khẩu hiện tại.",
+    },
+  );

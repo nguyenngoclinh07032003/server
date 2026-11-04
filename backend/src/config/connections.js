@@ -1,4 +1,4 @@
-import { logger, errorFields } from '../utils/logger.js';
+import { logger, errorFields } from '../shared/utils/logger.js';
 import pg from 'pg';
 import { env } from './env.js';
 import { sequelize } from './sequelize.js';

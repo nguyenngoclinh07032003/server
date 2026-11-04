@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { randomBytes, createHash } from 'node:crypto';
 import { createClient } from 'redis';
 import { env } from '../src/config/env.js';
-import { createSessionService } from '../src/services/session.service.js';
-import { createSessionRepository } from '../src/repositories/session.repository.js';
-import { hashPassword } from '../src/utils/password.js';
+import { createSessionService } from '../src/modules/auth/session.service.js';
+import { createSessionRepository } from '../src/modules/auth/session.repository.js';
+import { hashPassword } from '../src/shared/utils/password.js';
 const digest = token => createHash('sha256').update(token).digest('hex');
 const unauthorized = promise => assert.rejects(promise, { status: 401 });
 

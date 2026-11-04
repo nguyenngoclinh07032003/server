@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { createHash } from 'node:crypto';
 import { createApp } from '../src/app.js';
-import { createSessionService } from '../src/services/session.service.js';
-import { toSessionResult } from '../src/mappers/session.mapper.js';
-import { toOwnProfile } from '../src/mappers/user.mapper.js';
-import { hashPassword } from '../src/utils/password.js';
+import { createSessionService } from '../src/modules/auth/session.service.js';
+import { toSessionResult } from '../src/modules/auth/session.mapper.js';
+import { toOwnProfile } from '../src/modules/users/user.mapper.js';
+import { hashPassword } from '../src/shared/utils/password.js';
 import { env } from '../src/config/env.js';
 
 test('login contract, shared Bearer across endpoints and live role enforcement', async () => {

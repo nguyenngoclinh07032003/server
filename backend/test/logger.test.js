@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { vietnamTime, createLogger, loggedService, logContext, errorFields } from '../src/utils/logger.js';
+import { vietnamTime, createLogger, loggedService, logContext, errorFields } from '../src/shared/utils/logger.js';
 import { createApp } from '../src/app.js';
 
 test('logger excludes credentials, request payloads and raw error details', () => {

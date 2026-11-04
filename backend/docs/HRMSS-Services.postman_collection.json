@@ -1,0 +1,992 @@
+{
+  "info": {
+    "name": "HRMSS - Quản trị dịch vụ",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Chạy từ trên xuống, 1 iteration, cần DB tạo từ database/hrmss.sql và ít nhất một dịch vụ công khai. Dùng chung environment HRMSS-Local; điền admin_password và customer_password. Collection tạo 1 dịch vụ demo tên \"Dịch vụ demo <run_id>\" và để ở trạng thái bật; không có API xóa cứng, hãy tắt hoặc dọn thủ công sau buổi test."
+  },
+  "auth": {
+    "type": "noauth"
+  },
+  "event": [
+    {
+      "listen": "test",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// Kiểm tra hợp đồng chung cho cả thành công và lỗi.",
+          "pm.test('Envelope thống nhất', function () {",
+          "  const body = pm.response.json();",
+          "  if (typeof body.success !== 'boolean' || typeof body.code !== 'string' || typeof body.message !== 'string' || !('data' in body)) throw new Error('Sai envelope');",
+          "  pm.expect(body.success).to.eql(pm.response.code >= 200 && pm.response.code < 300);",
+          "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
+          "  if ('requestId' in body || 'meta' in body || pm.response.headers.get('X-Request-Id')) throw new Error('Response còn request ID/meta');",
+          "  if (!body.success && (body.data !== null || !Array.isArray(body.errors))) throw new Error('Sai envelope lỗi');",
+          "  for (const field of ['password_hash', 'refreshToken', 'refreshExpiresIn', 'refresh_token']) {",
+          "    if (JSON.stringify(body).includes('\"' + field + '\":')) throw new Error('Lộ trường nội bộ: ' + field);",
+          "  }",
+          "});"
+        ]
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "run_id",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "00 - Đăng nhập",
+      "item": [
+        {
+          "name": "ADMIN - Login",
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          },
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              }
+            ],
+            "auth": {
+              "type": "noauth"
+            },
+            "url": "{{base_url}}/auth/login",
+            "description": "Kỳ vọng HTTP 200. Chạy theo thứ tự trong collection.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"identifier\": \"{{admin_identifier}}\",\n  \"password\": \"{{admin_password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', function () { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.collectionVariables.set('token_ADMIN', pm.response.json().data.access_token);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CUSTOMER - Login",
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          },
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              }
+            ],
+            "auth": {
+              "type": "noauth"
+            },
+            "url": "{{base_url}}/auth/login",
+            "description": "Kỳ vọng HTTP 200. Chạy theo thứ tự trong collection.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"identifier\": \"{{customer_identifier}}\",\n  \"password\": \"{{customer_password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', function () { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.collectionVariables.set('token_CUSTOMER', pm.response.json().data.access_token);"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "01 - Phân quyền",
+      "item": [
+        {
+          "name": "01 - Không có token",
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          },
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              }
+            ],
+            "auth": {
+              "type": "noauth"
+            },
+            "url": "{{base_url}}/admin/services",
+            "description": "Kỳ vọng HTTP 401. Chạy theo thứ tự trong collection."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 401', function () { pm.expect(pm.response.code).to.eql(401); });",
+                  "pm.test('Mã UNAUTHENTICATED', function () { pm.expect(pm.response.json().code).to.eql('UNAUTHENTICATED'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "02 - CUSTOMER bị chặn",
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          },
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_CUSTOMER}}"
+              }
+            ],
+            "auth": {
+              "type": "noauth"
+            },
+            "url": "{{base_url}}/admin/services",
+            "description": "Kỳ vọng HTTP 403. Chạy theo thứ tự trong collection."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 403', function () { pm.expect(pm.response.code).to.eql(403); });",
+                  "pm.test('Mã FORBIDDEN', function () { pm.expect(pm.response.json().code).to.eql('FORBIDDEN'); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "02 - Danh sách và chi tiết",
+      "item": [
+        {
+          "name": "01 - Danh mục công khai (lấy category_id)",
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          },
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              }
+            ],
+            "auth": {
+              "type": "noauth"
+            },
+            "url": "{{base_url}}/services",
+            "description": "Kỳ vọng HTTP 200. Chạy theo thứ tự trong collection."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', function () { pm.expect(pm.response.code).to.eql(200); });",
+                  "const items = pm.response.json().data.items;",
+                  "pm.test('Có dịch vụ công khai', function () { if (!items.length) throw new Error('Cần ít nhất 1 dịch vụ đang bật thuộc danh mục đang bật'); });",
+                  "pm.collectionVariables.set('category_id', String(items[0].category_id));",
+                  "// Tên có thể chứa &, / nên phải encode trước khi đưa vào query.",
+                  "pm.collectionVariables.set('existing_service_search', encodeURIComponent(items[0].service_name));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "02 - Danh sách có lọc và phân trang",
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          },
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_ADMIN}}"
+              }
+            ],
+            "auth": {
+              "type": "noauth"
+            },
+            "url": "{{base_url}}/admin/services?page=1&limit=5&is_active=true&category_id={{category_id}}",
+            "description": "Kỳ vọng HTTP 200. Chạy theo thứ tự trong collection."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', function () { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('Mã SERVICES_RETRIEVED', function () { pm.expect(pm.response.json().code).to.eql('SERVICES_RETRIEVED'); });",
+                  "pm.test('Có items và pagination', function () {",
+                  "  const data = pm.response.json().data;",
+                  "  if (!Array.isArray(data.items) || data.items.length > 5) throw new Error('Sai items');",
+                  "  for (const key of ['page','limit','total','totalPages']) if (typeof data.pagination[key] !== 'number') throw new Error('Thiếu pagination.' + key);",
+                  "  if (data.items.some(s => s.is_active !== true || String(s.category_id) !== pm.collectionVariables.get('category_id'))) throw new Error('Lọc sai');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "03 - Tìm kiếm theo tên",
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          },
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_ADMIN}}"
+              }
+            ],
+            "auth": {
+              "type": "noauth"
+            },
+            "url": "{{base_url}}/admin/services?search={{existing_service_search}}",
+            "description": "Kỳ vọng HTTP 200. Chạy theo thứ tự trong collection."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', function () { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('Tìm thấy dịch vụ', function () { if (!pm.response.json().data.items.length) throw new Error('Không tìm thấy'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "04 - Query không hợp lệ",
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          },
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_ADMIN}}"
+              }
+            ],
+            "auth": {
+              "type": "noauth"
+            },
+            "url": "{{base_url}}/admin/services?limit=0&is_active=yes",
+            "description": "Kỳ vọng HTTP 400. Chạy theo thứ tự trong collection."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 400', function () { pm.expect(pm.response.code).to.eql(400); });",
+                  "pm.test('Mã VALIDATION_ERROR', function () { pm.expect(pm.response.json().code).to.eql('VALIDATION_ERROR'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "05 - ID không tồn tại",
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          },
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_ADMIN}}"
+              }
+            ],
+            "auth": {
+              "type": "noauth"
+            },
+            "url": "{{base_url}}/admin/services/999999999",
+            "description": "Kỳ vọng HTTP 404. Chạy theo thứ tự trong collection."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 404', function () { pm.expect(pm.response.code).to.eql(404); });",
+                  "pm.test('Mã SERVICE_NOT_FOUND', function () { pm.expect(pm.response.json().code).to.eql('SERVICE_NOT_FOUND'); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "03 - Tạo dịch vụ",
+      "item": [
+        {
+          "name": "01 - Tạo dịch vụ demo",
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          },
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_ADMIN}}"
+              }
+            ],
+            "auth": {
+              "type": "noauth"
+            },
+            "url": "{{base_url}}/admin/services",
+            "description": "Kỳ vọng HTTP 201. Chạy theo thứ tự trong collection.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"category_id\": \"{{category_id}}\",\n  \"service_name\": \"Dịch vụ demo {{run_id}}\",\n  \"description\": \"Tạo từ Postman\",\n  \"base_price\": \"150000\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Mỗi lần chạy sinh tên demo mới, tránh trùng tên lần trước.",
+                  "pm.collectionVariables.set('run_id', Date.now().toString(36));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 201', function () { pm.expect(pm.response.code).to.eql(201); });",
+                  "pm.test('Mã SERVICE_CREATED', function () { pm.expect(pm.response.json().code).to.eql('SERVICE_CREATED'); });",
+                  "pm.test('Đúng hợp đồng dịch vụ', function () {",
+                  "  const s = pm.response.json().data.service;",
+                  "  for (const key of ['service_id','category_id','service_name','description','base_price','is_active','category','created_at','updated_at']) if (!(key in s)) throw new Error('Thiếu ' + key);",
+                  "  if (typeof s.service_id !== 'number' || typeof s.category_id !== 'number') throw new Error('ID phải là số');",
+                  "  if (!/^\\d+\\.\\d{2}$/.test(s.base_price)) throw new Error('Giá phải là chuỗi thập phân');",
+                  "  if (Number.isNaN(Date.parse(s.created_at)) || !s.created_at.endsWith('Z')) throw new Error('Thời gian phải ISO 8601');",
+                  "});",
+                  "pm.test('Mặc định đang bật', function () { pm.expect(pm.response.json().data.service.is_active).to.eql(true); });",
+                  "pm.collectionVariables.set('service_id', String(pm.response.json().data.service.service_id));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "02 - Trùng tên trong cùng danh mục",
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          },
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_ADMIN}}"
+              }
+            ],
+            "auth": {
+              "type": "noauth"
+            },
+            "url": "{{base_url}}/admin/services",
+            "description": "Kỳ vọng HTTP 409. Chạy theo thứ tự trong collection.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"category_id\": \"{{category_id}}\",\n  \"service_name\": \"DỊCH VỤ DEMO {{run_id}}\",\n  \"base_price\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 409', function () { pm.expect(pm.response.code).to.eql(409); });",
+                  "pm.test('Mã SERVICE_NAME_CONFLICT', function () { pm.expect(pm.response.json().code).to.eql('SERVICE_NAME_CONFLICT'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "03 - Giá âm",
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          },
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_ADMIN}}"
+              }
+            ],
+            "auth": {
+              "type": "noauth"
+            },
+            "url": "{{base_url}}/admin/services",
+            "description": "Kỳ vọng HTTP 400. Chạy theo thứ tự trong collection.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"category_id\": \"{{category_id}}\",\n  \"service_name\": \"Giá âm {{run_id}}\",\n  \"base_price\": -1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 400', function () { pm.expect(pm.response.code).to.eql(400); });",
+                  "pm.test('Mã VALIDATION_ERROR', function () { pm.expect(pm.response.json().code).to.eql('VALIDATION_ERROR'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "04 - Danh mục không tồn tại",
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          },
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_ADMIN}}"
+              }
+            ],
+            "auth": {
+              "type": "noauth"
+            },
+            "url": "{{base_url}}/admin/services",
+            "description": "Kỳ vọng HTTP 404. Chạy theo thứ tự trong collection.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"category_id\": \"999999999\",\n  \"service_name\": \"Sai danh mục {{run_id}}\",\n  \"base_price\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 404', function () { pm.expect(pm.response.code).to.eql(404); });",
+                  "pm.test('Mã CATEGORY_NOT_FOUND', function () { pm.expect(pm.response.json().code).to.eql('CATEGORY_NOT_FOUND'); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "04 - Cập nhật và bật/tắt",
+      "item": [
+        {
+          "name": "01 - Xem chi tiết",
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          },
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_ADMIN}}"
+              }
+            ],
+            "auth": {
+              "type": "noauth"
+            },
+            "url": "{{base_url}}/admin/services/{{service_id}}",
+            "description": "Kỳ vọng HTTP 200. Chạy theo thứ tự trong collection."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', function () { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('Mã SERVICE_DETAIL_RETRIEVED', function () { pm.expect(pm.response.json().code).to.eql('SERVICE_DETAIL_RETRIEVED'); });",
+                  "pm.test('Đúng hợp đồng dịch vụ', function () {",
+                  "  const s = pm.response.json().data.service;",
+                  "  for (const key of ['service_id','category_id','service_name','description','base_price','is_active','category','created_at','updated_at']) if (!(key in s)) throw new Error('Thiếu ' + key);",
+                  "  if (typeof s.service_id !== 'number' || typeof s.category_id !== 'number') throw new Error('ID phải là số');",
+                  "  if (!/^\\d+\\.\\d{2}$/.test(s.base_price)) throw new Error('Giá phải là chuỗi thập phân');",
+                  "  if (Number.isNaN(Date.parse(s.created_at)) || !s.created_at.endsWith('Z')) throw new Error('Thời gian phải ISO 8601');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "02 - Cập nhật giá và mô tả",
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          },
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_ADMIN}}"
+              }
+            ],
+            "auth": {
+              "type": "noauth"
+            },
+            "url": "{{base_url}}/admin/services/{{service_id}}",
+            "description": "Kỳ vọng HTTP 200. Chạy theo thứ tự trong collection.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"base_price\": \"175000.50\",\n  \"description\": \"Đã cập nhật từ Postman\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', function () { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('Mã SERVICE_UPDATED', function () { pm.expect(pm.response.json().code).to.eql('SERVICE_UPDATED'); });",
+                  "pm.test('Đúng hợp đồng dịch vụ', function () {",
+                  "  const s = pm.response.json().data.service;",
+                  "  for (const key of ['service_id','category_id','service_name','description','base_price','is_active','category','created_at','updated_at']) if (!(key in s)) throw new Error('Thiếu ' + key);",
+                  "  if (typeof s.service_id !== 'number' || typeof s.category_id !== 'number') throw new Error('ID phải là số');",
+                  "  if (!/^\\d+\\.\\d{2}$/.test(s.base_price)) throw new Error('Giá phải là chuỗi thập phân');",
+                  "  if (Number.isNaN(Date.parse(s.created_at)) || !s.created_at.endsWith('Z')) throw new Error('Thời gian phải ISO 8601');",
+                  "});",
+                  "pm.test('Giá mới', function () { pm.expect(pm.response.json().data.service.base_price).to.eql('175000.50'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "03 - Body rỗng",
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          },
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_ADMIN}}"
+              }
+            ],
+            "auth": {
+              "type": "noauth"
+            },
+            "url": "{{base_url}}/admin/services/{{service_id}}",
+            "description": "Kỳ vọng HTTP 400. Chạy theo thứ tự trong collection.",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 400', function () { pm.expect(pm.response.code).to.eql(400); });",
+                  "pm.test('Mã VALIDATION_ERROR', function () { pm.expect(pm.response.json().code).to.eql('VALIDATION_ERROR'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "04 - Tắt dịch vụ",
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          },
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_ADMIN}}"
+              }
+            ],
+            "auth": {
+              "type": "noauth"
+            },
+            "url": "{{base_url}}/admin/services/{{service_id}}/status",
+            "description": "Kỳ vọng HTTP 200. Chạy theo thứ tự trong collection.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"is_active\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', function () { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('Mã SERVICE_STATUS_UPDATED', function () { pm.expect(pm.response.json().code).to.eql('SERVICE_STATUS_UPDATED'); });",
+                  "pm.test('Đã tắt', function () { pm.expect(pm.response.json().data.service.is_active).to.eql(false); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "05 - Dịch vụ tắt bị ẩn khỏi API công khai",
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          },
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              }
+            ],
+            "auth": {
+              "type": "noauth"
+            },
+            "url": "{{base_url}}/services",
+            "description": "Kỳ vọng HTTP 200. Chạy theo thứ tự trong collection."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', function () { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('Không còn trong danh sách công khai', function () {",
+                  "  const id = pm.collectionVariables.get('service_id');",
+                  "  if (pm.response.json().data.items.some(s => String(s.service_id) === id)) throw new Error('Dịch vụ tắt vẫn hiển thị');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "06 - Bật lại dịch vụ",
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          },
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_ADMIN}}"
+              }
+            ],
+            "auth": {
+              "type": "noauth"
+            },
+            "url": "{{base_url}}/admin/services/{{service_id}}/status",
+            "description": "Kỳ vọng HTTP 200. Chạy theo thứ tự trong collection.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"is_active\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', function () { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('Đã bật', function () { pm.expect(pm.response.json().data.service.is_active).to.eql(true); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "07 - Trạng thái không hợp lệ",
+          "protocolProfileBehavior": {
+            "disableCookies": true
+          },
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_ADMIN}}"
+              }
+            ],
+            "auth": {
+              "type": "noauth"
+            },
+            "url": "{{base_url}}/admin/services/{{service_id}}/status",
+            "description": "Kỳ vọng HTTP 400. Chạy theo thứ tự trong collection.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"is_active\": \"yes\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 400', function () { pm.expect(pm.response.code).to.eql(400); });",
+                  "pm.test('Mã VALIDATION_ERROR', function () { pm.expect(pm.response.json().code).to.eql('VALIDATION_ERROR'); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
