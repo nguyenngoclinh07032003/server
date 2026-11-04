@@ -1,5 +1,8 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { env } from '../../config/env.js';
+import { sanitizeLogValue } from './security.js';
+
+export { sanitizeLogValue };
 
 // Giờ Việt Nam UTC+07:00; giữ offset rõ ràng để không nhầm với giờ UTC của DB.
 export function vietnamTime(date = new Date()) {
@@ -11,14 +14,16 @@ const levels = { debug: 10, info: 20, warn: 30, error: 40, silent: 100 };
 const allowed = new Set(['userId', 'sessionRef', 'method', 'route', 'status',
   'durationMs', 'operation', 'reason', 'errorType', 'errorCode', 'host', 'port', 'database',
   'schema', 'dbUser', 'poolMax', 'tls', 'expiresIn']);
+
 // Chỉ nhận metadata đã cho phép: không serialize body, header, Error, token hay cấu hình có mật khẩu.
+// Khử triệt để CRLF và ANSI escape codes nhằm ngăn chặn hoàn toàn tấn công Log Injection / Log Forging.
 export function createLogger({ level = env.LOG_LEVEL, write = line => process.stdout.write(line + '\n') } = {}) {
   function emit(severity, event, fields = {}) {
     if (levels[severity] < levels[level]) return;
-    const data = { time: vietnamTime(), level: severity, event };
+    const data = { time: vietnamTime(), level: severity, event: sanitizeLogValue(event) };
     for (const [key, value] of Object.entries({ ...logContext.getStore(), ...fields })) {
       if (allowed.has(key) && ['string', 'number', 'boolean'].includes(typeof value)) {
-        data[key] = typeof value === 'string' ? value.slice(0, 200) : value;
+        data[key] = typeof value === 'string' ? sanitizeLogValue(value) : value;
       }
     }
     // Logger lỗi không được làm gián đoạn nghiệp vụ đăng nhập/thu hồi phiên.

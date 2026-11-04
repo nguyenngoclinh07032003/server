@@ -10,7 +10,7 @@ database/Database/
 .local/
 .agents/
 .claude/
-mobile/
+appmobile/
 HUONG_DAN_DOCKER.txt
 DRAWIO_IMPORT_CODE.txt
 *.md
