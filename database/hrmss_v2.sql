@@ -670,54 +670,69 @@ INSERT INTO hrmss.material (material_id, material_name, unit_of_measure) VALUES
 (10, 'Băng keo cách điện nano & Băng tan cao su non', 'cuộn')
 ON CONFLICT (material_id) DO NOTHING;
 
--- 8. Tài khoản người dùng (User Accounts)
--- Mật khẩu mặc định cho toàn bộ các tài khoản test là: MatKhauManh@123
+-- 2. Tài khoản người dùng (User Accounts)
+-- Mật khẩu chung: MatKhauManh@123
+-- Đồng bộ mật khẩu cho tài khoản admin hiện có
+UPDATE hrmss.user_account 
+SET password_hash = 'scrypt$v1$32768$8$3$f92dddd4557e6ac2b1e2f7377e5ff40d$f748c1413ec64d604c7735a0878f2cb500b5404ee9fdf4a51d80ed111611690955a17b2f7f48be733597f8855fc197a01ac80563d66ed564c9587e920ca4a22c',
+    account_status = 'ACTIVE'
+WHERE username = 'admin' OR user_id = 18;
+
+-- Thêm mới bộ tài khoản test chuẩn nghiệp vụ (IDs 51 - 59 tránh xung đột ID cũ)
 INSERT INTO hrmss.user_account (user_id, role_id, username, email, password_hash, account_status) VALUES
-(1, 5, 'admin', 'admin@example.com', 'scrypt$v1$32768$8$3$f92dddd4557e6ac2b1e2f7377e5ff40d$f748c1413ec64d604c7735a0878f2cb500b5404ee9fdf4a51d80ed111611690955a17b2f7f48be733597f8855fc197a01ac80563d66ed564c9587e920ca4a22c', 'ACTIVE'),
-(2, 4, 'manager01', 'phamquangkhang@hrmss.vn', 'scrypt$v1$32768$8$3$f92dddd4557e6ac2b1e2f7377e5ff40d$f748c1413ec64d604c7735a0878f2cb500b5404ee9fdf4a51d80ed111611690955a17b2f7f48be733597f8855fc197a01ac80563d66ed564c9587e920ca4a22c', 'ACTIVE'),
-(3, 3, 'staff01', 'nguyenthimai@hrmss.vn', 'scrypt$v1$32768$8$3$f92dddd4557e6ac2b1e2f7377e5ff40d$f748c1413ec64d604c7735a0878f2cb500b5404ee9fdf4a51d80ed111611690955a17b2f7f48be733597f8855fc197a01ac80563d66ed564c9587e920ca4a22c', 'ACTIVE'),
-(4, 3, 'staff02', 'tranthithuhuong@hrmss.vn', 'scrypt$v1$32768$8$3$f92dddd4557e6ac2b1e2f7377e5ff40d$f748c1413ec64d604c7735a0878f2cb500b5404ee9fdf4a51d80ed111611690955a17b2f7f48be733597f8855fc197a01ac80563d66ed564c9587e920ca4a22c', 'ACTIVE'),
-(5, 2, 'tech01', 'hoangvantho@hrmss.vn', 'scrypt$v1$32768$8$3$f92dddd4557e6ac2b1e2f7377e5ff40d$f748c1413ec64d604c7735a0878f2cb500b5404ee9fdf4a51d80ed111611690955a17b2f7f48be733597f8855fc197a01ac80563d66ed564c9587e920ca4a22c', 'ACTIVE'),
-(6, 2, 'tech02', 'dangquangminh@hrmss.vn', 'scrypt$v1$32768$8$3$f92dddd4557e6ac2b1e2f7377e5ff40d$f748c1413ec64d604c7735a0878f2cb500b5404ee9fdf4a51d80ed111611690955a17b2f7f48be733597f8855fc197a01ac80563d66ed564c9587e920ca4a22c', 'ACTIVE'),
-(7, 2, 'tech03', 'lequoccuong@hrmss.vn', 'scrypt$v1$32768$8$3$f92dddd4557e6ac2b1e2f7377e5ff40d$f748c1413ec64d604c7735a0878f2cb500b5404ee9fdf4a51d80ed111611690955a17b2f7f48be733597f8855fc197a01ac80563d66ed564c9587e920ca4a22c', 'ACTIVE'),
-(8, 1, 'customer01', 'hieubt@gmail.com', 'scrypt$v1$32768$8$3$f92dddd4557e6ac2b1e2f7377e5ff40d$f748c1413ec64d604c7735a0878f2cb500b5404ee9fdf4a51d80ed111611690955a17b2f7f48be733597f8855fc197a01ac80563d66ed564c9587e920ca4a22c', 'ACTIVE'),
-(9, 1, 'customer02', 'khiemnt@gmail.com', 'scrypt$v1$32768$8$3$f92dddd4557e6ac2b1e2f7377e5ff40d$f748c1413ec64d604c7735a0878f2cb500b5404ee9fdf4a51d80ed111611690955a17b2f7f48be733597f8855fc197a01ac80563d66ed564c9587e920ca4a22c', 'ACTIVE'),
-(10, 1, 'customer03', 'xuandt@gmail.com', 'scrypt$v1$32768$8$3$f92dddd4557e6ac2b1e2f7377e5ff40d$f748c1413ec64d604c7735a0878f2cb500b5404ee9fdf4a51d80ed111611690955a17b2f7f48be733597f8855fc197a01ac80563d66ed564c9587e920ca4a22c', 'ACTIVE')
+(51, 4, 'manager01', 'phamquangkhang@hrmss.vn', 'scrypt$v1$32768$8$3$f92dddd4557e6ac2b1e2f7377e5ff40d$f748c1413ec64d604c7735a0878f2cb500b5404ee9fdf4a51d80ed111611690955a17b2f7f48be733597f8855fc197a01ac80563d66ed564c9587e920ca4a22c', 'ACTIVE'),
+(52, 3, 'staff01', 'nguyenthimai@hrmss.vn', 'scrypt$v1$32768$8$3$f92dddd4557e6ac2b1e2f7377e5ff40d$f748c1413ec64d604c7735a0878f2cb500b5404ee9fdf4a51d80ed111611690955a17b2f7f48be733597f8855fc197a01ac80563d66ed564c9587e920ca4a22c', 'ACTIVE'),
+(53, 3, 'staff02', 'tranthithuhuong@hrmss.vn', 'scrypt$v1$32768$8$3$f92dddd4557e6ac2b1e2f7377e5ff40d$f748c1413ec64d604c7735a0878f2cb500b5404ee9fdf4a51d80ed111611690955a17b2f7f48be733597f8855fc197a01ac80563d66ed564c9587e920ca4a22c', 'ACTIVE'),
+(54, 2, 'tech01', 'hoangvantho@hrmss.vn', 'scrypt$v1$32768$8$3$f92dddd4557e6ac2b1e2f7377e5ff40d$f748c1413ec64d604c7735a0878f2cb500b5404ee9fdf4a51d80ed111611690955a17b2f7f48be733597f8855fc197a01ac80563d66ed564c9587e920ca4a22c', 'ACTIVE'),
+(55, 2, 'tech02', 'dangquangminh@hrmss.vn', 'scrypt$v1$32768$8$3$f92dddd4557e6ac2b1e2f7377e5ff40d$f748c1413ec64d604c7735a0878f2cb500b5404ee9fdf4a51d80ed111611690955a17b2f7f48be733597f8855fc197a01ac80563d66ed564c9587e920ca4a22c', 'ACTIVE'),
+(56, 2, 'tech03', 'lequoccuong@hrmss.vn', 'scrypt$v1$32768$8$3$f92dddd4557e6ac2b1e2f7377e5ff40d$f748c1413ec64d604c7735a0878f2cb500b5404ee9fdf4a51d80ed111611690955a17b2f7f48be733597f8855fc197a01ac80563d66ed564c9587e920ca4a22c', 'ACTIVE'),
+(57, 1, 'customer01', 'hieubt@gmail.com', 'scrypt$v1$32768$8$3$f92dddd4557e6ac2b1e2f7377e5ff40d$f748c1413ec64d604c7735a0878f2cb500b5404ee9fdf4a51d80ed111611690955a17b2f7f48be733597f8855fc197a01ac80563d66ed564c9587e920ca4a22c', 'ACTIVE'),
+(58, 1, 'customer02', 'khiemnt@gmail.com', 'scrypt$v1$32768$8$3$f92dddd4557e6ac2b1e2f7377e5ff40d$f748c1413ec64d604c7735a0878f2cb500b5404ee9fdf4a51d80ed111611690955a17b2f7f48be733597f8855fc197a01ac80563d66ed564c9587e920ca4a22c', 'ACTIVE'),
+(59, 1, 'customer03', 'xuandt@gmail.com', 'scrypt$v1$32768$8$3$f92dddd4557e6ac2b1e2f7377e5ff40d$f748c1413ec64d604c7735a0878f2cb500b5404ee9fdf4a51d80ed111611690955a17b2f7f48be733597f8855fc197a01ac80563d66ed564c9587e920ca4a22c', 'ACTIVE')
 ON CONFLICT (user_id) DO UPDATE
 SET role_id = EXCLUDED.role_id, username = EXCLUDED.username, email = EXCLUDED.email, password_hash = EXCLUDED.password_hash;
 
--- 9. Thông tin cá nhân (User Information)
+-- 3. Thông tin cá nhân (User Information)
 INSERT INTO hrmss.user_information (user_id, full_name, phone, address, national_id, birth_date, position_id, notes) VALUES
-(1, 'Quản trị viên Hệ thống', '0901234567', 'Tầng 14, Tòa FPT Tower, Cầu Giấy, Hà Nội', '001090001111', '1990-01-15', 8, 'Tài khoản Root Admin toàn quyền'),
-(2, 'Phạm Quang Khang', '0912345678', 'Số 25 ngõ 165 đường Cầu Giấy, Hà Nội', '001092002222', '1992-05-20', 7, 'Trưởng phòng vận hành & điều phối thợ'),
-(3, 'Nguyễn Thị Mai', '0923456789', 'P502 Chung cư CT3 Mỹ Đình, Nam Từ Liêm, Hà Nội', '001195003333', '1995-08-12', 5, 'Điều phối viên ca sáng, trực tổng đài'),
-(4, 'Trần Thị Thu Hương', '0934567890', 'Số 12 đường Trần Thái Tông, Cầu Giấy, Hà Nội', '001196004444', '1996-11-05', 6, 'Kế toán quản lý công nợ và hóa đơn'),
-(5, 'Hoàng Văn Thọ', '0945678901', 'Số 88 ngõ 20 Hồ Tùng Mậu, Mai Dịch, Cầu Giấy, Hà Nội', '001088005555', '1988-03-25', 1, 'Kỹ thuật viên trưởng tổ Điện lạnh, kinh nghiệm 7 năm Daikin/Panasonic'),
-(6, 'Đặng Quang Minh', '0956789012', 'Số 102 Mễ Trì Hạ, Nam Từ Liêm, Hà Nội', '001094006666', '1994-09-18', 2, 'Thợ chuyên sửa máy giặt, máy sấy, quạt hơi nước'),
-(7, 'Lê Quốc Cường', '0967890123', 'Số 54 Liễu Giai, Ba Đình, Hà Nội', '001093007777', '1993-12-01', 3, 'Thợ chuyên máy hút mùi và đường ống nước gia đình'),
-(8, 'Bùi Trung Hiếu', '0978901234', 'Tầng 12 Phòng 1204 Tòa FPT Tower, Phố Duy Tân, Dịch Vọng Hậu, Cầu Giấy, Hà Nội', '001085008888', '1985-07-10', NULL, 'Khách hàng thân thiết VIP'),
-(9, 'Ngô Tuấn Khiêm', '0989012345', 'Phòng 2208 Tòa A, Chung cư The Sun Mễ Trì, Nam Từ Liêm, Hà Nội', '001091009999', '1991-04-02', NULL, 'Khách hàng cá nhân'),
-(10, 'Doãn Thị Xuân', '0990123456', 'Biệt thự số 12 Khu Ngoại Giao Đoàn, Liễu Giai, Ba Đình, Hà Nội', '001189001010', '1989-10-28', NULL, 'Khách hàng gia đình')
+(18, 'Quản trị viên Hệ thống', '0901234567', 'Tầng 14, Tòa FPT Tower, Cầu Giấy, Hà Nội', '001090001111', '1990-01-15', 8, 'Tài khoản Root Admin toàn quyền'),
+(51, 'Phạm Quang Khang', '0912345678', 'Số 25 ngõ 165 đường Cầu Giấy, Hà Nội', '001092002222', '1992-05-20', 7, 'Trưởng phòng vận hành & điều phối thợ'),
+(52, 'Nguyễn Thị Mai', '0923456789', 'P502 Chung cư CT3 Mỹ Đình, Nam Từ Liêm, Hà Nội', '001195003333', '1995-08-12', 5, 'Điều phối viên ca sáng, trực tổng đài'),
+(53, 'Trần Thị Thu Hương', '0934567890', 'Số 12 đường Trần Thái Tông, Cầu Giấy, Hà Nội', '001196004444', '1996-11-05', 6, 'Kế toán quản lý công nợ và hóa đơn'),
+(54, 'Hoàng Văn Thọ', '0945678901', 'Số 88 ngõ 20 Hồ Tùng Mậu, Mai Dịch, Cầu Giấy, Hà Nội', '001088005555', '1988-03-25', 1, 'Kỹ thuật viên trưởng tổ Điện lạnh, kinh nghiệm 7 năm Daikin/Panasonic'),
+(55, 'Đặng Quang Minh', '0956789012', 'Số 102 Mễ Trì Hạ, Nam Từ Liêm, Hà Nội', '001094006666', '1994-09-18', 2, 'Thợ chuyên sửa máy giặt, máy sấy, quạt hơi nước'),
+(56, 'Lê Quốc Cường', '0967890123', 'Số 54 Liễu Giai, Ba Đình, Hà Nội', '001093007777', '1993-12-01', 3, 'Thợ chuyên máy hút mùi và đường ống nước gia đình'),
+(57, 'Bùi Trung Hiếu', '0978901234', 'Tầng 12 Phòng 1204 Tòa FPT Tower, Phố Duy Tân, Dịch Vọng Hậu, Cầu Giấy, Hà Nội', '001085008888', '1985-07-10', NULL, 'Khách hàng thân thiết VIP'),
+(58, 'Ngô Tuấn Khiêm', '0989012345', 'Phòng 2208 Tòa A, Chung cư The Sun Mễ Trì, Nam Từ Liêm, Hà Nội', '001091009999', '1991-04-02', NULL, 'Khách hàng cá nhân'),
+(59, 'Doãn Thị Xuân', '0990123456', 'Biệt thự số 12 Khu Ngoại Giao Đoàn, Liễu Giai, Ba Đình, Hà Nội', '001189001010', '1989-10-28', NULL, 'Khách hàng gia đình')
 ON CONFLICT (user_id) DO UPDATE
 SET full_name = EXCLUDED.full_name, phone = EXCLUDED.phone, address = EXCLUDED.address, position_id = EXCLUDED.position_id;
 
--- 10. Trạng thái định vị GPS của Kỹ thuật viên (User Location State)
-INSERT INTO hrmss.user_location_state (user_id, location_sharing_enabled, latitude, longitude, location_accuracy) VALUES
-(5, TRUE, 21.0333330, 105.7833330, 5.0),  -- Thợ Thọ: Khu vực Cầu Giấy
-(6, TRUE, 21.0188900, 105.7766700, 6.5),  -- Thợ Minh: Khu vực Nam Từ Liêm / Mễ Trì
-(7, TRUE, 21.0345000, 105.8150000, 4.0)   -- Thợ Cường: Khu vực Ba Đình / Liễu Giai
+-- 4. Định vị GPS Kỹ thuật viên (User Location State)
+INSERT INTO hrmss.user_location_state (
+    user_id, location_sharing_enabled, latitude, longitude, location_accuracy,
+    location_recorded_at, location_received_at, location_session_expires_at, location_state_version
+) VALUES
+(54, TRUE, 21.0333330, 105.7833330, 5.0, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP + INTERVAL '12 hours', 1),
+(55, TRUE, 21.0188900, 105.7766700, 6.5, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP + INTERVAL '12 hours', 1),
+(56, TRUE, 21.0345000, 105.8150000, 4.0, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP + INTERVAL '12 hours', 1)
 ON CONFLICT (user_id) DO UPDATE
-SET location_sharing_enabled = EXCLUDED.location_sharing_enabled, latitude = EXCLUDED.latitude, longitude = EXCLUDED.longitude;
+SET location_sharing_enabled = EXCLUDED.location_sharing_enabled,
+    latitude = EXCLUDED.latitude,
+    longitude = EXCLUDED.longitude,
+    location_recorded_at = EXCLUDED.location_recorded_at,
+    location_received_at = EXCLUDED.location_received_at,
+    location_session_expires_at = EXCLUDED.location_session_expires_at;
 
--- 11. Khách hàng (Customer Profile)
+-- 5. Khách hàng (Customer Profile)
 INSERT INTO hrmss.customer (customer_id, user_id, customer_name, phone, email, notes) VALUES
-(1, 8, 'Bùi Trung Hiếu', '0978901234', 'hieubt@gmail.com', 'Khách hàng VIP, hay đặt dịch vụ bảo dưỡng điều hòa'),
-(2, 9, 'Ngô Tuấn Khiêm', '0989012345', 'khiemnt@gmail.com', 'Khách hàng đặt sửa máy giặt gia đình'),
-(3, 10, 'Doãn Thị Xuân', '0990123456', 'xuandt@gmail.com', 'Khách hàng yêu cầu thợ đến đúng giờ hẹn'),
+(1, 57, 'Bùi Trung Hiếu', '0978901234', 'hieubt@gmail.com', 'Khách hàng VIP, hay đặt dịch vụ bảo dưỡng điều hòa'),
+(2, 58, 'Ngô Tuấn Khiêm', '0989012345', 'khiemnt@gmail.com', 'Khách hàng đặt sửa máy giặt gia đình'),
+(3, 59, 'Doãn Thị Xuân', '0990123456', 'xuandt@gmail.com', 'Khách hàng yêu cầu thợ đến đúng giờ hẹn'),
 (4, NULL, 'Nguyễn Văn Khách Vãng Lai', '0911223344', 'khachvanglai@gmail.com', 'Khách gọi trực tiếp hotline tổng đài, chưa cài App')
-ON CONFLICT (customer_id) DO NOTHING;
+ON CONFLICT (customer_id) DO UPDATE
+SET user_id = EXCLUDED.user_id, customer_name = EXCLUDED.customer_name, phone = EXCLUDED.phone, email = EXCLUDED.email;
 
--- 12. Sổ địa chỉ khách hàng (Service Address)
+-- 6. Sổ địa chỉ khách hàng (Service Address)
 INSERT INTO hrmss.service_address (address_id, customer_id, address_text, contact_name, contact_phone, is_default) VALUES
 (1, 1, 'Tầng 12 Phòng 1204 Tòa FPT Tower, Phố Duy Tân, Dịch Vọng Hậu, Cầu Giấy, Hà Nội', 'Bùi Trung Hiếu', '0978901234', TRUE),
 (2, 1, 'Số 85 ngõ 105 đường Hồ Tùng Mậu, Mai Dịch, Cầu Giấy, Hà Nội', 'Vợ anh Hiếu', '0978999888', FALSE),
@@ -726,27 +741,27 @@ INSERT INTO hrmss.service_address (address_id, customer_id, address_text, contac
 (5, 4, 'Số 32 ngõ 42 Trích Sài, Tây Hồ, Hà Nội', 'Anh Khách Hotline', '0911223344', TRUE)
 ON CONFLICT (address_id) DO NOTHING;
 
--- 13. Chuyên môn kỹ thuật viên (Technician Specialty)
+-- 7. Chuyên môn kỹ thuật viên (Technician Specialty)
 INSERT INTO hrmss.technician_specialty (technician_id, category_id, maintained_by) VALUES
-(5, 1, 2), -- Thợ Thọ: Điều hòa máy lạnh (Duyệt bởi Manager)
-(5, 2, 2), -- Thợ Thọ: Tủ lạnh
-(6, 3, 2), -- Thợ Minh: Máy giặt & Máy sấy
-(6, 5, 2), -- Thợ Minh: Quạt điều hòa hơi nước
-(7, 4, 2), -- Thợ Cường: Máy hút mùi & Thông gió
-(7, 1, 2)  -- Thợ Cường: Điều hòa cơ bản
+(54, 1, 51), -- Thợ Thọ: Điều hòa máy lạnh
+(54, 2, 51), -- Thợ Thọ: Tủ lạnh
+(55, 3, 51), -- Thợ Minh: Máy giặt & Máy sấy
+(55, 5, 51), -- Thợ Minh: Quạt điều hòa hơi nước
+(56, 4, 51), -- Thợ Cường: Máy hút mùi & Thông gió
+(56, 1, 51)  -- Thợ Cường: Điều hòa cơ bản
 ON CONFLICT (technician_id, category_id) DO NOTHING;
 
--- 14. Ca làm việc thợ (Technician Shift)
+-- 8. Ca làm việc thợ (Technician Shift)
 INSERT INTO hrmss.technician_shift (shift_id, technician_id, starts_at, ends_at, shift_status) VALUES
-(1, 5, (CURRENT_DATE + TIME '08:00:00'), (CURRENT_DATE + TIME '12:00:00'), 'AVAILABLE'),
-(2, 5, (CURRENT_DATE + TIME '13:30:00'), (CURRENT_DATE + TIME '17:30:00'), 'BUSY'),
-(3, 6, (CURRENT_DATE + TIME '08:00:00'), (CURRENT_DATE + TIME '17:00:00'), 'BUSY'),
-(4, 7, (CURRENT_DATE + TIME '08:00:00'), (CURRENT_DATE + TIME '17:00:00'), 'AVAILABLE'),
-(5, 5, (CURRENT_DATE + INTERVAL '1 day' + TIME '08:00:00'), (CURRENT_DATE + INTERVAL '1 day' + TIME '17:00:00'), 'AVAILABLE'),
-(6, 6, (CURRENT_DATE + INTERVAL '1 day' + TIME '08:00:00'), (CURRENT_DATE + INTERVAL '1 day' + TIME '17:00:00'), 'AVAILABLE')
+(1, 54, (CURRENT_DATE + TIME '08:00:00'), (CURRENT_DATE + TIME '12:00:00'), 'AVAILABLE'),
+(2, 54, (CURRENT_DATE + TIME '13:30:00'), (CURRENT_DATE + TIME '17:30:00'), 'BUSY'),
+(3, 55, (CURRENT_DATE + TIME '08:00:00'), (CURRENT_DATE + TIME '17:00:00'), 'BUSY'),
+(4, 56, (CURRENT_DATE + TIME '08:00:00'), (CURRENT_DATE + TIME '17:00:00'), 'AVAILABLE'),
+(5, 54, (CURRENT_DATE + INTERVAL '1 day' + TIME '08:00:00'), (CURRENT_DATE + INTERVAL '1 day' + TIME '17:00:00'), 'AVAILABLE'),
+(6, 55, (CURRENT_DATE + INTERVAL '1 day' + TIME '08:00:00'), (CURRENT_DATE + INTERVAL '1 day' + TIME '17:00:00'), 'AVAILABLE')
 ON CONFLICT (shift_id) DO NOTHING;
 
--- 15. Đơn yêu cầu dịch vụ (Service Request - Đầy đủ các luồng trạng thái SRS)
+-- 9. Đơn yêu cầu dịch vụ (Service Request)
 INSERT INTO hrmss.service_request (
     request_id, request_code, customer_id, created_by, request_type, 
     problem_description, service_address_snapshot, contact_name_snapshot, contact_phone_snapshot, 
@@ -754,7 +769,7 @@ INSERT INTO hrmss.service_request (
 ) VALUES
 -- Đơn 1: Đã hoàn thành nghiệm thu & thanh toán VNPay
 (
-    1, 'SR-20261104-001', 1, 8, 'STANDARD',
+    1, 'SR-20261104-001', 1, 57, 'STANDARD',
     'Điều hòa Daikin Inverter phòng khách phả ra gió nóng không mát, nước rò rỉ chảy dọc theo tường làm ố vách thạch cao.',
     'Tầng 12 Phòng 1204 Tòa FPT Tower, Phố Duy Tân, Dịch Vọng Hậu, Cầu Giấy, Hà Nội', 'Bùi Trung Hiếu', '0978901234',
     (CURRENT_TIMESTAMP - INTERVAL '2 days'), 'COMPLETED',
@@ -762,7 +777,7 @@ INSERT INTO hrmss.service_request (
 ),
 -- Đơn 2: Đang thực hiện sửa chữa tại nhà khách hàng
 (
-    2, 'SR-20261104-002', 2, 9, 'STANDARD',
+    2, 'SR-20261104-002', 2, 58, 'STANDARD',
     'Máy giặt Electrolux cửa ngang bị rung lắc dữ dội khi vắt, phát tiếng kêu ken két lớn và nước xả ra rất chậm.',
     'Phòng 2208 Tòa A, Chung cư The Sun Mễ Trì, Nam Từ Liêm, Hà Nội', 'Ngô Tuấn Khiêm', '0989012345',
     (CURRENT_TIMESTAMP - INTERVAL '1 hour'), 'IN_PROGRESS',
@@ -770,7 +785,7 @@ INSERT INTO hrmss.service_request (
 ),
 -- Đơn 3: Đã phân công thợ, chờ thợ xuất phát đến nhà khách
 (
-    3, 'SR-20261104-003', 3, 10, 'STANDARD',
+    3, 'SR-20261104-003', 3, 59, 'STANDARD',
     'Tủ lạnh Panasonic 2 cánh ngăn đông bị đóng tuyết dày cộm, ngăn mát không có hơi lạnh làm rau củ bị héo úa.',
     'Biệt thự số 12 Khu Ngoại Giao Đoàn, Liễu Giai, Ba Đình, Hà Nội', 'Doãn Thị Xuân', '0990123456',
     (CURRENT_TIMESTAMP + INTERVAL '3 hours'), 'ASSIGNED',
@@ -778,7 +793,7 @@ INSERT INTO hrmss.service_request (
 ),
 -- Đơn 4: Khách vừa tạo đơn qua Mobile App, đang chờ điều phối viên tiếp nhận
 (
-    4, 'SR-20261104-004', 1, 8, 'STANDARD',
+    4, 'SR-20261104-004', 1, 57, 'STANDARD',
     'Máy hút mùi bếp Sunhouse bật số 3 quạt kêu rít to, màng lưới Inox đóng cặn mỡ dày đặc không hút được khói nấu ăn.',
     'Số 85 ngõ 105 đường Hồ Tùng Mậu, Mai Dịch, Cầu Giấy, Hà Nội', 'Vợ anh Hiếu', '0978999888',
     (CURRENT_TIMESTAMP + INTERVAL '1 day'), 'RECEIVED',
@@ -786,15 +801,16 @@ INSERT INTO hrmss.service_request (
 ),
 -- Đơn 5: Khách hàng hủy đơn do bận đi công tác
 (
-    5, 'SR-20261104-005', 2, 9, 'STANDARD',
+    5, 'SR-20261104-005', 2, 58, 'STANDARD',
     'Quạt điều hòa hơi nước bị kẹt phím bấm cảm ứng, quạt không quay vẫy gió đảo chiều.',
     'Phòng 2208 Tòa A, Chung cư The Sun Mễ Trì, Nam Từ Liêm, Hà Nội', 'Ngô Tuấn Khiêm', '0989012345',
     (CURRENT_TIMESTAMP - INTERVAL '1 day'), 'CANCELLED_BY_CUSTOMER',
     NULL, NULL, NULL
 )
-ON CONFLICT (request_id) DO NOTHING;
+ON CONFLICT (request_id) DO UPDATE
+SET created_by = EXCLUDED.created_by, customer_id = EXCLUDED.customer_id;
 
--- 16. Dịch vụ được chọn trong đơn (Service Request Service)
+-- 10. Dịch vụ được chọn trong đơn (Service Request Service)
 INSERT INTO hrmss.service_request_service (request_service_id, request_id, service_id, service_name_snapshot, selected_price, notes) VALUES
 (1, 1, 4, 'Sửa điều hòa chảy nước / nghẹt máng xả', 150000.00, 'Thông tắc rêu đường ống xả D21'),
 (2, 1, 3, 'Nạp bổ sung gas điều hòa R32 / R410A', 280000.00, 'Nạp bổ sung 0.35kg gas R32 Daikin'),
@@ -806,7 +822,7 @@ INSERT INTO hrmss.service_request_service (request_service_id, request_id, servi
 (8, 5, 20, 'Sửa bo mạch phím bấm / Quạt không đảo gió', 240000.00, 'Sửa mạch điều khiển')
 ON CONFLICT (request_service_id) DO NOTHING;
 
--- 17. Chuyến thăm sửa chữa hiện trường (Repair Visit)
+-- 11. Chuyến thăm sửa chữa hiện trường (Repair Visit)
 INSERT INTO hrmss.repair_visit (
     visit_id, request_id, visit_number, scheduled_start, scheduled_end, 
     visit_status, work_performed, testing_result, handover_result
@@ -829,92 +845,93 @@ INSERT INTO hrmss.repair_visit (
 )
 ON CONFLICT (visit_id) DO NOTHING;
 
--- 18. Phân công thợ cho chuyến thăm (Technician Assignment)
+-- 12. Phân công thợ cho chuyến thăm (Technician Assignment)
 INSERT INTO hrmss.technician_assignment (assignment_id, visit_id, technician_id, assigned_by, assigned_time, ended_time, assignment_status, notes) VALUES
-(1, 1, 5, 3, (CURRENT_TIMESTAMP - INTERVAL '2 days' - INTERVAL '3 hours'), (CURRENT_TIMESTAMP - INTERVAL '2 days'), 'ENDED', 'Điều phối thợ Thọ chuyên điều hòa xử lý dứt điểm'),
-(2, 2, 6, 3, (CURRENT_TIMESTAMP - INTERVAL '2 hours'), NULL, 'ACTIVE', 'Thợ Minh đang trực tiếp thao tác tại căn hộ'),
-(3, 3, 5, 3, (CURRENT_TIMESTAMP - INTERVAL '30 minutes'), NULL, 'ACTIVE', 'Phân công thợ Thọ đến nhà khách lúc 15h30')
+(1, 1, 54, 52, (CURRENT_TIMESTAMP - INTERVAL '2 days' - INTERVAL '3 hours'), (CURRENT_TIMESTAMP - INTERVAL '2 days'), 'ENDED', 'Điều phối thợ Thọ chuyên điều hòa xử lý dứt điểm'),
+(2, 2, 55, 52, (CURRENT_TIMESTAMP - INTERVAL '2 hours'), NULL, 'ACTIVE', 'Thợ Minh đang trực tiếp thao tác tại căn hộ'),
+(3, 3, 54, 52, (CURRENT_TIMESTAMP - INTERVAL '30 minutes'), NULL, 'ACTIVE', 'Phân công thợ Thọ đến nhà khách lúc 15h30')
 ON CONFLICT (assignment_id) DO NOTHING;
 
--- 19. Chẩn đoán kỹ thuật (Diagnosis)
+-- 13. Chẩn đoán kỹ thuật (Diagnosis)
 INSERT INTO hrmss.diagnosis (diagnosis_id, visit_id, recorded_by, symptoms, findings, repair_recommendation) VALUES
 (
-    1, 1, 5,
+    1, 1, 54,
     'Màng lọc bám bụi bẩn dơ, đường ống nước thải bị tắc nghẽn rong rêu, áp suất gas tụt còn 105 PSI.',
     'Máng hứng nước ngưng tụ bị nghẹt cục bộ gây tràn nước; giắc co dàn lạnh bị lỏng nhẹ dẫn đến thất thoát gas.',
     'Vệ sinh thông tắc đường ống nước ngưng, siết chặt khớp nối giắc co và nạp bù lượng gas R32 tiêu chuẩn.'
 ),
 (
-    2, 2, 6,
+    2, 2, 55,
     'Lồng máy giặt lắc lư va vào vỏ thùng khi quay tốc độ cao; dây curoa truyền động bị dão trượt.',
     'Phớt chặn bi bị mòn nhẹ, dây curoa bị nứt rãnh truyền lực không đều.',
     'Thay dây curoa lồng ngang mới chính hãng, gia cố bôi mỡ chuyên dụng giảm chấn cho 4 chân thụt.'
 )
 ON CONFLICT (diagnosis_id) DO NOTHING;
 
--- 20. Vật tư linh kiện thực tế sử dụng (Material Usage)
+-- 14. Vật tư linh kiện thực tế sử dụng (Material Usage)
 INSERT INTO hrmss.material_usage (usage_id, visit_id, material_id, recorded_by, used_quantity, notes) VALUES
-(1, 1, 1, 5, 0.350, 'Nạp bổ sung 0.35kg gas R32 Daikin chính hãng'),
-(2, 2, 7, 6, 1.000, 'Thay 1 sợi dây curoa Optibelt lồng ngang chuẩn hãng')
+(1, 1, 1, 54, 0.350, 'Nạp bổ sung 0.35kg gas R32 Daikin chính hãng'),
+(2, 2, 7, 55, 1.000, 'Thay 1 sợi dây curoa Optibelt lồng ngang chuẩn hãng')
 ON CONFLICT (usage_id) DO NOTHING;
 
--- 21. Báo giá dịch vụ & linh kiện (Quotation)
+-- 15. Báo giá dịch vụ & linh kiện (Quotation)
 INSERT INTO hrmss.quotation (
     quotation_id, quotation_code, request_id, created_by, quotation_type, 
     quotation_status, total_amount, sent_at, customer_decision, decision_time, decision_method
 ) VALUES
 (
-    1, 'QT-20261104-001', 1, 3, 'INITIAL',
+    1, 'QT-20261104-001', 1, 52, 'INITIAL',
     'APPROVED', 430000.00, (CURRENT_TIMESTAMP - INTERVAL '2 days' - INTERVAL '2 hours'),
     'APPROVED', (CURRENT_TIMESTAMP - INTERVAL '2 days' - INTERVAL '2 hours'), 'APP'
 ),
 (
-    2, 'QT-20261104-002', 2, 3, 'INITIAL',
+    2, 'QT-20261104-002', 2, 52, 'INITIAL',
     'APPROVED', 700000.00, (CURRENT_TIMESTAMP - INTERVAL '1 hour'),
     'APPROVED', (CURRENT_TIMESTAMP - INTERVAL '50 minutes'), 'VERBAL'
 )
 ON CONFLICT (quotation_id) DO NOTHING;
 
--- 22. Chi tiết báo giá (Quotation Item)
+-- 16. Chi tiết báo giá (Quotation Item)
+-- Tuân thủ ck_quotation_item_single_target: chỉ gán request_service_id HOẶC material_id
 INSERT INTO hrmss.quotation_item (
     quotation_item_id, quotation_id, request_service_id, material_id, item_type, description_snapshot, quantity, unit_price
 ) VALUES
 (1, 1, 1, NULL, 'SERVICE', 'Sửa điều hòa chảy nước / nghẹt máng xả', 1.000, 150000.00),
-(2, 1, 2, 1, 'MATERIAL', 'Gas điều hòa R32 chính hãng nạp bổ sung', 1.000, 280000.00),
+(2, 1, NULL, 1, 'MATERIAL', 'Gas điều hòa R32 chính hãng nạp bổ sung', 1.000, 280000.00),
 (3, 2, 3, NULL, 'SERVICE', 'Vệ sinh chuyên sâu máy giặt cửa ngang (lồng ngang)', 1.000, 380000.00),
-(4, 2, 4, 7, 'SERVICE', 'Sửa máy giặt rung lắc & Thay dây curoa', 1.000, 320000.00)
+(4, 2, NULL, 7, 'MATERIAL', 'Thay dây curoa lồng ngang Optibelt chính hãng', 1.000, 320000.00)
 ON CONFLICT (quotation_item_id) DO NOTHING;
 
--- 23. Biên bản nghiệm thu (Acceptance Record)
+-- 17. Biên bản nghiệm thu (Acceptance Record)
 INSERT INTO hrmss.acceptance_record (
     acceptance_id, request_id, recorded_by, acceptance_date, acceptance_outcome, customer_confirmation_method, notes
 ) VALUES
 (
-    1, 1, 5, (CURRENT_TIMESTAMP - INTERVAL '2 days'), 'PASSED', 'APP_SIGNATURE',
+    1, 1, 54, (CURRENT_TIMESTAMP - INTERVAL '2 days'), 'PASSED', 'APP_SIGNATURE',
     'Khách hàng Bùi Trung Hiếu đã kiểm tra máy lạnh chạy ổn định, làm mát nhanh, nước thoát thông suốt và ký xác nhận trên App.'
 )
 ON CONFLICT (acceptance_id) DO NOTHING;
 
--- 24. Hóa đơn chứng từ (Invoice Record)
+-- 18. Hóa đơn chứng từ (Invoice Record)
 INSERT INTO hrmss.invoice_record (
     invoice_id, request_id, recorded_by, invoice_reference, issued_date, invoice_amount, invoice_status, notes
 ) VALUES
 (
-    1, 1, 4, 'INV-20261104-001', (CURRENT_DATE - 2), 430000.00, 'PAID',
+    1, 1, 53, 'INV-20261104-001', (CURRENT_DATE - 2), 430000.00, 'PAID',
     'Đã thanh toán đủ qua cổng VNPay điện tử'
 )
 ON CONFLICT (invoice_id) DO NOTHING;
 
--- 25. Thanh toán (Payment)
+-- 19. Thanh toán (Payment)
 INSERT INTO hrmss.payment (
     payment_id, request_id, amount, payment_method, payment_channel, payment_status, transaction_reference, paid_time, recorded_by
 ) VALUES
 (
-    1, 1, 430000.00, 'VNPAY', 'ONLINE', 'CONFIRMED', 'VNPAY_TXN_99882314_HRMSS', (CURRENT_TIMESTAMP - INTERVAL '2 days'), 4
+    1, 1, 430000.00, 'VNPAY', 'ONLINE', 'CONFIRMED', 'VNPAY_TXN_99882314_HRMSS', (CURRENT_TIMESTAMP - INTERVAL '2 days'), 53
 )
 ON CONFLICT (payment_id) DO NOTHING;
 
--- 26. Giao dịch online (Online Payment Transaction)
+-- 20. Giao dịch online (Online Payment Transaction)
 INSERT INTO hrmss.online_payment_transaction (
     online_transaction_id, payment_id, request_id, provider, provider_transaction_reference, 
     requested_amount, transaction_status, initiated_time, confirmed_time
@@ -925,62 +942,62 @@ INSERT INTO hrmss.online_payment_transaction (
 )
 ON CONFLICT (online_transaction_id) DO NOTHING;
 
--- 27. Đánh giá của khách hàng (Customer Review)
+-- 21. Đánh giá của khách hàng (Customer Review)
 INSERT INTO hrmss.customer_review (
     review_id, request_id, customer_id, technician_id, rating, review_text, punctuality_rating, attitude_rating, expertise_rating
 ) VALUES
 (
-    1, 1, 1, 5, 5,
+    1, 1, 1, 54, 5,
     'Thợ Hoàng Văn Thọ đến rất đúng giờ hẹn, kiểm tra cẩn thận và giải thích rõ nguyên nhân điều hòa chảy nước. Xử lý sạch sẽ, giá cả minh bạch đúng theo ứng dụng báo. Rất hài lòng với dịch vụ!',
     5, 5, 5
 )
 ON CONFLICT (review_id) DO NOTHING;
 
--- 28. Tệp ảnh đính kèm minh chứng hiện trường (Attachment)
+-- 22. Tệp ảnh đính kèm minh chứng hiện trường (Attachment)
 INSERT INTO hrmss.attachment (
     attachment_id, request_id, visit_id, diagnosis_id, acceptance_id, invoice_id, uploaded_by, 
     evidence_type, original_file_name, storage_reference, mime_type, file_size, description
 ) VALUES
 (
-    1, 1, NULL, NULL, NULL, NULL, 8,
+    1, 1, NULL, NULL, NULL, NULL, 57,
     'PROBLEM_PHOTO', 'anh_chay_nuoc_dieu_hoa.jpg',
     'https://res.cloudinary.com/hrmss/image/upload/v1730700000/evidence/dieuhoa_chaynuoc_01.jpg',
     'image/jpeg', 245800, 'Ảnh khách hàng chụp nước rò từ máng điều hòa'
 ),
 (
-    2, NULL, NULL, 1, NULL, NULL, 5,
+    2, NULL, NULL, 1, NULL, NULL, 54,
     'BEFORE_REPAIR', 'dong_ho_do_gas_105psi.jpg',
     'https://res.cloudinary.com/hrmss/image/upload/v1730700000/evidence/ap_suat_gas_yeu.jpg',
     'image/jpeg', 312400, 'Ảnh thợ đo áp suất gas thiếu hụt trước khi nạp bù'
 ),
 (
-    3, NULL, NULL, NULL, 1, NULL, 5,
+    3, NULL, NULL, NULL, 1, NULL, 54,
     'AFTER_REPAIR', 'nghiem_thu_may_lanh_chay_em.jpg',
     'https://res.cloudinary.com/hrmss/image/upload/v1730700000/evidence/sau_sua_chua_hoan_thien.jpg',
     'image/jpeg', 421000, 'Ảnh điều hòa hoạt động tốt sau khi thông ống và nạp đủ gas'
 )
 ON CONFLICT (attachment_id) DO NOTHING;
 
--- 29. Lịch sử tiến trình đổi trạng thái đơn (Request Status History)
+-- 23. Lịch sử tiến trình đổi trạng thái đơn (Request Status History)
 INSERT INTO hrmss.request_status_history (history_id, request_id, changed_by, previous_status, new_status, reason, changed_at) VALUES
-(1, 1, 8, NULL, 'RECEIVED', 'Khách hàng gửi yêu cầu qua Mobile App', (CURRENT_TIMESTAMP - INTERVAL '2 days' - INTERVAL '4 hours')),
-(2, 1, 3, 'RECEIVED', 'ASSIGNED', 'Điều phối viên Mai phân công thợ Hoàng Văn Thọ', (CURRENT_TIMESTAMP - INTERVAL '2 days' - INTERVAL '3 hours')),
-(3, 1, 5, 'ASSIGNED', 'IN_PROGRESS', 'Thợ Thọ đã đến nhà khách và bắt đầu kiểm tra', (CURRENT_TIMESTAMP - INTERVAL '2 days' - INTERVAL '2 hours')),
-(4, 1, 5, 'IN_PROGRESS', 'READY_FOR_ACCEPTANCE', 'Thợ hoàn thành sửa chữa và nạp gas', (CURRENT_TIMESTAMP - INTERVAL '2 days' - INTERVAL '30 minutes')),
-(5, 1, 8, 'READY_FOR_ACCEPTANCE', 'PENDING_PAYMENT', 'Khách ký biên bản nghiệm thu đạt yêu cầu', (CURRENT_TIMESTAMP - INTERVAL '2 days' - INTERVAL '15 minutes')),
-(6, 1, 4, 'PENDING_PAYMENT', 'COMPLETED', 'Xác nhận thanh toán online qua VNPay thành công', (CURRENT_TIMESTAMP - INTERVAL '2 days')),
+(1, 1, 57, NULL, 'RECEIVED', 'Khách hàng gửi yêu cầu qua Mobile App', (CURRENT_TIMESTAMP - INTERVAL '2 days' - INTERVAL '4 hours')),
+(2, 1, 52, 'RECEIVED', 'ASSIGNED', 'Điều phối viên Mai phân công thợ Hoàng Văn Thọ', (CURRENT_TIMESTAMP - INTERVAL '2 days' - INTERVAL '3 hours')),
+(3, 1, 54, 'ASSIGNED', 'IN_PROGRESS', 'Thợ Thọ đã đến nhà khách và bắt đầu kiểm tra', (CURRENT_TIMESTAMP - INTERVAL '2 days' - INTERVAL '2 hours')),
+(4, 1, 54, 'IN_PROGRESS', 'READY_FOR_ACCEPTANCE', 'Thợ hoàn thành sửa chữa và nạp gas', (CURRENT_TIMESTAMP - INTERVAL '2 days' - INTERVAL '30 minutes')),
+(5, 1, 57, 'READY_FOR_ACCEPTANCE', 'PENDING_PAYMENT', 'Khách ký biên bản nghiệm thu đạt yêu cầu', (CURRENT_TIMESTAMP - INTERVAL '2 days' - INTERVAL '15 minutes')),
+(6, 1, 53, 'PENDING_PAYMENT', 'COMPLETED', 'Xác nhận thanh toán online qua VNPay thành công', (CURRENT_TIMESTAMP - INTERVAL '2 days')),
 
-(7, 2, 9, NULL, 'RECEIVED', 'Khách hàng tạo đơn sửa máy giặt trên App', (CURRENT_TIMESTAMP - INTERVAL '3 hours')),
-(8, 2, 3, 'RECEIVED', 'ASSIGNED', 'Điều phối viên phân công thợ Đặng Quang Minh', (CURRENT_TIMESTAMP - INTERVAL '2 hours')),
-(9, 2, 6, 'ASSIGNED', 'IN_PROGRESS', 'Thợ Minh bắt đầu rã lồng giặt và thay dây curoa', (CURRENT_TIMESTAMP - INTERVAL '1 hour')),
+(7, 2, 58, NULL, 'RECEIVED', 'Khách hàng tạo đơn sửa máy giặt trên App', (CURRENT_TIMESTAMP - INTERVAL '3 hours')),
+(8, 2, 52, 'RECEIVED', 'ASSIGNED', 'Điều phối viên phân công thợ Đặng Quang Minh', (CURRENT_TIMESTAMP - INTERVAL '2 hours')),
+(9, 2, 55, 'ASSIGNED', 'IN_PROGRESS', 'Thợ Minh bắt đầu rã lồng giặt và thay dây curoa', (CURRENT_TIMESTAMP - INTERVAL '1 hour')),
 
-(10, 3, 10, NULL, 'RECEIVED', 'Khách hàng tạo đơn sửa tủ lạnh', (CURRENT_TIMESTAMP - INTERVAL '2 hours')),
-(11, 3, 3, 'RECEIVED', 'ASSIGNED', 'Phân công thợ Thọ đến kiểm tra lúc 15h30', (CURRENT_TIMESTAMP - INTERVAL '30 minutes')),
+(10, 3, 59, NULL, 'RECEIVED', 'Khách hàng tạo đơn sửa tủ lạnh', (CURRENT_TIMESTAMP - INTERVAL '2 hours')),
+(11, 3, 52, 'RECEIVED', 'ASSIGNED', 'Phân công thợ Thọ đến kiểm tra lúc 15h30', (CURRENT_TIMESTAMP - INTERVAL '30 minutes')),
 
-(12, 4, 8, NULL, 'RECEIVED', 'Khách hàng gửi đơn bảo dưỡng máy hút mùi', (CURRENT_TIMESTAMP - INTERVAL '1 hour')),
+(12, 4, 57, NULL, 'RECEIVED', 'Khách hàng gửi đơn bảo dưỡng máy hút mùi', (CURRENT_TIMESTAMP - INTERVAL '1 hour')),
 
-(13, 5, 9, NULL, 'RECEIVED', 'Khách đặt đơn sửa quạt điều hòa', (CURRENT_TIMESTAMP - INTERVAL '1 day' - INTERVAL '2 hours')),
-(14, 5, 9, 'RECEIVED', 'CANCELLED_BY_CUSTOMER', 'Khách bận việc đột xuất cần hoãn lịch sửa', (CURRENT_TIMESTAMP - INTERVAL '1 day'))
+(13, 5, 58, NULL, 'RECEIVED', 'Khách đặt đơn sửa quạt điều hòa', (CURRENT_TIMESTAMP - INTERVAL '1 day' - INTERVAL '2 hours')),
+(14, 5, 58, 'RECEIVED', 'CANCELLED_BY_CUSTOMER', 'Khách bận việc đột xuất cần hoãn lịch sửa', (CURRENT_TIMESTAMP - INTERVAL '1 day'))
 ON CONFLICT (history_id) DO NOTHING;
 
 -- ==============================================================================
