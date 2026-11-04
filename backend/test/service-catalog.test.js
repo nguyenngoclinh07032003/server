@@ -37,6 +37,9 @@ function createFakeRepository() {
         .filter((row) => row.is_active && categories.get(row.category_id).is_active)
         .map((row) => ({ ...row, category: { category_name: categories.get(row.category_id).category_name, description: null } }));
     },
+    async findPublicServiceById(id) {
+      return (await repository.listPublicServices()).find((row) => row.service_id === String(id)) ?? null;
+    },
     async listServices({ page, limit, search, category_id, is_active }) {
       const needle = search.toLowerCase();
       const rows = [...services.values()]
@@ -383,6 +386,38 @@ test('Public services: Guest/Customer chỉ thấy dịch vụ đang bật thu�
     const hidden = await (await fetch(base + '/services')).json();
     assert.deepEqual(hidden.data.items.map((s) => s.service_id), [3]);
     assert.equal(fake.services.get('1').is_active, true);
+  } finally {
+    server.close();
+  }
+});
+
+test('Public services: xem chi tiết chỉ với dịch vụ đang bật thuộc danh mục đang bật', async () => {
+  const { fake, service } = setup();
+  const { server } = await startServer(service);
+  const base = `http://127.0.0.1:${server.address().port}/api/v1`;
+  const get = async (path) => {
+    const res = await fetch(base + path);
+    return { status: res.status, body: await res.json() };
+  };
+  try {
+    for (const prefix of ['/services', '/customer/services']) {
+      const detail = await get(prefix + '/1');
+      assert.equal(detail.status, 200, prefix);
+      assert.equal(detail.body.code, 'SERVICE_DETAIL_RETRIEVED');
+      assert.deepEqual(detail.body.data.service, {
+        service_id: 1, category_id: 1, service_name: 'Vệ sinh điều hòa', description: 'Vệ sinh dàn lạnh',
+        base_price: '180000.00', is_active: true, category_name: 'Điện lạnh', category_description: null,
+      });
+    }
+    assert.equal((await get('/services/abc')).status, 400);
+    // Dịch vụ tắt, dịch vụ thuộc danh mục tắt và ID không tồn tại đều trả 404.
+    for (const id of ['2', '4', '999']) {
+      const missing = await get('/services/' + id);
+      assert.equal(missing.status, 404, id);
+      assert.equal(missing.body.code, 'SERVICE_NOT_FOUND');
+    }
+    fake.categories.get('1').is_active = false;
+    assert.equal((await get('/services/1')).status, 404);
   } finally {
     server.close();
   }

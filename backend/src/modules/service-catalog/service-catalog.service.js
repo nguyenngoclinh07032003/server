@@ -68,6 +68,14 @@ export function createServiceCatalogService({
         return { items: rows.map(toPublicService) };
       },
 
+      // Dịch vụ bị tắt hoặc thuộc danh mục bị tắt trả 404 như không tồn tại.
+      async getPublicServiceDetail(serviceId) {
+        const id = parseServiceId(serviceId);
+        const row = await repository().findPublicServiceById(id);
+        if (!row) throw new AppError(404, 'SERVICE_NOT_FOUND', 'Không tìm thấy dịch vụ.');
+        return { service: toPublicService(row) };
+      },
+
       async listServices(query = {}) {
         const filters = parseOrThrow(serviceListQuerySchema, query, 'Dữ liệu không hợp lệ.', 'query');
         const result = await repository().listServices(filters);

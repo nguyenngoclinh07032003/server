@@ -12,6 +12,15 @@ export function createServiceCatalogController(service) {
       });
     }),
 
+    publicDetail: asyncHandler(async (req, res) => {
+      const result = await service.getPublicServiceDetail(req.params.id);
+      return success(res, {
+        code: 'SERVICE_DETAIL_RETRIEVED',
+        message: 'Đã tải thông tin dịch vụ.',
+        data: result,
+      });
+    }),
+
     list: asyncHandler(async (req, res) => {
       const result = await service.listServices(req.query);
       return success(res, {

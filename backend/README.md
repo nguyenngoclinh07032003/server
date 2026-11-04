@@ -30,6 +30,7 @@ Tại root dự án (PostgreSQL và Redis đã chạy sẵn): `npm run dev`. N�
 | GET | /admin/accounts/:id | ADMIN |
 | PATCH | /admin/accounts/:id/status | ADMIN; body status: ACTIVE/INACTIVE/LOCKED |
 | GET | /services, /customer/services | Công khai; chỉ dịch vụ đang bật thuộc danh mục đang bật |
+| GET | /services/:id, /customer/services/:id | Công khai; dịch vụ tắt hoặc thuộc danh mục tắt trả 404 SERVICE_NOT_FOUND |
 | GET | /admin/services | ADMIN; page, limit, search (tên/mô tả), category_id, is_active (true/false) |
 | GET | /admin/services/:id | ADMIN |
 | POST | /admin/services | ADMIN; body category_id, service_name, base_price, description?, is_active? (mặc định true) |
