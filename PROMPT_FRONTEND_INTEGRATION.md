@@ -56,6 +56,7 @@ Tất cả các API của hệ thống đều tuân thủ chặt chẽ định d
 1. **Trang Danh mục Dịch vụ công khai (Màn hình #1)**:
    - `GET /services` hoặc `GET /customer/services` (Không cần token).
    - Hiển thị danh sách dịch vụ sửa chữa (điện nước, điện lạnh, đồ gỗ...) cho khách xem trước khi đăng ký/đặt lịch.
+   - Chi tiết: `GET /services/:id` hoặc `GET /customer/services/:id` (Không cần token) → 200 `SERVICE_DETAIL_RETRIEVED`, `data: { service }` (cùng dạng một item của danh sách). ID sai → 400 `VALIDATION_ERROR`; dịch vụ không tồn tại, đang tắt hoặc thuộc danh mục đang tắt → 404 `SERVICE_NOT_FOUND`.
 2. **Đăng nhập hệ thống (Màn hình #2 / Login chung cho Customer, Technician, Admin)**:
    - `POST /auth/login`
    - Body:

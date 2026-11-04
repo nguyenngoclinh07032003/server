@@ -28,6 +28,8 @@ export function createRoutes(
   // #1 Public Service List (Guest Access)
   router.get("/services", serviceCatalogController.publicList);
   router.get("/customer/services", serviceCatalogController.publicList);
+  router.get("/services/:id", serviceCatalogController.publicDetail);
+  router.get("/customer/services/:id", serviceCatalogController.publicDetail);
 
   // Tuyến Roles & Permissions (Cài đặt vai trò và quyền hạn RBAC)
   router.use("/roles", createRoleRoutes(undefined, sessionService));

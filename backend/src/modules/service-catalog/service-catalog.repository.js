@@ -16,17 +16,29 @@ export function createServiceCatalogRepository(context) {
     if (!options.transaction) throw new TypeError('Transaction required for row lock');
     return { lock: { level: Transaction.LOCK.NO_KEY_UPDATE, of } };
   };
+  const includeActiveCategory = {
+    model: Category, as: 'category', attributes: ['category_name', 'description'],
+    where: { is_active: true }, required: true,
+  };
   return {
     // Danh sách công khai: chỉ dịch vụ đang bật thuộc danh mục đang bật.
     listPublicServices() {
       return Service.findAll({
         ...options,
         where: { is_active: true },
-        include: [{
-          model: Category, as: 'category', attributes: ['category_name', 'description'],
-          where: { is_active: true }, required: true,
-        }],
+        include: [includeActiveCategory],
         order: [['category_id', 'ASC'], ['service_id', 'ASC']],
+        raw: true,
+        nest: true,
+      });
+    },
+
+    // Chi tiết công khai: cùng điều kiện với danh sách công khai.
+    findPublicServiceById(serviceId) {
+      return Service.findOne({
+        ...options,
+        where: { service_id: serviceId, is_active: true },
+        include: [includeActiveCategory],
         raw: true,
         nest: true,
       });
