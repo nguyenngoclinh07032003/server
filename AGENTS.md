@@ -119,3 +119,44 @@ Trước ngày nộp báo cáo và bước vào phòng bảo vệ trước Hội
 3. **Câu 3**: *Đã có các bài kiểm thử độc lập được viết bởi con người để đánh giá đoạn code do AI sinh ra chưa?*
 4. **Câu 4**: *Đã chạy công cụ quét bảo mật (SAST), kiểm tra tính chính danh của các package bên ngoài và rà soát bản quyền mã nguồn mở chưa?*
 5. **Câu 5**: *Có bất kỳ dữ liệu cá nhân thật hay bí mật nào của doanh nghiệp đối tác bị gửi qua prompt mà chưa được phép hay không?*
+
+---
+
+## 9. BẢNG KIỂM CHỨNG 6 CÔNG ĐOẠN SDLC KHI LÀM VIỆC CÙNG AI
+
+Để đảm bảo chất lượng kỹ thuật, mỗi thành viên trong nhóm đồ án phải đóng vai trò là một **"người gác cổng"** ở từng công đoạn:
+
+| Công đoạn SDLC | Rủi ro điển hình khi dùng AI | Cách kiểm chứng bắt buộc của nhóm | Bằng chứng để lại cho Hội đồng |
+| :--- | :--- | :--- | :--- |
+| **1. Xác định Yêu cầu** | AI bịa ra các quy trình nghiệp vụ nghe rất hợp lý nhưng xa rời thực tế bài toán. | Phỏng vấn trực tiếp người dùng thật / GVHD; viết tiêu chí nghiệm thu rõ ràng theo dạng *Given–When–Then*. | Biên bản làm việc có xác nhận; Ma trận truy vết yêu cầu (RTM 125 SUC). |
+| **2. Thiết kế Hệ thống** | Kiến trúc vẽ theo sách giáo khoa quá cồng kềnh; CSDL phình to với các bảng trùng lặp. | Họp review thiết kế nội bộ; mô hình hóa mối đe dọa (STRIDE); đối chiếu từng bảng dữ liệu với Use Case. | Tài liệu quyết định kiến trúc (ADR) ghi rõ lý do lựa chọn và đánh đổi. |
+| **3. Cài đặt Mã nguồn** | Code chạy nhưng không ai hiểu; lỗ hổng OWASP; dính bẫy thư viện ảo *slopsquatting*; dính mã nguồn mở GPL lây nhiễm. | Đọc hiểu kỹ trước khi commit; bắt buộc review chéo qua Pull Request; chạy quét bảo mật tĩnh (SAST); kiểm tra tính chính danh của package và khóa lockfile. | Lịch sử Pull Request có comment phản biện thật; tệp `package-lock.json`; báo cáo SAST/SCA sạch. |
+| **4. Kiểm thử Phần mềm** | Cùng một AI viết code rồi lại nhờ chính AI đó viết test ➔ test chỉ hợp thức hóa lỗi của code (test luôn xanh giả tạo). | Viết test case độc lập dựa trên đặc tả yêu cầu; kiểm tra chất lượng các câu lệnh assertion; chạy kiểm thử đột biến (*mutation testing*). | Bộ Unit Test và Integration Test độc lập (`backend/test/`); lịch sử chạy CI tự động trên GitHub Actions. |
+| **5. Triển khai & Vận hành** | Tác tử AI có quyền ghi đè trực tiếp lên database production (vụ Replit); lộ lọt khóa bí mật API (*API keys*). | Tách biệt hoàn toàn môi trường dev/staging/prod; áp dụng nguyên tắc đặc quyền tối thiểu (*least privilege*); bắt buộc có chốt duyệt của con người trước thao tác phá hủy. | Cấu hình biến môi trường (`.env` không đưa lên Git); Caddy Reverse Proxy + Docker Compose; xác thực đa lớp. |
+| **6. Viết Báo cáo** | Trích dẫn tài liệu học thuật hoặc điều khoản pháp lý bịa (vụ án KPMG, Deloitte bị phạt). | Mở trực tiếp từng bài báo khoa học, đối chiếu số DOI, kiểm tra số trang và văn bản gốc. | Sổ kiểm chứng luận điểm (*Claim Ledger*) và thư viện trích dẫn Zotero mở được. |
+
+---
+
+## 10. CHUẨN BỊ CHO 3 ĐÒN CHẤT VẤN CỦA HỘI ĐỒNG: CHẤM "SỰ LÀM CHỦ"
+
+Hội đồng tốt nghiệp FPT University **chấm "sự làm chủ", không chấm "có dùng AI hay không"**. Nhóm chuẩn bị sẵn sàng cho 3 đòn chất vấn:
+
+1. **Xoáy sâu vào các quyết định thiết kế kiến trúc (Architectural Decisions)**:
+   * *"Tại sao nhóm chọn Layered Architecture thay vì Microservices?"* ➔ Trả lời: Quy mô đồ án 125 use cases và đội ngũ 5 người, Layered Architecture giúp tập trung tối đa vào tính đúng đắn của Transaction ACID phân hệ tài chính/đơn hàng, tránh độ trễ mạng và độ phức tạp phân tán của Distributed Transactions (Saga pattern).
+   * *"Tại sao dùng PostgreSQL quan hệ thay vì MongoDB NoSQL?"* ➔ Trả lời: Toàn bộ nghiệp vụ sửa chữa tại nhà dựa trên tính toàn vẹn tham chiếu nghiêm ngặt (Khách hàng ➔ Đơn hàng ➔ Phân công thợ ➔ Báo giá ➔ Hóa đơn ➔ Thanh toán), có Check Constraints bảo vệ logic tiền tệ và trạng thái máy móc.
+   * *"Sơ đồ kiến trúc trong quyển báo cáo có khớp thực tế với cây thư mục đang chạy hay không?"* ➔ Khớp 100% nhờ tuân thủ tệp `AGENTS.md`.
+2. **Kiểm tra năng lực làm chủ mã nguồn trực tiếp tại bàn bảo vệ**:
+   * Thầy cô chỉ định một hàm bất kỳ trong mã nguồn và yêu cầu: *"Em hãy giải thích luồng dữ liệu chạy qua hàm này"*, *"Độ phức tạp thuật toán ở đây là bao nhiêu?"*, *"Bây giờ thầy muốn em sửa trực tiếp điều kiện lọc này từ A sang B, chạy lại xem kết quả thế nào"*. ➔ Mọi thành viên phải tự tay sửa code và giải thích tự tin.
+3. **Đối chiếu ngẫu nhiên nguồn trích dẫn và Lịch sử quá trình (Git History)**:
+   * Hội đồng mở ngẫu nhiên commit history để kiểm tra tiến độ đều đặn mỗi ngày (không phải dồn cục 1 ngày trước khi nộp), và mở ngẫu nhiên trích dẫn học thuật để kiểm chứng số liệu.
+
+---
+
+## 11. BẢNG PHÂN ĐỊNH RANH GIỚI HỖ TRỢ HỢP LỆ VS. VI PHẠM LIÊM CHÍNH
+
+| Hành vi HỖ TRỢ HỢP LỆ (Khuyến khích) | Hành vi VI PHẠM LIÊM CHÍNH (Xử lý nghiêm) |
+| :--- | :--- |
+| • Dùng AI để gợi ý ý tưởng, cấu trúc đề cương, giải thích khái niệm khó hoặc tìm lỗi cú pháp.<br/>• Có thỏa thuận trước với Giảng viên hướng dẫn và khai báo minh bạch trong báo cáo.<br/>• Hiểu tường tận từng dòng code và tự tin sửa đổi, giải thích trực tiếp trước Hội đồng.<br/>• Mọi số liệu, trích dẫn học thuật đều được con người mở bản gốc kiểm chứng và lưu vết.<br/>• Dùng dữ liệu giả lập (*synthetic mock data*) để thử nghiệm hệ thống. | • Dùng AI sinh nguyên khối mã nguồn hoặc toàn bộ chương báo cáo rồi nộp và nhận vơ là của mình.<br/>• Giấu giếm việc sử dụng AI, cố tình xóa dấu vết hoặc ngụy tạo quá trình làm việc.<br/>• Không hiểu đoạn mã mình nộp hoạt động ra sao; không giải thích được lý do chọn kiến trúc.<br/>• Dùng các tài liệu trích dẫn hoặc số liệu thực nghiệm bịa do AI tự sinh ra.<br/>• Dán dữ liệu cá nhân thật hoặc thông tin mật của doanh nghiệp đối tác vào AI. |
+
+> *"Dùng AI không phải là lỗi. Không làm chủ, không giải trình được sản phẩm mang tên mình và thiếu trung thực mới là lỗi."*
+
