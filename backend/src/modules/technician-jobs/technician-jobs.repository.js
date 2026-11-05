@@ -154,24 +154,28 @@ export function createTechnicianJobsRepository(context) {
 
     async upsertTechnicianLocation({ technicianId, latitude, longitude, accuracy, sharingEnabled }) {
       const now = new Date();
+      const expiresAt = new Date(now.getTime() + 12 * 3600 * 1000);
+      const isEnabled = Boolean(sharingEnabled);
       await LocationState.upsert(
         {
           user_id: technicianId,
-          location_sharing_enabled: sharingEnabled,
-          latitude,
-          longitude,
-          location_accuracy: accuracy,
-          location_recorded_at: now,
-          location_received_at: now,
+          location_sharing_enabled: isEnabled,
+          latitude: isEnabled ? latitude : null,
+          longitude: isEnabled ? longitude : null,
+          location_accuracy: isEnabled ? accuracy : null,
+          location_recorded_at: isEnabled ? now : null,
+          location_received_at: isEnabled ? now : null,
+          location_session_expires_at: isEnabled ? expiresAt : null,
+          location_state_version: 1,
         },
         { ...options }
       );
       return {
         user_id: Number(technicianId),
-        location_sharing_enabled: Boolean(sharingEnabled),
-        latitude: Number(latitude),
-        longitude: Number(longitude),
-        location_accuracy: Number(accuracy),
+        location_sharing_enabled: isEnabled,
+        latitude: isEnabled ? Number(latitude) : null,
+        longitude: isEnabled ? Number(longitude) : null,
+        location_accuracy: isEnabled ? Number(accuracy) : null,
         updated_at: now.toISOString(),
       };
     },
