@@ -16,7 +16,7 @@ export function createUsersController(service) {
     nextEmployeeCode: asyncHandler(async (_req, res) => res.status(200).json(await service.getNextEmployeeCode())),
 
     list: asyncHandler(async (req, res) =>
-      res.status(200).json(await service.listUsers(req.query, req.auth.account.role.role_code))),
+      res.status(200).json(await service.listUsers(req.query))),
 
     detail: asyncHandler(async (req, res) => {
       const user = await service.getUser(req.params.id, req.auth.account.role.role_code);

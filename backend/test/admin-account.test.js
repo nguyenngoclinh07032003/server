@@ -14,6 +14,10 @@ import { createPermissionRepository } from '../src/modules/roles/permission.repo
 import { createSessionRepository } from '../src/modules/auth/session.repository.js';
 import { hashPassword } from '../src/shared/utils/password.js';
 import { env } from '../src/config/env.js';
+import { createServiceCategoryService } from '../src/modules/service-categories/service-category.service.js';
+import { createServiceCategoryRepository } from '../src/modules/service-categories/service-category.repository.js';
+import { createTechnicianSpecialtyService } from '../src/modules/technician-specialties/technician-specialty.service.js';
+import { createTechnicianSpecialtyRepository } from '../src/modules/technician-specialties/technician-specialty.repository.js';
 
 // DB/namespace riêng để test trạng thái ADMIN không ảnh hưởng fixture của các bài khác.
 test('Admin APIs với Sequelize, phân quyền, thu hồi phiên và bảo vệ ADMIN cuối', {
@@ -52,7 +56,12 @@ test('Admin APIs với Sequelize, phân quyền, thu hồi phiên và bảo vệ
     }
     const owner = await account('admin_owner', 'ADMIN');
     const customer = await account('customer_test', 'CUSTOMER');
-    server = createApp({ sessionService, adminAccountService: service }).listen(0, '127.0.0.1');
+    const serviceCategoryService = createServiceCategoryService({ transaction,
+      repository: context => createServiceCategoryRepository(context ?? db) });
+    const technicianSpecialtyService = createTechnicianSpecialtyService({ transaction,
+      repository: context => createTechnicianSpecialtyRepository(context ?? db) });
+    server = createApp({ sessionService, adminAccountService: service, serviceCategoryService,
+      technicianSpecialtyService }).listen(0, '127.0.0.1');
     await once(server, 'listening');
     const base = `http://127.0.0.1:${server.address().port}/api/v1`;
     async function request(path, { method = 'GET', token, body } = {}) {
@@ -72,7 +81,8 @@ test('Admin APIs với Sequelize, phân quyền, thu hồi phiên và bảo vệ
       assert.equal(response.result.data.profile, undefined);
       return response.result.data.access_token;
     }
-    const ownerToken = await login(owner), customerToken = await login(customer);
+    let ownerToken = await login(owner);
+    const customerToken = await login(customer);
     await t.test('ADMIN only, danh sách/lọc/phân trang và chi tiết có address', async () => {
       assert.equal((await request('/admin/accounts')).status, 401);
       for (const path of ['/admin/accounts', '/settings/roles', '/admin/accounts/' + owner.id]) {
@@ -81,12 +91,17 @@ test('Admin APIs với Sequelize, phân quyền, thu hồi phiên và bảo vệ
       const list = await request('/admin/accounts?role=CUSTOMER&search=customer_test&limit=1&page=1', { token: ownerToken });
       assert.equal(list.status, 200); assert.equal(list.result.data.pagination.total, 1);
       assert.equal(list.result.data.items[0].user_id, customer.id);
+      // Danh sách chỉ có tên/SĐT từ hồ sơ; customer đã đăng nhập nên có last_login_at.
+      assert.deepEqual(Object.keys(list.result.data.items[0]).sort(), ['account_status', 'created_at', 'email',
+        'full_name', 'last_login_at', 'phone', 'role', 'updated_at', 'user_id', 'username']);
+      assert.ok(list.result.data.items[0].last_login_at);
       const empty = await request('/admin/accounts?search=customer_test&page=99&limit=1', { token: ownerToken });
       assert.equal(empty.result.data.pagination.total, 1); assert.deepEqual(empty.result.data.items, []);
       const roles = await request('/settings/roles', { token: ownerToken });
       assert.equal(roles.result.data.roles.length, 5);
       const detail = await request('/admin/accounts/' + customer.id, { token: ownerToken });
       assert.equal(detail.result.data.profile.address, 'Hà Nội, Việt Nam');
+      assert.ok(detail.result.data.account.last_login_at);
       assert.ok(Array.isArray(detail.result.data.permissions));
       assert.equal((await request('/admin/accounts/99999999', { token: ownerToken })).status, 404);
       assert.equal((await request('/admin/accounts?limit=101', { token: ownerToken })).status, 400);
@@ -97,7 +112,7 @@ test('Admin APIs với Sequelize, phân quyền, thu hồi phiên và bảo vệ
       });
       assert.equal((await status(customer.id, 'LOCKED', customerToken)).status, 403);
       assert.equal((await status(customer.id, 'INVALID')).status, 400);
-      assert.equal((await status(owner.id, 'LOCKED')).result.code, 'LAST_ADMIN_PROTECTED');
+      assert.equal((await status(owner.id, 'LOCKED')).result.code, 'CANNOT_LOCK_SELF');
       assert.equal((await status(customer.id, 'LOCKED')).status, 200);
       assert.equal((await request('/auth/profile', { token: customerToken })).status, 401);
       assert.equal((await request('/auth/login', { method: 'POST', body: { identifier: customer.username, password } })).status, 401);
@@ -108,10 +123,67 @@ test('Admin APIs với Sequelize, phân quyền, thu hồi phiên và bảo vệ
     await t.test('hai yêu cầu đồng thời vẫn giữ một ADMIN ACTIVE', async () => {
       const second = await account('admin_second', 'ADMIN');
       const secondToken = await login(second);
-      const results = await Promise.all([[owner, ownerToken], [second, secondToken]].map(([user, token]) =>
+      // Hai ADMIN khóa chéo nhau cùng lúc: khóa role ADMIN tuần tự hóa, yêu cầu sau thấy người thao tác đã bị khóa.
+      const results = await Promise.all([[owner, secondToken], [second, ownerToken]].map(([user, token]) =>
         request('/admin/accounts/' + user.id + '/status', { method: 'PATCH', token, body: { status: 'INACTIVE' } })));
-      assert.deepEqual(results.map(r => r.status).sort(), [200, 409]);
+      assert.deepEqual(results.map(r => r.status).sort(), [200, 401]);
       assert.equal(await users.countActiveAdmins(), 1);
+      // Khôi phục owner cho các bài sau nếu owner là người bị khóa.
+      if (results[0].status === 200) {
+        const reactivated = await request('/admin/accounts/' + owner.id + '/status',
+          { method: 'PATCH', token: secondToken, body: { status: 'ACTIVE' } });
+        assert.equal(reactivated.status, 200);
+        ownerToken = await login(owner);
+      }
+    });
+    await t.test('xóa cứng: chặn tự xóa, xóa hồ sơ theo CASCADE, thu hồi phiên', async () => {
+      const remove = (id, token = ownerToken) => request('/admin/accounts/' + id, { method: 'DELETE', token });
+      const target = await account('delete_target', 'TECHNICIAN');
+      const targetToken = await login(target);
+      assert.equal((await remove(target.id, customerToken)).status, 403);
+      assert.equal((await remove(owner.id)).result.code, 'CANNOT_DELETE_SELF');
+      const deleted = await remove(target.id);
+      assert.equal(deleted.status, 200); assert.equal(deleted.result.code, 'ACCOUNT_DELETED');
+      assert.equal(await users.findAccountById(target.id), null);
+      assert.equal(await users.findProfileByUserId(target.id), null);
+      assert.equal((await request('/auth/profile', { token: targetToken })).status, 401);
+      assert.equal((await remove(target.id)).status, 404);
+      // technician_specialty tham chiếu RESTRICT → 409 thay vì xóa mất dữ liệu nghiệp vụ.
+      const busy = await account('delete_busy', 'TECHNICIAN');
+      const [{ category_id: categoryId }] = (await db.sequelize.query(
+        "INSERT INTO hrmss.service_category(category_name) VALUES ('Danh mục test xóa') RETURNING category_id"))[0];
+      await db.sequelize.query('INSERT INTO hrmss.technician_specialty(technician_id, category_id, maintained_by) VALUES ($1, $2, $3)',
+        { bind: [busy.id, categoryId, owner.id] });
+      assert.equal((await remove(busy.id)).result.code, 'ACCOUNT_IN_USE');
+      assert.ok(await users.findAccountById(busy.id));
+    });
+    await t.test('danh mục + chuyên môn thợ trên DB thật: tạo, gán, giữ liên kết khi tắt danh mục, gỡ rồi xóa thợ', async () => {
+      const created = await request('/admin/service-categories', { method: 'POST', token: ownerToken,
+        body: { category_name: 'Danh mục chuyên môn test', description: 'Mô tả' } });
+      assert.equal(created.status, 201);
+      const categoryId = created.result.data.category.category_id;
+      assert.equal((await request('/admin/service-categories', { method: 'POST', token: ownerToken,
+        body: { category_name: 'DANH MỤC CHUYÊN MÔN TEST' } })).status, 409);
+      const listed = await request('/admin/service-categories?search=chuyên môn test', { token: ownerToken });
+      assert.equal(listed.result.data.items[0].category_id, categoryId);
+
+      const technician = await account('specialty_tech', 'TECHNICIAN');
+      const path = '/admin/technicians/' + technician.id + '/specialties';
+      const put = await request(path, { method: 'PUT', token: ownerToken, body: { category_ids: [String(categoryId)] } });
+      assert.equal(put.status, 200);
+      assert.equal(put.result.data.specialties[0].maintained_by, Number(owner.id));
+      // Tắt danh mục: liên kết cũ vẫn giữ, nhưng không gán mới được.
+      assert.equal((await request('/admin/service-categories/' + categoryId + '/status', { method: 'PATCH',
+        token: ownerToken, body: { is_active: false } })).status, 200);
+      const kept = await request(path, { token: ownerToken });
+      assert.deepEqual(kept.result.data.specialties.map(s => [s.category_id, s.category_is_active]), [[categoryId, false]]);
+      const other = await account('specialty_tech_2', 'TECHNICIAN');
+      assert.equal((await request('/admin/technicians/' + other.id + '/specialties', { method: 'PUT', token: ownerToken,
+        body: { category_ids: [String(categoryId)] } })).result.code, 'CATEGORY_INACTIVE');
+      // Còn chuyên môn thì không xóa cứng được; gỡ hết rồi xóa.
+      assert.equal((await request('/admin/accounts/' + technician.id, { method: 'DELETE', token: ownerToken })).result.code, 'ACCOUNT_IN_USE');
+      assert.deepEqual((await request(path, { method: 'PUT', token: ownerToken, body: { category_ids: [] } })).result.data.specialties, []);
+      assert.equal((await request('/admin/accounts/' + technician.id, { method: 'DELETE', token: ownerToken })).status, 200);
     });
   } finally {
     if (server) { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
@@ -122,5 +194,105 @@ test('Admin APIs với Sequelize, phân quyền, thu hồi phiên và bảo vệ
     await db.end();
     if (created) await admin.query(`DROP DATABASE "${name}"`);
     await admin.end();
+  }
+});
+
+test('Xóa cứng tài khoản: tự xóa, không tồn tại, bị tham chiếu và thu hồi phiên', async () => {
+  const accounts = new Map([
+    ['1', { user_id: '1', role_code: 'ADMIN', account_status: 'ACTIVE' }],
+    ['2', { user_id: '2', role_code: 'TECHNICIAN', account_status: 'ACTIVE' }],
+    ['3', { user_id: '3', role_code: 'TECHNICIAN', account_status: 'ACTIVE' }],
+  ]);
+  const calls = [];
+  const repository = () => ({
+    lockAdminRole: async () => calls.push('lock'),
+    findAccountByIdForShare: async id => accounts.get(id) ?? null,
+    deleteAccount: async id => {
+      if (id === '3') throw Object.assign(new Error('fk'), { name: 'SequelizeForeignKeyConstraintError' });
+      return accounts.delete(id) ? 1 : 0;
+    },
+  });
+  const revoked = [];
+  const sessionService = { logoutAll: async id => revoked.push(id) };
+  const service = createAdminAccountService({ transaction: work => work({}), repository });
+
+  await assert.rejects(service.deleteAccount('1', '1', sessionService), { status: 409, code: 'CANNOT_DELETE_SELF' });
+  assert.deepEqual(calls, []);
+  await assert.rejects(service.deleteAccount('2', '3', sessionService), { status: 403 });
+  await assert.rejects(service.deleteAccount('1', 'abc', sessionService), { status: 400 });
+  await assert.rejects(service.deleteAccount('1', '99', sessionService), { status: 404, code: 'ACCOUNT_NOT_FOUND' });
+  await assert.rejects(service.deleteAccount('1', '3', sessionService), { status: 409, code: 'ACCOUNT_IN_USE' });
+  assert.deepEqual(revoked, []);
+  await service.deleteAccount('1', '2', sessionService);
+  assert.equal(accounts.has('2'), false);
+  assert.deepEqual(revoked, ['2']);
+  assert.ok(calls.every(call => call === 'lock') && calls.length === 4);
+});
+
+test('MANAGER: chỉ tạo và xóa mềm (LOCKED/INACTIVE) role thấp hơn; xóa cứng và API khác chỉ ADMIN', async () => {
+  const { createAdminAccountRoutes } = await import('../src/modules/admin-accounts/admin-account.routes.js');
+  const { errorHandler, notFound } = await import('../src/shared/middlewares/error-handler.js');
+  const express = (await import('express')).default;
+  const accounts = new Map([
+    ['1', { user_id: '1', role_code: 'ADMIN', account_status: 'ACTIVE' }],
+    ['2', { user_id: '2', role_code: 'MANAGER', account_status: 'ACTIVE' }],
+    ['3', { user_id: '3', role_code: 'MANAGER', account_status: 'ACTIVE' }],
+    ['4', { user_id: '4', role_code: 'TECHNICIAN', account_status: 'ACTIVE' }],
+    ['5', { user_id: '5', role_code: 'CUSTOMER', account_status: 'ACTIVE' }],
+  ]);
+  const repository = () => ({
+    lockAdminRole: async () => {},
+    findAccountByIdForShare: async id => accounts.get(id) ?? null,
+    countActiveAdmins: async () => 1,
+    updateAccountStatus: async (id, status) => { accounts.get(id).account_status = status; return accounts.get(id); },
+    findProfileByUserId: async () => null,
+    deleteAccount: async id => (accounts.delete(id) ? 1 : 0),
+    insertAccount: async ({ roleCode }) => {
+      const id = String(accounts.size + 1);
+      accounts.set(id, { user_id: id, role_code: roleCode, account_status: 'ACTIVE' });
+      return id;
+    },
+    insertProfile: async () => {},
+    findAccountById: async id => accounts.get(id) ?? null,
+  });
+  const revoked = [];
+  const sessionService = {
+    authenticate: async token => ({ user_id: token[0], role: { role_code: accounts.get(token[0]).role_code } }),
+    logoutAll: async id => revoked.push(id),
+  };
+  const service = createAdminAccountService({ transaction: work => work({}), repository,
+    permissionRepository: () => ({ hasPermission: async (_id, code) => code === 'user.create' }) });
+  const app = express(); app.use(express.json());
+  app.use('/admin/accounts', createAdminAccountRoutes(service, sessionService));
+  app.use(notFound); app.use(errorHandler);
+  const server = app.listen(0, '127.0.0.1'); await once(server, 'listening');
+  const base = `http://127.0.0.1:${server.address().port}/admin/accounts`;
+  const send = (method, path, body) => fetch(base + path, { method, body: body && JSON.stringify(body),
+    headers: { Authorization: 'Bearer 2' + '0'.repeat(63), 'Content-Type': 'application/json' } })
+    .then(async response => ({ status: response.status, body: await response.json() }));
+  try {
+    assert.equal((await send('PATCH', '/4/status', { status: 'LOCKED' })).status, 200);
+    assert.equal((await send('PATCH', '/5/status', { status: 'INACTIVE' })).status, 200);
+    assert.deepEqual(revoked, ['4', '5']);
+    // Không mở khóa, không đụng ADMIN/MANAGER (kể cả chính mình).
+    assert.equal((await send('PATCH', '/4/status', { status: 'ACTIVE' })).status, 403);
+    for (const id of ['1', '3']) assert.equal((await send('PATCH', `/${id}/status`, { status: 'LOCKED' })).status, 403, id);
+    assert.equal((await send('PATCH', '/2/status', { status: 'LOCKED' })).body.code, 'CANNOT_LOCK_SELF');
+    assert.equal(accounts.get('3').account_status, 'ACTIVE');
+    // Xóa cứng và các API quản trị khác vẫn chỉ ADMIN.
+    assert.equal((await send('DELETE', '/4')).status, 403);
+    assert.ok(accounts.has('4'));
+    for (const path of ['', '/4']) assert.equal((await send('GET', path)).status, 403, path);
+    // Tạo tài khoản: chỉ OFFICE_STAFF/TECHNICIAN, không tạo ADMIN/MANAGER.
+    const account = (username, role) => ({ username, email: username + '@example.test', password: 'Password123!',
+      confirm_password: 'Password123!', full_name: 'Nhân sự ' + username, role });
+    for (const role of ['ADMIN', 'MANAGER']) {
+      assert.equal((await send('POST', '', account('blocked_' + role.toLowerCase(), role))).status, 403, role);
+    }
+    const created = await send('POST', '', account('new_staff', 'OFFICE_STAFF'));
+    assert.equal(created.status, 201);
+    assert.equal(accounts.get(created.body.data.account.user_id).role_code, 'OFFICE_STAFF');
+  } finally {
+    server.closeAllConnections(); await new Promise(resolve => server.close(resolve));
   }
 });

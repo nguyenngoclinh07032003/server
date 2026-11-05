@@ -38,18 +38,5 @@ export function createRoleController(service) {
         data: result,
       });
     }),
-
-    updateRolePermissions: asyncHandler(async (req, res) => {
-      const result = await service.updateRolePermissions(
-        req.auth?.account,
-        req.params.id,
-        req.body,
-      );
-      return success(res, {
-        code: 'ROLE_PERMISSIONS_UPDATED',
-        message: 'Cập nhật quyền hạn vai trò thành công.',
-        data: result,
-      });
-    }),
   };
 }

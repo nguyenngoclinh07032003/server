@@ -47,6 +47,10 @@ export function getModels(database = sequelize) {
     service_id: id(true), category_id: DataTypes.BIGINT, service_name: DataTypes.STRING(200),
     description: DataTypes.TEXT, base_price: DataTypes.DECIMAL(15, 2), is_active: DataTypes.BOOLEAN, ...times,
   });
+  // Khóa chính kép (technician_id, category_id); maintained_by là ADMIN gán gần nhất.
+  const TechnicianSpecialty = database.define('technician_specialty', {
+    technician_id: id(), category_id: id(), maintained_by: DataTypes.BIGINT, ...times,
+  });
 
   // Phân hệ Khách hàng & Sổ địa chỉ
   const Customer = database.define('customer', {
@@ -145,6 +149,7 @@ export function getModels(database = sequelize) {
   Role.belongsToMany(Permission, { as: 'permissions', through: RolePermission, foreignKey: 'role_id', otherKey: 'permission_id' });
   Service.belongsTo(ServiceCategory, { as: 'category', foreignKey: 'category_id' });
   ServiceCategory.hasMany(Service, { as: 'services', foreignKey: 'category_id' });
+  TechnicianSpecialty.belongsTo(ServiceCategory, { as: 'category', foreignKey: 'category_id' });
 
   // Quan hệ Customer & Service Request
   Customer.belongsTo(UserAccount, { as: 'account', foreignKey: 'user_id' });
@@ -177,6 +182,7 @@ export function getModels(database = sequelize) {
     position: Position,
     service_category: ServiceCategory,
     service: Service,
+    technician_specialty: TechnicianSpecialty,
     customer: Customer,
     service_address: ServiceAddress,
     service_request: ServiceRequest,

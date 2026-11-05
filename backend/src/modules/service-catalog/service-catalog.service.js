@@ -1,8 +1,14 @@
 import { loggedService } from '../../shared/utils/logger.js';
 import { AppError } from '../../shared/utils/app-error.js';
+import { parseOrThrow } from '../../shared/utils/validation.js';
 import { withTransaction } from '../../db/transaction.js';
 import { createServiceCatalogRepository } from './service-catalog.repository.js';
-import { toAdminService, toPublicService } from './service-catalog.mapper.js';
+import {
+  toAdminService,
+  toAdminServiceListItem,
+  toPublicService,
+  toPublicServiceListItem,
+} from './service-catalog.mapper.js';
 import {
   serviceIdParamSchema,
   serviceListQuerySchema,
@@ -10,19 +16,6 @@ import {
   updateServiceSchema,
   serviceStatusSchema,
 } from './service-catalog.validator.js';
-
-// Ném lỗi 400 kèm danh sách trường sai theo hợp đồng API.
-function parseOrThrow(schema, input, message, fallbackField) {
-  const parsed = schema.safeParse(input);
-  if (!parsed.success)
-    throw new AppError(
-      400,
-      'VALIDATION_ERROR',
-      message,
-      parsed.error.issues.map((issue) => ({ field: issue.path.join('.') || fallbackField, message: issue.message })),
-    );
-  return parsed.data;
-}
 
 function parseServiceId(serviceId) {
   const parsed = serviceIdParamSchema.safeParse({ id: serviceId });
@@ -65,7 +58,7 @@ export function createServiceCatalogService({
       // Guest/Customer xem trước khi đặt lịch; tắt danh mục là ẩn toàn bộ dịch vụ của nó.
       async listPublicServices() {
         const rows = await repository().listPublicServices();
-        return { items: rows.map(toPublicService) };
+        return { items: rows.map(toPublicServiceListItem) };
       },
 
       // Dịch vụ bị tắt hoặc thuộc danh mục bị tắt trả 404 như không tồn tại.
@@ -81,7 +74,7 @@ export function createServiceCatalogService({
         const result = await repository().listServices(filters);
         const total = Number(result.total);
         return {
-          items: result.items.map(toAdminService),
+          items: result.items.map(toAdminServiceListItem),
           pagination: {
             page: filters.page,
             limit: filters.limit,

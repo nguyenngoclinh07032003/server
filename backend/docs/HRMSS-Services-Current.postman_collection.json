@@ -1,0 +1,1918 @@
+{
+  "info": {
+    "_postman_id": "4e10c856-5ce1-44f2-8260-408b2dc44662",
+    "name": "HRMSS - Service Catalog (BE hiện tại)",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Collection tạo từ code service-catalog hiện tại. 36 request / 6 folder / 126 assertion. Chạy tuần tự 1 iteration. Tạo một dịch vụ demo và không có API xóa cứng; chỉ dùng DB test/dev. Cần chọn environment và điền tài khoản ADMIN/CUSTOMER trước khi chạy."
+  },
+  "item": [
+    {
+      "name": "00 - Đăng nhập",
+      "item": [
+        {
+          "name": "ADMIN - Login",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{base_url}}/auth/login",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"identifier\": \"{{admin_identifier}}\",\n  \"password\": \"{{admin_password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Kiểm tra hợp đồng chung cho cả thành công và lỗi.",
+                  "const body = pm.response.json() || {};",
+                  "function header(name) { return pm.response.headers.get(name); }",
+                  "pm.test('Envelope thống nhất', () => {",
+                  "  if (typeof body.success !== 'boolean' || typeof body.code !== 'string' || typeof body.message !== 'string' || !('data' in body)) throw new Error('Sai envelope');",
+                  "  pm.expect(body.success).to.eql(pm.response.code >= 200 && pm.response.code < 300);",
+                  "  pm.expect(header('Cache-Control')).to.eql('no-store');",
+                  "  if ('requestId' in body || 'meta' in body || header('X-Request-Id')) throw new Error('Response còn request ID/meta');",
+                  "  if (!body.success && (body.data !== null || !Array.isArray(body.errors))) throw new Error('Sai envelope lỗi');",
+                  "});",
+                  "pm.test('HTTP 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('Mã LOGIN_SUCCESS', () => { pm.expect(body.code).to.eql('LOGIN_SUCCESS'); });",
+                  "const accessToken = body.data && body.data.access_token;",
+                  "pm.environment.set('token_ADMIN', typeof accessToken === 'string' ? accessToken : '');",
+                  ""
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CUSTOMER - Login",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{base_url}}/auth/login",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"identifier\": \"{{customer_identifier}}\",\n  \"password\": \"{{customer_password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Kiểm tra hợp đồng chung cho cả thành công và lỗi.",
+                  "const body = pm.response.json() || {};",
+                  "function header(name) { return pm.response.headers.get(name); }",
+                  "pm.test('Envelope thống nhất', () => {",
+                  "  if (typeof body.success !== 'boolean' || typeof body.code !== 'string' || typeof body.message !== 'string' || !('data' in body)) throw new Error('Sai envelope');",
+                  "  pm.expect(body.success).to.eql(pm.response.code >= 200 && pm.response.code < 300);",
+                  "  pm.expect(header('Cache-Control')).to.eql('no-store');",
+                  "  if ('requestId' in body || 'meta' in body || header('X-Request-Id')) throw new Error('Response còn request ID/meta');",
+                  "  if (!body.success && (body.data !== null || !Array.isArray(body.errors))) throw new Error('Sai envelope lỗi');",
+                  "});",
+                  "pm.test('HTTP 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('Mã LOGIN_SUCCESS', () => { pm.expect(body.code).to.eql('LOGIN_SUCCESS'); });",
+                  "const accessToken = body.data && body.data.access_token;",
+                  "pm.environment.set('token_CUSTOMER', typeof accessToken === 'string' ? accessToken : '');",
+                  ""
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "01 - Phân quyền /admin/services",
+      "item": [
+        {
+          "name": "01 - Không có token",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{base_url}}/admin/services"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Kiểm tra hợp đồng chung cho cả thành công và lỗi.",
+                  "const body = pm.response.json() || {};",
+                  "function header(name) { return pm.response.headers.get(name); }",
+                  "pm.test('Envelope thống nhất', () => {",
+                  "  if (typeof body.success !== 'boolean' || typeof body.code !== 'string' || typeof body.message !== 'string' || !('data' in body)) throw new Error('Sai envelope');",
+                  "  pm.expect(body.success).to.eql(pm.response.code >= 200 && pm.response.code < 300);",
+                  "  pm.expect(header('Cache-Control')).to.eql('no-store');",
+                  "  if ('requestId' in body || 'meta' in body || header('X-Request-Id')) throw new Error('Response còn request ID/meta');",
+                  "  if (!body.success && (body.data !== null || !Array.isArray(body.errors))) throw new Error('Sai envelope lỗi');",
+                  "});",
+                  "pm.test('HTTP 401', () => { pm.expect(pm.response.code).to.eql(401); });",
+                  "pm.test('Mã UNAUTHENTICATED', () => { pm.expect(body.code).to.eql('UNAUTHENTICATED'); });",
+                  ""
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "02 - Token sai định dạng",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer abc",
+                "type": "text"
+              }
+            ],
+            "url": "{{base_url}}/admin/services"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Kiểm tra hợp đồng chung cho cả thành công và lỗi.",
+                  "const body = pm.response.json() || {};",
+                  "function header(name) { return pm.response.headers.get(name); }",
+                  "pm.test('Envelope thống nhất', () => {",
+                  "  if (typeof body.success !== 'boolean' || typeof body.code !== 'string' || typeof body.message !== 'string' || !('data' in body)) throw new Error('Sai envelope');",
+                  "  pm.expect(body.success).to.eql(pm.response.code >= 200 && pm.response.code < 300);",
+                  "  pm.expect(header('Cache-Control')).to.eql('no-store');",
+                  "  if ('requestId' in body || 'meta' in body || header('X-Request-Id')) throw new Error('Response còn request ID/meta');",
+                  "  if (!body.success && (body.data !== null || !Array.isArray(body.errors))) throw new Error('Sai envelope lỗi');",
+                  "});",
+                  "pm.test('HTTP 401', () => { pm.expect(pm.response.code).to.eql(401); });",
+                  "pm.test('Mã UNAUTHENTICATED', () => { pm.expect(body.code).to.eql('UNAUTHENTICATED'); });",
+                  ""
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "03 - CUSTOMER xem danh sách bị chặn",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_CUSTOMER}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{base_url}}/admin/services"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Kiểm tra hợp đồng chung cho cả thành công và lỗi.",
+                  "const body = pm.response.json() || {};",
+                  "function header(name) { return pm.response.headers.get(name); }",
+                  "pm.test('Envelope thống nhất', () => {",
+                  "  if (typeof body.success !== 'boolean' || typeof body.code !== 'string' || typeof body.message !== 'string' || !('data' in body)) throw new Error('Sai envelope');",
+                  "  pm.expect(body.success).to.eql(pm.response.code >= 200 && pm.response.code < 300);",
+                  "  pm.expect(header('Cache-Control')).to.eql('no-store');",
+                  "  if ('requestId' in body || 'meta' in body || header('X-Request-Id')) throw new Error('Response còn request ID/meta');",
+                  "  if (!body.success && (body.data !== null || !Array.isArray(body.errors))) throw new Error('Sai envelope lỗi');",
+                  "});",
+                  "pm.test('HTTP 403', () => { pm.expect(pm.response.code).to.eql(403); });",
+                  "pm.test('Mã FORBIDDEN', () => { pm.expect(body.code).to.eql('FORBIDDEN'); });",
+                  ""
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "04 - CUSTOMER tạo dịch vụ bị chặn",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_CUSTOMER}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{base_url}}/admin/services",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"category_id\": 1,\n  \"service_name\": \"Không được tạo\",\n  \"base_price\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Kiểm tra hợp đồng chung cho cả thành công và lỗi.",
+                  "const body = pm.response.json() || {};",
+                  "function header(name) { return pm.response.headers.get(name); }",
+                  "pm.test('Envelope thống nhất', () => {",
+                  "  if (typeof body.success !== 'boolean' || typeof body.code !== 'string' || typeof body.message !== 'string' || !('data' in body)) throw new Error('Sai envelope');",
+                  "  pm.expect(body.success).to.eql(pm.response.code >= 200 && pm.response.code < 300);",
+                  "  pm.expect(header('Cache-Control')).to.eql('no-store');",
+                  "  if ('requestId' in body || 'meta' in body || header('X-Request-Id')) throw new Error('Response còn request ID/meta');",
+                  "  if (!body.success && (body.data !== null || !Array.isArray(body.errors))) throw new Error('Sai envelope lỗi');",
+                  "});",
+                  "pm.test('HTTP 403', () => { pm.expect(pm.response.code).to.eql(403); });",
+                  "pm.test('Mã FORBIDDEN', () => { pm.expect(body.code).to.eql('FORBIDDEN'); });",
+                  ""
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "02 - API công khai (không cần đăng nhập)",
+      "item": [
+        {
+          "name": "01 - Danh sách công khai (lấy category_id)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{base_url}}/services"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Kiểm tra hợp đồng chung cho cả thành công và lỗi.",
+                  "const body = pm.response.json() || {};",
+                  "function header(name) { return pm.response.headers.get(name); }",
+                  "pm.test('Envelope thống nhất', () => {",
+                  "  if (typeof body.success !== 'boolean' || typeof body.code !== 'string' || typeof body.message !== 'string' || !('data' in body)) throw new Error('Sai envelope');",
+                  "  pm.expect(body.success).to.eql(pm.response.code >= 200 && pm.response.code < 300);",
+                  "  pm.expect(header('Cache-Control')).to.eql('no-store');",
+                  "  if ('requestId' in body || 'meta' in body || header('X-Request-Id')) throw new Error('Response còn request ID/meta');",
+                  "  if (!body.success && (body.data !== null || !Array.isArray(body.errors))) throw new Error('Sai envelope lỗi');",
+                  "});",
+                  "pm.test('HTTP 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('Mã SERVICE_CATALOG', () => { pm.expect(body.code).to.eql('SERVICE_CATALOG'); });",
+                  "const items = body.data.items;",
+                  "pm.test('Có dịch vụ công khai', () => { if (!items.length) throw new Error('Cần ít nhất 1 dịch vụ đang bật thuộc danh mục đang bật'); });",
+                  "pm.test('Chỉ có dịch vụ đang bật', () => { if (items.some((s) => s.is_active !== true)) throw new Error('Lộ dịch vụ đã tắt'); });",
+                  "pm.environment.set('category_id', String(items[0].category_id));",
+                  "pm.environment.set('public_service_id', String(items[0].service_id));",
+                  "pm.environment.set('public_service_count', String(items.length));",
+                  "pm.environment.set('existing_service_search', items[0].service_name);",
+                  ""
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "02 - Alias /customer/services trả cùng dữ liệu",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{base_url}}/customer/services"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Kiểm tra hợp đồng chung cho cả thành công và lỗi.",
+                  "const body = pm.response.json() || {};",
+                  "function header(name) { return pm.response.headers.get(name); }",
+                  "pm.test('Envelope thống nhất', () => {",
+                  "  if (typeof body.success !== 'boolean' || typeof body.code !== 'string' || typeof body.message !== 'string' || !('data' in body)) throw new Error('Sai envelope');",
+                  "  pm.expect(body.success).to.eql(pm.response.code >= 200 && pm.response.code < 300);",
+                  "  pm.expect(header('Cache-Control')).to.eql('no-store');",
+                  "  if ('requestId' in body || 'meta' in body || header('X-Request-Id')) throw new Error('Response còn request ID/meta');",
+                  "  if (!body.success && (body.data !== null || !Array.isArray(body.errors))) throw new Error('Sai envelope lỗi');",
+                  "});",
+                  "pm.test('HTTP 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('Mã SERVICE_CATALOG', () => { pm.expect(body.code).to.eql('SERVICE_CATALOG'); });",
+                  "pm.test('Cùng số dịch vụ với /services', () => {",
+                  "  pm.expect(String(body.data.items.length)).to.eql(pm.environment.get('public_service_count'));",
+                  "});",
+                  ""
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "03 - Chi tiết công khai",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{base_url}}/services/{{public_service_id}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Kiểm tra hợp đồng chung cho cả thành công và lỗi.",
+                  "const body = pm.response.json() || {};",
+                  "function header(name) { return pm.response.headers.get(name); }",
+                  "pm.test('Envelope thống nhất', () => {",
+                  "  if (typeof body.success !== 'boolean' || typeof body.code !== 'string' || typeof body.message !== 'string' || !('data' in body)) throw new Error('Sai envelope');",
+                  "  pm.expect(body.success).to.eql(pm.response.code >= 200 && pm.response.code < 300);",
+                  "  pm.expect(header('Cache-Control')).to.eql('no-store');",
+                  "  if ('requestId' in body || 'meta' in body || header('X-Request-Id')) throw new Error('Response còn request ID/meta');",
+                  "  if (!body.success && (body.data !== null || !Array.isArray(body.errors))) throw new Error('Sai envelope lỗi');",
+                  "});",
+                  "pm.test('HTTP 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('Mã SERVICE_DETAIL_RETRIEVED', () => { pm.expect(body.code).to.eql('SERVICE_DETAIL_RETRIEVED'); });",
+                  "pm.test('Đúng hợp đồng dịch vụ công khai', () => {",
+                  "  const s = body.data.service;",
+                  "  for (const key of ['service_id','category_id','service_name','description','base_price','is_active','category_name','category_description']) if (!(key in s)) throw new Error('Thiếu ' + key);",
+                  "  if ('created_at' in s || 'updated_at' in s) throw new Error('API công khai không trả thời gian');",
+                  "  pm.expect(s.is_active).to.eql(true);",
+                  "});",
+                  ""
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "04 - Chi tiết qua /customer/services/:id",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{base_url}}/customer/services/{{public_service_id}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Kiểm tra hợp đồng chung cho cả thành công và lỗi.",
+                  "const body = pm.response.json() || {};",
+                  "function header(name) { return pm.response.headers.get(name); }",
+                  "pm.test('Envelope thống nhất', () => {",
+                  "  if (typeof body.success !== 'boolean' || typeof body.code !== 'string' || typeof body.message !== 'string' || !('data' in body)) throw new Error('Sai envelope');",
+                  "  pm.expect(body.success).to.eql(pm.response.code >= 200 && pm.response.code < 300);",
+                  "  pm.expect(header('Cache-Control')).to.eql('no-store');",
+                  "  if ('requestId' in body || 'meta' in body || header('X-Request-Id')) throw new Error('Response còn request ID/meta');",
+                  "  if (!body.success && (body.data !== null || !Array.isArray(body.errors))) throw new Error('Sai envelope lỗi');",
+                  "});",
+                  "pm.test('HTTP 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('Mã SERVICE_DETAIL_RETRIEVED', () => { pm.expect(body.code).to.eql('SERVICE_DETAIL_RETRIEVED'); });",
+                  ""
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "05 - ID không phải số",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{base_url}}/services/abc"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Kiểm tra hợp đồng chung cho cả thành công và lỗi.",
+                  "const body = pm.response.json() || {};",
+                  "function header(name) { return pm.response.headers.get(name); }",
+                  "pm.test('Envelope thống nhất', () => {",
+                  "  if (typeof body.success !== 'boolean' || typeof body.code !== 'string' || typeof body.message !== 'string' || !('data' in body)) throw new Error('Sai envelope');",
+                  "  pm.expect(body.success).to.eql(pm.response.code >= 200 && pm.response.code < 300);",
+                  "  pm.expect(header('Cache-Control')).to.eql('no-store');",
+                  "  if ('requestId' in body || 'meta' in body || header('X-Request-Id')) throw new Error('Response còn request ID/meta');",
+                  "  if (!body.success && (body.data !== null || !Array.isArray(body.errors))) throw new Error('Sai envelope lỗi');",
+                  "});",
+                  "pm.test('HTTP 400', () => { pm.expect(pm.response.code).to.eql(400); });",
+                  "pm.test('Mã VALIDATION_ERROR', () => { pm.expect(body.code).to.eql('VALIDATION_ERROR'); });",
+                  ""
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "06 - ID không tồn tại",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{base_url}}/services/999999999"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Kiểm tra hợp đồng chung cho cả thành công và lỗi.",
+                  "const body = pm.response.json() || {};",
+                  "function header(name) { return pm.response.headers.get(name); }",
+                  "pm.test('Envelope thống nhất', () => {",
+                  "  if (typeof body.success !== 'boolean' || typeof body.code !== 'string' || typeof body.message !== 'string' || !('data' in body)) throw new Error('Sai envelope');",
+                  "  pm.expect(body.success).to.eql(pm.response.code >= 200 && pm.response.code < 300);",
+                  "  pm.expect(header('Cache-Control')).to.eql('no-store');",
+                  "  if ('requestId' in body || 'meta' in body || header('X-Request-Id')) throw new Error('Response còn request ID/meta');",
+                  "  if (!body.success && (body.data !== null || !Array.isArray(body.errors))) throw new Error('Sai envelope lỗi');",
+                  "});",
+                  "pm.test('HTTP 404', () => { pm.expect(pm.response.code).to.eql(404); });",
+                  "pm.test('Mã SERVICE_NOT_FOUND', () => { pm.expect(body.code).to.eql('SERVICE_NOT_FOUND'); });",
+                  ""
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "03 - ADMIN danh sách và chi tiết",
+      "item": [
+        {
+          "name": "01 - Lọc theo danh mục, trạng thái và phân trang",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_ADMIN}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{base_url}}/admin/services?page=1&limit=5&is_active=true&category_id={{category_id}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Kiểm tra hợp đồng chung cho cả thành công và lỗi.",
+                  "const body = pm.response.json() || {};",
+                  "function header(name) { return pm.response.headers.get(name); }",
+                  "pm.test('Envelope thống nhất', () => {",
+                  "  if (typeof body.success !== 'boolean' || typeof body.code !== 'string' || typeof body.message !== 'string' || !('data' in body)) throw new Error('Sai envelope');",
+                  "  pm.expect(body.success).to.eql(pm.response.code >= 200 && pm.response.code < 300);",
+                  "  pm.expect(header('Cache-Control')).to.eql('no-store');",
+                  "  if ('requestId' in body || 'meta' in body || header('X-Request-Id')) throw new Error('Response còn request ID/meta');",
+                  "  if (!body.success && (body.data !== null || !Array.isArray(body.errors))) throw new Error('Sai envelope lỗi');",
+                  "});",
+                  "pm.test('HTTP 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('Mã SERVICES_RETRIEVED', () => { pm.expect(body.code).to.eql('SERVICES_RETRIEVED'); });",
+                  "pm.test('Có items và pagination', () => {",
+                  "  const data = body.data;",
+                  "  if (!Array.isArray(data.items) || data.items.length > 5) throw new Error('Sai items');",
+                  "  for (const key of ['page','limit','total','totalPages']) if (typeof data.pagination[key] !== 'number') throw new Error('Thiếu pagination.' + key);",
+                  "  pm.expect(data.pagination.page).to.eql(1);",
+                  "  pm.expect(data.pagination.limit).to.eql(5);",
+                  "});",
+                  "pm.test('Lọc đúng', () => {",
+                  "  const categoryId = pm.environment.get('category_id');",
+                  "  if (body.data.items.some((s) => s.is_active !== true || String(s.category_id) !== categoryId)) throw new Error('Lọc sai');",
+                  "});",
+                  ""
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "02 - Tìm kiếm theo tên",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_ADMIN}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{base_url}}/admin/services?search={{existing_service_search}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Kiểm tra hợp đồng chung cho cả thành công và lỗi.",
+                  "const body = pm.response.json() || {};",
+                  "function header(name) { return pm.response.headers.get(name); }",
+                  "pm.test('Envelope thống nhất', () => {",
+                  "  if (typeof body.success !== 'boolean' || typeof body.code !== 'string' || typeof body.message !== 'string' || !('data' in body)) throw new Error('Sai envelope');",
+                  "  pm.expect(body.success).to.eql(pm.response.code >= 200 && pm.response.code < 300);",
+                  "  pm.expect(header('Cache-Control')).to.eql('no-store');",
+                  "  if ('requestId' in body || 'meta' in body || header('X-Request-Id')) throw new Error('Response còn request ID/meta');",
+                  "  if (!body.success && (body.data !== null || !Array.isArray(body.errors))) throw new Error('Sai envelope lỗi');",
+                  "});",
+                  "pm.test('HTTP 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('Mã SERVICES_RETRIEVED', () => { pm.expect(body.code).to.eql('SERVICES_RETRIEVED'); });",
+                  "pm.test('Tìm thấy dịch vụ', () => {",
+                  "  const name = pm.environment.get('existing_service_search');",
+                  "  if (!body.data.items.some((s) => s.service_name === name)) throw new Error('Không tìm thấy');",
+                  "});",
+                  ""
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "03 - Query không hợp lệ (limit=0, is_active=yes)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_ADMIN}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{base_url}}/admin/services?limit=0&is_active=yes"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Kiểm tra hợp đồng chung cho cả thành công và lỗi.",
+                  "const body = pm.response.json() || {};",
+                  "function header(name) { return pm.response.headers.get(name); }",
+                  "pm.test('Envelope thống nhất', () => {",
+                  "  if (typeof body.success !== 'boolean' || typeof body.code !== 'string' || typeof body.message !== 'string' || !('data' in body)) throw new Error('Sai envelope');",
+                  "  pm.expect(body.success).to.eql(pm.response.code >= 200 && pm.response.code < 300);",
+                  "  pm.expect(header('Cache-Control')).to.eql('no-store');",
+                  "  if ('requestId' in body || 'meta' in body || header('X-Request-Id')) throw new Error('Response còn request ID/meta');",
+                  "  if (!body.success && (body.data !== null || !Array.isArray(body.errors))) throw new Error('Sai envelope lỗi');",
+                  "});",
+                  "pm.test('HTTP 400', () => { pm.expect(pm.response.code).to.eql(400); });",
+                  "pm.test('Mã VALIDATION_ERROR', () => { pm.expect(body.code).to.eql('VALIDATION_ERROR'); });",
+                  ""
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "04 - Query lạ bị từ chối",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_ADMIN}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{base_url}}/admin/services?sort=price"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Kiểm tra hợp đồng chung cho cả thành công và lỗi.",
+                  "const body = pm.response.json() || {};",
+                  "function header(name) { return pm.response.headers.get(name); }",
+                  "pm.test('Envelope thống nhất', () => {",
+                  "  if (typeof body.success !== 'boolean' || typeof body.code !== 'string' || typeof body.message !== 'string' || !('data' in body)) throw new Error('Sai envelope');",
+                  "  pm.expect(body.success).to.eql(pm.response.code >= 200 && pm.response.code < 300);",
+                  "  pm.expect(header('Cache-Control')).to.eql('no-store');",
+                  "  if ('requestId' in body || 'meta' in body || header('X-Request-Id')) throw new Error('Response còn request ID/meta');",
+                  "  if (!body.success && (body.data !== null || !Array.isArray(body.errors))) throw new Error('Sai envelope lỗi');",
+                  "});",
+                  "pm.test('HTTP 400', () => { pm.expect(pm.response.code).to.eql(400); });",
+                  "pm.test('Mã VALIDATION_ERROR', () => { pm.expect(body.code).to.eql('VALIDATION_ERROR'); });",
+                  ""
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "05 - Chi tiết ID không tồn tại",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_ADMIN}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{base_url}}/admin/services/999999999"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Kiểm tra hợp đồng chung cho cả thành công và lỗi.",
+                  "const body = pm.response.json() || {};",
+                  "function header(name) { return pm.response.headers.get(name); }",
+                  "pm.test('Envelope thống nhất', () => {",
+                  "  if (typeof body.success !== 'boolean' || typeof body.code !== 'string' || typeof body.message !== 'string' || !('data' in body)) throw new Error('Sai envelope');",
+                  "  pm.expect(body.success).to.eql(pm.response.code >= 200 && pm.response.code < 300);",
+                  "  pm.expect(header('Cache-Control')).to.eql('no-store');",
+                  "  if ('requestId' in body || 'meta' in body || header('X-Request-Id')) throw new Error('Response còn request ID/meta');",
+                  "  if (!body.success && (body.data !== null || !Array.isArray(body.errors))) throw new Error('Sai envelope lỗi');",
+                  "});",
+                  "pm.test('HTTP 404', () => { pm.expect(pm.response.code).to.eql(404); });",
+                  "pm.test('Mã SERVICE_NOT_FOUND', () => { pm.expect(body.code).to.eql('SERVICE_NOT_FOUND'); });",
+                  ""
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "04 - ADMIN tạo dịch vụ",
+      "item": [
+        {
+          "name": "01 - Tạo dịch vụ demo",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_ADMIN}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{base_url}}/admin/services",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"category_id\": \"{{category_id}}\",\n  \"service_name\": \"Dịch vụ demo {{run_id}}\",\n  \"description\": \"Tạo từ Insomnia\",\n  \"base_price\": \"150000\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Mỗi lần chạy sinh tên demo mới, tránh trùng tên lần trước.",
+                  "pm.environment.set('run_id', Date.now().toString(36));",
+                  ""
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Kiểm tra hợp đồng chung cho cả thành công và lỗi.",
+                  "const body = pm.response.json() || {};",
+                  "function header(name) { return pm.response.headers.get(name); }",
+                  "pm.test('Envelope thống nhất', () => {",
+                  "  if (typeof body.success !== 'boolean' || typeof body.code !== 'string' || typeof body.message !== 'string' || !('data' in body)) throw new Error('Sai envelope');",
+                  "  pm.expect(body.success).to.eql(pm.response.code >= 200 && pm.response.code < 300);",
+                  "  pm.expect(header('Cache-Control')).to.eql('no-store');",
+                  "  if ('requestId' in body || 'meta' in body || header('X-Request-Id')) throw new Error('Response còn request ID/meta');",
+                  "  if (!body.success && (body.data !== null || !Array.isArray(body.errors))) throw new Error('Sai envelope lỗi');",
+                  "});",
+                  "pm.test('HTTP 201', () => { pm.expect(pm.response.code).to.eql(201); });",
+                  "pm.test('Mã SERVICE_CREATED', () => { pm.expect(body.code).to.eql('SERVICE_CREATED'); });",
+                  "pm.test('Đúng hợp đồng dịch vụ (admin)', () => {",
+                  "  const s = body.data.service;",
+                  "  for (const key of ['service_id','category_id','service_name','description','base_price','is_active','category','created_at','updated_at']) if (!(key in s)) throw new Error('Thiếu ' + key);",
+                  "  if (typeof s.service_id !== 'number' || typeof s.category_id !== 'number') throw new Error('ID phải là số');",
+                  "  if (!/^\\d+\\.\\d{2}$/.test(s.base_price)) throw new Error('Giá phải là chuỗi thập phân 2 chữ số');",
+                  "  if (Number.isNaN(Date.parse(s.created_at)) || !s.created_at.endsWith('Z')) throw new Error('Thời gian phải ISO 8601 UTC');",
+                  "});",
+                  "pm.test('Mặc định đang bật, giá 150000.00', () => {",
+                  "  pm.expect(body.data.service.is_active).to.eql(true);",
+                  "  pm.expect(body.data.service.base_price).to.eql('150000.00');",
+                  "});",
+                  "pm.environment.set('service_id', String(body.data.service.service_id));",
+                  ""
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "02 - Trùng tên (khác hoa thường) trong cùng danh mục",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_ADMIN}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{base_url}}/admin/services",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"category_id\": \"{{category_id}}\",\n  \"service_name\": \"  DỊCH VỤ DEMO {{run_id}}  \",\n  \"base_price\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Kiểm tra hợp đồng chung cho cả thành công và lỗi.",
+                  "const body = pm.response.json() || {};",
+                  "function header(name) { return pm.response.headers.get(name); }",
+                  "pm.test('Envelope thống nhất', () => {",
+                  "  if (typeof body.success !== 'boolean' || typeof body.code !== 'string' || typeof body.message !== 'string' || !('data' in body)) throw new Error('Sai envelope');",
+                  "  pm.expect(body.success).to.eql(pm.response.code >= 200 && pm.response.code < 300);",
+                  "  pm.expect(header('Cache-Control')).to.eql('no-store');",
+                  "  if ('requestId' in body || 'meta' in body || header('X-Request-Id')) throw new Error('Response còn request ID/meta');",
+                  "  if (!body.success && (body.data !== null || !Array.isArray(body.errors))) throw new Error('Sai envelope lỗi');",
+                  "});",
+                  "pm.test('HTTP 409', () => { pm.expect(pm.response.code).to.eql(409); });",
+                  "pm.test('Mã SERVICE_NAME_CONFLICT', () => { pm.expect(body.code).to.eql('SERVICE_NAME_CONFLICT'); });",
+                  ""
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "03 - Giá âm",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_ADMIN}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{base_url}}/admin/services",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"category_id\": \"{{category_id}}\",\n  \"service_name\": \"Giá âm {{run_id}}\",\n  \"base_price\": -1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Kiểm tra hợp đồng chung cho cả thành công và lỗi.",
+                  "const body = pm.response.json() || {};",
+                  "function header(name) { return pm.response.headers.get(name); }",
+                  "pm.test('Envelope thống nhất', () => {",
+                  "  if (typeof body.success !== 'boolean' || typeof body.code !== 'string' || typeof body.message !== 'string' || !('data' in body)) throw new Error('Sai envelope');",
+                  "  pm.expect(body.success).to.eql(pm.response.code >= 200 && pm.response.code < 300);",
+                  "  pm.expect(header('Cache-Control')).to.eql('no-store');",
+                  "  if ('requestId' in body || 'meta' in body || header('X-Request-Id')) throw new Error('Response còn request ID/meta');",
+                  "  if (!body.success && (body.data !== null || !Array.isArray(body.errors))) throw new Error('Sai envelope lỗi');",
+                  "});",
+                  "pm.test('HTTP 400', () => { pm.expect(pm.response.code).to.eql(400); });",
+                  "pm.test('Mã VALIDATION_ERROR', () => { pm.expect(body.code).to.eql('VALIDATION_ERROR'); });",
+                  ""
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "04 - Giá quá 2 chữ số thập phân",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_ADMIN}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{base_url}}/admin/services",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"category_id\": \"{{category_id}}\",\n  \"service_name\": \"Giá lẻ {{run_id}}\",\n  \"base_price\": \"1.234\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Kiểm tra hợp đồng chung cho cả thành công và lỗi.",
+                  "const body = pm.response.json() || {};",
+                  "function header(name) { return pm.response.headers.get(name); }",
+                  "pm.test('Envelope thống nhất', () => {",
+                  "  if (typeof body.success !== 'boolean' || typeof body.code !== 'string' || typeof body.message !== 'string' || !('data' in body)) throw new Error('Sai envelope');",
+                  "  pm.expect(body.success).to.eql(pm.response.code >= 200 && pm.response.code < 300);",
+                  "  pm.expect(header('Cache-Control')).to.eql('no-store');",
+                  "  if ('requestId' in body || 'meta' in body || header('X-Request-Id')) throw new Error('Response còn request ID/meta');",
+                  "  if (!body.success && (body.data !== null || !Array.isArray(body.errors))) throw new Error('Sai envelope lỗi');",
+                  "});",
+                  "pm.test('HTTP 400', () => { pm.expect(pm.response.code).to.eql(400); });",
+                  "pm.test('Mã VALIDATION_ERROR', () => { pm.expect(body.code).to.eql('VALIDATION_ERROR'); });",
+                  ""
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "05 - Thiếu tên dịch vụ",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_ADMIN}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{base_url}}/admin/services",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"category_id\": \"{{category_id}}\",\n  \"base_price\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Kiểm tra hợp đồng chung cho cả thành công và lỗi.",
+                  "const body = pm.response.json() || {};",
+                  "function header(name) { return pm.response.headers.get(name); }",
+                  "pm.test('Envelope thống nhất', () => {",
+                  "  if (typeof body.success !== 'boolean' || typeof body.code !== 'string' || typeof body.message !== 'string' || !('data' in body)) throw new Error('Sai envelope');",
+                  "  pm.expect(body.success).to.eql(pm.response.code >= 200 && pm.response.code < 300);",
+                  "  pm.expect(header('Cache-Control')).to.eql('no-store');",
+                  "  if ('requestId' in body || 'meta' in body || header('X-Request-Id')) throw new Error('Response còn request ID/meta');",
+                  "  if (!body.success && (body.data !== null || !Array.isArray(body.errors))) throw new Error('Sai envelope lỗi');",
+                  "});",
+                  "pm.test('HTTP 400', () => { pm.expect(pm.response.code).to.eql(400); });",
+                  "pm.test('Mã VALIDATION_ERROR', () => { pm.expect(body.code).to.eql('VALIDATION_ERROR'); });",
+                  ""
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "06 - Trường lạ bị từ chối",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_ADMIN}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{base_url}}/admin/services",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"category_id\": \"{{category_id}}\",\n  \"service_name\": \"Trường lạ {{run_id}}\",\n  \"base_price\": 1,\n  \"service_id\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Kiểm tra hợp đồng chung cho cả thành công và lỗi.",
+                  "const body = pm.response.json() || {};",
+                  "function header(name) { return pm.response.headers.get(name); }",
+                  "pm.test('Envelope thống nhất', () => {",
+                  "  if (typeof body.success !== 'boolean' || typeof body.code !== 'string' || typeof body.message !== 'string' || !('data' in body)) throw new Error('Sai envelope');",
+                  "  pm.expect(body.success).to.eql(pm.response.code >= 200 && pm.response.code < 300);",
+                  "  pm.expect(header('Cache-Control')).to.eql('no-store');",
+                  "  if ('requestId' in body || 'meta' in body || header('X-Request-Id')) throw new Error('Response còn request ID/meta');",
+                  "  if (!body.success && (body.data !== null || !Array.isArray(body.errors))) throw new Error('Sai envelope lỗi');",
+                  "});",
+                  "pm.test('HTTP 400', () => { pm.expect(pm.response.code).to.eql(400); });",
+                  "pm.test('Mã VALIDATION_ERROR', () => { pm.expect(body.code).to.eql('VALIDATION_ERROR'); });",
+                  ""
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "07 - Danh mục không tồn tại",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_ADMIN}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{base_url}}/admin/services",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"category_id\": \"999999999\",\n  \"service_name\": \"Sai danh mục {{run_id}}\",\n  \"base_price\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Kiểm tra hợp đồng chung cho cả thành công và lỗi.",
+                  "const body = pm.response.json() || {};",
+                  "function header(name) { return pm.response.headers.get(name); }",
+                  "pm.test('Envelope thống nhất', () => {",
+                  "  if (typeof body.success !== 'boolean' || typeof body.code !== 'string' || typeof body.message !== 'string' || !('data' in body)) throw new Error('Sai envelope');",
+                  "  pm.expect(body.success).to.eql(pm.response.code >= 200 && pm.response.code < 300);",
+                  "  pm.expect(header('Cache-Control')).to.eql('no-store');",
+                  "  if ('requestId' in body || 'meta' in body || header('X-Request-Id')) throw new Error('Response còn request ID/meta');",
+                  "  if (!body.success && (body.data !== null || !Array.isArray(body.errors))) throw new Error('Sai envelope lỗi');",
+                  "});",
+                  "pm.test('HTTP 404', () => { pm.expect(pm.response.code).to.eql(404); });",
+                  "pm.test('Mã CATEGORY_NOT_FOUND', () => { pm.expect(body.code).to.eql('CATEGORY_NOT_FOUND'); });",
+                  ""
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "05 - ADMIN cập nhật và bật/tắt",
+      "item": [
+        {
+          "name": "01 - Xem chi tiết dịch vụ demo",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_ADMIN}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{base_url}}/admin/services/{{service_id}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Kiểm tra hợp đồng chung cho cả thành công và lỗi.",
+                  "const body = pm.response.json() || {};",
+                  "function header(name) { return pm.response.headers.get(name); }",
+                  "pm.test('Envelope thống nhất', () => {",
+                  "  if (typeof body.success !== 'boolean' || typeof body.code !== 'string' || typeof body.message !== 'string' || !('data' in body)) throw new Error('Sai envelope');",
+                  "  pm.expect(body.success).to.eql(pm.response.code >= 200 && pm.response.code < 300);",
+                  "  pm.expect(header('Cache-Control')).to.eql('no-store');",
+                  "  if ('requestId' in body || 'meta' in body || header('X-Request-Id')) throw new Error('Response còn request ID/meta');",
+                  "  if (!body.success && (body.data !== null || !Array.isArray(body.errors))) throw new Error('Sai envelope lỗi');",
+                  "});",
+                  "pm.test('HTTP 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('Mã SERVICE_DETAIL_RETRIEVED', () => { pm.expect(body.code).to.eql('SERVICE_DETAIL_RETRIEVED'); });",
+                  "pm.test('Đúng hợp đồng dịch vụ (admin)', () => {",
+                  "  const s = body.data.service;",
+                  "  for (const key of ['service_id','category_id','service_name','description','base_price','is_active','category','created_at','updated_at']) if (!(key in s)) throw new Error('Thiếu ' + key);",
+                  "  if (typeof s.service_id !== 'number' || typeof s.category_id !== 'number') throw new Error('ID phải là số');",
+                  "  if (!/^\\d+\\.\\d{2}$/.test(s.base_price)) throw new Error('Giá phải là chuỗi thập phân 2 chữ số');",
+                  "  if (Number.isNaN(Date.parse(s.created_at)) || !s.created_at.endsWith('Z')) throw new Error('Thời gian phải ISO 8601 UTC');",
+                  "});",
+                  ""
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "02 - Cập nhật giá và mô tả",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_ADMIN}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{base_url}}/admin/services/{{service_id}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"base_price\": \"175000.50\",\n  \"description\": \"Đã cập nhật từ Insomnia\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Kiểm tra hợp đồng chung cho cả thành công và lỗi.",
+                  "const body = pm.response.json() || {};",
+                  "function header(name) { return pm.response.headers.get(name); }",
+                  "pm.test('Envelope thống nhất', () => {",
+                  "  if (typeof body.success !== 'boolean' || typeof body.code !== 'string' || typeof body.message !== 'string' || !('data' in body)) throw new Error('Sai envelope');",
+                  "  pm.expect(body.success).to.eql(pm.response.code >= 200 && pm.response.code < 300);",
+                  "  pm.expect(header('Cache-Control')).to.eql('no-store');",
+                  "  if ('requestId' in body || 'meta' in body || header('X-Request-Id')) throw new Error('Response còn request ID/meta');",
+                  "  if (!body.success && (body.data !== null || !Array.isArray(body.errors))) throw new Error('Sai envelope lỗi');",
+                  "});",
+                  "pm.test('HTTP 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('Mã SERVICE_UPDATED', () => { pm.expect(body.code).to.eql('SERVICE_UPDATED'); });",
+                  "pm.test('Đúng hợp đồng dịch vụ (admin)', () => {",
+                  "  const s = body.data.service;",
+                  "  for (const key of ['service_id','category_id','service_name','description','base_price','is_active','category','created_at','updated_at']) if (!(key in s)) throw new Error('Thiếu ' + key);",
+                  "  if (typeof s.service_id !== 'number' || typeof s.category_id !== 'number') throw new Error('ID phải là số');",
+                  "  if (!/^\\d+\\.\\d{2}$/.test(s.base_price)) throw new Error('Giá phải là chuỗi thập phân 2 chữ số');",
+                  "  if (Number.isNaN(Date.parse(s.created_at)) || !s.created_at.endsWith('Z')) throw new Error('Thời gian phải ISO 8601 UTC');",
+                  "});",
+                  "pm.test('Giá và mô tả mới', () => {",
+                  "  pm.expect(body.data.service.base_price).to.eql('175000.50');",
+                  "  pm.expect(body.data.service.description).to.eql('Đã cập nhật từ Insomnia');",
+                  "});",
+                  ""
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "03 - Mô tả rỗng lưu thành null",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_ADMIN}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{base_url}}/admin/services/{{service_id}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"description\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Kiểm tra hợp đồng chung cho cả thành công và lỗi.",
+                  "const body = pm.response.json() || {};",
+                  "function header(name) { return pm.response.headers.get(name); }",
+                  "pm.test('Envelope thống nhất', () => {",
+                  "  if (typeof body.success !== 'boolean' || typeof body.code !== 'string' || typeof body.message !== 'string' || !('data' in body)) throw new Error('Sai envelope');",
+                  "  pm.expect(body.success).to.eql(pm.response.code >= 200 && pm.response.code < 300);",
+                  "  pm.expect(header('Cache-Control')).to.eql('no-store');",
+                  "  if ('requestId' in body || 'meta' in body || header('X-Request-Id')) throw new Error('Response còn request ID/meta');",
+                  "  if (!body.success && (body.data !== null || !Array.isArray(body.errors))) throw new Error('Sai envelope lỗi');",
+                  "});",
+                  "pm.test('HTTP 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('Mã SERVICE_UPDATED', () => { pm.expect(body.code).to.eql('SERVICE_UPDATED'); });",
+                  "pm.test('description = null', () => { pm.expect(body.data.service.description).to.eql(null); });",
+                  ""
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "04 - Body rỗng",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_ADMIN}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{base_url}}/admin/services/{{service_id}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Kiểm tra hợp đồng chung cho cả thành công và lỗi.",
+                  "const body = pm.response.json() || {};",
+                  "function header(name) { return pm.response.headers.get(name); }",
+                  "pm.test('Envelope thống nhất', () => {",
+                  "  if (typeof body.success !== 'boolean' || typeof body.code !== 'string' || typeof body.message !== 'string' || !('data' in body)) throw new Error('Sai envelope');",
+                  "  pm.expect(body.success).to.eql(pm.response.code >= 200 && pm.response.code < 300);",
+                  "  pm.expect(header('Cache-Control')).to.eql('no-store');",
+                  "  if ('requestId' in body || 'meta' in body || header('X-Request-Id')) throw new Error('Response còn request ID/meta');",
+                  "  if (!body.success && (body.data !== null || !Array.isArray(body.errors))) throw new Error('Sai envelope lỗi');",
+                  "});",
+                  "pm.test('HTTP 400', () => { pm.expect(pm.response.code).to.eql(400); });",
+                  "pm.test('Mã VALIDATION_ERROR', () => { pm.expect(body.code).to.eql('VALIDATION_ERROR'); });",
+                  ""
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "05 - Cập nhật ID không tồn tại",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_ADMIN}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{base_url}}/admin/services/999999999",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"base_price\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Kiểm tra hợp đồng chung cho cả thành công và lỗi.",
+                  "const body = pm.response.json() || {};",
+                  "function header(name) { return pm.response.headers.get(name); }",
+                  "pm.test('Envelope thống nhất', () => {",
+                  "  if (typeof body.success !== 'boolean' || typeof body.code !== 'string' || typeof body.message !== 'string' || !('data' in body)) throw new Error('Sai envelope');",
+                  "  pm.expect(body.success).to.eql(pm.response.code >= 200 && pm.response.code < 300);",
+                  "  pm.expect(header('Cache-Control')).to.eql('no-store');",
+                  "  if ('requestId' in body || 'meta' in body || header('X-Request-Id')) throw new Error('Response còn request ID/meta');",
+                  "  if (!body.success && (body.data !== null || !Array.isArray(body.errors))) throw new Error('Sai envelope lỗi');",
+                  "});",
+                  "pm.test('HTTP 404', () => { pm.expect(pm.response.code).to.eql(404); });",
+                  "pm.test('Mã SERVICE_NOT_FOUND', () => { pm.expect(body.code).to.eql('SERVICE_NOT_FOUND'); });",
+                  ""
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "06 - Tắt dịch vụ",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_ADMIN}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{base_url}}/admin/services/{{service_id}}/status",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"is_active\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Kiểm tra hợp đồng chung cho cả thành công và lỗi.",
+                  "const body = pm.response.json() || {};",
+                  "function header(name) { return pm.response.headers.get(name); }",
+                  "pm.test('Envelope thống nhất', () => {",
+                  "  if (typeof body.success !== 'boolean' || typeof body.code !== 'string' || typeof body.message !== 'string' || !('data' in body)) throw new Error('Sai envelope');",
+                  "  pm.expect(body.success).to.eql(pm.response.code >= 200 && pm.response.code < 300);",
+                  "  pm.expect(header('Cache-Control')).to.eql('no-store');",
+                  "  if ('requestId' in body || 'meta' in body || header('X-Request-Id')) throw new Error('Response còn request ID/meta');",
+                  "  if (!body.success && (body.data !== null || !Array.isArray(body.errors))) throw new Error('Sai envelope lỗi');",
+                  "});",
+                  "pm.test('HTTP 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('Mã SERVICE_STATUS_UPDATED', () => { pm.expect(body.code).to.eql('SERVICE_STATUS_UPDATED'); });",
+                  "pm.test('Đã tắt', () => { pm.expect(body.data.service.is_active).to.eql(false); });",
+                  ""
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "07 - Dịch vụ tắt bị ẩn khỏi danh sách công khai",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{base_url}}/services"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Kiểm tra hợp đồng chung cho cả thành công và lỗi.",
+                  "const body = pm.response.json() || {};",
+                  "function header(name) { return pm.response.headers.get(name); }",
+                  "pm.test('Envelope thống nhất', () => {",
+                  "  if (typeof body.success !== 'boolean' || typeof body.code !== 'string' || typeof body.message !== 'string' || !('data' in body)) throw new Error('Sai envelope');",
+                  "  pm.expect(body.success).to.eql(pm.response.code >= 200 && pm.response.code < 300);",
+                  "  pm.expect(header('Cache-Control')).to.eql('no-store');",
+                  "  if ('requestId' in body || 'meta' in body || header('X-Request-Id')) throw new Error('Response còn request ID/meta');",
+                  "  if (!body.success && (body.data !== null || !Array.isArray(body.errors))) throw new Error('Sai envelope lỗi');",
+                  "});",
+                  "pm.test('HTTP 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('Mã SERVICE_CATALOG', () => { pm.expect(body.code).to.eql('SERVICE_CATALOG'); });",
+                  "pm.test('Không còn trong danh sách công khai', () => {",
+                  "  const id = pm.environment.get('service_id');",
+                  "  if (body.data.items.some((s) => String(s.service_id) === id)) throw new Error('Dịch vụ tắt vẫn hiển thị');",
+                  "});",
+                  ""
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "08 - Chi tiết công khai của dịch vụ tắt trả 404",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{base_url}}/services/{{service_id}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Kiểm tra hợp đồng chung cho cả thành công và lỗi.",
+                  "const body = pm.response.json() || {};",
+                  "function header(name) { return pm.response.headers.get(name); }",
+                  "pm.test('Envelope thống nhất', () => {",
+                  "  if (typeof body.success !== 'boolean' || typeof body.code !== 'string' || typeof body.message !== 'string' || !('data' in body)) throw new Error('Sai envelope');",
+                  "  pm.expect(body.success).to.eql(pm.response.code >= 200 && pm.response.code < 300);",
+                  "  pm.expect(header('Cache-Control')).to.eql('no-store');",
+                  "  if ('requestId' in body || 'meta' in body || header('X-Request-Id')) throw new Error('Response còn request ID/meta');",
+                  "  if (!body.success && (body.data !== null || !Array.isArray(body.errors))) throw new Error('Sai envelope lỗi');",
+                  "});",
+                  "pm.test('HTTP 404', () => { pm.expect(pm.response.code).to.eql(404); });",
+                  "pm.test('Mã SERVICE_NOT_FOUND', () => { pm.expect(body.code).to.eql('SERVICE_NOT_FOUND'); });",
+                  ""
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "09 - ADMIN vẫn xem được dịch vụ đã tắt",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_ADMIN}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{base_url}}/admin/services?is_active=false&search=Dịch vụ demo {{run_id}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Kiểm tra hợp đồng chung cho cả thành công và lỗi.",
+                  "const body = pm.response.json() || {};",
+                  "function header(name) { return pm.response.headers.get(name); }",
+                  "pm.test('Envelope thống nhất', () => {",
+                  "  if (typeof body.success !== 'boolean' || typeof body.code !== 'string' || typeof body.message !== 'string' || !('data' in body)) throw new Error('Sai envelope');",
+                  "  pm.expect(body.success).to.eql(pm.response.code >= 200 && pm.response.code < 300);",
+                  "  pm.expect(header('Cache-Control')).to.eql('no-store');",
+                  "  if ('requestId' in body || 'meta' in body || header('X-Request-Id')) throw new Error('Response còn request ID/meta');",
+                  "  if (!body.success && (body.data !== null || !Array.isArray(body.errors))) throw new Error('Sai envelope lỗi');",
+                  "});",
+                  "pm.test('HTTP 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('Mã SERVICES_RETRIEVED', () => { pm.expect(body.code).to.eql('SERVICES_RETRIEVED'); });",
+                  "pm.test('Có dịch vụ demo đang tắt', () => {",
+                  "  const id = pm.environment.get('service_id');",
+                  "  if (!body.data.items.some((s) => String(s.service_id) === id && s.is_active === false)) throw new Error('Không thấy dịch vụ tắt');",
+                  "});",
+                  ""
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "10 - Bật lại dịch vụ",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_ADMIN}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{base_url}}/admin/services/{{service_id}}/status",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"is_active\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Kiểm tra hợp đồng chung cho cả thành công và lỗi.",
+                  "const body = pm.response.json() || {};",
+                  "function header(name) { return pm.response.headers.get(name); }",
+                  "pm.test('Envelope thống nhất', () => {",
+                  "  if (typeof body.success !== 'boolean' || typeof body.code !== 'string' || typeof body.message !== 'string' || !('data' in body)) throw new Error('Sai envelope');",
+                  "  pm.expect(body.success).to.eql(pm.response.code >= 200 && pm.response.code < 300);",
+                  "  pm.expect(header('Cache-Control')).to.eql('no-store');",
+                  "  if ('requestId' in body || 'meta' in body || header('X-Request-Id')) throw new Error('Response còn request ID/meta');",
+                  "  if (!body.success && (body.data !== null || !Array.isArray(body.errors))) throw new Error('Sai envelope lỗi');",
+                  "});",
+                  "pm.test('HTTP 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('Mã SERVICE_STATUS_UPDATED', () => { pm.expect(body.code).to.eql('SERVICE_STATUS_UPDATED'); });",
+                  "pm.test('Đã bật', () => { pm.expect(body.data.service.is_active).to.eql(true); });",
+                  ""
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "11 - Dịch vụ bật lại xuất hiện ở API công khai",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{base_url}}/services/{{service_id}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Kiểm tra hợp đồng chung cho cả thành công và lỗi.",
+                  "const body = pm.response.json() || {};",
+                  "function header(name) { return pm.response.headers.get(name); }",
+                  "pm.test('Envelope thống nhất', () => {",
+                  "  if (typeof body.success !== 'boolean' || typeof body.code !== 'string' || typeof body.message !== 'string' || !('data' in body)) throw new Error('Sai envelope');",
+                  "  pm.expect(body.success).to.eql(pm.response.code >= 200 && pm.response.code < 300);",
+                  "  pm.expect(header('Cache-Control')).to.eql('no-store');",
+                  "  if ('requestId' in body || 'meta' in body || header('X-Request-Id')) throw new Error('Response còn request ID/meta');",
+                  "  if (!body.success && (body.data !== null || !Array.isArray(body.errors))) throw new Error('Sai envelope lỗi');",
+                  "});",
+                  "pm.test('HTTP 200', () => { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('Mã SERVICE_DETAIL_RETRIEVED', () => { pm.expect(body.code).to.eql('SERVICE_DETAIL_RETRIEVED'); });",
+                  "pm.test('Đúng hợp đồng dịch vụ công khai', () => {",
+                  "  const s = body.data.service;",
+                  "  for (const key of ['service_id','category_id','service_name','description','base_price','is_active','category_name','category_description']) if (!(key in s)) throw new Error('Thiếu ' + key);",
+                  "  if ('created_at' in s || 'updated_at' in s) throw new Error('API công khai không trả thời gian');",
+                  "  pm.expect(s.is_active).to.eql(true);",
+                  "});",
+                  ""
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "12 - Trạng thái không hợp lệ",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_ADMIN}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{base_url}}/admin/services/{{service_id}}/status",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"is_active\": \"yes\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Kiểm tra hợp đồng chung cho cả thành công và lỗi.",
+                  "const body = pm.response.json() || {};",
+                  "function header(name) { return pm.response.headers.get(name); }",
+                  "pm.test('Envelope thống nhất', () => {",
+                  "  if (typeof body.success !== 'boolean' || typeof body.code !== 'string' || typeof body.message !== 'string' || !('data' in body)) throw new Error('Sai envelope');",
+                  "  pm.expect(body.success).to.eql(pm.response.code >= 200 && pm.response.code < 300);",
+                  "  pm.expect(header('Cache-Control')).to.eql('no-store');",
+                  "  if ('requestId' in body || 'meta' in body || header('X-Request-Id')) throw new Error('Response còn request ID/meta');",
+                  "  if (!body.success && (body.data !== null || !Array.isArray(body.errors))) throw new Error('Sai envelope lỗi');",
+                  "});",
+                  "pm.test('HTTP 400', () => { pm.expect(pm.response.code).to.eql(400); });",
+                  "pm.test('Mã VALIDATION_ERROR', () => { pm.expect(body.code).to.eql('VALIDATION_ERROR'); });",
+                  ""
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

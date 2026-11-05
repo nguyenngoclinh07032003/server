@@ -10,7 +10,7 @@ Tại root dự án (PostgreSQL và Redis đã chạy sẵn): `npm run dev`. N�
 
 ## Schema
 - database/hrmss.sql: baseline duy nhất của DB hrmss, 10 bảng (role, permission, role_permission, position, user_account, user_information, user_location_state, service_category, service, technician_specialty) kèm dữ liệu danh mục; không chứa tài khoản.
-- Chỉ chạy baseline vào DB trống. Thay đổi schema sau này đặt trong database/migrations/*.sql.
+- Chỉ chạy baseline vào DB trống. Thay đổi schema/dữ liệu tham chiếu sau này đặt trong database/migrations/*.sql và cập nhật baseline tương ứng. DB đang chạy cần áp `database/migrations/20261106_manager_account_permissions.sql` (cấp user.create, user.role.assign, user.update cho MANAGER).
 - Tạo ADMIN đầu tiên: `npm run bootstrap:admin --workspace backend` với các biến BOOTSTRAP_USERNAME, BOOTSTRAP_EMAIL, BOOTSTRAP_FULL_NAME, BOOTSTRAP_PASSWORD.
 
 ## API đã có
@@ -24,23 +24,31 @@ Tại root dự án (PostgreSQL và Redis đã chạy sẵn): `npm run dev`. N�
 | GET | /auth/profile | Bearer token hợp lệ; chỉ đầy đủ thông tin profile của chính mình |
 | POST | /auth/logout | Bearer token hoặc refresh cookie + Origin, body {} |
 | POST | /auth/logout-all | Bearer token, body {} |
-| POST | /admin/accounts | ACTIVE ADMIN + user.create |
-| GET | /admin/accounts | ADMIN; page, limit, search, role, status |
+| POST | /admin/accounts | ACTIVE ADMIN + user.create (mọi role nội bộ); ACTIVE MANAGER chỉ tạo OFFICE_STAFF/TECHNICIAN, role khác → 403 |
+| GET | /admin/accounts | ADMIN; page, limit, search, role, status. Item chỉ có account + full_name, phone, last_login_at |
 | GET | /settings/roles | ADMIN, MANAGER, OFFICE_STAFF, TECHNICIAN; trả data.roles, CUSTOMER nhận 403 |
-| GET | /admin/accounts/:id | ADMIN |
-| PATCH | /admin/accounts/:id/status | ADMIN; body status: ACTIVE/INACTIVE/LOCKED |
-| GET | /services, /customer/services | Công khai; chỉ dịch vụ đang bật thuộc danh mục đang bật |
+| GET | /admin/accounts/:id | ADMIN; account (kèm last_login_at), profile đầy đủ, permissions |
+| PATCH | /admin/accounts/:id/status | ADMIN: body status ACTIVE/INACTIVE/LOCKED. MANAGER: chỉ LOCKED/INACTIVE cho OFFICE_STAFF/TECHNICIAN/CUSTOMER, ngoài phạm vi → 403 |
+| DELETE | /admin/accounts/:id | ADMIN; xóa cứng account + hồ sơ, thu hồi phiên. Tự xóa → 409 CANNOT_DELETE_SELF; còn dữ liệu tham chiếu → 409 ACCOUNT_IN_USE |
+| GET | /services, /customer/services | Công khai; chỉ dịch vụ đang bật thuộc danh mục đang bật. Item không có mô tả (xem API chi tiết) |
 | GET | /services/:id, /customer/services/:id | Công khai; dịch vụ tắt hoặc thuộc danh mục tắt trả 404 SERVICE_NOT_FOUND |
-| GET | /admin/services | ADMIN; page, limit, search (tên/mô tả), category_id, is_active (true/false) |
+| GET | /admin/services | ADMIN; page, limit, search (tên/mô tả), category_id, is_active (true/false). Item không có description/created_at |
 | GET | /admin/services/:id | ADMIN |
 | POST | /admin/services | ADMIN; body category_id, service_name, base_price, description?, is_active? (mặc định true) |
 | PATCH | /admin/services/:id | ADMIN; cập nhật một phần category_id, service_name, description, base_price, is_active |
 | PATCH | /admin/services/:id/status | ADMIN; body is_active: true/false |
+| GET | /admin/service-categories | ADMIN; page, limit, search (tên/mô tả), is_active. Item: category_id, category_name, is_active, updated_at |
+| GET | /admin/service-categories/:id | ADMIN |
+| POST | /admin/service-categories | ADMIN; body category_name, description?, is_active? (mặc định true); trùng tên → 409 CATEGORY_NAME_CONFLICT |
+| PATCH | /admin/service-categories/:id | ADMIN; cập nhật một phần category_name, description, is_active |
+| PATCH | /admin/service-categories/:id/status | ADMIN; body is_active: true/false. Không xóa cứng |
+| GET | /admin/technicians/:user_id/specialties | ADMIN; chuyên môn (danh mục) đã gán cho thợ |
+| PUT | /admin/technicians/:user_id/specialties | ADMIN; body category_ids (thay thế toàn bộ, [] = bỏ hết) trong transaction; thợ TECHNICIAN ACTIVE, danh mục mới phải đang bật; maintained_by = ADMIN đang đăng nhập |
 | GET | /users/me | Bearer hợp lệ; hồ sơ của chủ token, định dạng FE |
 | PATCH | /users/me | Chỉ sửa profile.phone, avatarUrl, dateOfBirth, address của chủ token |
 | POST | /users/:id/reset-password | ADMIN; password 8–64 ký tự, thu hồi phiên và trả số nhóm phiên đã thu hồi |
 
-Các thao tác tạo nhân sự, khóa/xóa và đổi role trong `/users` dùng transaction. Khóa/xóa/đổi role bảo vệ ADMIN cuối cùng bằng khóa role ADMIN dùng chung với `/admin/accounts`. `employmentStatus` lọc cả danh sách tài khoản và tổng số kết quả theo hồ sơ phù hợp.
+Vai trò và quyền hạn cố định theo dữ liệu tham chiếu trong `database/hrmss.sql`: `/roles`, `/permissions` chỉ cho đọc, không có API thêm/sửa/xóa. `POST /users` (tạo), `POST /users/:id/roles` (gán vai trò) và `DELETE /users/:id` (xóa mềm → LOCKED) cho ADMIN và MANAGER; MANAGER chỉ tạo/gán/khóa trong OFFICE_STAFF/TECHNICIAN/CUSTOMER (khi gán vai trò, cả role hiện tại lẫn role mới phải thuộc nhóm này), ngoài phạm vi → 403. Không ai tự khóa/vô hiệu hóa chính mình (409 CANNOT_LOCK_SELF). Khóa, xóa mềm và xóa cứng thu hồi phiên Redis trong cùng transaction: Redis lỗi thì rollback và trả 503. Xóa cứng chỉ ADMIN qua `DELETE /admin/accounts/:id`. `GET /users` chỉ trả trường cho bảng (id, username, email, fullName, phone, employeeCode, isActive, lastLoginAt, createdAt, roles); hồ sơ đầy đủ (đã che CCCD/ngân hàng theo vai trò) chỉ có ở `GET /users/:id`. `last_login_at` được ghi khi đăng nhập thành công. Các thao tác tạo nhân sự, khóa/xóa và đổi role trong `/users` dùng transaction. Khóa/xóa/đổi role bảo vệ ADMIN cuối cùng bằng khóa role ADMIN dùng chung với `/admin/accounts`. `employmentStatus` lọc cả danh sách tài khoản và tổng số kết quả theo hồ sơ phù hợp.
 
 Login body: {"identifier":"<username hoặc email>","password":"<password>"}. Lấy data.access_token gửi Authorization: Bearer <token>.
 Signup body: username, email, password, confirm_password, full_name, phone (9–15 chữ số) và address (5–500 ký tự). Tạo nội bộ cho phép phone/address tùy chọn. API tạo nội bộ thêm role: ADMIN/MANAGER/OFFICE_STAFF/TECHNICIAN. Signup không nhận role/status. Password 8–64 ký tự, không trim. Account/profile cùng transaction; password async scrypt có salt, mapper không trả hash.

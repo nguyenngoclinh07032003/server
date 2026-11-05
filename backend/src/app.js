@@ -12,6 +12,8 @@ export function createApp({
   sessionService,
   adminAccountService,
   serviceCatalogService,
+  serviceCategoryService,
+  technicianSpecialtyService,
   customerRequestsService,
   technicianJobsService,
 } = {}) {
@@ -55,6 +57,8 @@ export function createApp({
       sessionService,
       adminAccountService,
       serviceCatalogService,
+      serviceCategoryService,
+      technicianSpecialtyService,
       customerRequestsService,
       technicianJobsService,
     ),
