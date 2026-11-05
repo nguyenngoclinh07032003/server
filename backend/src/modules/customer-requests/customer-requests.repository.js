@@ -1,0 +1,230 @@
+import { Op } from 'sequelize';
+import { ormContext } from '../../db/orm-context.js';
+
+export function createCustomerRequestsRepository(context) {
+  const { models, options } = ormContext(context);
+  const {
+    customer: Customer,
+    service_address: ServiceAddress,
+    service_request: ServiceRequest,
+    service_request_service: RequestService,
+    service: Service,
+    repair_visit: RepairVisit,
+    request_status_history: StatusHistory,
+    user_information: Profile,
+    user_account: Account,
+  } = models;
+
+  return {
+    async findOrCreateCustomer(userId) {
+      let customer = await Customer.findOne({
+        ...options,
+        where: { user_id: userId },
+        raw: true,
+      });
+
+      if (!customer) {
+        // Tự động liên kết hoặc tạo hồ sơ khách hàng từ user_information
+        const profile = await Profile.findOne({
+          ...options,
+          where: { user_id: userId },
+          raw: true,
+        });
+        const account = await Account.findOne({
+          ...options,
+          where: { user_id: userId },
+          raw: true,
+        });
+
+        const customerName = profile?.full_name || account?.username || `Khách hàng #${userId}`;
+        const phone = profile?.phone || '0900000000';
+        const email = account?.email || null;
+
+        const created = await Customer.create(
+          {
+            user_id: userId,
+            customer_name: customerName,
+            phone,
+            email,
+          },
+          { ...options }
+        );
+        customer = created.get({ plain: true });
+      }
+
+      return customer;
+    },
+
+    findAddressById(addressId, customerId) {
+      return ServiceAddress.findOne({
+        ...options,
+        where: {
+          address_id: addressId,
+          customer_id: customerId,
+        },
+        raw: true,
+      });
+    },
+
+    async createAddress(customerId, addressData) {
+      const created = await ServiceAddress.create(
+        {
+          customer_id: customerId,
+          address_text: addressData.address_text,
+          contact_name: addressData.contact_name,
+          contact_phone: addressData.contact_phone,
+          is_default: Boolean(addressData.is_default),
+        },
+        { ...options }
+      );
+      return created.get({ plain: true });
+    },
+
+    findActiveServicesByIds(serviceIds) {
+      return Service.findAll({
+        ...options,
+        where: {
+          service_id: { [Op.in]: serviceIds },
+          is_active: true,
+        },
+        raw: true,
+      });
+    },
+
+    async insertServiceRequest({ request, items, visit, history }) {
+      const createdReq = await ServiceRequest.create(request, { ...options });
+      const requestId = createdReq.request_id;
+
+      if (items && items.length > 0) {
+        const itemRows = items.map((it) => ({
+          request_id: requestId,
+          service_id: it.service_id,
+          service_name_snapshot: it.service_name_snapshot,
+          selected_price: it.selected_price,
+          notes: it.notes || null,
+        }));
+        await RequestService.bulkCreate(itemRows, { ...options });
+      }
+
+      if (visit) {
+        await RepairVisit.create(
+          {
+            request_id: requestId,
+            visit_number: visit.visit_number || 1,
+            scheduled_start: visit.scheduled_start || null,
+            visit_status: visit.visit_status || 'SCHEDULED',
+          },
+          { ...options }
+        );
+      }
+
+      if (history) {
+        await StatusHistory.create(
+          {
+            request_id: requestId,
+            changed_by: history.changed_by,
+            previous_status: history.previous_status || null,
+            new_status: history.new_status,
+            reason: history.reason || null,
+          },
+          { ...options }
+        );
+      }
+
+      return requestId;
+    },
+
+    async listCustomerRequests({ customerId, status, page, limit }) {
+      const where = { customer_id: customerId };
+
+      if (status === 'ACTIVE') {
+        where.request_status = {
+          [Op.in]: [
+            'RECEIVED', 'ASSIGNED', 'IN_PROGRESS',
+            'DIAGNOSED_PENDING_QUOTATION', 'READY_FOR_REPAIR',
+            'PENDING_REVIEW', 'READY_FOR_ACCEPTANCE',
+          ],
+        };
+      } else if (status === 'COMPLETED') {
+        where.request_status = 'COMPLETED';
+      } else if (status === 'CANCELLED') {
+        where.request_status = {
+          [Op.in]: ['CANCELLED_BY_CUSTOMER', 'CANCELLED_BY_STAFF'],
+        };
+      } else if (status && status !== 'ALL') {
+        where.request_status = status;
+      }
+
+      const { rows, count } = await ServiceRequest.findAndCountAll({
+        ...options,
+        where,
+        include: [
+          {
+            model: RequestService,
+            as: 'items',
+            required: false,
+          },
+        ],
+        order: [['request_id', 'DESC']],
+        limit,
+        offset: (page - 1) * limit,
+        distinct: true,
+      });
+
+      return {
+        items: rows.map((r) => r.get({ plain: true })),
+        total: count,
+      };
+    },
+
+    async findRequestById(requestId, { customerId } = {}) {
+      const where = { request_id: requestId };
+      if (customerId) where.customer_id = customerId;
+
+      const found = await ServiceRequest.findOne({
+        ...options,
+        where,
+        include: [
+          { model: RequestService, as: 'items', required: false },
+          { model: RepairVisit, as: 'visits', required: false },
+          { model: StatusHistory, as: 'status_history', required: false },
+        ],
+        order: [
+          [{ model: RepairVisit, as: 'visits' }, 'visit_number', 'ASC'],
+          [{ model: StatusHistory, as: 'status_history' }, 'history_id', 'ASC'],
+        ],
+      });
+
+      return found ? found.get({ plain: true }) : null;
+    },
+
+    async cancelRequest({ requestId, customerId, changedBy, reason }) {
+      await ServiceRequest.update(
+        { request_status: 'CANCELLED_BY_CUSTOMER' },
+        {
+          ...options,
+          where: { request_id: requestId, customer_id: customerId },
+        }
+      );
+
+      await RepairVisit.update(
+        { visit_status: 'CANCELLED' },
+        {
+          ...options,
+          where: { request_id: requestId, visit_status: 'SCHEDULED' },
+        }
+      );
+
+      await StatusHistory.create(
+        {
+          request_id: requestId,
+          changed_by: changedBy,
+          previous_status: 'RECEIVED',
+          new_status: 'CANCELLED_BY_CUSTOMER',
+          reason,
+        },
+        { ...options }
+      );
+    },
+  };
+}

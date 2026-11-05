@@ -7,9 +7,11 @@ import { createServiceCatalogRoutes } from "./modules/service-catalog/service-ca
 import { createServiceCatalogService } from "./modules/service-catalog/service-catalog.service.js";
 import { createServiceCatalogController } from "./modules/service-catalog/service-catalog.controller.js";
 import { createRoleRoutes, createPermissionRoutes } from "./modules/roles/role.routes.js";
-import { Router } from "express";
 import { createSettingsRoutes } from "./modules/admin-accounts/settings.routes.js";
 import { createUsersRoutes } from "./modules/users/users.routes.js";
+import { createCustomerRequestsRoutes } from "./modules/customer-requests/customer-requests.routes.js";
+import { createCustomerRequestsService } from "./modules/customer-requests/customer-requests.service.js";
+import { Router } from "express";
 
 // Gắn các tuyến xác thực và quản trị vào router API v1.
 export function createRoutes(
@@ -17,6 +19,7 @@ export function createRoutes(
   sessionService = createSessionService(),
   adminAccountService = createAdminAccountService(),
   serviceCatalogService = createServiceCatalogService(),
+  customerRequestsService = createCustomerRequestsService(),
 ) {
   const router = Router();
   const serviceCatalogController = createServiceCatalogController(serviceCatalogService);
@@ -30,6 +33,16 @@ export function createRoutes(
   router.get("/customer/services", serviceCatalogController.publicList);
   router.get("/services/:id", serviceCatalogController.publicDetail);
   router.get("/customer/services/:id", serviceCatalogController.publicDetail);
+
+  // #2 Phân hệ Khách hàng tạo & quản lý đơn sửa chữa (Customer Requests - Mobile App)
+  router.use(
+    "/customer/requests",
+    createCustomerRequestsRoutes(customerRequestsService, sessionService),
+  );
+  router.use(
+    "/customer-requests",
+    createCustomerRequestsRoutes(customerRequestsService, sessionService),
+  );
 
   // Tuyến Roles & Permissions (Cài đặt vai trò và quyền hạn RBAC)
   router.use("/roles", createRoleRoutes(undefined, sessionService));
