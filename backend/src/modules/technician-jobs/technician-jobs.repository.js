@@ -19,23 +19,64 @@ export function createTechnicianJobsRepository(context) {
   } = models;
 
   const includeVisit = (withDetails = false) => ({
-    model: Visit, as: 'visit', required: true,
+    model: Visit,
+    as: 'visit',
+    required: true,
+    attributes: [
+      'visit_id', 'request_id', 'visit_number', 'visit_status',
+      'scheduled_start', 'scheduled_end', 'work_performed', 'testing_result', 'handover_result',
+    ],
     include: [
       {
-        model: Request, as: 'request', required: true,
+        model: Request,
+        as: 'request',
+        required: true,
+        attributes: [
+          'request_id', 'request_code', 'request_status', 'problem_description',
+          'preferred_time', 'service_address_snapshot', 'contact_name_snapshot', 'contact_phone_snapshot',
+        ],
         include: [
-          { model: RequestService, as: 'items', required: false },
+          {
+            model: RequestService,
+            as: 'items',
+            required: false,
+            attributes: ['request_service_id', 'service_id', 'service_name_snapshot', 'selected_price'],
+          },
           ...(withDetails ? [{
-            model: Quotation, as: 'quotations', required: false,
-            include: [{ model: QuotationItem, as: 'items', required: false }],
+            model: Quotation,
+            as: 'quotations',
+            required: false,
+            attributes: [
+              'quotation_id', 'quotation_code', 'quotation_type', 'quotation_status',
+              'total_amount', 'sent_at', 'customer_decision',
+            ],
+            include: [{
+              model: QuotationItem,
+              as: 'items',
+              required: false,
+              attributes: ['quotation_item_id', 'item_type', 'description_snapshot', 'quantity', 'unit_price'],
+            }],
           }] : []),
         ],
       },
       ...(withDetails ? [
-        { model: Diagnosis, as: 'diagnoses', required: false },
         {
-          model: MaterialUsage, as: 'material_usages', required: false,
-          include: [{ model: Material, as: 'material', required: false }],
+          model: Diagnosis,
+          as: 'diagnoses',
+          required: false,
+          attributes: ['diagnosis_id', 'symptoms', 'findings', 'repair_recommendation', 'recorded_at'],
+        },
+        {
+          model: MaterialUsage,
+          as: 'material_usages',
+          required: false,
+          attributes: ['usage_id', 'material_id', 'used_quantity', 'notes', 'recorded_at'],
+          include: [{
+            model: Material,
+            as: 'material',
+            required: false,
+            attributes: ['material_id', 'material_name', 'unit_of_measure'],
+          }],
         },
       ] : []),
     ],
@@ -171,7 +212,6 @@ export function createTechnicianJobsRepository(context) {
         { ...options }
       );
       return {
-        user_id: Number(technicianId),
         location_sharing_enabled: isEnabled,
         latitude: isEnabled ? Number(latitude) : null,
         longitude: isEnabled ? Number(longitude) : null,

@@ -27,14 +27,16 @@ export function createCustomerRequestsRepository(context) {
       });
 
       if (!customer) {
-        // Tự động liên kết hoặc tạo hồ sơ khách hàng từ user_information
+        // Tự động liên kết hoặc tạo hồ sơ khách hàng từ user_information (chỉ lấy cột cần thiết, tuyệt đối không lấy password_hash)
         const profile = await Profile.findOne({
           ...options,
+          attributes: ['user_id', 'full_name', 'phone'],
           where: { user_id: userId },
           raw: true,
         });
         const account = await Account.findOne({
           ...options,
+          attributes: ['user_id', 'username', 'email'],
           where: { user_id: userId },
           raw: true,
         });
@@ -61,6 +63,7 @@ export function createCustomerRequestsRepository(context) {
     findAddressById(addressId, customerId) {
       return ServiceAddress.findOne({
         ...options,
+        attributes: ['address_id', 'customer_id', 'address_text', 'contact_name', 'contact_phone', 'is_default'],
         where: {
           address_id: addressId,
           customer_id: customerId,
@@ -72,6 +75,7 @@ export function createCustomerRequestsRepository(context) {
     listAddresses(customerId) {
       return ServiceAddress.findAll({
         ...options,
+        attributes: ['address_id', 'address_text', 'contact_name', 'contact_phone', 'is_default'],
         where: { customer_id: customerId },
         order: [['is_default', 'DESC'], ['address_id', 'DESC']],
         raw: true,
@@ -95,6 +99,7 @@ export function createCustomerRequestsRepository(context) {
     findActiveServicesByIds(serviceIds) {
       return Service.findAll({
         ...options,
+        attributes: ['service_id', 'service_name', 'base_price', 'is_active'],
         where: {
           service_id: { [Op.in]: serviceIds },
           is_active: true,

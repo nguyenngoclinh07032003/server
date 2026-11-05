@@ -156,6 +156,8 @@ test('Technician jobs: luồng check-in -> chẩn đoán -> ghi vật tư -> ho�
     assert.equal(done.status, 200);
     assert.equal(done.body.data.job.assignment_status, 'ENDED');
     assert.equal(done.body.data.job.visit.visit_status, 'WORK_COMPLETED');
+    // Kiểm chứng Zero-Leakage PII: Sau khi đóng việc (ENDED), SĐT khách hàng phải được che tự động
+    assert.equal(done.body.data.job.request.contact_phone, '090****001');
     assert.deepEqual(repo.history, [['ASSIGNED', 'IN_PROGRESS'], ['IN_PROGRESS', 'PENDING_REVIEW']]);
     assert.equal((await call('/3/complete', { method: 'PATCH', body: { work_performed: 'Làm lại lần nữa' } })).status, 409);
   } finally { server.close(); }
