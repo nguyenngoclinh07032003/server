@@ -47,6 +47,10 @@ export function getModels(database = sequelize) {
     service_id: id(true), category_id: DataTypes.BIGINT, service_name: DataTypes.STRING(200),
     description: DataTypes.TEXT, base_price: DataTypes.DECIMAL(15, 2), is_active: DataTypes.BOOLEAN, ...times,
   });
+  // Khóa chính kép (technician_id, category_id); maintained_by là ADMIN gán gần nhất.
+  const TechnicianSpecialty = database.define('technician_specialty', {
+    technician_id: id(), category_id: id(), maintained_by: DataTypes.BIGINT, ...times,
+  });
   UserAccount.belongsTo(Role, { as: 'role', foreignKey: 'role_id' });
   UserAccount.hasOne(UserInformation, { as: 'profile', foreignKey: 'user_id' });
   UserInformation.belongsTo(Position, { as: 'position', foreignKey: 'position_id' });
@@ -54,9 +58,11 @@ export function getModels(database = sequelize) {
   Role.belongsToMany(Permission, { as: 'permissions', through: RolePermission, foreignKey: 'role_id', otherKey: 'permission_id' });
   Service.belongsTo(ServiceCategory, { as: 'category', foreignKey: 'category_id' });
   ServiceCategory.hasMany(Service, { as: 'services', foreignKey: 'category_id' });
+  TechnicianSpecialty.belongsTo(ServiceCategory, { as: 'category', foreignKey: 'category_id' });
   const models = { role: Role, permission: Permission, role_permission: RolePermission,
     user_account: UserAccount, user_information: UserInformation, user_location_state: UserLocationState,
-    position: Position, service_category: ServiceCategory, service: Service };
+    position: Position, service_category: ServiceCategory, service: Service,
+    technician_specialty: TechnicianSpecialty };
   registry.set(database, models);
   return models;
 }

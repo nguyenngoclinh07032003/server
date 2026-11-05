@@ -3,10 +3,11 @@ import { getModels } from '../../db/sequelize.models.js';
 import { sequelize } from '../../config/sequelize.js';
 import { hashPassword } from '../../shared/utils/password.js';
 import { AppError } from '../../shared/utils/app-error.js';
-import { formatUser, formatRole, formatPosition } from './users.mapper.js';
+import { formatUser, formatUserListItem, formatRole, formatPosition } from './users.mapper.js';
 import { createUsersRepository } from './users.repository.js';
 import { userIdSchema } from './user-query.validator.js';
 import { storageReferenceSchema } from '../auth/auth.validator.js';
+import { MANAGER_MANAGEABLE_ROLES } from '../../shared/constants/roles.js';
 
 const id = z.union([userIdSchema, z.number().int().positive().safe()]).transform(String);
 const optionalText = max => z.string().trim().max(max).nullable().optional();
@@ -64,13 +65,15 @@ export function createUsersService({ models = getModels(), database = sequelize,
     return formatUser(user);
   }
   // Dùng cùng khóa role ADMIN với admin-account service để bảo vệ giữa cả hai nhóm API.
-  async function adminTransaction(actorId, work) {
+  // roles: vai trò được phép thực hiện (mặc định chỉ ADMIN); work nhận thêm actor để kiểm tra phạm vi.
+  async function adminTransaction(actorId, work, roles = ['ADMIN']) {
     return database.transaction(async transaction => {
       await repository.lockAdminRole(transaction);
       const actor = await repository.findAccountForShare(parse(id, actorId), transaction);
       if (!actor || actor.account_status !== 'ACTIVE') throw new AppError(401, 'UNAUTHENTICATED', 'Tài khoản không khả dụng.');
-      if (actor.role?.role_code !== 'ADMIN') throw new AppError(403, 'FORBIDDEN', 'Chỉ ADMIN được thực hiện.');
-      return work(transaction);
+      if (!roles.includes(actor.role?.role_code))
+        throw new AppError(403, 'FORBIDDEN', `Chỉ ${roles.join(' hoặc ')} được thực hiện.`);
+      return work(transaction, actor);
     });
   }
   async function target(userId, transaction) {
@@ -82,6 +85,16 @@ export function createUsersService({ models = getModels(), database = sequelize,
     const position = await repository.findPositionById(parse(id, positionId), transaction);
     if (!position) throw new AppError(404, 'POSITION_NOT_FOUND', 'Không tìm thấy chức vụ.');
     return position;
+  }
+  // MANAGER chỉ thao tác trên các role thấp hơn; ADMIN không bị giới hạn.
+  function ensureManagerScope(actor, roleCodes, message) {
+    if (actor.role?.role_code !== 'MANAGER') return;
+    if (!roleCodes.every(code => MANAGER_MANAGEABLE_ROLES.includes(code))) throw new AppError(403, 'FORBIDDEN', message);
+  }
+  // Không cho tự khóa/vô hiệu hóa chính mình (đồng nhất với /admin/accounts).
+  function preventSelfLock(actor, user) {
+    if (String(actor.user_id) === String(user.user_id))
+      throw new AppError(409, 'CANNOT_LOCK_SELF', 'Không thể tự khóa hoặc vô hiệu hóa tài khoản đang đăng nhập.');
   }
   async function protectLastAdmin(user, removingAdmin, transaction) {
     if (!removingAdmin || user.role?.role_code !== 'ADMIN' || user.account_status !== 'ACTIVE') return;
@@ -136,7 +149,7 @@ export function createUsersService({ models = getModels(), database = sequelize,
       return { code: `NV${String(maxNum + 1).padStart(3, '0')}` };
     },
     // Kiểm tra kiểu dữ liệu query danh sách; giá trị page/limit/sort sai vẫn dùng mặc định như trước.
-    async listUsers(input, viewerRole) {
+    async listUsers(input) {
       const query = parse(listQuerySchema, input);
       const page = Math.max(1, parseInt(query.page, 10) || 1);
       const limit = Math.min(100, Math.max(10, parseInt(query.limit, 10) || 20));
@@ -150,7 +163,7 @@ export function createUsersService({ models = getModels(), database = sequelize,
         limit,
         offset: (page - 1) * limit,
       });
-      const items = rows.map(row => formatUser(row, viewerRole));
+      const items = rows.map(formatUserListItem);
       const totalPages = Math.ceil(count / limit) || 1;
       const meta = () => ({ page, limit, total: count, totalPages, hasNext: page < totalPages, hasPrev: page > 1 });
       // Giữ cả items/meta ở gốc và trong data như hợp đồng FE hiện tại.
@@ -221,10 +234,12 @@ export function createUsersService({ models = getModels(), database = sequelize,
     async create(actorId, input) {
       const data = parse(createSchema, input);
       const passwordHash = await hashPassword(data.password);
-      return adminTransaction(actorId, async transaction => {
+      return adminTransaction(actorId, async (transaction, actor) => {
         const role = data.roleIds?.length ? await repository.findRoleById(data.roleIds[0], transaction)
           : await repository.findRoleByCode('TECHNICIAN', transaction);
         if (!role) throw new AppError(400, 'ROLE_NOT_FOUND', 'Vai trò không hợp lệ.');
+        ensureManagerScope(actor, [role.role_code],
+          'MANAGER chỉ được tạo tài khoản nhân viên văn phòng, kỹ thuật viên hoặc khách hàng.');
         const account = await repository.createAccount({ username: data.username, email: data.email,
           password_hash: passwordHash, role_id: role.role_id, account_status: 'ACTIVE',
           employee_code: data.employeeCode || null }, transaction);
@@ -236,12 +251,13 @@ export function createUsersService({ models = getModels(), database = sequelize,
           id_card_number: profile.idCardNumber || null, date_of_birth: profile.dateOfBirth || null,
           bank_account: profile.bankAccount || null, bank_name: profile.bankName || null }, transaction);
         return read(account.user_id, transaction);
-      });
+      }, ['ADMIN', 'MANAGER']);
     },
     async updateStatus(actorId, userId, input) {
       const data = parse(statusSchema, input);
-      return adminTransaction(actorId, async transaction => {
+      return adminTransaction(actorId, async (transaction, actor) => {
         const user = await target(userId, transaction);
+        if (data.isActive === false) preventSelfLock(actor, user);
         await protectLastAdmin(user, data.isActive === false, transaction);
         if (data.isActive !== undefined) {
           await repository.updateRecord(user, { account_status: data.isActive ? 'ACTIVE' : 'LOCKED' }, transaction);
@@ -265,25 +281,32 @@ export function createUsersService({ models = getModels(), database = sequelize,
     },
     async assignRole(actorId, userId, input) {
       const { roleId } = parse(z.object({ roleId: id }).strict(), input);
-      return adminTransaction(actorId, async transaction => {
+      return adminTransaction(actorId, async (transaction, actor) => {
         const user = await target(userId, transaction);
         const role = await repository.findRoleById(roleId, transaction);
         if (!role) throw new AppError(400, 'ROLE_NOT_FOUND', 'Vai trò không hợp lệ.');
+        // MANAGER: cả role hiện tại lẫn role mới phải là role thấp hơn (không nâng lên hay hạ từ ADMIN/MANAGER).
+        ensureManagerScope(actor, [user.role?.role_code, role.role_code],
+          'MANAGER chỉ được gán vai trò nhân viên văn phòng, kỹ thuật viên hoặc khách hàng.');
         await protectLastAdmin(user, role.role_code !== 'ADMIN', transaction);
         if (String(user.role_id) !== String(role.role_id)) {
           await repository.updateRecord(user, { role_id: role.role_id }, transaction);
           await sessionService.logoutAll(String(user.user_id));
         }
         return { success: true, message: 'Đã gán vai trò thành công.' };
-      });
+      }, ['ADMIN', 'MANAGER']);
     },
+    // Xóa mềm (LOCKED). MANAGER chỉ áp dụng cho tài khoản OFFICE_STAFF/TECHNICIAN/CUSTOMER.
     async deactivate(actorId, userId) {
-      return adminTransaction(actorId, async transaction => {
+      return adminTransaction(actorId, async (transaction, actor) => {
         const user = await target(userId, transaction);
+        preventSelfLock(actor, user);
+        ensureManagerScope(actor, [user.role?.role_code],
+          'MANAGER chỉ được khóa tài khoản nhân viên văn phòng, kỹ thuật viên hoặc khách hàng.');
         await protectLastAdmin(user, true, transaction);
         await repository.updateRecord(user, { account_status: 'LOCKED' }, transaction);
         await sessionService.logoutAll(String(user.user_id));
-      });
+      }, ['ADMIN', 'MANAGER']);
     },
   };
 }

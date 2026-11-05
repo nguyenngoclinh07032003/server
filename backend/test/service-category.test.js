@@ -1,0 +1,156 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { createApp } from '../src/app.js';
+import { createServiceCategoryService } from '../src/modules/service-categories/service-category.service.js';
+
+const tokens = { ADMIN: 'a'.repeat(64), MANAGER: 'b'.repeat(64), CUSTOMER: 'c'.repeat(64) };
+
+// Repository giả trong bộ nhớ, so tên không phân biệt hoa thường như truy vấn thật.
+function createFakeRepository() {
+  const categories = new Map();
+  let nextId = 1;
+  const locks = [];
+  const insert = (input) => {
+    const id = String(nextId++);
+    categories.set(id, { category_id: id, ...input, created_at: '2026-11-03 01:02:03.123456', updated_at: '2026-11-03 01:02:03.123456' });
+    return id;
+  };
+  insert({ category_name: 'Điện lạnh', description: 'Điều hòa, tủ lạnh', is_active: true });
+  insert({ category_name: 'Máy giặt', description: null, is_active: true });
+  insert({ category_name: 'Ngừng kinh doanh', description: null, is_active: false });
+  const repository = {
+    async listCategories({ page, limit, search, is_active }) {
+      const needle = search.toLowerCase();
+      const rows = [...categories.values()]
+        .filter((row) => is_active === undefined || row.is_active === is_active)
+        .filter((row) => !needle || [row.category_name, row.description ?? ''].some((v) => v.toLowerCase().includes(needle)))
+        .sort((a, b) => Number(b.category_id) - Number(a.category_id));
+      return { items: rows.slice((page - 1) * limit, page * limit), total: rows.length };
+    },
+    async findCategoryById(id, { forUpdate } = {}) {
+      if (forUpdate) locks.push(String(id));
+      return categories.get(String(id)) ?? null;
+    },
+    async existsCategoryName(name, excludeId) {
+      return [...categories.values()].some((row) => row.category_id !== excludeId
+        && row.category_name.trim().toLowerCase() === name.trim().toLowerCase());
+    },
+    async insertCategory(input) { return insert(input); },
+    async updateCategory(id, input) { Object.assign(categories.get(id), input); },
+  };
+  return { repository, categories, locks };
+}
+
+async function startServer() {
+  const fake = createFakeRepository();
+  const serviceCategoryService = createServiceCategoryService({
+    transaction: async (work) => work({}), repository: () => fake.repository,
+  });
+  const accounts = Object.fromEntries(Object.entries(tokens).map(([role, token], index) => [token, {
+    user_id: String(index + 1), username: role.toLowerCase(), account_status: 'ACTIVE', role: { role_code: role },
+  }]));
+  const sessionService = {
+    async authenticate(token) {
+      if (accounts[token]) return accounts[token];
+      throw Object.assign(new Error('Unauthorized'), { status: 401, code: 'UNAUTHENTICATED' });
+    },
+  };
+  const server = createApp({ sessionService, serviceCategoryService }).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const base = `http://127.0.0.1:${server.address().port}/api/v1/admin/service-categories`;
+  async function request(path, { method = 'GET', role = 'ADMIN', body } = {}) {
+    const headers = { 'Content-Type': 'application/json' };
+    if (role) headers.Authorization = `Bearer ${tokens[role]}`;
+    const response = await fetch(base + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+    return { status: response.status, body: await response.json() };
+  }
+  return { fake, server, request };
+}
+
+test('Danh mục: chỉ ADMIN đã đăng nhập được thao tác', async () => {
+  const { server, request } = await startServer();
+  try {
+    assert.equal((await request('', { role: null })).status, 401);
+    for (const role of ['MANAGER', 'CUSTOMER']) {
+      for (const [path, method, body] of [['', 'GET'], ['/1', 'GET'], ['', 'POST', {}], ['/1', 'PATCH', {}], ['/1/status', 'PATCH', {}]]) {
+        const res = await request(path, { method, role, body });
+        assert.equal(res.status, 403, `${role} ${method} ${path}`);
+      }
+    }
+  } finally {
+    server.close();
+  }
+});
+
+test('Danh mục: danh sách phân trang/tìm kiếm/lọc dùng mapper rút gọn, chi tiết đầy đủ', async () => {
+  const { server, request } = await startServer();
+  try {
+    const all = await request('?page=1&limit=2');
+    assert.equal(all.status, 200);
+    assert.equal(all.body.code, 'CATEGORIES_RETRIEVED');
+    assert.deepEqual(all.body.data.pagination, { page: 1, limit: 2, total: 3, totalPages: 2 });
+    assert.deepEqual(all.body.data.items[1], {
+      category_id: 2, category_name: 'Máy giặt', is_active: true, updated_at: '2026-11-03T01:02:03.123Z',
+    });
+    assert.deepEqual((await request('?search=' + encodeURIComponent('TỦ LẠNH'))).body.data.items.map((c) => c.category_id), [1]);
+    assert.deepEqual((await request('?is_active=false')).body.data.items.map((c) => c.category_id), [3]);
+    const detail = await request('/1');
+    assert.deepEqual(detail.body.data.category, {
+      category_id: 1, category_name: 'Điện lạnh', description: 'Điều hòa, tủ lạnh', is_active: true,
+      created_at: '2026-11-03T01:02:03.123Z', updated_at: '2026-11-03T01:02:03.123Z',
+    });
+    assert.equal((await request('/99')).body.code, 'CATEGORY_NOT_FOUND');
+    for (const query of ['/abc', '?limit=0', '?limit=101', '?is_active=yes', '?sort=name']) {
+      assert.equal((await request(query)).status, 400, query);
+    }
+  } finally {
+    server.close();
+  }
+});
+
+test('Danh mục: tạo, sửa một phần, trùng tên không phân biệt hoa thường, bật/tắt', async () => {
+  const { fake, server, request } = await startServer();
+  try {
+    const created = await request('', { method: 'POST', body: { category_name: '  Điều hòa ', description: '' } });
+    assert.equal(created.status, 201);
+    assert.equal(created.body.code, 'CATEGORY_CREATED');
+    assert.equal(created.body.data.category.category_name, 'Điều hòa');
+    assert.equal(created.body.data.category.description, null);
+    assert.equal(created.body.data.category.is_active, true);
+    const id = created.body.data.category.category_id;
+
+    assert.equal((await request('', { method: 'POST', body: { category_name: 'ĐIỆN LẠNH' } })).body.code, 'CATEGORY_NAME_CONFLICT');
+    for (const body of [{}, { category_name: '' }, { category_name: 'x'.repeat(201) }, { category_name: 'A', extra: 1 }]) {
+      assert.equal((await request('', { method: 'POST', body })).status, 400, JSON.stringify(body));
+    }
+
+    const updated = await request(`/${id}`, { method: 'PATCH', body: { description: 'Lắp đặt, vệ sinh' } });
+    assert.equal(updated.status, 200);
+    assert.equal(updated.body.data.category.description, 'Lắp đặt, vệ sinh');
+    assert.equal(updated.body.data.category.category_name, 'Điều hòa');
+    assert.ok(fake.locks.includes(String(id)));
+    // Đổi hoa thường tên của chính nó không bị coi là trùng.
+    assert.equal((await request(`/${id}`, { method: 'PATCH', body: { category_name: 'ĐIỀU HÒA' } })).status, 200);
+    assert.equal((await request(`/${id}`, { method: 'PATCH', body: { category_name: 'máy giặt' } })).status, 409);
+    assert.equal((await request(`/${id}`, { method: 'PATCH', body: {} })).status, 400);
+    assert.equal((await request('/99', { method: 'PATCH', body: { description: 'x' } })).status, 404);
+
+    const off = await request(`/${id}/status`, { method: 'PATCH', body: { is_active: false } });
+    assert.equal(off.body.code, 'CATEGORY_STATUS_UPDATED');
+    assert.equal(off.body.data.category.is_active, false);
+    assert.equal((await request(`/${id}/status`, { method: 'PATCH', body: { is_active: 'no' } })).status, 400);
+    assert.equal((await request('/99/status', { method: 'PATCH', body: { is_active: true } })).status, 404);
+  } finally {
+    server.close();
+  }
+});
+
+test('Danh mục: lỗi UNIQUE ở DB khi hai request cùng tạo trả 409', async () => {
+  const fake = createFakeRepository();
+  fake.repository.insertCategory = async () => {
+    throw Object.assign(new Error('duplicate'), { name: 'SequelizeUniqueConstraintError' });
+  };
+  const service = createServiceCategoryService({ transaction: async (work) => work({}), repository: () => fake.repository });
+  await assert.rejects(service.createCategory({ category_name: 'Mới' }), { status: 409, code: 'CATEGORY_NAME_CONFLICT' });
+});

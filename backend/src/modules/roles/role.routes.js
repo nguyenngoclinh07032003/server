@@ -7,6 +7,10 @@ import { requireAnyRole } from '../../shared/middlewares/authorize.js';
 // Ma trận RBAC chỉ dành cho nhân sự nội bộ; cùng phạm vi với /settings/roles.
 const staffOnly = requireAnyRole('ADMIN', 'MANAGER', 'OFFICE_STAFF', 'TECHNICIAN');
 
+<<<<<<< Updated upstream
+=======
+// Vai trò và quyền hạn cố định theo dữ liệu tham chiếu trong DB; API chỉ cho đọc, không thêm/sửa/xóa.
+>>>>>>> Stashed changes
 export function createRoleRoutes(service = createRoleService(), sessionService) {
   const router = Router();
   const controller = createRoleController(service);

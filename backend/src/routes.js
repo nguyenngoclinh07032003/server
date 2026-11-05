@@ -10,6 +10,10 @@ import { createRoleRoutes, createPermissionRoutes } from "./modules/roles/role.r
 import { Router } from "express";
 import { createSettingsRoutes } from "./modules/admin-accounts/settings.routes.js";
 import { createUsersRoutes } from "./modules/users/users.routes.js";
+import { createServiceCategoryRoutes } from "./modules/service-categories/service-category.routes.js";
+import { createServiceCategoryService } from "./modules/service-categories/service-category.service.js";
+import { createTechnicianSpecialtyRoutes } from "./modules/technician-specialties/technician-specialty.routes.js";
+import { createTechnicianSpecialtyService } from "./modules/technician-specialties/technician-specialty.service.js";
 
 // Gắn các tuyến xác thực và quản trị vào router API v1.
 export function createRoutes(
@@ -17,6 +21,8 @@ export function createRoutes(
   sessionService = createSessionService(),
   adminAccountService = createAdminAccountService(),
   serviceCatalogService = createServiceCatalogService(),
+  serviceCategoryService = createServiceCategoryService(),
+  technicianSpecialtyService = createTechnicianSpecialtyService(),
 ) {
   const router = Router();
   const serviceCatalogController = createServiceCatalogController(serviceCatalogService);
@@ -47,6 +53,14 @@ export function createRoutes(
   router.use(
     "/admin/services",
     createServiceCatalogRoutes(serviceCatalogService, sessionService),
+  );
+  router.use(
+    "/admin/service-categories",
+    createServiceCategoryRoutes(serviceCategoryService, sessionService),
+  );
+  router.use(
+    "/admin/technicians",
+    createTechnicianSpecialtyRoutes(technicianSpecialtyService, sessionService),
   );
   return router;
 }

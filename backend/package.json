@@ -11,6 +11,7 @@
     "dev": "node --watch src/server.js",
     "test": "node --test",
     "bootstrap:admin": "node scripts/bootstrap-admin.js",
+    "seed:local": "node scripts/seed-local.js",
     "test:full": "node scripts/verify-isolated.js"
   },
   "dependencies": {

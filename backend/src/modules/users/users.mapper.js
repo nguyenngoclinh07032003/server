@@ -14,6 +14,23 @@ export function formatPosition(position, userCount = 0) {
   };
 }
 
+// Một dòng bảng danh sách nhân sự: chỉ tên/SĐT từ hồ sơ; hồ sơ đầy đủ (đã che theo vai trò) lấy ở GET /users/:id.
+export function formatUserListItem(u) {
+  const prof = u.profile || {};
+  return {
+    id: Number(u.user_id),
+    username: u.username,
+    email: u.email || '',
+    fullName: prof.full_name || u.username,
+    phone: prof.phone || null,
+    employeeCode: u.employee_code || `NV${String(u.user_id).padStart(3, '0')}`,
+    isActive: u.account_status === 'ACTIVE',
+    lastLoginAt: u.last_login_at || null,
+    createdAt: u.created_at,
+    roles: u.role ? [{ id: Number(u.role.role_id), name: u.role.role_code, description: u.role.role_name }] : [],
+  };
+}
+
 // Chỉ giữ 4 ký tự cuối, giống cách hiển thị số thẻ/tài khoản ngân hàng.
 const mask = value => value ? '*'.repeat(Math.max(value.length - 4, 0)) + value.slice(-4) : null;
 

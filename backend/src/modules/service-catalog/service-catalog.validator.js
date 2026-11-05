@@ -2,7 +2,7 @@ import { z } from "zod";
 import { userIdSchema } from "../users/user-query.validator.js";
 
 // Cho phép gửi ID dạng chuỗi ("1") hoặc số nguyên dương (1), chuẩn hóa về chuỗi.
-const idInputSchema = z.preprocess(
+export const idInputSchema = z.preprocess(
   (val) => (typeof val === "number" && Number.isInteger(val) && val > 0 ? String(val) : val),
   userIdSchema,
 );
@@ -24,7 +24,7 @@ const basePriceSchema = z
 
 const serviceNameSchema = z.string().trim().min(1).max(200);
 // Mô tả rỗng được lưu là NULL.
-const descriptionSchema = z.string().trim().max(5000).nullable().transform((value) => value || null);
+export const descriptionSchema = z.string().trim().max(5000).nullable().transform((value) => value || null);
 
 export const serviceIdParamSchema = z.object({ id: userIdSchema }).strict();
 

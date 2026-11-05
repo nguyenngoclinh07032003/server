@@ -7,7 +7,11 @@ import { createRoleRoutes, createPermissionRoutes } from '../src/modules/roles/r
 import { errorHandler, notFound } from '../src/shared/middlewares/error-handler.js';
 import { AppError } from '../src/shared/utils/app-error.js';
 
+<<<<<<< Updated upstream
 test('Roles & Permissions: role list, detail and permission endpoints', async (t) => {
+=======
+test('Roles & Permissions: chỉ đọc role/permission, không còn API cập nhật', async (t) => {
+>>>>>>> Stashed changes
   const mockRoles = [
     {
       id: '1', role_id: 1, code: 'CUSTOMER', role_code: 'CUSTOMER',
@@ -44,6 +48,10 @@ test('Roles & Permissions: role list, detail and permission endpoints', async (t
   };
 
   const app = express();
+<<<<<<< Updated upstream
+=======
+  app.use(express.json());
+>>>>>>> Stashed changes
   app.use('/api/v1/roles', createRoleRoutes(roleService, sessionService));
   app.use('/api/v1/permissions', createPermissionRoutes(roleService, sessionService));
   app.use(notFound);
@@ -96,4 +104,14 @@ test('Roles & Permissions: role list, detail and permission endpoints', async (t
   assert.equal(dataRole1.success, true);
   assert.equal(dataRole1.code, 'ROLE_DETAIL');
   assert.equal(dataRole1.data.role_id, 1);
+<<<<<<< Updated upstream
+=======
+
+  // 5. Role/permission cố định: không còn API cập nhật, kể cả với ADMIN -> 404
+  for (const token of [adminToken, managerWithPermToken]) {
+    const putRes = await put('/roles/1/permissions', { permissionIds: [1, 2] }, token);
+    assert.equal(putRes.status, 404);
+  }
+  assert.deepEqual(mockRoles[0].permissionIds, ['1', '2']);
+>>>>>>> Stashed changes
 });

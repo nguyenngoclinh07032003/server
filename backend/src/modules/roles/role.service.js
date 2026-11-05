@@ -3,6 +3,7 @@ import { loggedService } from '../../shared/utils/logger.js';
 import { AppError } from '../../shared/utils/app-error.js';
 import { userIdSchema } from '../users/user-query.validator.js';
 
+// Chỉ đọc vai trò/quyền hạn; hai danh mục này cố định, không có API ghi.
 export function createRoleService({
   permissionRepository = createPermissionRepository,
 } = {}) {

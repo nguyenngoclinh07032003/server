@@ -45,13 +45,9 @@ export function createUsersRepository({ models = getModels() } = {}) {
         where,
         include: [
           { model: Role, as: 'role', attributes: ['role_id', 'role_code', 'role_name'] },
-          {
-            model: Profile,
-            as: 'profile',
-            where: profileWhere,
-            required: Boolean(profileWhere),
-            include: [{ model: Position, as: 'position', attributes: ['position_id', 'name', 'description', 'default_salary'] }],
-          },
+          // Chỉ lấy tên/SĐT cho bảng; các cột hồ sơ khác vẫn dùng được trong lọc, tìm kiếm và sắp xếp.
+          { model: Profile, as: 'profile', attributes: ['full_name', 'phone'], where: profileWhere,
+            required: Boolean(profileWhere) },
         ],
         order: [[...(Object.hasOwn(sortColumns, sortBy) ? sortColumns[sortBy] : ['created_at']), sortOrder]],
         limit,

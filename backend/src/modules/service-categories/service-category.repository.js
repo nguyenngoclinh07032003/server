@@ -1,0 +1,75 @@
+import { Op, Transaction, fn, col, literal, where } from 'sequelize';
+import { ormContext } from '../../db/orm-context.js';
+
+const categoryFields = ['category_name', 'description', 'is_active'];
+
+// Truy vấn bảng service_category bằng Sequelize; không xóa cứng, chỉ đổi is_active.
+export function createServiceCategoryRepository(context) {
+  const { models, options } = ormContext(context);
+  const { service_category: Category } = models;
+  return {
+    async listCategories({ page, limit, search, is_active }) {
+      const filter = {};
+      if (is_active !== undefined) filter.is_active = is_active;
+      if (search) {
+        // Thoát ký tự đại diện LIKE để tìm đúng chuỗi người dùng nhập.
+        const pattern = '%' + search.replace(/[\\%_]/g, '\\$&') + '%';
+        filter[Op.or] = ['category_name', 'description'].map((column) => ({ [column]: { [Op.iLike]: pattern } }));
+      }
+      const result = await Category.findAndCountAll({
+        ...options,
+        attributes: ['category_id', 'category_name', 'is_active', 'updated_at'],
+        where: filter,
+        order: [['category_id', 'DESC']],
+        limit,
+        offset: (page - 1) * limit,
+        raw: true,
+      });
+      return { items: result.rows, total: result.count };
+    },
+
+    // forUpdate khóa dòng (NO KEY UPDATE) để tuần tự hóa sửa/bật tắt cùng một danh mục.
+    findCategoryById(categoryId, { forUpdate = false } = {}) {
+      if (forUpdate && !options.transaction) throw new TypeError('Transaction required for row lock');
+      return Category.findOne({
+        ...options,
+        where: { category_id: categoryId },
+        ...(forUpdate ? { lock: { level: Transaction.LOCK.NO_KEY_UPDATE, of: Category } } : {}),
+        raw: true,
+      });
+    },
+
+    // So sánh tên không phân biệt hoa thường và bỏ khoảng trắng hai đầu.
+    async existsCategoryName(categoryName, excludeCategoryId = null) {
+      const count = await Category.count({
+        ...options,
+        where: {
+          ...(excludeCategoryId ? { category_id: { [Op.ne]: excludeCategoryId } } : {}),
+          [Op.and]: [where(fn('lower', fn('btrim', col('category_name'))), fn('lower', categoryName.trim()))],
+        },
+      });
+      return count > 0;
+    },
+
+    async insertCategory(input) {
+      const created = await Category.create(
+        Object.fromEntries(categoryFields.map((column) => [column, input[column]])),
+        { ...options, fields: categoryFields },
+      );
+      return String(created.category_id);
+    },
+
+    // Bảng service_category không có trigger updated_at nên tự đặt thời điểm UTC giống default của DB.
+    async updateCategory(categoryId, input) {
+      const fields = categoryFields.filter((column) => input[column] !== undefined);
+      if (fields.length === 0) return;
+      await Category.update(
+        {
+          ...Object.fromEntries(fields.map((column) => [column, input[column]])),
+          updated_at: literal("statement_timestamp() AT TIME ZONE 'UTC'"),
+        },
+        { ...options, where: { category_id: categoryId }, fields: [...fields, 'updated_at'] },
+      );
+    },
+  };
+}

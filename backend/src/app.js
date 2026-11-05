@@ -12,6 +12,8 @@ export function createApp({
   sessionService,
   adminAccountService,
   serviceCatalogService,
+  serviceCategoryService,
+  technicianSpecialtyService,
 } = {}) {
   const app = express();
   app.set('trust proxy', 1);
@@ -44,6 +46,8 @@ export function createApp({
       sessionService,
       adminAccountService,
       serviceCatalogService,
+      serviceCategoryService,
+      technicianSpecialtyService,
     ),
   );
   app.use(notFound);

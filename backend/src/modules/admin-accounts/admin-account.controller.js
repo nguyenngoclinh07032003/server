@@ -54,5 +54,13 @@ export function createAdminAccountController(service, sessionService) {
         data: result,
       });
     }),
+
+    remove: asyncHandler(async (req, res) => {
+      await service.deleteAccount(req.auth.account.user_id, req.params.id, sessionService);
+      return success(res, {
+        code: 'ACCOUNT_DELETED',
+        message: 'Đã xóa tài khoản.',
+      });
+    }),
   };
 }

@@ -21,6 +21,7 @@ test('real Redis session lifecycle (isolated namespace, simulated users)', { ski
     permissions: { findPermissionsByUserId: async () => ['repair.read'] }, users: {
     findCredentialsByIdentifier: async () => user,
     findAccountById: async () => ({ ...user }),
+    updateLastLogin: async () => {},
   } });
   const login = () => service.login({ identifier: user.username, password: 'Example123!' });
   const blocked = (type, value) => namespace + 'hrmss:auth:blacklist:' + type + ':' + value;
