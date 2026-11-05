@@ -1,9 +1,47 @@
 import { z } from 'zod';
 
+// Ánh xạ slug dịch vụ từ App Mobile sang service_id chuẩn trong bảng hrmss.service (1..20)
+export const MOBILE_SERVICE_SLUG_MAP = {
+  'vs-ml-1': '1',
+  'vs-ml-am-tran': '2',
+  'vs-ml-tu-dung': '2',
+  'vs-ml-chuyen-sau': '2',
+  'td-ml': '2',
+  'gas-410-1hp': '3',
+  'gas-410-2hp': '3',
+  'gas-r22-1hp': '3',
+  'gas-r22-2hp': '3',
+  'sc-ml': '4',
+  'vs-tl-300': '7',
+  'vs-tl-side': '7',
+  'vs-tl-tren300': '7',
+  'sc-tl': '8',
+  'vs-mg-tren': '11',
+  'vs-mg-quan-ao': '11',
+  'td-mg': '11',
+  'vs-mg-truoc': '12',
+  'sc-mg': '13',
+  'vs-bnn': '14',
+  'vs-nlmt-300': '14',
+  'vs-nlmt-tren300': '14',
+  'vs-bon-2500': '14',
+  'vs-bon-duoi': '14',
+  'vs-hut-mui': '15',
+  'vs-quat-dh': '18',
+  'vs-quat-dung': '18',
+  'vs-loc-kk': '1',
+};
+
 const positiveBigIntSchema = z.union([
   z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
   z.string().regex(/^[1-9]\d{0,18}$/, 'ID phải là số nguyên dương hợp lệ.'),
 ]).transform((v) => String(v));
+
+const serviceIdOrSlugSchema = z.union([
+  z.number().int().positive().max(Number.MAX_SAFE_INTEGER).transform(String),
+  z.string().trim().transform((v) => MOBILE_SERVICE_SLUG_MAP[v] || v)
+    .refine((v) => /^[1-9]\d{0,18}$/.test(v), 'service_id phải là ID hợp lệ hoặc mã dịch vụ chuẩn.'),
+]);
 
 const safeString = (max, label) =>
   z.string()
@@ -19,10 +57,11 @@ export const newAddressSchema = z.object({
   address_text: z.string().trim().min(5, 'Địa chỉ tối thiểu 5 ký tự.').max(500, 'Địa chỉ tối đa 500 ký tự.'),
   contact_name: safeString(200, 'Tên liên hệ').min(2, 'Tên liên hệ tối thiểu 2 ký tự.'),
   contact_phone: z.string().trim().regex(/^(0|\+84)[3|5|7|8|9][0-9]{8}$/, 'Số điện thoại liên hệ không hợp lệ.'),
+  is_default: z.boolean().optional().default(false),
 });
 
 export const requestItemSchema = z.object({
-  service_id: positiveBigIntSchema,
+  service_id: serviceIdOrSlugSchema,
   notes: safeString(500, 'Ghi chú dịch vụ').optional().nullable(),
 });
 
@@ -40,6 +79,21 @@ export const createCustomerRequestSchema = z.object({
 
 export const cancelCustomerRequestSchema = z.object({
   reason: z.string().trim().min(3, 'Lý do hủy tối thiểu 3 ký tự.').max(500, 'Lý do hủy tối đa 500 ký tự.'),
+});
+
+export const quotationDecisionSchema = z.object({
+  decision: z.enum(['APPROVED', 'REJECTED'], {
+    message: 'Quyết định báo giá phải là APPROVED hoặc REJECTED.',
+  }),
+  rejection_reason: z.string().trim().max(500, 'Lý do từ chối tối đa 500 ký tự.').optional().nullable(),
+});
+
+export const customerReviewSchema = z.object({
+  rating: z.coerce.number().int().min(1, 'Điểm đánh giá từ 1 đến 5 sao.').max(5, 'Điểm đánh giá tối đa 5 sao.'),
+  review_text: z.string().trim().max(1000, 'Nhận xét tối đa 1000 ký tự.').optional().nullable(),
+  punctuality_rating: z.coerce.number().int().min(1).max(5).optional().nullable(),
+  attitude_rating: z.coerce.number().int().min(1).max(5).optional().nullable(),
+  expertise_rating: z.coerce.number().int().min(1).max(5).optional().nullable(),
 });
 
 export const customerRequestListQuerySchema = z.object({

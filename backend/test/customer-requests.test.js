@@ -32,6 +32,7 @@ function createFakeRepository() {
   let nextAddrId = 301;
 
   return {
+    requests,
     async findOrCreateCustomer(userId) {
       if (!customers.has(String(userId))) {
         const id = String(customers.size + 1);
@@ -78,6 +79,8 @@ function createFakeRepository() {
           ...it,
         })),
         visits: visit ? [{ visit_id: '1', request_id: id, ...visit }] : [],
+        quotations: [],
+        review: null,
         status_history: history ? [{ history_id: '1', request_id: id, ...history, changed_at: new Date().toISOString() }] : [],
       };
       requests.set(id, record);
@@ -121,6 +124,56 @@ function createFakeRepository() {
           changed_at: new Date().toISOString(),
         });
       }
+    },
+
+    async findLatestSentQuotation(requestId) {
+      const r = requests.get(String(requestId));
+      if (!r || !r.quotations) return null;
+      return r.quotations.find((q) => q.quotation_status === 'SENT') || null;
+    },
+
+    async decideQuotation({ quotationId, requestId, decision, rejectionReason, userId, previousStatus, newStatus, historyReason }) {
+      const r = requests.get(String(requestId));
+      if (!r) return;
+      const q = (r.quotations || []).find((x) => String(x.quotation_id) === String(quotationId));
+      if (q) {
+        q.quotation_status = decision;
+        q.customer_decision = decision;
+        q.decision_time = new Date().toISOString();
+        q.rejection_reason = rejectionReason;
+      }
+      r.request_status = newStatus;
+      r.status_history.push({
+        history_id: String(r.status_history.length + 1),
+        request_id: String(requestId),
+        changed_by: String(userId),
+        previous_status: previousStatus,
+        new_status: newStatus,
+        reason: historyReason,
+        changed_at: new Date().toISOString(),
+      });
+    },
+
+    async findReviewByRequestId(requestId) {
+      const r = requests.get(String(requestId));
+      return r?.review || null;
+    },
+
+    async insertReview({ requestId, customerId, rating, reviewText, punctualityRating, attitudeRating, expertiseRating }) {
+      const r = requests.get(String(requestId));
+      const review = {
+        review_id: '1',
+        request_id: String(requestId),
+        customer_id: String(customerId),
+        rating,
+        review_text: reviewText,
+        punctuality_rating: punctualityRating,
+        attitude_rating: attitudeRating,
+        expertise_rating: expertiseRating,
+        created_at: new Date().toISOString(),
+      };
+      if (r) r.review = review;
+      return review;
     },
   };
 }
@@ -182,7 +235,7 @@ test('Customer requests: Chặn truy cập khi chưa đăng nhập hoặc sai va
   }
 });
 
-test('Customer requests: Tạo đơn sửa chữa thành công, snapshot địa chỉ & giá dịch vụ', async () => {
+test('Customer requests: Tạo đơn sửa chữa thành công (hỗ trợ cả ID số và slug Mobile vs-ml-1), snapshot địa chỉ & giá dịch vụ', async () => {
   const { service } = setup();
   const { server, request } = await startServer(service);
   try {
@@ -192,7 +245,7 @@ test('Customer requests: Tạo đơn sửa chữa thành công, snapshot địa 
         service_address_id: '101',
         problem_description: 'Điều hòa chảy nước ở cục lạnh <script>alert(1)</script>',
         preferred_time: '2026-11-06T09:00:00.000Z',
-        items: [{ service_id: '1', notes: 'Máy ở tầng 2' }],
+        items: [{ service_id: 'vs-ml-1', notes: 'Máy ở tầng 2' }],
       },
     });
 
@@ -298,6 +351,77 @@ test('Customer requests: Khách hàng hủy đơn khi đang chờ tiếp nhận'
     });
     assert.equal(doubleCancel.status, 409);
     assert.equal(doubleCancel.body.code, 'CANNOT_CANCEL');
+  } finally {
+    server.close();
+  }
+});
+
+test('Customer requests: Khách hàng duyệt báo giá & gửi đánh giá dịch vụ sau hoàn thành', async () => {
+  const { fakeRepo, service } = setup();
+  const { server, request } = await startServer(service);
+  try {
+    await request('', {
+      method: 'POST',
+      token: tokens.CUSTOMER_1,
+      body: { service_address_id: '101', items: [{ service_id: '1' }] },
+    });
+
+    // Giả lập thợ gửi báo giá SENT cho đơn 1
+    const r = fakeRepo.requests.get('1');
+    r.request_status = 'DIAGNOSED_PENDING_QUOTATION';
+    r.quotations.push({
+      quotation_id: '501',
+      quotation_code: 'QT-501',
+      quotation_type: 'INITIAL',
+      quotation_status: 'SENT',
+      total_amount: '430000.00',
+      items: [{ quotation_item_id: '1', item_type: 'SERVICE', description_snapshot: 'Vệ sinh điều hòa', quantity: 1, unit_price: '430000.00' }],
+    });
+
+    // Khách 2 cố duyệt báo giá của Khách 1 -> 403
+    const idorDecide = await request('/1/quotation-decision', {
+      method: 'POST',
+      token: tokens.CUSTOMER_2,
+      body: { decision: 'APPROVED' },
+    });
+    assert.equal(idorDecide.status, 403);
+
+    // Khách 1 duyệt báo giá -> Chuyển sang READY_FOR_REPAIR
+    const approveRes = await request('/1/quotation-decision', {
+      method: 'POST',
+      token: tokens.CUSTOMER_1,
+      body: { decision: 'APPROVED' },
+    });
+    assert.equal(approveRes.status, 200);
+    assert.equal(approveRes.body.code, 'QUOTATION_DECIDED');
+    assert.equal(approveRes.body.data.request.request_status, 'READY_FOR_REPAIR');
+    assert.equal(approveRes.body.data.request.quotations[0].quotation_status, 'APPROVED');
+
+    // Chưa COMPLETED thì chưa được đánh giá
+    const earlyReview = await request('/1/review', {
+      method: 'POST',
+      token: tokens.CUSTOMER_1,
+      body: { rating: 5, review_text: 'Thợ rất nhiệt tình' },
+    });
+    assert.equal(earlyReview.status, 409);
+
+    // Chuyển đơn sang COMPLETED rồi gửi đánh giá 5 sao
+    r.request_status = 'COMPLETED';
+    const reviewRes = await request('/1/review', {
+      method: 'POST',
+      token: tokens.CUSTOMER_1,
+      body: {
+        rating: 5,
+        review_text: 'Thợ làm sạch sẽ, đúng giờ <script>evil()</script>',
+        punctuality_rating: 5,
+        attitude_rating: 5,
+        expertise_rating: 5,
+      },
+    });
+    assert.equal(reviewRes.status, 201);
+    assert.equal(reviewRes.body.code, 'REVIEW_SUBMITTED');
+    assert.equal(reviewRes.body.data.request.review.rating, 5);
+    assert.ok(!reviewRes.body.data.request.review.review_text.includes('<script>'));
   } finally {
     server.close();
   }

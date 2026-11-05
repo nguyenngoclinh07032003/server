@@ -9,8 +9,10 @@ import { createServiceCatalogController } from "./modules/service-catalog/servic
 import { createRoleRoutes, createPermissionRoutes } from "./modules/roles/role.routes.js";
 import { createSettingsRoutes } from "./modules/admin-accounts/settings.routes.js";
 import { createUsersRoutes } from "./modules/users/users.routes.js";
-import { createCustomerRequestsRoutes } from "./modules/customer-requests/customer-requests.routes.js";
+import { createCustomerRequestsRoutes, createCustomerAddressRoutes } from "./modules/customer-requests/customer-requests.routes.js";
 import { createCustomerRequestsService } from "./modules/customer-requests/customer-requests.service.js";
+import { createTechnicianJobsRoutes } from "./modules/technician-jobs/technician-jobs.routes.js";
+import { createTechnicianJobsService } from "./modules/technician-jobs/technician-jobs.service.js";
 import { Router } from "express";
 
 // Gắn các tuyến xác thực và quản trị vào router API v1.
@@ -20,6 +22,7 @@ export function createRoutes(
   adminAccountService = createAdminAccountService(),
   serviceCatalogService = createServiceCatalogService(),
   customerRequestsService = createCustomerRequestsService(),
+  technicianJobsService = createTechnicianJobsService(),
 ) {
   const router = Router();
   const serviceCatalogController = createServiceCatalogController(serviceCatalogService);
@@ -42,6 +45,16 @@ export function createRoutes(
   router.use(
     "/customer-requests",
     createCustomerRequestsRoutes(customerRequestsService, sessionService),
+  );
+  router.use(
+    "/customer/addresses",
+    createCustomerAddressRoutes(customerRequestsService, sessionService),
+  );
+
+  // #3 Phân hệ Thợ nhận việc & thao tác hiện trường (Technician Jobs - Mobile App)
+  router.use(
+    "/technician/jobs",
+    createTechnicianJobsRoutes(technicianJobsService, sessionService),
   );
 
   // Tuyến Roles & Permissions (Cài đặt vai trò và quyền hạn RBAC)

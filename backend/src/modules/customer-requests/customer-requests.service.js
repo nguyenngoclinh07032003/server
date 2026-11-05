@@ -12,7 +12,18 @@ import {
   cancelCustomerRequestSchema,
   customerRequestListQuerySchema,
   requestIdParamSchema,
+  newAddressSchema,
+  quotationDecisionSchema,
+  customerReviewSchema,
 } from './customer-requests.validator.js';
+
+const toAddressDto = (a) => ({
+  address_id: Number.isSafeInteger(Number(a.address_id)) ? Number(a.address_id) : String(a.address_id),
+  address_text: a.address_text,
+  contact_name: a.contact_name,
+  contact_phone: a.contact_phone,
+  is_default: Boolean(a.is_default),
+});
 
 function parseOrThrow(schema, input, message, fallbackField) {
   const parsed = schema.safeParse(input);
@@ -123,6 +134,26 @@ export function createCustomerRequestsService({
         });
       },
 
+      // Sổ địa chỉ (SUC-010): khách chỉ thấy và thêm địa chỉ của chính mình.
+      async listAddresses(userId) {
+        const repo = repository();
+        const customer = await repo.findOrCreateCustomer(userId);
+        const rows = await repo.listAddresses(customer.customer_id);
+        return { items: rows.map(toAddressDto) };
+      },
+
+      async addAddress(userId, input) {
+        const data = parseOrThrow(newAddressSchema, input, 'Địa chỉ không hợp lệ.', 'body');
+        return transaction(async (client) => {
+          const repo = repository(client);
+          const customer = await repo.findOrCreateCustomer(userId);
+          const created = await repo.createAddress(customer.customer_id, {
+            ...data, address_text: sanitizeRichText(data.address_text),
+          });
+          return { address: toAddressDto(created) };
+        });
+      },
+
       async listRequests(userId, query = {}) {
         const filters = parseOrThrow(
           customerRequestListQuerySchema,
@@ -216,6 +247,111 @@ export function createCustomerRequestsService({
             customerId: customer.customer_id,
             changedBy: userId,
             reason: sanitizeRichText(reason),
+          });
+
+          const updated = await repo.findRequestById(requestId, { customerId: customer.customer_id });
+          return { request: toCustomerRequestDetail(updated) };
+        });
+      },
+
+      // Khách hàng duyệt hoặc từ chối báo giá trên App (bảng hrmss.quotation)
+      async decideQuotation(userId, rawRequestId, input) {
+        const { id: requestId } = parseOrThrow(
+          requestIdParamSchema,
+          { id: rawRequestId },
+          'ID yêu cầu không hợp lệ.',
+          'params'
+        );
+        const { decision, rejection_reason } = parseOrThrow(
+          quotationDecisionSchema,
+          input,
+          'Quyết định báo giá không hợp lệ.',
+          'body'
+        );
+
+        return transaction(async (client) => {
+          const repo = repository(client);
+          const customer = await repo.findOrCreateCustomer(userId);
+          const request = await repo.findRequestById(requestId);
+
+          if (!request) {
+            throw new AppError(404, 'REQUEST_NOT_FOUND', 'Không tìm thấy yêu cầu sửa chữa.');
+          }
+          if (String(request.customer_id) !== String(customer.customer_id)) {
+            throw new AppError(403, 'FORBIDDEN', 'Bạn không có quyền phản hồi báo giá cho yêu cầu này.');
+          }
+
+          const quotation = await repo.findLatestSentQuotation(requestId);
+          if (!quotation) {
+            throw new AppError(404, 'QUOTATION_NOT_FOUND', 'Không có báo giá đang chờ duyệt cho yêu cầu này.');
+          }
+
+          const cleanReason = rejection_reason ? sanitizeRichText(rejection_reason) : null;
+          const isApproved = decision === 'APPROVED';
+          const newStatus = isApproved ? 'READY_FOR_REPAIR' : 'CANCELLED_BY_CUSTOMER';
+          const historyReason = isApproved
+            ? 'Khách hàng duyệt báo giá qua ứng dụng'
+            : `Khách hàng từ chối báo giá${cleanReason ? `: ${cleanReason}` : ''}`;
+
+          await repo.decideQuotation({
+            quotationId: quotation.quotation_id,
+            requestId,
+            decision,
+            rejectionReason: cleanReason,
+            userId,
+            previousStatus: request.request_status,
+            newStatus,
+            historyReason,
+          });
+
+          const updated = await repo.findRequestById(requestId, { customerId: customer.customer_id });
+          return { request: toCustomerRequestDetail(updated) };
+        });
+      },
+
+      // Khách hàng đánh giá chất lượng dịch vụ sau khi hoàn thành (bảng hrmss.customer_review)
+      async submitReview(userId, rawRequestId, input) {
+        const { id: requestId } = parseOrThrow(
+          requestIdParamSchema,
+          { id: rawRequestId },
+          'ID yêu cầu không hợp lệ.',
+          'params'
+        );
+        const data = parseOrThrow(
+          customerReviewSchema,
+          input,
+          'Dữ liệu đánh giá không hợp lệ.',
+          'body'
+        );
+
+        return transaction(async (client) => {
+          const repo = repository(client);
+          const customer = await repo.findOrCreateCustomer(userId);
+          const request = await repo.findRequestById(requestId);
+
+          if (!request) {
+            throw new AppError(404, 'REQUEST_NOT_FOUND', 'Không tìm thấy yêu cầu sửa chữa.');
+          }
+          if (String(request.customer_id) !== String(customer.customer_id)) {
+            throw new AppError(403, 'FORBIDDEN', 'Bạn không có quyền đánh giá yêu cầu này.');
+          }
+          if (request.request_status !== 'COMPLETED') {
+            throw new AppError(409, 'REQUEST_NOT_COMPLETED', 'Chỉ có thể đánh giá sau khi đơn hàng đã hoàn thành.');
+          }
+
+          const existingReview = await repo.findReviewByRequestId(requestId);
+          if (existingReview) {
+            throw new AppError(409, 'REVIEW_ALREADY_EXISTS', 'Đơn hàng này đã được đánh giá trước đó.');
+          }
+
+          await repo.insertReview({
+            requestId,
+            customerId: customer.customer_id,
+            rating: data.rating,
+            reviewText: data.review_text ? sanitizeRichText(data.review_text) : null,
+            punctualityRating: data.punctuality_rating ?? null,
+            attitudeRating: data.attitude_rating ?? null,
+            expertiseRating: data.expertise_rating ?? null,
           });
 
           const updated = await repo.findRequestById(requestId, { customerId: customer.customer_id });

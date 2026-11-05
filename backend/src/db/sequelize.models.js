@@ -86,6 +86,58 @@ export function getModels(database = sequelize) {
     testing_result: DataTypes.TEXT, handover_result: DataTypes.TEXT, ...times,
   });
 
+  // Phân hệ Điều phối thợ & Chẩn đoán hiện trường
+  const TechnicianAssignment = database.define('technician_assignment', {
+    assignment_id: id(true), visit_id: DataTypes.BIGINT, technician_id: DataTypes.BIGINT,
+    assigned_by: DataTypes.BIGINT, assigned_time: DataTypes.DATE, ended_time: DataTypes.DATE,
+    assignment_status: DataTypes.STRING(40), notes: DataTypes.TEXT, ...times,
+  });
+  const Diagnosis = database.define('diagnosis', {
+    diagnosis_id: id(true), visit_id: DataTypes.BIGINT, recorded_by: DataTypes.BIGINT,
+    symptoms: DataTypes.TEXT, findings: DataTypes.TEXT, repair_recommendation: DataTypes.TEXT,
+    recorded_at: DataTypes.DATE, ...times,
+  });
+  const Material = database.define('material', {
+    material_id: id(true), material_name: DataTypes.STRING(200), unit_of_measure: DataTypes.STRING(50), ...times,
+  });
+  const MaterialUsage = database.define('material_usage', {
+    usage_id: id(true), visit_id: DataTypes.BIGINT, material_id: DataTypes.BIGINT,
+    recorded_by: DataTypes.BIGINT, used_quantity: DataTypes.DECIMAL(12, 3), notes: DataTypes.TEXT,
+    recorded_at: DataTypes.DATE, ...times,
+  });
+  const Quotation = database.define('quotation', {
+    quotation_id: id(true), quotation_code: DataTypes.STRING(50), request_id: DataTypes.BIGINT,
+    created_by: DataTypes.BIGINT, quotation_type: DataTypes.STRING(30), quotation_status: DataTypes.STRING(30),
+    total_amount: DataTypes.DECIMAL(15, 2), sent_at: DataTypes.DATE, customer_decision: DataTypes.STRING(20),
+    decision_time: DataTypes.DATE, decision_method: DataTypes.STRING(30), decision_recorded_by: DataTypes.BIGINT,
+    rejection_reason: DataTypes.TEXT, ...times,
+  });
+  const QuotationItem = database.define('quotation_item', {
+    quotation_item_id: id(true), quotation_id: DataTypes.BIGINT, request_service_id: DataTypes.BIGINT,
+    material_id: DataTypes.BIGINT, item_type: DataTypes.STRING(30), description_snapshot: DataTypes.STRING(255),
+    quantity: DataTypes.DECIMAL(12, 3), unit_price: DataTypes.DECIMAL(15, 2), ...times,
+  });
+  const CustomerReview = database.define('customer_review', {
+    review_id: id(true), request_id: DataTypes.BIGINT, customer_id: DataTypes.BIGINT,
+    technician_id: DataTypes.BIGINT, rating: DataTypes.INTEGER, review_text: DataTypes.TEXT,
+    punctuality_rating: DataTypes.INTEGER, attitude_rating: DataTypes.INTEGER,
+    expertise_rating: DataTypes.INTEGER, ...times,
+  });
+
+  TechnicianAssignment.belongsTo(RepairVisit, { as: 'visit', foreignKey: 'visit_id' });
+  RepairVisit.hasMany(TechnicianAssignment, { as: 'assignments', foreignKey: 'visit_id' });
+  RepairVisit.hasMany(Diagnosis, { as: 'diagnoses', foreignKey: 'visit_id' });
+  Diagnosis.belongsTo(RepairVisit, { as: 'visit', foreignKey: 'visit_id' });
+  RepairVisit.hasMany(MaterialUsage, { as: 'material_usages', foreignKey: 'visit_id' });
+  MaterialUsage.belongsTo(RepairVisit, { as: 'visit', foreignKey: 'visit_id' });
+  MaterialUsage.belongsTo(Material, { as: 'material', foreignKey: 'material_id' });
+  ServiceRequest.hasMany(Quotation, { as: 'quotations', foreignKey: 'request_id' });
+  Quotation.belongsTo(ServiceRequest, { as: 'request', foreignKey: 'request_id' });
+  Quotation.hasMany(QuotationItem, { as: 'items', foreignKey: 'quotation_id' });
+  QuotationItem.belongsTo(Quotation, { as: 'quotation', foreignKey: 'quotation_id' });
+  ServiceRequest.hasOne(CustomerReview, { as: 'review', foreignKey: 'request_id' });
+  CustomerReview.belongsTo(ServiceRequest, { as: 'request', foreignKey: 'request_id' });
+
   UserAccount.belongsTo(Role, { as: 'role', foreignKey: 'role_id' });
   UserAccount.hasOne(UserInformation, { as: 'profile', foreignKey: 'user_id' });
   UserInformation.belongsTo(Position, { as: 'position', foreignKey: 'position_id' });
@@ -131,6 +183,13 @@ export function getModels(database = sequelize) {
     service_request_service: ServiceRequestService,
     request_status_history: RequestStatusHistory,
     repair_visit: RepairVisit,
+    technician_assignment: TechnicianAssignment,
+    diagnosis: Diagnosis,
+    material: Material,
+    material_usage: MaterialUsage,
+    quotation: Quotation,
+    quotation_item: QuotationItem,
+    customer_review: CustomerReview,
   };
   registry.set(database, models);
   return models;

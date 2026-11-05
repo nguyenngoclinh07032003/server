@@ -39,5 +39,24 @@ export function createCustomerRequestsController(service) {
         data: result,
       });
     }),
+
+    decideQuotation: asyncHandler(async (req, res) => {
+      const result = await service.decideQuotation(req.auth.account.user_id, req.params.id, req.body);
+      return success(res, {
+        code: 'QUOTATION_DECIDED',
+        message: 'Đã ghi nhận phản hồi báo giá.',
+        data: result,
+      });
+    }),
+
+    submitReview: asyncHandler(async (req, res) => {
+      const result = await service.submitReview(req.auth.account.user_id, req.params.id, req.body);
+      return success(res, {
+        status: 201,
+        code: 'REVIEW_SUBMITTED',
+        message: 'Đã gửi đánh giá dịch vụ thành công.',
+        data: result,
+      });
+    }),
   };
 }

@@ -74,6 +74,35 @@ export function toCustomerRequestDetail(row) {
       scheduled_end: toIso(v.scheduled_end),
       work_performed: v.work_performed,
     })),
+    quotations: (row.quotations || []).map((q) => ({
+      quotation_id: safeId(q.quotation_id),
+      quotation_code: q.quotation_code,
+      quotation_type: q.quotation_type,
+      quotation_status: q.quotation_status,
+      total_amount: Number(q.total_amount || 0).toFixed(2),
+      sent_at: toIso(q.sent_at),
+      customer_decision: q.customer_decision ?? null,
+      decision_time: toIso(q.decision_time),
+      rejection_reason: q.rejection_reason ?? null,
+      items: (q.items || []).map((qi) => ({
+        quotation_item_id: safeId(qi.quotation_item_id),
+        item_type: qi.item_type,
+        description_snapshot: qi.description_snapshot,
+        quantity: Number(qi.quantity),
+        unit_price: Number(qi.unit_price).toFixed(2),
+      })),
+    })),
+    review: row.review
+      ? {
+          review_id: safeId(row.review.review_id),
+          rating: Number(row.review.rating),
+          review_text: row.review.review_text ?? null,
+          punctuality_rating: row.review.punctuality_rating ? Number(row.review.punctuality_rating) : null,
+          attitude_rating: row.review.attitude_rating ? Number(row.review.attitude_rating) : null,
+          expertise_rating: row.review.expertise_rating ? Number(row.review.expertise_rating) : null,
+          created_at: toIso(row.review.created_at),
+        }
+      : null,
     timeline: (row.status_history || []).map((h) => ({
       history_id: safeId(h.history_id),
       previous_status: h.previous_status,

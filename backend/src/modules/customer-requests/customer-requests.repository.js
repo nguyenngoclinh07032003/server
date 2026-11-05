@@ -11,6 +11,9 @@ export function createCustomerRequestsRepository(context) {
     service: Service,
     repair_visit: RepairVisit,
     request_status_history: StatusHistory,
+    quotation: Quotation,
+    quotation_item: QuotationItem,
+    customer_review: CustomerReview,
     user_information: Profile,
     user_account: Account,
   } = models;
@@ -62,6 +65,15 @@ export function createCustomerRequestsRepository(context) {
           address_id: addressId,
           customer_id: customerId,
         },
+        raw: true,
+      });
+    },
+
+    listAddresses(customerId) {
+      return ServiceAddress.findAll({
+        ...options,
+        where: { customer_id: customerId },
+        order: [['is_default', 'DESC'], ['address_id', 'DESC']],
         raw: true,
       });
     },
@@ -188,6 +200,13 @@ export function createCustomerRequestsRepository(context) {
           { model: RequestService, as: 'items', required: false },
           { model: RepairVisit, as: 'visits', required: false },
           { model: StatusHistory, as: 'status_history', required: false },
+          {
+            model: Quotation,
+            as: 'quotations',
+            required: false,
+            include: [{ model: QuotationItem, as: 'items', required: false }],
+          },
+          { model: CustomerReview, as: 'review', required: false },
         ],
         order: [
           [{ model: RepairVisit, as: 'visits' }, 'visit_number', 'ASC'],
@@ -225,6 +244,95 @@ export function createCustomerRequestsRepository(context) {
         },
         { ...options }
       );
+    },
+
+    async findLatestSentQuotation(requestId) {
+      const found = await Quotation.findOne({
+        ...options,
+        where: { request_id: requestId, quotation_status: 'SENT' },
+        order: [['quotation_id', 'DESC']],
+        raw: true,
+      });
+      return found;
+    },
+
+    async decideQuotation({
+      quotationId,
+      requestId,
+      decision,
+      rejectionReason,
+      userId,
+      previousStatus,
+      newStatus,
+      historyReason,
+    }) {
+      await Quotation.update(
+        {
+          quotation_status: decision,
+          customer_decision: decision,
+          decision_time: new Date(),
+          decision_method: 'APP',
+          decision_recorded_by: userId,
+          rejection_reason: rejectionReason || null,
+        },
+        {
+          ...options,
+          where: { quotation_id: quotationId, request_id: requestId },
+        }
+      );
+
+      await ServiceRequest.update(
+        { request_status: newStatus },
+        {
+          ...options,
+          where: { request_id: requestId },
+        }
+      );
+
+      await StatusHistory.create(
+        {
+          request_id: requestId,
+          changed_by: userId,
+          previous_status: previousStatus,
+          new_status: newStatus,
+          reason: historyReason,
+        },
+        { ...options }
+      );
+    },
+
+    async findReviewByRequestId(requestId) {
+      return CustomerReview.findOne({
+        ...options,
+        where: { request_id: requestId },
+        raw: true,
+      });
+    },
+
+    async insertReview({
+      requestId,
+      customerId,
+      technicianId = null,
+      rating,
+      reviewText = null,
+      punctualityRating = null,
+      attitudeRating = null,
+      expertiseRating = null,
+    }) {
+      const created = await CustomerReview.create(
+        {
+          request_id: requestId,
+          customer_id: customerId,
+          technician_id: technicianId,
+          rating,
+          review_text: reviewText,
+          punctuality_rating: punctualityRating,
+          attitude_rating: attitudeRating,
+          expertise_rating: expertiseRating,
+        },
+        { ...options }
+      );
+      return created.get({ plain: true });
     },
   };
 }
