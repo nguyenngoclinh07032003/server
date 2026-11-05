@@ -51,6 +51,97 @@ export function getModels(database = sequelize) {
   const TechnicianSpecialty = database.define('technician_specialty', {
     technician_id: id(), category_id: id(), maintained_by: DataTypes.BIGINT, ...times,
   });
+
+  // Phân hệ Khách hàng & Sổ địa chỉ
+  const Customer = database.define('customer', {
+    customer_id: id(true), user_id: DataTypes.BIGINT, customer_name: DataTypes.STRING(200),
+    phone: DataTypes.STRING(30), email: DataTypes.STRING(254), notes: DataTypes.TEXT, ...times,
+  });
+  const ServiceAddress = database.define('service_address', {
+    address_id: id(true), customer_id: DataTypes.BIGINT, address_text: DataTypes.TEXT,
+    contact_name: DataTypes.STRING(200), contact_phone: DataTypes.STRING(30),
+    is_default: DataTypes.BOOLEAN, ...times,
+  });
+
+  // Phân hệ Yêu cầu dịch vụ & Lịch sử
+  const ServiceRequest = database.define('service_request', {
+    request_id: id(true), request_code: DataTypes.STRING(50), customer_id: DataTypes.BIGINT,
+    created_by: DataTypes.BIGINT, request_type: DataTypes.STRING(20), original_request_id: DataTypes.BIGINT,
+    problem_description: DataTypes.TEXT, service_address_snapshot: DataTypes.TEXT,
+    contact_name_snapshot: DataTypes.STRING(200), contact_phone_snapshot: DataTypes.STRING(30),
+    preferred_time: DataTypes.DATE, request_status: DataTypes.STRING(40),
+    payment_due_date: DataTypes.DATEONLY, warranty_start_date: DataTypes.DATEONLY, warranty_end_date: DataTypes.DATEONLY,
+    ...times,
+  });
+  const ServiceRequestService = database.define('service_request_service', {
+    request_service_id: id(true), request_id: DataTypes.BIGINT, service_id: DataTypes.BIGINT,
+    service_name_snapshot: DataTypes.STRING(200), selected_price: DataTypes.DECIMAL(15, 2),
+    notes: DataTypes.TEXT, ...times,
+  });
+  const RequestStatusHistory = database.define('request_status_history', {
+    history_id: id(true), request_id: DataTypes.BIGINT, changed_by: DataTypes.BIGINT,
+    previous_status: DataTypes.STRING(40), new_status: DataTypes.STRING(40),
+    reason: DataTypes.TEXT, changed_at: DataTypes.DATE, created_at: DataTypes.DATE,
+  });
+  const RepairVisit = database.define('repair_visit', {
+    visit_id: id(true), request_id: DataTypes.BIGINT, visit_number: DataTypes.BIGINT,
+    scheduled_start: DataTypes.DATE, scheduled_end: DataTypes.DATE, visit_status: DataTypes.STRING(40),
+    follow_up_reason: DataTypes.TEXT, remaining_work: DataTypes.TEXT, work_performed: DataTypes.TEXT,
+    testing_result: DataTypes.TEXT, handover_result: DataTypes.TEXT, ...times,
+  });
+
+  // Phân hệ Điều phối thợ & Chẩn đoán hiện trường
+  const TechnicianAssignment = database.define('technician_assignment', {
+    assignment_id: id(true), visit_id: DataTypes.BIGINT, technician_id: DataTypes.BIGINT,
+    assigned_by: DataTypes.BIGINT, assigned_time: DataTypes.DATE, ended_time: DataTypes.DATE,
+    assignment_status: DataTypes.STRING(40), notes: DataTypes.TEXT, ...times,
+  });
+  const Diagnosis = database.define('diagnosis', {
+    diagnosis_id: id(true), visit_id: DataTypes.BIGINT, recorded_by: DataTypes.BIGINT,
+    symptoms: DataTypes.TEXT, findings: DataTypes.TEXT, repair_recommendation: DataTypes.TEXT,
+    recorded_at: DataTypes.DATE, ...times,
+  });
+  const Material = database.define('material', {
+    material_id: id(true), material_name: DataTypes.STRING(200), unit_of_measure: DataTypes.STRING(50), ...times,
+  });
+  const MaterialUsage = database.define('material_usage', {
+    usage_id: id(true), visit_id: DataTypes.BIGINT, material_id: DataTypes.BIGINT,
+    recorded_by: DataTypes.BIGINT, used_quantity: DataTypes.DECIMAL(12, 3), notes: DataTypes.TEXT,
+    recorded_at: DataTypes.DATE, ...times,
+  });
+  const Quotation = database.define('quotation', {
+    quotation_id: id(true), quotation_code: DataTypes.STRING(50), request_id: DataTypes.BIGINT,
+    created_by: DataTypes.BIGINT, quotation_type: DataTypes.STRING(30), quotation_status: DataTypes.STRING(30),
+    total_amount: DataTypes.DECIMAL(15, 2), sent_at: DataTypes.DATE, customer_decision: DataTypes.STRING(20),
+    decision_time: DataTypes.DATE, decision_method: DataTypes.STRING(30), decision_recorded_by: DataTypes.BIGINT,
+    rejection_reason: DataTypes.TEXT, ...times,
+  });
+  const QuotationItem = database.define('quotation_item', {
+    quotation_item_id: id(true), quotation_id: DataTypes.BIGINT, request_service_id: DataTypes.BIGINT,
+    material_id: DataTypes.BIGINT, item_type: DataTypes.STRING(30), description_snapshot: DataTypes.STRING(255),
+    quantity: DataTypes.DECIMAL(12, 3), unit_price: DataTypes.DECIMAL(15, 2), ...times,
+  });
+  const CustomerReview = database.define('customer_review', {
+    review_id: id(true), request_id: DataTypes.BIGINT, customer_id: DataTypes.BIGINT,
+    technician_id: DataTypes.BIGINT, rating: DataTypes.INTEGER, review_text: DataTypes.TEXT,
+    punctuality_rating: DataTypes.INTEGER, attitude_rating: DataTypes.INTEGER,
+    expertise_rating: DataTypes.INTEGER, ...times,
+  });
+
+  TechnicianAssignment.belongsTo(RepairVisit, { as: 'visit', foreignKey: 'visit_id' });
+  RepairVisit.hasMany(TechnicianAssignment, { as: 'assignments', foreignKey: 'visit_id' });
+  RepairVisit.hasMany(Diagnosis, { as: 'diagnoses', foreignKey: 'visit_id' });
+  Diagnosis.belongsTo(RepairVisit, { as: 'visit', foreignKey: 'visit_id' });
+  RepairVisit.hasMany(MaterialUsage, { as: 'material_usages', foreignKey: 'visit_id' });
+  MaterialUsage.belongsTo(RepairVisit, { as: 'visit', foreignKey: 'visit_id' });
+  MaterialUsage.belongsTo(Material, { as: 'material', foreignKey: 'material_id' });
+  ServiceRequest.hasMany(Quotation, { as: 'quotations', foreignKey: 'request_id' });
+  Quotation.belongsTo(ServiceRequest, { as: 'request', foreignKey: 'request_id' });
+  Quotation.hasMany(QuotationItem, { as: 'items', foreignKey: 'quotation_id' });
+  QuotationItem.belongsTo(Quotation, { as: 'quotation', foreignKey: 'quotation_id' });
+  ServiceRequest.hasOne(CustomerReview, { as: 'review', foreignKey: 'request_id' });
+  CustomerReview.belongsTo(ServiceRequest, { as: 'request', foreignKey: 'request_id' });
+
   UserAccount.belongsTo(Role, { as: 'role', foreignKey: 'role_id' });
   UserAccount.hasOne(UserInformation, { as: 'profile', foreignKey: 'user_id' });
   UserInformation.belongsTo(Position, { as: 'position', foreignKey: 'position_id' });
@@ -59,10 +150,53 @@ export function getModels(database = sequelize) {
   Service.belongsTo(ServiceCategory, { as: 'category', foreignKey: 'category_id' });
   ServiceCategory.hasMany(Service, { as: 'services', foreignKey: 'category_id' });
   TechnicianSpecialty.belongsTo(ServiceCategory, { as: 'category', foreignKey: 'category_id' });
-  const models = { role: Role, permission: Permission, role_permission: RolePermission,
-    user_account: UserAccount, user_information: UserInformation, user_location_state: UserLocationState,
-    position: Position, service_category: ServiceCategory, service: Service,
-    technician_specialty: TechnicianSpecialty };
+
+  // Quan hệ Customer & Service Request
+  Customer.belongsTo(UserAccount, { as: 'account', foreignKey: 'user_id' });
+  UserAccount.hasOne(Customer, { as: 'customer', foreignKey: 'user_id' });
+  Customer.hasMany(ServiceAddress, { as: 'addresses', foreignKey: 'customer_id' });
+  ServiceAddress.belongsTo(Customer, { as: 'customer', foreignKey: 'customer_id' });
+
+  ServiceRequest.belongsTo(Customer, { as: 'customer', foreignKey: 'customer_id' });
+  Customer.hasMany(ServiceRequest, { as: 'requests', foreignKey: 'customer_id' });
+  ServiceRequest.belongsTo(UserAccount, { as: 'creator', foreignKey: 'created_by' });
+
+  ServiceRequest.hasMany(ServiceRequestService, { as: 'items', foreignKey: 'request_id' });
+  ServiceRequestService.belongsTo(ServiceRequest, { as: 'request', foreignKey: 'request_id' });
+  ServiceRequestService.belongsTo(Service, { as: 'service', foreignKey: 'service_id' });
+
+  ServiceRequest.hasMany(RepairVisit, { as: 'visits', foreignKey: 'request_id' });
+  RepairVisit.belongsTo(ServiceRequest, { as: 'request', foreignKey: 'request_id' });
+
+  ServiceRequest.hasMany(RequestStatusHistory, { as: 'status_history', foreignKey: 'request_id' });
+  RequestStatusHistory.belongsTo(ServiceRequest, { as: 'request', foreignKey: 'request_id' });
+  RequestStatusHistory.belongsTo(UserAccount, { as: 'author', foreignKey: 'changed_by' });
+
+  const models = {
+    role: Role,
+    permission: Permission,
+    role_permission: RolePermission,
+    user_account: UserAccount,
+    user_information: UserInformation,
+    user_location_state: UserLocationState,
+    position: Position,
+    service_category: ServiceCategory,
+    service: Service,
+    technician_specialty: TechnicianSpecialty,
+    customer: Customer,
+    service_address: ServiceAddress,
+    service_request: ServiceRequest,
+    service_request_service: ServiceRequestService,
+    request_status_history: RequestStatusHistory,
+    repair_visit: RepairVisit,
+    technician_assignment: TechnicianAssignment,
+    diagnosis: Diagnosis,
+    material: Material,
+    material_usage: MaterialUsage,
+    quotation: Quotation,
+    quotation_item: QuotationItem,
+    customer_review: CustomerReview,
+  };
   registry.set(database, models);
   return models;
 }

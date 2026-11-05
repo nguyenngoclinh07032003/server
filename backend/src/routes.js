@@ -7,13 +7,17 @@ import { createServiceCatalogRoutes } from "./modules/service-catalog/service-ca
 import { createServiceCatalogService } from "./modules/service-catalog/service-catalog.service.js";
 import { createServiceCatalogController } from "./modules/service-catalog/service-catalog.controller.js";
 import { createRoleRoutes, createPermissionRoutes } from "./modules/roles/role.routes.js";
-import { Router } from "express";
 import { createSettingsRoutes } from "./modules/admin-accounts/settings.routes.js";
 import { createUsersRoutes } from "./modules/users/users.routes.js";
 import { createServiceCategoryRoutes } from "./modules/service-categories/service-category.routes.js";
 import { createServiceCategoryService } from "./modules/service-categories/service-category.service.js";
 import { createTechnicianSpecialtyRoutes } from "./modules/technician-specialties/technician-specialty.routes.js";
 import { createTechnicianSpecialtyService } from "./modules/technician-specialties/technician-specialty.service.js";
+import { createCustomerRequestsRoutes, createCustomerAddressRoutes } from "./modules/customer-requests/customer-requests.routes.js";
+import { createCustomerRequestsService } from "./modules/customer-requests/customer-requests.service.js";
+import { createTechnicianJobsRoutes } from "./modules/technician-jobs/technician-jobs.routes.js";
+import { createTechnicianJobsService } from "./modules/technician-jobs/technician-jobs.service.js";
+import { Router } from "express";
 
 // Gắn các tuyến xác thực và quản trị vào router API v1.
 export function createRoutes(
@@ -23,6 +27,8 @@ export function createRoutes(
   serviceCatalogService = createServiceCatalogService(),
   serviceCategoryService = createServiceCategoryService(),
   technicianSpecialtyService = createTechnicianSpecialtyService(),
+  customerRequestsService = createCustomerRequestsService(),
+  technicianJobsService = createTechnicianJobsService(),
 ) {
   const router = Router();
   const serviceCatalogController = createServiceCatalogController(serviceCatalogService);
@@ -36,6 +42,26 @@ export function createRoutes(
   router.get("/customer/services", serviceCatalogController.publicList);
   router.get("/services/:id", serviceCatalogController.publicDetail);
   router.get("/customer/services/:id", serviceCatalogController.publicDetail);
+
+  // #2 Phân hệ Khách hàng tạo & quản lý đơn sửa chữa (Customer Requests - Mobile App)
+  router.use(
+    "/customer/requests",
+    createCustomerRequestsRoutes(customerRequestsService, sessionService),
+  );
+  router.use(
+    "/customer-requests",
+    createCustomerRequestsRoutes(customerRequestsService, sessionService),
+  );
+  router.use(
+    "/customer/addresses",
+    createCustomerAddressRoutes(customerRequestsService, sessionService),
+  );
+
+  // #3 Phân hệ Thợ nhận việc & thao tác hiện trường (Technician Jobs - Mobile App)
+  router.use(
+    "/technician/jobs",
+    createTechnicianJobsRoutes(technicianJobsService, sessionService),
+  );
 
   // Tuyến Roles & Permissions (Cài đặt vai trò và quyền hạn RBAC)
   router.use("/roles", createRoleRoutes(undefined, sessionService));

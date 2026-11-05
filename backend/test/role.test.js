@@ -7,11 +7,7 @@ import { createRoleRoutes, createPermissionRoutes } from '../src/modules/roles/r
 import { errorHandler, notFound } from '../src/shared/middlewares/error-handler.js';
 import { AppError } from '../src/shared/utils/app-error.js';
 
-<<<<<<< Updated upstream
-test('Roles & Permissions: role list, detail and permission endpoints', async (t) => {
-=======
 test('Roles & Permissions: chỉ đọc role/permission, không còn API cập nhật', async (t) => {
->>>>>>> Stashed changes
   const mockRoles = [
     {
       id: '1', role_id: 1, code: 'CUSTOMER', role_code: 'CUSTOMER',
@@ -38,9 +34,13 @@ test('Roles & Permissions: chỉ đọc role/permission, không còn API cập n
 
   const roleService = createRoleService({ permissionRepository: fakeRepo });
   const staffToken = 'a'.repeat(64);
+  const adminToken = 'b'.repeat(64);
+  const managerWithPermToken = 'd'.repeat(64);
   const customerToken = 'c'.repeat(64);
   const sessionService = {
     authenticate: async (token) => {
+      if (token === adminToken) return { user_id: '1', role: { role_code: 'ADMIN' } };
+      if (token === managerWithPermToken) return { user_id: '7', role: { role_code: 'MANAGER' } };
       if (token === staffToken) return { user_id: '5', role: { role_code: 'TECHNICIAN' } };
       if (token === customerToken) return { user_id: '6', role: { role_code: 'CUSTOMER' } };
       throw new AppError(401, 'UNAUTHENTICATED', 'Vui lòng đăng nhập.');
@@ -48,10 +48,7 @@ test('Roles & Permissions: chỉ đọc role/permission, không còn API cập n
   };
 
   const app = express();
-<<<<<<< Updated upstream
-=======
   app.use(express.json());
->>>>>>> Stashed changes
   app.use('/api/v1/roles', createRoleRoutes(roleService, sessionService));
   app.use('/api/v1/permissions', createPermissionRoutes(roleService, sessionService));
   app.use(notFound);
@@ -62,6 +59,11 @@ test('Roles & Permissions: chỉ đọc role/permission, không còn API cập n
   const base = `http://127.0.0.1:${server.address().port}/api/v1`;
   const get = (path, token = staffToken) =>
     fetch(`${base}${path}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  const put = (path, body, token) => fetch(`${base}${path}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify(body),
+  });
 
   t.after(() => { server.closeAllConnections(); return new Promise(resolve => server.close(resolve)); });
 
@@ -104,8 +106,6 @@ test('Roles & Permissions: chỉ đọc role/permission, không còn API cập n
   assert.equal(dataRole1.success, true);
   assert.equal(dataRole1.code, 'ROLE_DETAIL');
   assert.equal(dataRole1.data.role_id, 1);
-<<<<<<< Updated upstream
-=======
 
   // 5. Role/permission cố định: không còn API cập nhật, kể cả với ADMIN -> 404
   for (const token of [adminToken, managerWithPermToken]) {
@@ -113,5 +113,4 @@ test('Roles & Permissions: chỉ đọc role/permission, không còn API cập n
     assert.equal(putRes.status, 404);
   }
   assert.deepEqual(mockRoles[0].permissionIds, ['1', '2']);
->>>>>>> Stashed changes
 });

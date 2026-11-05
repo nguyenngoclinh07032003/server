@@ -14,10 +14,21 @@ export function createApp({
   serviceCatalogService,
   serviceCategoryService,
   technicianSpecialtyService,
+  customerRequestsService,
+  technicianJobsService,
 } = {}) {
   const app = express();
   app.set('trust proxy', 1);
   app.disable("x-powered-by");
+
+  // Defense-in-Depth Security Headers: Chống MIME-Sniffing, Clickjacking và XSS
+  app.use((_req, res, next) => {
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("X-Frame-Options", "DENY");
+    res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+    next();
+  });
+
   app.use(requestContext);
 
   app.use(
@@ -48,6 +59,8 @@ export function createApp({
       serviceCatalogService,
       serviceCategoryService,
       technicianSpecialtyService,
+      customerRequestsService,
+      technicianJobsService,
     ),
   );
   app.use(notFound);

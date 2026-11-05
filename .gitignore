@@ -10,7 +10,7 @@ database/Database/
 .local/
 .agents/
 .claude/
-mobile/
+appmobile/
 HUONG_DAN_DOCKER.txt
 DRAWIO_IMPORT_CODE.txt
 *.md
@@ -19,6 +19,7 @@ DRAWIO_IMPORT_CODE.txt
 !PROMPT_FRONTEND_INTEGRATION.md
 !backend/docs/POSTMAN.md
 !backend/docs/BACKEND_COMPREHENSIVE_GUIDE.md
+!AGENTS.md
 
 # Local test & proxy configs
 Caddyfile
