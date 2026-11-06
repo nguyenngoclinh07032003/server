@@ -1,4 +1,4 @@
-import { Op, Transaction } from 'sequelize';
+import { Op, Transaction, literal } from 'sequelize';
 import { ormContext } from '../../db/orm-context.js';
 import { toOwnProfile } from './user.mapper.js';
 import { toAccountRow } from './repository.mapper.js';
@@ -105,6 +105,8 @@ export function createUserRepository(context) {
         ];
         const result = await Account.findAndCountAll({
           transaction,
+          attributes: ['user_id', 'role_id', 'username', 'email', 'account_status', 'last_login_at',
+            'created_at', 'updated_at'],
           where,
           include,
           subQuery: false,
@@ -127,6 +129,17 @@ export function createUserRepository(context) {
         lock: options.transaction ? { level: Transaction.LOCK.UPDATE, of: Account } : undefined,
       });
       return toAccountRow(result);
+    },
+    // Ghi thời điểm đăng nhập thành công theo giờ UTC của DB (cột TIMESTAMP không múi giờ).
+    async updateLastLogin(userId) {
+      await Account.update(
+        { last_login_at: literal("statement_timestamp() AT TIME ZONE 'UTC'") },
+        { ...options, where: { user_id: userId }, fields: ['last_login_at'] },
+      );
+    },
+    // Xóa cứng tài khoản; user_information và user_location_state bị xóa theo ON DELETE CASCADE.
+    async deleteAccount(userId) {
+      return Account.destroy({ ...options, where: { user_id: userId } });
     },
     async updatePassword(userId, passwordHash) {
       await Account.update(

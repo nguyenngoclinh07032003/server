@@ -723,6 +723,9 @@ INSERT INTO hrmss.role_permission (role_id, permission_id, created_at, updated_a
 INSERT INTO hrmss.role_permission (role_id, permission_id, created_at, updated_at) VALUES (1, 2, '2026-10-29 18:26:47.906092', '2026-10-29 18:26:47.906092');
 INSERT INTO hrmss.role_permission (role_id, permission_id, created_at, updated_at) VALUES (5, 3, '2026-10-29 18:26:47.906092', '2026-10-29 18:26:47.906092');
 INSERT INTO hrmss.role_permission (role_id, permission_id, created_at, updated_at) VALUES (4, 3, '2026-10-29 18:26:47.906092', '2026-10-29 18:26:47.906092');
+INSERT INTO hrmss.role_permission (role_id, permission_id, created_at, updated_at) VALUES (4, 4, '2026-11-06 00:00:00', '2026-11-06 00:00:00');
+INSERT INTO hrmss.role_permission (role_id, permission_id, created_at, updated_at) VALUES (4, 5, '2026-11-06 00:00:00', '2026-11-06 00:00:00');
+INSERT INTO hrmss.role_permission (role_id, permission_id, created_at, updated_at) VALUES (4, 6, '2026-11-06 00:00:00', '2026-11-06 00:00:00');
 INSERT INTO hrmss.role_permission (role_id, permission_id, created_at, updated_at) VALUES (5, 4, '2026-10-29 18:26:47.906092', '2026-10-29 18:26:47.906092');
 INSERT INTO hrmss.role_permission (role_id, permission_id, created_at, updated_at) VALUES (5, 5, '2026-10-29 18:26:47.906092', '2026-10-29 18:26:47.906092');
 INSERT INTO hrmss.role_permission (role_id, permission_id, created_at, updated_at) VALUES (5, 6, '2026-10-29 18:26:47.906092', '2026-10-29 18:26:47.906092');

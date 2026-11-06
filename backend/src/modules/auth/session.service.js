@@ -81,6 +81,12 @@ export function createSessionService({
             refreshSeconds,
           }),
         );
+        // Lỗi ghi last_login_at không được chặn đăng nhập đã tạo phiên thành công.
+        try {
+          await users.updateLastLogin(user.user_id);
+        } catch (error) {
+          logger.warn('session.last_login_update_failed', { userId: user.user_id, ...errorFields(error) });
+        }
         logger.info('session.created', {
           userId: user.user_id,
           sessionRef: digest(familyId).slice(0, 16),

@@ -1,18 +1,17 @@
-// DB lưu TIMESTAMP không múi giờ theo UTC; trả về ISO 8601 có hậu tố Z.
-function toIsoTimestamp(value) {
-  if (value === null || value === undefined) return null;
-  if (value instanceof Date) return value.toISOString();
-  const text = String(value).replace(' ', 'T');
-  return new Date(/(Z|[+-]\d{2}(:?\d{2})?)$/.test(text) ? text : text + 'Z').toISOString();
+import { toId, toIsoTimestamp } from '../../shared/utils/format.js';
+
+// Một thẻ dịch vụ trong danh sách công khai: mô tả dịch vụ/danh mục chỉ trả ở API chi tiết.
+export function toPublicServiceListItem(row) {
+  return {
+    service_id: toId(row.service_id),
+    category_id: toId(row.category_id),
+    category_name: row.category.category_name,
+    service_name: row.service_name,
+    base_price: String(row.base_price),
+  };
 }
 
-// ID BIGINT trả dạng số khi nằm trong giới hạn an toàn, lớn hơn giữ chuỗi để không mất chính xác.
-function toId(value) {
-  const numericId = Number(value);
-  return Number.isSafeInteger(numericId) ? numericId : String(value);
-}
-
-// Giữ các trường của API công khai trước đây; không trả thời gian tạo/cập nhật.
+// Chi tiết dịch vụ công khai; không trả thời gian tạo/cập nhật.
 export function toPublicService(row) {
   return {
     service_id: toId(row.service_id),
@@ -26,7 +25,23 @@ export function toPublicService(row) {
   };
 }
 
-// Giá DECIMAL trả dạng chuỗi để không sai số.
+// Một dòng bảng quản trị dịch vụ: bỏ mô tả và created_at, các trường này có ở API chi tiết.
+export function toAdminServiceListItem(row) {
+  return {
+    service_id: toId(row.service_id),
+    service_name: row.service_name,
+    base_price: String(row.base_price),
+    is_active: row.is_active,
+    category: {
+      category_id: toId(row.category.category_id),
+      category_name: row.category.category_name,
+      is_active: row.category.is_active,
+    },
+    updated_at: toIsoTimestamp(row.updated_at),
+  };
+}
+
+// Chi tiết dịch vụ cho ADMIN (cũng dùng làm kết quả tạo/sửa); giá DECIMAL trả dạng chuỗi để không sai số.
 export function toAdminService(row) {
   if (!row) return null;
   return {

@@ -25,8 +25,9 @@ export function createServiceCatalogRepository(context) {
     listPublicServices() {
       return Service.findAll({
         ...options,
+        attributes: ['service_id', 'category_id', 'service_name', 'base_price'],
         where: { is_active: true },
-        include: [includeActiveCategory],
+        include: [{ ...includeActiveCategory, attributes: ['category_name'] }],
         order: [['category_id', 'ASC'], ['service_id', 'ASC']],
         raw: true,
         nest: true,
@@ -54,6 +55,7 @@ export function createServiceCatalogRepository(context) {
       }
       const result = await Service.findAndCountAll({
         ...options,
+        attributes: ['service_id', 'service_name', 'base_price', 'is_active', 'updated_at'],
         where: filter,
         include: [includeCategory],
         order: [['service_id', 'DESC']],

@@ -9,6 +9,10 @@ import { createServiceCatalogController } from "./modules/service-catalog/servic
 import { createRoleRoutes, createPermissionRoutes } from "./modules/roles/role.routes.js";
 import { createSettingsRoutes } from "./modules/admin-accounts/settings.routes.js";
 import { createUsersRoutes } from "./modules/users/users.routes.js";
+import { createServiceCategoryRoutes } from "./modules/service-categories/service-category.routes.js";
+import { createServiceCategoryService } from "./modules/service-categories/service-category.service.js";
+import { createTechnicianSpecialtyRoutes } from "./modules/technician-specialties/technician-specialty.routes.js";
+import { createTechnicianSpecialtyService } from "./modules/technician-specialties/technician-specialty.service.js";
 import { createCustomerRequestsRoutes, createCustomerAddressRoutes } from "./modules/customer-requests/customer-requests.routes.js";
 import { createCustomerRequestsService } from "./modules/customer-requests/customer-requests.service.js";
 import { createTechnicianJobsRoutes } from "./modules/technician-jobs/technician-jobs.routes.js";
@@ -21,6 +25,8 @@ export function createRoutes(
   sessionService = createSessionService(),
   adminAccountService = createAdminAccountService(),
   serviceCatalogService = createServiceCatalogService(),
+  serviceCategoryService = createServiceCategoryService(),
+  technicianSpecialtyService = createTechnicianSpecialtyService(),
   customerRequestsService = createCustomerRequestsService(),
   technicianJobsService = createTechnicianJobsService(),
 ) {
@@ -73,6 +79,14 @@ export function createRoutes(
   router.use(
     "/admin/services",
     createServiceCatalogRoutes(serviceCatalogService, sessionService),
+  );
+  router.use(
+    "/admin/service-categories",
+    createServiceCategoryRoutes(serviceCategoryService, sessionService),
+  );
+  router.use(
+    "/admin/technicians",
+    createTechnicianSpecialtyRoutes(technicianSpecialtyService, sessionService),
   );
   return router;
 }

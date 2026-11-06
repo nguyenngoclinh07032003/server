@@ -56,7 +56,8 @@ Tất cả các API của hệ thống đều tuân thủ chặt chẽ định d
 1. **Trang Danh mục Dịch vụ công khai (Màn hình #1)**:
    - `GET /services` hoặc `GET /customer/services` (Không cần token).
    - Hiển thị danh sách dịch vụ sửa chữa (điện nước, điện lạnh, đồ gỗ...) cho khách xem trước khi đăng ký/đặt lịch.
-   - Chi tiết: `GET /services/:id` hoặc `GET /customer/services/:id` (Không cần token) → 200 `SERVICE_DETAIL_RETRIEVED`, `data: { service }` (cùng dạng một item của danh sách). ID sai → 400 `VALIDATION_ERROR`; dịch vụ không tồn tại, đang tắt hoặc thuộc danh mục đang tắt → 404 `SERVICE_NOT_FOUND`.
+   - Mỗi item danh sách: `{ service_id, category_id, category_name, service_name, base_price }` (không có mô tả).
+   - Chi tiết: `GET /services/:id` hoặc `GET /customer/services/:id` (Không cần token) → 200 `SERVICE_DETAIL_RETRIEVED`, `data: { service }` với `{ service_id, category_id, service_name, description, base_price, is_active, category_name, category_description }`. ID sai → 400 `VALIDATION_ERROR`; dịch vụ không tồn tại, đang tắt hoặc thuộc danh mục đang tắt → 404 `SERVICE_NOT_FOUND`.
 2. **Đăng nhập hệ thống (Màn hình #2 / Login chung cho Customer, Technician, Admin)**:
    - `POST /auth/login`
    - Body:
@@ -182,6 +183,7 @@ Tất cả các API của hệ thống đều tuân thủ chặt chẽ định d
           },
           "full_name": "Trần Anh Tuấn",
           "phone": "0981234567",
+          "last_login_at": "2026-11-05T02:30:00.000Z",
           "created_at": "2026-11-01T08:00:00.000Z",
           "updated_at": "2026-11-01T08:00:00.000Z"
         }
@@ -215,7 +217,8 @@ Tất cả các API của hệ thống đều tuân thủ chặt chẽ định d
           "role_code": "TECHNICIAN",
           "role_name": "Kỹ thuật viên"
         },
-        "created_at": "2026-11-01T08:00:00.000Z"
+        "created_at": "2026-11-01T08:00:00.000Z",
+        "last_login_at": "2026-11-05T02:30:00.000Z"
       },
       "profile": {
         "full_name": "Trần Anh Tuấn",
@@ -232,7 +235,7 @@ Tất cả các API của hệ thống đều tuân thủ chặt chẽ định d
 
 #### 4. Tạo mới tài khoản nội bộ (Màn hình #17 - UC 14)
 * **Endpoint**: `POST /admin/accounts`
-* **Quyền yêu cầu**: Tài khoản Admin phải có quyền `user.create` (mặc định Admin luôn có).
+* **Quyền yêu cầu**: ADMIN có quyền `user.create` (mặc định luôn có) tạo được mọi vai trò nội bộ. MANAGER chỉ tạo được `OFFICE_STAFF` hoặc `TECHNICIAN`; chọn `ADMIN`/`MANAGER` → `403 FORBIDDEN` (FE nên ẩn 2 lựa chọn này với MANAGER).
 * **Body Request**:
   ```json
   {
@@ -254,6 +257,7 @@ Tất cả các API của hệ thống đều tuân thủ chặt chẽ định d
 
 #### 5. Khóa / Mở khóa / Đổi trạng thái tài khoản (Màn hình #16 - UC 15)
 * **Endpoint**: `PATCH /admin/accounts/:id/status`
+* **Quyền**: ADMIN đặt được mọi trạng thái. MANAGER chỉ xóa mềm: đặt `LOCKED` hoặc `INACTIVE` cho tài khoản `OFFICE_STAFF`, `TECHNICIAN`, `CUSTOMER`; mở khóa (`ACTIVE`) hoặc tác động lên ADMIN/MANAGER (kể cả chính mình) → `403 FORBIDDEN`. Các API khác dưới `/admin/accounts` (danh sách, chi tiết, tạo, xóa cứng) chỉ ADMIN.
 * **Body Request**:
   ```json
   {
@@ -262,12 +266,22 @@ Tất cả các API của hệ thống đều tuân thủ chặt chẽ định d
   ```
 * **Lưu ý logic & an ninh đặc thù của Backend**:
   - **Thu hồi phiên tức thì (Session Revocation)**: Khi Admin đổi trạng thái tài khoản sang `INACTIVE` hoặc `LOCKED`, Backend tự động thu hồi (revoke) toàn bộ session trong Redis của user đó. Nếu user đó đang đăng nhập, ngay lập tức sẽ bị văng ra ngoài mà không cần đợi hết hạn token.
-  - **Bảo vệ Admin cuối cùng (`LAST_ADMIN_PROTECTED`)**: Backend ngăn chặn hành vi vô hiệu hóa hoặc khóa tài khoản Admin hoạt động duy nhất còn lại trong hệ thống. Nếu Admin cố tình khóa chính mình hoặc Admin cuối cùng, API trả về lỗi `409 LAST_ADMIN_PROTECTED` với thông báo: *"Không thể khóa hoặc vô hiệu hóa ADMIN hoạt động cuối cùng."*
+  - **Không tự khóa (`CANNOT_LOCK_SELF`)**: Đặt `LOCKED`/`INACTIVE` cho chính tài khoản đang đăng nhập → `409 CANNOT_LOCK_SELF`. Áp dụng cả `PATCH /users/:id/status` (`isActive: false`) và `DELETE /users/:id`.
+  - **Bảo vệ Admin cuối cùng (`LAST_ADMIN_PROTECTED`)**: Backend luôn giữ ít nhất một ADMIN ACTIVE; thao tác làm mất ADMIN ACTIVE cuối cùng (ví dụ ADMIN tự đổi role của mình khi không còn ADMIN khác) → `409 LAST_ADMIN_PROTECTED`.
+  - Thu hồi phiên chạy trong cùng transaction: Redis lỗi → `503` và trạng thái **không** bị đổi, FE có thể thử lại an toàn.
+
+#### 5b. Xóa cứng tài khoản
+* **Endpoint**: `DELETE /admin/accounts/:id` (chỉ ADMIN; MANAGER → `403`, dùng khóa ở mục 5)
+* **Thành công**: 200 `ACCOUNT_DELETED`, `data: null`. Account và hồ sơ bị xóa vĩnh viễn, mọi phiên của user bị thu hồi.
+* **Lỗi**: `409 CANNOT_DELETE_SELF` (tự xóa chính mình), `404 ACCOUNT_NOT_FOUND`, `409 ACCOUNT_IN_USE` (còn dữ liệu nghiệp vụ tham chiếu, ví dụ chuyên môn kỹ thuật viên → dùng khóa `PATCH /admin/accounts/:id/status` thay vì xóa).
+* `last_login_at` (danh sách & chi tiết) là thời điểm đăng nhập thành công gần nhất (UTC), `null` nếu chưa từng đăng nhập.
 
 #### 6. Lấy danh mục vai trò & ma trận quyền hạn (Roles & RBAC Settings)
+> Vai trò và quyền hạn **cố định**, chỉ có API đọc. Không có API thêm/sửa/xóa vai trò hay gán quyền cho vai trò (FE hiển thị ma trận ở chế độ chỉ xem).
+
 Frontend gọi 1 lần khi load trang Settings hoặc khi khởi tạo ứng dụng:
 
-* **Endpoint lấy danh sách vai trò (Roles)**: `GET /roles` (hoặc `GET /admin/accounts/roles`)
+* **Endpoint lấy danh sách vai trò (Roles)**: `GET /roles` (danh sách rút gọn: `GET /settings/roles`)
   * Trả về danh sách vai trò hệ thống kèm ID, code, name và mảng `permissionIds`:
   ```json
   {
@@ -381,7 +395,19 @@ Frontend gọi 1 lần khi load trang Settings hoặc khi khởi tạo ứng d�
 #### 7. Quản trị dịch vụ (Service Management)
 Mọi endpoint dưới `/admin/services` cần `Authorization: Bearer <token>` của **ADMIN**. Không token → `401 UNAUTHENTICATED`; role khác → `403 FORBIDDEN`. Không có API xóa cứng; dùng bật/tắt.
 
-**Đối tượng dịch vụ trả về** (ID là số tự tăng; ID vượt giới hạn số an toàn của JavaScript trả dạng chuỗi. Giá luôn là chuỗi thập phân, thời gian ISO 8601 UTC):
+**Item trong danh sách** `GET /admin/services` (không có `description`, `created_at`):
+```json
+{
+  "service_id": 12,
+  "service_name": "Vệ sinh điều hòa treo tường",
+  "base_price": "180000.00",
+  "is_active": true,
+  "category": { "category_id": 1, "category_name": "Điện lạnh", "is_active": true },
+  "updated_at": "2026-11-03T01:02:03.123Z"
+}
+```
+
+**Đối tượng dịch vụ đầy đủ** (chi tiết, tạo, sửa, đổi trạng thái) (ID là số tự tăng; ID vượt giới hạn số an toàn của JavaScript trả dạng chuỗi. Giá luôn là chuỗi thập phân, thời gian ISO 8601 UTC):
 ```json
 {
   "service_id": 12,
@@ -414,6 +440,45 @@ Mọi endpoint dưới `/admin/services` cần `Authorization: Bearer <token>` c
   - Tắt danh mục sẽ ẩn mọi dịch vụ của nó khỏi `GET /services` và `GET /customer/services`, nhưng **không** đổi `is_active` của từng dịch vụ. Màn admin nên hiển thị cả `service.is_active` và `service.category.is_active`.
   - Dịch vụ thuộc danh mục đang tắt vẫn sửa được tên/mô tả/giá và vẫn tắt được; chỉ không bật lại được.
   - Đổi `base_price` chỉ ảnh hưởng yêu cầu/báo giá tạo sau đó; giá đã lưu trong yêu cầu và báo giá cũ giữ nguyên.
+
+#### 8. Quản trị danh mục dịch vụ (Service Categories)
+Mọi endpoint dưới `/admin/service-categories` chỉ dành cho **ADMIN** (401 nếu chưa đăng nhập, 403 với role khác). Không có xóa cứng; dùng bật/tắt.
+
+| Method | Endpoint | Body / Query | Thành công |
+|---|---|---|---|
+| GET | `/admin/service-categories` | `page` (mặc định 1), `limit` (1–100, mặc định 20), `search` (tên/mô tả), `is_active` (`true`/`false`; bỏ trống = cả hai) | 200 `CATEGORIES_RETRIEVED`, `data: { items, pagination }`. Item: `{ category_id, category_name, is_active, updated_at }` |
+| GET | `/admin/service-categories/:id` | – | 200 `CATEGORY_DETAIL_RETRIEVED`, `data: { category }` |
+| POST | `/admin/service-categories` | `{ "category_name": "Điều hòa", "description": "..." (tùy chọn), "is_active": true (tùy chọn) }` | 201 `CATEGORY_CREATED`, `data: { category }` |
+| PATCH | `/admin/service-categories/:id` | Ít nhất một trong `category_name`, `description` (null để xóa), `is_active` | 200 `CATEGORY_UPDATED`, `data: { category }` |
+| PATCH | `/admin/service-categories/:id/status` | `{ "is_active": false }` | 200 `CATEGORY_STATUS_UPDATED`, `data: { category }` |
+
+`category` đầy đủ: `{ category_id, category_name, description, is_active, created_at, updated_at }`.
+Lỗi: `400 VALIDATION_ERROR`, `404 CATEGORY_NOT_FOUND`, `409 CATEGORY_NAME_CONFLICT` (trùng tên, không phân biệt hoa thường/khoảng trắng hai đầu).
+Tắt danh mục ẩn dịch vụ của nó khỏi API công khai, không đổi `is_active` của từng dịch vụ và giữ nguyên chuyên môn thợ đã gán.
+
+#### 9. Chuyên môn thợ (Technician Specialties)
+Chỉ **ADMIN**. Thợ là tài khoản role `TECHNICIAN`; chuyên môn là các danh mục dịch vụ thợ sửa được.
+
+| Method | Endpoint | Body | Thành công |
+|---|---|---|---|
+| GET | `/admin/technicians/:user_id/specialties` | – | 200 `SPECIALTIES_RETRIEVED` |
+| PUT | `/admin/technicians/:user_id/specialties` | `{ "category_ids": ["1", "2"] }` — thay thế **toàn bộ** danh sách; `[]` = bỏ hết | 200 `SPECIALTIES_UPDATED` |
+
+Response:
+```json
+{
+  "technician_id": 11,
+  "specialties": [
+    { "technician_id": 11, "category_id": 1, "category_name": "Điều hòa", "category_is_active": true,
+      "maintained_by": 1, "created_at": "2026-11-06T02:00:00.000Z", "updated_at": "2026-11-06T02:00:00.000Z" }
+  ]
+}
+```
+* `maintained_by` là ADMIN đang đăng nhập khi gán; FE **không** gửi trường này (gửi sẽ bị 400). Chuyên môn giữ nguyên trong lần PUT sau thì giữ `maintained_by`/`created_at` cũ.
+* Lỗi: `400 VALIDATION_ERROR`, `404 ACCOUNT_NOT_FOUND`, `400 NOT_TECHNICIAN` (tài khoản không phải thợ), `400 TECHNICIAN_INACTIVE` (PUT cho thợ không ACTIVE), `404 CATEGORY_NOT_FOUND`, `400 CATEGORY_INACTIVE` (gán **mới** danh mục đang tắt).
+* Danh mục bị tắt sau khi gán: liên kết cũ vẫn giữ (`category_is_active: false`) và vẫn giữ được nếu còn trong `category_ids`.
+* PUT chạy trong một transaction: lỗi giữa chừng thì rollback, danh sách cũ còn nguyên.
+* Thợ còn chuyên môn thì không xóa cứng được (`409 ACCOUNT_IN_USE`); gỡ hết chuyên môn hoặc khóa tài khoản.
 
 ---
 

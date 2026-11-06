@@ -26,17 +26,19 @@ export function createUsersRoutes(
   router.get('/', canRead, controller.list);
   router.get('/:id', canRead, controller.detail);
 
-  // Tầng 3: chỉ ADMIN được tạo, sửa, khóa, đặt lại mật khẩu, gán vai trò và vô hiệu hóa.
+  // Tầng 3: chỉ ADMIN được sửa, đổi trạng thái, đặt lại mật khẩu; tạo, gán vai trò và xóa mềm mở thêm cho MANAGER
+  // (chỉ với OFFICE_STAFF/TECHNICIAN/CUSTOMER, service kiểm tra lại trong transaction).
+  const adminOrManager = requireAnyRole('ADMIN', 'MANAGER');
   const adminOnly = requireRole('ADMIN');
   router.post('/positions', adminOnly, controller.createPosition);
   router.patch('/positions/:id', adminOnly, controller.updatePosition);
   router.delete('/positions/:id', adminOnly, controller.deactivatePosition);
-  router.post('/', adminOnly, controller.create);
+  router.post('/', adminOrManager, controller.create);
   router.patch('/:id/status', adminOnly, controller.updateStatus);
   router.patch('/:id', adminOnly, controller.update);
   router.post('/:id/reset-password', adminOnly, controller.resetPassword);
-  router.post('/:id/roles', adminOnly, controller.assignRole);
-  router.delete('/:id', adminOnly, controller.deactivate);
+  router.post('/:id/roles', adminOrManager, controller.assignRole);
+  router.delete('/:id', adminOrManager, controller.deactivate);
 
   return router;
 }

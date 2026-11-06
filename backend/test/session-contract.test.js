@@ -14,6 +14,7 @@ test('login contract, shared Bearer across endpoints and live role enforcement',
   const user = { user_id: '11', username: 'admin_fixture', role_code: 'ADMIN', account_status: 'ACTIVE',
     password_hash: await hashPassword(password), email: 'private@example.test' };
   const stored = new Map();
+  const lastLogins = [];
   const timestamp = '2026-11-01T00:00:00.000Z';
   const profile = toOwnProfile({ get: () => ({ ...user, role_id: '1', created_at: timestamp, updated_at: timestamp,
     role: { role_code: 'ADMIN', role_name: 'Quản trị viên' },
@@ -24,7 +25,7 @@ test('login contract, shared Bearer across endpoints and live role enforcement',
     sessions: { allowLogin: async () => true, create: async state => stored.set(state.accessHash, state.userId),
       find: async hash => stored.get(hash) },
     users: { findCredentialsByIdentifier: async identifier => identifier === user.username ? user : null,
-      findAccountById: async () => user, findOwnProfileByUserId: async id => id === user.user_id ? profile : null },
+      findAccountById: async () => user, updateLastLogin: async id => lastLogins.push(id), findOwnProfileByUserId: async id => id === user.user_id ? profile : null },
     permissions: { findPermissionsByUserId: async () => ['user.create', 'user.read'] },
   });
   const server = createApp({ sessionService, adminAccountService: {
@@ -45,6 +46,7 @@ test('login contract, shared Bearer across endpoints and live role enforcement',
       account: { user_id: 11, username: 'admin_fixture', email: 'private@example.test', role: { role_code: 'ADMIN' } },
     } });
     assert.match(body.data.access_token, /^[a-f0-9]{64}$/);
+    assert.deepEqual(lastLogins, [user.user_id]);
     assert.ok(stored.has(createHash('sha256').update(body.data.access_token).digest('hex')));
     assert.equal(response.headers.get('x-request-id'), null);
     assert.match(response.headers.get('set-cookie'), /HttpOnly/i);
@@ -85,7 +87,8 @@ test('login contract, shared Bearer across endpoints and live role enforcement',
       assert.deepEqual((await settings.json()).data, { roles: ['ADMIN'] });
       if (role !== 'ADMIN') {
         assert.equal((await fetch(base + '/admin/accounts', { headers })).status, 403);
-        assert.equal((await fetch(base + '/admin/accounts', { method: 'POST', headers })).status, 403);
+        // MANAGER được tạo tài khoản role thấp hơn (service kiểm tra phạm vi); các role khác bị chặn ở route.
+        if (role !== 'MANAGER') assert.equal((await fetch(base + '/admin/accounts', { method: 'POST', headers })).status, 403);
       }
     }
     user.role_code = 'CUSTOMER';

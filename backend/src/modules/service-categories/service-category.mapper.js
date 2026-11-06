@@ -1,0 +1,23 @@
+import { toId, toIsoTimestamp } from '../../shared/utils/format.js';
+
+// Một dòng bảng quản trị danh mục: mô tả và created_at chỉ có ở API chi tiết.
+export function toCategoryListItem(row) {
+  return {
+    category_id: toId(row.category_id),
+    category_name: row.category_name,
+    is_active: row.is_active,
+    updated_at: toIsoTimestamp(row.updated_at),
+  };
+}
+
+// Chi tiết danh mục (cũng dùng làm kết quả tạo/sửa/bật tắt).
+export function toCategory(row) {
+  return {
+    category_id: toId(row.category_id),
+    category_name: row.category_name,
+    description: row.description ?? null,
+    is_active: row.is_active,
+    created_at: toIsoTimestamp(row.created_at),
+    updated_at: toIsoTimestamp(row.updated_at),
+  };
+}

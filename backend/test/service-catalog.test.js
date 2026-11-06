@@ -129,11 +129,11 @@ test('Admin services: danh sách có phân trang, tìm kiếm, lọc và respons
     assert.deepEqual(page2.body.data.items.map((s) => s.service_id), [2, 1]);
 
     const item = page2.body.data.items[1];
+    // Dòng danh sách không có mô tả/created_at; các trường đó chỉ có ở API chi tiết.
     assert.deepEqual(item, {
-      service_id: 1, category_id: 1, service_name: 'Vệ sinh điều hòa', description: 'Vệ sinh dàn lạnh',
-      base_price: '180000.00', is_active: true,
+      service_id: 1, service_name: 'Vệ sinh điều hòa', base_price: '180000.00', is_active: true,
       category: { category_id: 1, category_name: 'Điện lạnh', is_active: true },
-      created_at: '2026-11-03T01:02:03.123Z', updated_at: '2026-11-03T01:02:03.123Z',
+      updated_at: '2026-11-03T01:02:03.123Z',
     });
 
     const search = await request('?search=' + encodeURIComponent('VỆ SINH'));
@@ -376,9 +376,10 @@ test('Public services: Guest/Customer chỉ thấy dịch vụ đang bật thu�
       const body = await res.json();
       assert.equal(body.code, 'SERVICE_CATALOG');
       assert.deepEqual(body.data.items.map((s) => s.service_id), [1, 3]);
+      // Thẻ danh sách không có mô tả; mô tả dịch vụ/danh mục lấy ở GET /services/:id.
       assert.deepEqual(body.data.items[0], {
-        service_id: 1, category_id: 1, service_name: 'Vệ sinh điều hòa', description: 'Vệ sinh dàn lạnh',
-        base_price: '180000.00', is_active: true, category_name: 'Điện lạnh', category_description: null,
+        service_id: 1, category_id: 1, category_name: 'Điện lạnh', service_name: 'Vệ sinh điều hòa',
+        base_price: '180000.00',
       });
     }
     // Tắt danh mục: dịch vụ bị ẩn khỏi API công khai nhưng is_active của dịch vụ giữ nguyên.

@@ -68,12 +68,50 @@ function fixture() {
     logoutAll: async id => { if (failRedis) throw Error('Redis unavailable'); revocations.push(id); return 2; },
   };
   const service = createUsersService({ models, database, sessionService });
-  return { models, service, sessionService, lockCalls, revocations,
+  return { models, service, sessionService, lockCalls, revocations, roles,
     accounts: () => accounts, profiles: () => profiles,
     failProfile: () => { failProfile = true; }, failRedis: () => { failRedis = true; },
     secondAdmin: () => { accounts.push({ user_id: '3', role_id: '1', username: 'admin2', account_status: 'ACTIVE' }); },
   };
 }
+
+test('MANAGER chỉ xóa mềm OFFICE_STAFF/TECHNICIAN/CUSTOMER, không đụng ADMIN/MANAGER và không đổi trạng thái', async () => {
+  const f = fixture();
+  f.roles.push({ role_id: '3', role_code: 'MANAGER' });
+  f.accounts().push({ user_id: '4', role_id: '3', username: 'manager', account_status: 'ACTIVE' },
+    { user_id: '5', role_id: '3', username: 'manager2', account_status: 'ACTIVE' });
+  for (const targetId of ['1', '5']) {
+    await assert.rejects(f.service.deactivate('4', targetId), { status: 403, code: 'FORBIDDEN' }, targetId);
+  }
+  await assert.rejects(f.service.deactivate('4', '4'), { status: 409, code: 'CANNOT_LOCK_SELF' });
+  await assert.rejects(f.service.updateStatus('4', '2', { isActive: false }), { status: 403 });
+  assert.deepEqual(f.revocations, []);
+  await f.service.deactivate('4', '2');
+  assert.equal(f.accounts().find(account => account.user_id === '2').account_status, 'LOCKED');
+  assert.deepEqual(f.revocations, ['2']);
+});
+
+test('MANAGER tạo tài khoản và gán vai trò chỉ trong OFFICE_STAFF/TECHNICIAN/CUSTOMER', async () => {
+  const f = fixture();
+  f.roles.push({ role_id: '3', role_code: 'MANAGER' }, { role_id: '4', role_code: 'CUSTOMER' });
+  f.accounts().push({ user_id: '9', role_id: '3', username: 'manager', account_status: 'ACTIVE' });
+  const input = username => ({ username, email: username + '@example.test', password: 'Password123!' });
+  for (const roleId of [1, 3]) {
+    await assert.rejects(f.service.create('9', { ...input('blocked' + roleId), roleIds: [roleId] }), { status: 403 });
+  }
+  const created = await f.service.create('9', input('new_tech'));
+  assert.equal(created.roles[0].name, 'TECHNICIAN');
+  const customer = await f.service.create('9', { ...input('new_customer'), roleIds: [4] });
+  assert.equal(customer.roles[0].name, 'CUSTOMER');
+  // Không nâng lên ADMIN/MANAGER, không đổi role của ADMIN/MANAGER.
+  for (const [userId, roleId] of [['2', 1], ['2', 3], ['1', 2], ['9', 2]]) {
+    await assert.rejects(f.service.assignRole('9', userId, { roleId }), { status: 403 }, `${userId}->${roleId}`);
+  }
+  assert.equal(f.accounts().find(account => account.user_id === '2').role_id, '2');
+  await f.service.assignRole('9', '2', { roleId: 4 });
+  assert.equal(f.accounts().find(account => account.user_id === '2').role_id, '4');
+  assert.deepEqual(f.revocations, ['2']);
+});
 
 test('password reset hashes password, revokes actual sessions and rolls back on Redis failure', async () => {
   const f = fixture();
@@ -88,17 +126,27 @@ test('password reset hashes password, revokes actual sessions and rolls back on 
   await assert.rejects(f.service.resetPassword('1', '2', { password: 'short' }), { status: 400 });
 });
 
-test('last active ADMIN cannot be demoted, locked or deleted; a second ADMIN allows changes', async () => {
-  for (const action of [f => f.service.assignRole('1', '1', { roleId: 2 }),
-    f => f.service.updateStatus('1', '1', { isActive: false }), f => f.service.deactivate('1', '1')]) {
+test('last active ADMIN cannot be demoted; a second ADMIN allows changes', async () => {
+  const f = fixture();
+  await assert.rejects(f.service.assignRole('1', '1', { roleId: 2 }), { status: 409, code: 'LAST_ADMIN_PROTECTED' });
+  assert.ok(f.lockCalls.includes(Transaction.LOCK.NO_KEY_UPDATE));
+  assert.equal(f.accounts()[0].role_id, '1');
+  assert.deepEqual(f.revocations, []);
+  f.secondAdmin();
+  await f.service.assignRole('1', '1', { roleId: 2 });
+  assert.deepEqual(f.revocations, ['1']);
+});
+
+test('ADMIN cannot lock or soft-delete itself; another ADMIN can', async () => {
+  for (const action of [(f, actor) => f.service.updateStatus(actor, '1', { isActive: false }),
+    (f, actor) => f.service.deactivate(actor, '1')]) {
     const f = fixture();
-    await assert.rejects(action(f), { status: 409, code: 'LAST_ADMIN_PROTECTED' });
-    assert.ok(f.lockCalls.includes(Transaction.LOCK.NO_KEY_UPDATE));
-    assert.equal(f.accounts()[0].account_status, 'ACTIVE');
-    assert.equal(f.accounts()[0].role_id, '1');
-    assert.deepEqual(f.revocations, []);
     f.secondAdmin();
-    await action(f);
+    await assert.rejects(action(f, '1'), { status: 409, code: 'CANNOT_LOCK_SELF' });
+    assert.equal(f.accounts()[0].account_status, 'ACTIVE');
+    assert.deepEqual(f.revocations, []);
+    await action(f, '3');
+    assert.equal(f.accounts()[0].account_status, 'LOCKED');
     assert.deepEqual(f.revocations, ['1']);
   }
 });
@@ -169,10 +217,10 @@ test('own avatar accepts http(s) URLs or storage keys and rejects script URLs', 
 test('MANAGER sees customer ID card/bank as null and staff values masked; ADMIN sees all', async () => {
   const sensitive = { id_card_number: '012345678901', bank_account: '123456789', bank_name: 'VCB' };
   const users = [
-    { user_id: '1', username: 'admin', account_status: 'ACTIVE', role: { role_id: '1', role_code: 'ADMIN' }, profile: {} },
-    { user_id: '2', username: 'manager', account_status: 'ACTIVE', role: { role_id: '2', role_code: 'MANAGER' }, profile: {} },
-    { user_id: '3', username: 'cust', account_status: 'ACTIVE', role: { role_id: '3', role_code: 'CUSTOMER' }, profile: { ...sensitive } },
-    { user_id: '4', username: 'tech', account_status: 'ACTIVE', role: { role_id: '4', role_code: 'TECHNICIAN' }, profile: { ...sensitive } },
+    { user_id: '1', username: 'admin', account_status: 'ACTIVE', created_at: '2026-11-01T00:00:00.000Z', role: { role_id: '1', role_code: 'ADMIN' }, profile: {} },
+    { user_id: '2', username: 'manager', account_status: 'ACTIVE', created_at: '2026-11-01T00:00:00.000Z', role: { role_id: '2', role_code: 'MANAGER' }, profile: {} },
+    { user_id: '3', username: 'cust', account_status: 'ACTIVE', created_at: '2026-11-01T00:00:00.000Z', role: { role_id: '3', role_code: 'CUSTOMER' }, profile: { ...sensitive } },
+    { user_id: '4', username: 'tech', account_status: 'ACTIVE', created_at: '2026-11-01T00:00:00.000Z', role: { role_id: '4', role_code: 'TECHNICIAN' }, profile: { ...sensitive } },
   ];
   const models = { user_information: {}, position: {}, role: {}, user_account: {
     findByPk: async id => users.find(user => user.user_id === String(id)) ?? null,
@@ -189,18 +237,23 @@ test('MANAGER sees customer ID card/bank as null and staff values masked; ADMIN 
   const get = (path, userId) => fetch(`http://127.0.0.1:${server.address().port}/users${path}`,
     { headers: { Authorization: `Bearer ${userId}${'0'.repeat(63)}` } }).then(response => response.json());
   try {
-    const managerList = await get('/', '2');
-    const managerCustomer = managerList.items.find(user => user.id === 3).profile;
+    // Danh sách không trả hồ sơ (kể cả CCCD/ngân hàng) cho bất kỳ vai trò nào; hồ sơ chỉ có ở API chi tiết.
+    for (const viewer of ['1', '2']) {
+      const list = await get('/', viewer);
+      for (const item of [...list.items, ...list.data.items]) {
+        assert.deepEqual(Object.keys(item).sort(), ['createdAt', 'email', 'employeeCode', 'fullName', 'id',
+          'isActive', 'lastLoginAt', 'phone', 'roles', 'username']);
+      }
+    }
+    const managerCustomer = (await get('/3', '2')).profile;
     assert.deepEqual([managerCustomer.idCardNumber, managerCustomer.bankAccount, managerCustomer.bankName], [null, null, null]);
-    assert.equal(managerList.data.items.find(user => user.id === 3).profile.bankAccount, null);
-    const managerStaff = managerList.items.find(user => user.id === 4).profile;
+    const managerStaff = (await get('/4', '2')).profile;
     assert.deepEqual([managerStaff.idCardNumber, managerStaff.bankAccount, managerStaff.bankName],
       ['********8901', '*****6789', 'VCB']);
-    assert.equal((await get('/4', '2')).profile.bankAccount, '*****6789');
     assert.equal((await get('/4', '1')).profile.bankAccount, '123456789');
     assert.equal((await get('/3', '2')).profile.idCardNumber, null);
     assert.equal((await get('/3', '1')).profile.idCardNumber, '012345678901');
-    assert.equal((await get('/', '1')).items.find(user => user.id === 3).profile.bankName, 'VCB');
+    assert.equal((await get('/3', '1')).profile.bankName, 'VCB');
   } finally {
     server.closeAllConnections(); await new Promise(resolve => server.close(resolve));
   }
