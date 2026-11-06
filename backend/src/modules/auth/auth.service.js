@@ -1,12 +1,18 @@
+import { createHash, randomInt } from 'node:crypto';
 import { loggedService } from '../../shared/utils/logger.js';
-import { signupSchema, updateProfileSchema, changePasswordSchema } from './auth.validator.js';
+import { signupSchema, updateProfileSchema, changePasswordSchema, verifyEmailOtpSchema } from './auth.validator.js';
 import { hashPassword, verifyPassword } from '../../shared/utils/password.js';
 import { AppError } from '../../shared/utils/app-error.js';
 import { withTransaction } from '../../db/transaction.js';
 import { createUserRepository } from '../users/user.repository.js';
 import { toLoginAccount, toPublicProfile } from '../users/user.mapper.js';
 
-// Điều phối nghiệp vụ đăng ký tài khoản khách hàng.
+// Bộ lưu mã OTP xác thực Email tạm thời (TTL 5 phút, lưu SHA-256 hash)
+const emailOtpStore = new Map();
+const OTP_TTL_MS = 5 * 60 * 1000;
+const hashOtp = (otp) => createHash('sha256').update(String(otp)).digest('hex');
+
+// Điều phối nghiệp vụ đăng ký tài khoản khách hàng và xác thực Email OTP.
 export function createAuthService({ transaction = withTransaction, repository = createUserRepository } = {}) {
   return loggedService(
     {
@@ -52,7 +58,7 @@ export function createAuthService({ transaction = withTransaction, repository = 
               message: issue.message,
             })),
           );
-        const { username, email, password, full_name, phone, address } = parsed.data;
+        const { username, email, password, full_name, phone = null, address = null } = parsed.data;
         const passwordHash = await hashPassword(password);
         try {
           const result = await transaction(async (client) => {
@@ -66,7 +72,12 @@ export function createAuthService({ transaction = withTransaction, repository = 
             });
             if (!userId)
               throw new AppError(503, 'ROLE_NOT_CONFIGURED', 'Vai trò khách hàng chưa được cấu hình.');
-            await users.insertProfile({ userId, full_name, phone, address });
+            await users.insertProfile({
+              userId,
+              full_name,
+              phone: phone || null,
+              address: address || null,
+            });
             const account = await users.findAccountById(userId);
             return {
               account: toLoginAccount(account),
@@ -78,6 +89,76 @@ export function createAuthService({ transaction = withTransaction, repository = 
             throw new AppError(409, 'ACCOUNT_ALREADY_EXISTS', 'Username hoặc email đã được sử dụng.');
           throw error;
         }
+      },
+      async getEmailVerificationStatus(userId) {
+        const users = repository();
+        const status = users.getEmailVerificationStatus
+          ? await users.getEmailVerificationStatus(userId)
+          : null;
+        if (!status) {
+          return { email: null, email_verified: false };
+        }
+        return {
+          email: status.email,
+          email_verified: Boolean(status.email_verified),
+        };
+      },
+      async sendEmailVerificationOtp(userId) {
+        const users = repository();
+        const status = users.getEmailVerificationStatus
+          ? await users.getEmailVerificationStatus(userId)
+          : null;
+        if (!status || !status.email) {
+          throw new AppError(404, 'EMAIL_NOT_FOUND', 'Không tìm thấy địa chỉ Email của tài khoản.');
+        }
+        if (status.email_verified) {
+          return {
+            email: status.email,
+            email_verified: true,
+            expires_in: 0,
+          };
+        }
+        const otp = String(randomInt(100000, 1000000));
+        emailOtpStore.set(String(userId), {
+          hash: hashOtp(otp),
+          email: status.email,
+          expiresAt: Date.now() + OTP_TTL_MS,
+          attempts: 0,
+        });
+        return {
+          email: status.email,
+          email_verified: false,
+          expires_in: 300,
+          otp_code: otp,
+        };
+      },
+      async verifyEmailOtp(userId, input) {
+        const { otp } = parseInput(verifyEmailOtpSchema, input);
+        const key = String(userId);
+        const entry = emailOtpStore.get(key);
+        if (!entry || Date.now() > entry.expiresAt) {
+          emailOtpStore.delete(key);
+          throw new AppError(400, 'OTP_EXPIRED', 'Mã xác thực OTP đã hết hạn hoặc chưa được gửi. Vui lòng gửi lại mã mới.');
+        }
+        entry.attempts += 1;
+        if (entry.attempts > 5) {
+          emailOtpStore.delete(key);
+          throw new AppError(429, 'OTP_TOO_MANY_ATTEMPTS', 'Nhập sai mã OTP quá 5 lần. Vui lòng yêu cầu gửi mã mới.');
+        }
+        if (entry.hash !== hashOtp(otp)) {
+          throw new AppError(400, 'OTP_INVALID', 'Mã xác thực OTP không chính xác.');
+        }
+        emailOtpStore.delete(key);
+        return transaction(async (client) => {
+          const users = repository(client);
+          const updated = users.markEmailVerified
+            ? await users.markEmailVerified(userId)
+            : { email: entry.email, email_verified: true };
+          return {
+            email: updated?.email || entry.email,
+            email_verified: true,
+          };
+        });
       },
     },
     'auth',

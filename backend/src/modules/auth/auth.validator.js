@@ -7,14 +7,14 @@ const accountFields = {
   password: z.string().min(8).max(64),
   confirm_password: z.string().min(8).max(64),
   full_name: z.string().trim().min(1).max(200),
-  address: z.string().trim().min(5).max(500).optional(),
-  phone: z.string().trim().min(1).max(30).optional(),
+  address: z.string().trim().min(5).max(500).nullable().optional(),
+  phone: z.string().trim().regex(/^\+?[0-9]{9,15}$/, 'Số điện thoại cần 9–15 chữ số, có thể bắt đầu bằng +.').nullable().optional(),
 };
 // Kiểm tra mật khẩu và xác nhận trùng nhau.
 const passwordsMatch = value => value.password === value.confirm_password;
 const mismatch = { path: ['confirm_password'], message: 'Xác nhận mật khẩu không khớp.' };
-// Schema strict từ chối trường lạ; đăng ký công khai không nhận role/status.
-export const signupSchema = z.object({ ...accountFields, address: z.string().trim().min(5).max(500), phone: z.string().trim().regex(/^\+?[0-9]{9,15}$/, 'Số điện thoại cần 9–15 chữ số, có thể bắt đầu bằng +.') }).strict().refine(passwordsMatch, mismatch);
+// Schema strict từ chối trường lạ; đăng ký công khai không nhận role/status và không tự sinh/ép buộc phone, address.
+export const signupSchema = z.object({ ...accountFields }).strict().refine(passwordsMatch, mismatch);
 // Tài khoản nội bộ chỉ nhận các vai trò ADMIN được phép tạo.
 export const internalAccountSchema = z.object({ ...accountFields,
   role: z.enum(['MANAGER', 'OFFICE_STAFF', 'TECHNICIAN', 'ADMIN']),
@@ -66,3 +66,10 @@ export const changePasswordSchema = z
       message: "Mật khẩu mới không được trùng với mật khẩu hiện tại.",
     },
   );
+
+// Xác thực mã OTP 6 chữ số gửi qua Email trước khi đặt lịch dịch vụ.
+export const verifyEmailOtpSchema = z
+  .object({
+    otp: z.string().trim().regex(/^\d{6}$/, "Mã xác thực OTP phải gồm đúng 6 chữ số."),
+  })
+  .strict();

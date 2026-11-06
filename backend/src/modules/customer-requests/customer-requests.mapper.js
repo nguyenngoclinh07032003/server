@@ -25,6 +25,12 @@ const safeId = (val) => {
 
 const toIso = (date) => (date ? new Date(date).toISOString() : null);
 
+const maskPhone = (phone) => {
+  const s = String(phone || '').trim();
+  if (s.length < 7) return s;
+  return `${s.slice(0, 3)}****${s.slice(-3)}`;
+};
+
 export function toCustomerRequestSummary(row) {
   if (!row) return null;
   const items = row.items || [];
@@ -42,7 +48,7 @@ export function toCustomerRequestSummary(row) {
     address: {
       address_text: row.service_address_snapshot,
       contact_name: row.contact_name_snapshot,
-      contact_phone: row.contact_phone_snapshot,
+      contact_phone: maskPhone(row.contact_phone_snapshot),
     },
     preferred_time: toIso(row.preferred_time),
     item_count: items.length,
@@ -50,24 +56,13 @@ export function toCustomerRequestSummary(row) {
     total_estimated_price: totalEstimatedPrice.toFixed(2),
     created_at: toIso(row.created_at),
     updated_at: toIso(row.updated_at),
-  };
-}
-
-export function toCustomerRequestDetail(row) {
-  if (!row) return null;
-  const summary = toCustomerRequestSummary(row);
-
-  return {
-    ...summary,
-    items: (row.items || []).map((it) => ({
-      request_service_id: safeId(it.request_service_id),
+    items: items.map((it) => ({
       service_id: safeId(it.service_id),
       service_name: it.service_name_snapshot,
       selected_price: Number(it.selected_price).toFixed(2),
       notes: it.notes,
     })),
     visits: (row.visits || []).map((v) => ({
-      visit_id: safeId(v.visit_id),
       visit_number: safeId(v.visit_number),
       visit_status: v.visit_status,
       scheduled_start: toIso(v.scheduled_start),
@@ -85,7 +80,6 @@ export function toCustomerRequestDetail(row) {
       decision_time: toIso(q.decision_time),
       rejection_reason: q.rejection_reason ?? null,
       items: (q.items || []).map((qi) => ({
-        quotation_item_id: safeId(qi.quotation_item_id),
         item_type: qi.item_type,
         description_snapshot: qi.description_snapshot,
         quantity: Number(qi.quantity),
@@ -94,7 +88,6 @@ export function toCustomerRequestDetail(row) {
     })),
     review: row.review
       ? {
-          review_id: safeId(row.review.review_id),
           rating: Number(row.review.rating),
           review_text: row.review.review_text ?? null,
           punctuality_rating: row.review.punctuality_rating ? Number(row.review.punctuality_rating) : null,
@@ -104,12 +97,25 @@ export function toCustomerRequestDetail(row) {
         }
       : null,
     timeline: (row.status_history || []).map((h) => ({
-      history_id: safeId(h.history_id),
       previous_status: h.previous_status,
       new_status: h.new_status,
       status_label: STATUS_DISPLAY_MAP[h.new_status] || h.new_status,
       reason: h.reason,
       changed_at: toIso(h.changed_at || h.created_at),
     })),
+  };
+}
+
+export function toCustomerRequestDetail(row) {
+  if (!row) return null;
+  const summary = toCustomerRequestSummary(row);
+
+  return {
+    ...summary,
+    address: {
+      address_text: row.service_address_snapshot,
+      contact_name: row.contact_name_snapshot,
+      contact_phone: row.contact_phone_snapshot,
+    },
   };
 }

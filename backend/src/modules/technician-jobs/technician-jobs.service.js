@@ -63,12 +63,16 @@ export function createTechnicianJobsService({
     },
 
     // Check-in tại nhà khách: visit SCHEDULED -> IN_PROGRESS, đơn ASSIGNED -> IN_PROGRESS.
+    // Nếu có báo giá đang chờ khách duyệt (SENT), thợ phải chờ khách đồng ý trước khi bắt đầu.
     async startJob(technicianId, rawId) {
       return transaction(async (client) => {
         const repo = repository(client);
         const job = await lockOwnActiveJob(repo, technicianId, rawId);
         if (job.visit.visit_status !== 'SCHEDULED')
           throw new AppError(409, 'INVALID_VISIT_STATE', 'Chuyến thăm không ở trạng thái chờ bắt đầu.');
+        const quotes = job.visit.request.quotations || [];
+        if (quotes.some((q) => q.quotation_status === 'SENT'))
+          throw new AppError(409, 'QUOTATION_PENDING', 'Khách hàng chưa duyệt báo giá trên ứng dụng, chưa thể bắt đầu.');
         await repo.updateVisit(job.visit_id, { visit_status: 'IN_PROGRESS' });
         const reqStatus = job.visit.request.request_status;
         if (reqStatus === 'ASSIGNED' || reqStatus === 'READY_FOR_REPAIR') {
@@ -104,14 +108,24 @@ export function createTechnicianJobsService({
       });
     },
 
-    // Lập và gửi báo giá trực tiếp cho khách hàng (bảng hrmss.quotation & hrmss.quotation_item)
+    // Lập và gửi báo giá cho khách hàng (bảng hrmss.quotation & hrmss.quotation_item).
+    //  - Trước khi xuất phát (visit SCHEDULED, đơn ASSIGNED): báo giá INITIAL, khách đồng ý thì thợ mới đi.
+    //  - Sau khi check-in (visit IN_PROGRESS): báo giá phát sinh, đơn chuyển chờ khách duyệt.
     async submitQuotation(technicianId, rawId, input) {
       const data = parseOrThrow(submitQuotationSchema, input, 'Dữ liệu báo giá không hợp lệ.');
       return transaction(async (client) => {
         const repo = repository(client);
         const job = await lockOwnActiveJob(repo, technicianId, rawId);
-        if (job.visit.visit_status !== 'IN_PROGRESS')
-          throw new AppError(409, 'INVALID_VISIT_STATE', 'Cần check-in trước khi gửi báo giá.');
+        const reqStatus = job.visit.request.request_status;
+        const visitStatus = job.visit.visit_status;
+        const quotes = job.visit.request.quotations || [];
+        const isPreVisit = visitStatus === 'SCHEDULED' && reqStatus === 'ASSIGNED';
+        if (!isPreVisit && visitStatus !== 'IN_PROGRESS')
+          throw new AppError(409, 'INVALID_VISIT_STATE', 'Chuyến thăm không ở trạng thái được gửi báo giá.');
+        if (quotes.some((q) => q.quotation_status === 'SENT'))
+          throw new AppError(409, 'QUOTATION_PENDING', 'Đang có báo giá chờ khách duyệt.');
+        if (isPreVisit && quotes.some((q) => q.quotation_status === 'APPROVED'))
+          throw new AppError(409, 'QUOTATION_ALREADY_APPROVED', 'Khách đã đồng ý báo giá, hãy xuất phát đến nhà khách.');
 
         const sanitizedItems = data.items.map((it) => ({
           ...it,
@@ -127,13 +141,13 @@ export function createTechnicianJobsService({
           requestId: job.visit.request_id,
           createdBy: technicianId,
           quotationCode,
-          quotationType: data.quotation_type,
+          quotationType: isPreVisit ? 'INITIAL' : 'SUPPLEMENTAL',
           totalAmount: totalAmount.toFixed(2),
           items: sanitizedItems,
         });
 
-        const reqStatus = job.visit.request.request_status;
-        if (reqStatus !== 'DIAGNOSED_PENDING_QUOTATION') {
+        // Báo giá trước khi đi: giữ đơn ở ASSIGNED, khách duyệt trên app.
+        if (!isPreVisit && reqStatus !== 'DIAGNOSED_PENDING_QUOTATION') {
           await repo.changeRequestStatus({
             requestId: job.visit.request_id,
             from: reqStatus,
@@ -183,6 +197,45 @@ export function createTechnicianJobsService({
           unit_of_measure: m.unit_of_measure,
         })),
       };
+    },
+
+    // Lấy danh sách đơn hàng mới chờ nhận (RECEIVED) trên App Thợ
+    async listOpenRequests() {
+      const repo = repository();
+      if (typeof repo.listOpenRequests !== 'function') return { items: [] };
+      const rows = await repo.listOpenRequests();
+      return {
+        items: rows.map((r) => ({
+          request_id: Number.isSafeInteger(Number(r.request_id)) ? Number(r.request_id) : String(r.request_id),
+          request_code: r.request_code,
+          request_status: r.request_status,
+          problem_description: r.problem_description ?? null,
+          preferred_time: r.preferred_time ? new Date(r.preferred_time).toISOString() : null,
+          address_text: r.service_address_snapshot,
+          contact_name: r.contact_name_snapshot,
+          contact_phone: r.contact_phone_snapshot,
+          created_at: r.created_at ? new Date(r.created_at).toISOString() : null,
+          services: (r.items || []).map((it) => ({
+            request_service_id: Number.isSafeInteger(Number(it.request_service_id)) ? Number(it.request_service_id) : String(it.request_service_id),
+            service_id: Number.isSafeInteger(Number(it.service_id)) ? Number(it.service_id) : String(it.service_id),
+            service_name: it.service_name_snapshot,
+            selected_price: Number(it.selected_price || 0).toFixed(2),
+          })),
+        })),
+      };
+    },
+
+    // Thợ nhận việc mới (RECEIVED -> ASSIGNED, tạo technician_assignment ACTIVE)
+    async acceptOpenRequest(technicianId, rawRequestId) {
+      const { id: requestId } = parseOrThrow(assignmentIdSchema, { id: rawRequestId }, 'ID đơn hàng không hợp lệ.');
+      return transaction(async (client) => {
+        const repo = repository(client);
+        const assignmentId = await repo.acceptOpenRequest({ technicianId, requestId });
+        if (!assignmentId) {
+          throw new AppError(409, 'REQUEST_NOT_AVAILABLE', 'Đơn hàng không còn ở trạng thái chờ nhận hoặc đã có thợ nhận.');
+        }
+        return { job: toTechnicianJob(await repo.findJob(assignmentId)) };
+      });
     },
 
     // Cập nhật vị trí GPS trực tiếp của kỹ thuật viên (bảng hrmss.user_location_state)

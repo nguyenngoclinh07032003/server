@@ -3,19 +3,27 @@ import { STATUS_DISPLAY_MAP } from '../customer-requests/customer-requests.mappe
 const safeId = (v) => (v == null ? null : Number.isSafeInteger(Number(v)) ? Number(v) : String(v));
 const iso = (d) => (d ? new Date(d).toISOString() : null);
 
+const maskPhone = (phone) => {
+  const s = String(phone || '').trim();
+  if (s.length < 7) return s;
+  return `${s.slice(0, 3)}****${s.slice(-3)}`;
+};
+
 // DTO cho app Thợ: chỉ trả thông tin cần để đến nhà khách và làm việc, không lộ dữ liệu nội bộ.
+// Khi việc đã kết thúc (ENDED/CANCELLED), tự động che SĐT khách hàng để chống rò rỉ dữ liệu cá nhân (PII).
 export function toTechnicianJob(row) {
   if (!row) return null;
   const visit = row.visit || {};
   const req = visit.request || {};
   const items = req.items || [];
+  const isActiveJob = row.assignment_status === 'ACTIVE';
+
   return {
     assignment_id: safeId(row.assignment_id),
     assignment_status: row.assignment_status,
     assigned_time: iso(row.assigned_time),
     notes: row.notes ?? null,
     visit: {
-      visit_id: safeId(visit.visit_id),
       visit_number: safeId(visit.visit_number),
       visit_status: visit.visit_status,
       scheduled_start: iso(visit.scheduled_start),
@@ -33,7 +41,9 @@ export function toTechnicianJob(row) {
       preferred_time: iso(req.preferred_time),
       address_text: req.service_address_snapshot,
       contact_name: req.contact_name_snapshot,
-      contact_phone: req.contact_phone_snapshot,
+      contact_phone: isActiveJob
+        ? req.contact_phone_snapshot
+        : maskPhone(req.contact_phone_snapshot),
     },
     services: items.map((it) => ({
       request_service_id: safeId(it.request_service_id),
@@ -42,14 +52,12 @@ export function toTechnicianJob(row) {
       selected_price: Number(it.selected_price).toFixed(2),
     })),
     diagnoses: (visit.diagnoses || []).map((d) => ({
-      diagnosis_id: safeId(d.diagnosis_id),
       symptoms: d.symptoms,
       findings: d.findings,
       repair_recommendation: d.repair_recommendation,
       recorded_at: iso(d.recorded_at),
     })),
     material_usages: (visit.material_usages || []).map((mu) => ({
-      usage_id: safeId(mu.usage_id),
       material_id: safeId(mu.material_id),
       material_name: mu.material?.material_name ?? null,
       unit_of_measure: mu.material?.unit_of_measure ?? null,
@@ -66,7 +74,6 @@ export function toTechnicianJob(row) {
       sent_at: iso(q.sent_at),
       customer_decision: q.customer_decision ?? null,
       items: (q.items || []).map((qi) => ({
-        quotation_item_id: safeId(qi.quotation_item_id),
         item_type: qi.item_type,
         description_snapshot: qi.description_snapshot,
         quantity: Number(qi.quantity),

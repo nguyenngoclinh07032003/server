@@ -155,5 +155,19 @@ export function createUserRepository(context) {
       });
       return this.findProfileByUserId(userId);
     },
+    async getEmailVerificationStatus(userId) {
+      const [rows] = await database.query(
+        'SELECT user_id, username, email, COALESCE(email_verified, FALSE) AS email_verified FROM hrmss.user_account WHERE user_id = :userId LIMIT 1',
+        { ...options, replacements: { userId } },
+      );
+      return rows?.[0] || null;
+    },
+    async markEmailVerified(userId) {
+      await database.query(
+        'UPDATE hrmss.user_account SET email_verified = TRUE WHERE user_id = :userId',
+        { ...options, replacements: { userId } },
+      );
+      return this.getEmailVerificationStatus(userId);
+    },
   };
 }

@@ -2,6 +2,7 @@ import { loggedService } from '../../shared/utils/logger.js';
 import { AppError } from '../../shared/utils/app-error.js';
 import { withTransaction } from '../../db/transaction.js';
 import { sanitizeRichText } from '../../shared/utils/security.js';
+import { env } from '../../config/env.js';
 import { createCustomerRequestsRepository } from './customer-requests.repository.js';
 import {
   toCustomerRequestSummary,
@@ -44,6 +45,7 @@ function parseOrThrow(schema, input, message, fallbackField) {
 export function createCustomerRequestsService({
   transaction = withTransaction,
   repository = createCustomerRequestsRepository,
+  inspectionFee = env.INSPECTION_FEE_VND,
 } = {}) {
   return loggedService(
     {
@@ -57,7 +59,17 @@ export function createCustomerRequestsService({
 
         return transaction(async (client) => {
           const repo = repository(client);
-          const customer = await repo.findOrCreateCustomer(userId);
+          if (repo.isCustomerEmailVerified) {
+            const verified = await repo.isCustomerEmailVerified(userId);
+            if (!verified) {
+              throw new AppError(
+                403,
+                'EMAIL_NOT_VERIFIED',
+                'Tài khoản chưa xác thực địa chỉ Email. Vui lòng xác thực Email trước khi đặt dịch vụ.'
+              );
+            }
+          }
+          const customer = await repo.findOrCreateCustomer(userId, data.new_address?.contact_phone || '');
 
           // 1. Xác định địa chỉ sửa chữa & Snapshot
           let addressText = '';
@@ -137,7 +149,10 @@ export function createCustomerRequestsService({
       // Sổ địa chỉ (SUC-010): khách chỉ thấy và thêm địa chỉ của chính mình.
       async listAddresses(userId) {
         const repo = repository();
-        const customer = await repo.findOrCreateCustomer(userId);
+        const customer = repo.findCustomerByUserId
+          ? await repo.findCustomerByUserId(userId)
+          : await repo.findOrCreateCustomer(userId);
+        if (!customer) return { items: [] };
         const rows = await repo.listAddresses(customer.customer_id);
         return { items: rows.map(toAddressDto) };
       },
@@ -146,7 +161,7 @@ export function createCustomerRequestsService({
         const data = parseOrThrow(newAddressSchema, input, 'Địa chỉ không hợp lệ.', 'body');
         return transaction(async (client) => {
           const repo = repository(client);
-          const customer = await repo.findOrCreateCustomer(userId);
+          const customer = await repo.findOrCreateCustomer(userId, data.contact_phone || '');
           const created = await repo.createAddress(customer.customer_id, {
             ...data, address_text: sanitizeRichText(data.address_text),
           });
@@ -163,7 +178,20 @@ export function createCustomerRequestsService({
         );
 
         const repo = repository();
-        const customer = await repo.findOrCreateCustomer(userId);
+        const customer = repo.findCustomerByUserId
+          ? await repo.findCustomerByUserId(userId)
+          : await repo.findOrCreateCustomer(userId);
+        if (!customer) {
+          return {
+            items: [],
+            pagination: {
+              page: filters.page,
+              limit: filters.limit,
+              total: 0,
+              totalPages: 1,
+            },
+          };
+        }
         const result = await repo.listCustomerRequests({
           customerId: customer.customer_id,
           status: filters.status,
@@ -234,7 +262,7 @@ export function createCustomerRequestsService({
             throw new AppError(403, 'FORBIDDEN', 'Bạn không có quyền hủy yêu cầu này.');
           }
 
-          if (request.request_status !== 'RECEIVED') {
+          if (!['RECEIVED', 'ASSIGNED'].includes(request.request_status)) {
             throw new AppError(
               409,
               'CANNOT_CANCEL',
@@ -288,10 +316,29 @@ export function createCustomerRequestsService({
 
           const cleanReason = rejection_reason ? sanitizeRichText(rejection_reason) : null;
           const isApproved = decision === 'APPROVED';
-          const newStatus = isApproved ? 'READY_FOR_REPAIR' : 'CANCELLED_BY_CUSTOMER';
-          const historyReason = isApproved
-            ? 'Khách hàng duyệt báo giá qua ứng dụng'
-            : `Khách hàng từ chối báo giá${cleanReason ? `: ${cleanReason}` : ''}`;
+          // Báo giá trước khi thợ xuất phát (đơn ASSIGNED): đồng ý -> thợ mới được đi; từ chối -> huỷ miễn phí.
+          // Báo giá sau khi thợ đến kiểm tra (DIAGNOSED_PENDING_QUOTATION): từ chối -> huỷ và thu phí kiểm tra.
+          const isPreVisit = request.request_status === 'ASSIGNED';
+          const isOnSite = request.request_status === 'DIAGNOSED_PENDING_QUOTATION';
+          if (!isPreVisit && !isOnSite) {
+            throw new AppError(409, 'INVALID_REQUEST_STATE', 'Đơn hàng không ở trạng thái chờ duyệt báo giá.');
+          }
+
+          const fee = !isApproved && isOnSite ? Number(inspectionFee) || 0 : 0;
+          let newStatus;
+          let historyReason;
+          if (isApproved) {
+            newStatus = isPreVisit ? 'ASSIGNED' : 'READY_FOR_REPAIR';
+            historyReason = isPreVisit
+              ? 'Khách hàng đồng ý báo giá qua ứng dụng, thợ được phép xuất phát'
+              : 'Khách hàng duyệt báo giá phát sinh qua ứng dụng';
+          } else {
+            newStatus = 'CANCELLED_BY_CUSTOMER';
+            const feeText = fee > 0
+              ? ` Thu phí kiểm tra tại nhà ${fee.toLocaleString('vi-VN')}đ.`
+              : ' Thợ chưa đến nhà nên không thu phí.';
+            historyReason = `Khách hàng từ chối báo giá${cleanReason ? `: ${cleanReason}` : ''}.${feeText}`;
+          }
 
           await repo.decideQuotation({
             quotationId: quotation.quotation_id,
@@ -302,10 +349,14 @@ export function createCustomerRequestsService({
             previousStatus: request.request_status,
             newStatus,
             historyReason,
+            cancelVisits: !isApproved,
           });
 
           const updated = await repo.findRequestById(requestId, { customerId: customer.customer_id });
-          return { request: toCustomerRequestDetail(updated) };
+          return {
+            request: toCustomerRequestDetail(updated),
+            inspection_fee: fee.toFixed(2),
+          };
         });
       },
 
@@ -335,7 +386,7 @@ export function createCustomerRequestsService({
           if (String(request.customer_id) !== String(customer.customer_id)) {
             throw new AppError(403, 'FORBIDDEN', 'Bạn không có quyền đánh giá yêu cầu này.');
           }
-          if (request.request_status !== 'COMPLETED') {
+          if (!['COMPLETED', 'PENDING_REVIEW', 'READY_FOR_ACCEPTANCE', 'PENDING_PAYMENT'].includes(request.request_status)) {
             throw new AppError(409, 'REQUEST_NOT_COMPLETED', 'Chỉ có thể đánh giá sau khi đơn hàng đã hoàn thành.');
           }
 

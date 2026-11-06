@@ -19,7 +19,28 @@ export function createCustomerRequestsRepository(context) {
   } = models;
 
   return {
-    async findOrCreateCustomer(userId) {
+    async isCustomerEmailVerified(userId) {
+      try {
+        const [rows] = await Account.sequelize.query(
+          'SELECT COALESCE(email_verified, FALSE) AS email_verified FROM hrmss.user_account WHERE user_id = :userId LIMIT 1',
+          { ...options, replacements: { userId } }
+        );
+        if (!rows || !rows[0]) return true;
+        return Boolean(rows[0].email_verified);
+      } catch (_err) {
+        return true;
+      }
+    },
+
+    findCustomerByUserId(userId) {
+      return Customer.findOne({
+        ...options,
+        where: { user_id: userId },
+        raw: true,
+      });
+    },
+
+    async findOrCreateCustomer(userId, fallbackPhone = '') {
       let customer = await Customer.findOne({
         ...options,
         where: { user_id: userId },
@@ -27,20 +48,22 @@ export function createCustomerRequestsRepository(context) {
       });
 
       if (!customer) {
-        // Tự động liên kết hoặc tạo hồ sơ khách hàng từ user_information
+        // Tự động liên kết hoặc tạo hồ sơ khách hàng từ user_information (chỉ lấy cột cần thiết, tuyệt đối không lấy password_hash)
         const profile = await Profile.findOne({
           ...options,
+          attributes: ['user_id', 'full_name', 'phone'],
           where: { user_id: userId },
           raw: true,
         });
         const account = await Account.findOne({
           ...options,
+          attributes: ['user_id', 'username', 'email'],
           where: { user_id: userId },
           raw: true,
         });
 
-        const customerName = profile?.full_name || account?.username || `Khách hàng #${userId}`;
-        const phone = profile?.phone || '0900000000';
+        const customerName = profile?.full_name || account?.username || '';
+        const phone = profile?.phone || fallbackPhone || '';
         const email = account?.email || null;
 
         const created = await Customer.create(
@@ -61,6 +84,7 @@ export function createCustomerRequestsRepository(context) {
     findAddressById(addressId, customerId) {
       return ServiceAddress.findOne({
         ...options,
+        attributes: ['address_id', 'customer_id', 'address_text', 'contact_name', 'contact_phone', 'is_default'],
         where: {
           address_id: addressId,
           customer_id: customerId,
@@ -72,6 +96,7 @@ export function createCustomerRequestsRepository(context) {
     listAddresses(customerId) {
       return ServiceAddress.findAll({
         ...options,
+        attributes: ['address_id', 'address_text', 'contact_name', 'contact_phone', 'is_default'],
         where: { customer_id: customerId },
         order: [['is_default', 'DESC'], ['address_id', 'DESC']],
         raw: true,
@@ -95,6 +120,7 @@ export function createCustomerRequestsRepository(context) {
     findActiveServicesByIds(serviceIds) {
       return Service.findAll({
         ...options,
+        attributes: ['service_id', 'service_name', 'base_price', 'is_active'],
         where: {
           service_id: { [Op.in]: serviceIds },
           is_active: true,
@@ -171,11 +197,16 @@ export function createCustomerRequestsRepository(context) {
         ...options,
         where,
         include: [
+          { model: RequestService, as: 'items', required: false },
+          { model: RepairVisit, as: 'visits', required: false },
+          { model: StatusHistory, as: 'status_history', required: false },
           {
-            model: RequestService,
-            as: 'items',
+            model: Quotation,
+            as: 'quotations',
             required: false,
+            include: [{ model: QuotationItem, as: 'items', required: false }],
           },
+          { model: CustomerReview, as: 'review', required: false },
         ],
         order: [['request_id', 'DESC']],
         limit,
@@ -265,6 +296,7 @@ export function createCustomerRequestsRepository(context) {
       previousStatus,
       newStatus,
       historyReason,
+      cancelVisits = false,
     }) {
       await Quotation.update(
         {
@@ -281,13 +313,26 @@ export function createCustomerRequestsRepository(context) {
         }
       );
 
-      await ServiceRequest.update(
-        { request_status: newStatus },
-        {
-          ...options,
-          where: { request_id: requestId },
-        }
-      );
+      if (newStatus !== previousStatus) {
+        await ServiceRequest.update(
+          { request_status: newStatus },
+          {
+            ...options,
+            where: { request_id: requestId },
+          }
+        );
+      }
+
+      // Huỷ đơn thì đóng chuyến thăm còn mở để thợ không thể tiếp tục thao tác.
+      if (cancelVisits) {
+        await RepairVisit.update(
+          { visit_status: 'CANCELLED' },
+          {
+            ...options,
+            where: { request_id: requestId, visit_status: { [Op.in]: ['SCHEDULED', 'IN_PROGRESS'] } },
+          }
+        );
+      }
 
       await StatusHistory.create(
         {
