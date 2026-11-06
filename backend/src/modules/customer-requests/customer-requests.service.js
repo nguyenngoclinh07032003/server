@@ -2,6 +2,7 @@ import { loggedService } from '../../shared/utils/logger.js';
 import { AppError } from '../../shared/utils/app-error.js';
 import { withTransaction } from '../../db/transaction.js';
 import { sanitizeRichText } from '../../shared/utils/security.js';
+import { env } from '../../config/env.js';
 import { createCustomerRequestsRepository } from './customer-requests.repository.js';
 import {
   toCustomerRequestSummary,
@@ -44,6 +45,7 @@ function parseOrThrow(schema, input, message, fallbackField) {
 export function createCustomerRequestsService({
   transaction = withTransaction,
   repository = createCustomerRequestsRepository,
+  inspectionFee = env.INSPECTION_FEE_VND,
 } = {}) {
   return loggedService(
     {
@@ -314,10 +316,29 @@ export function createCustomerRequestsService({
 
           const cleanReason = rejection_reason ? sanitizeRichText(rejection_reason) : null;
           const isApproved = decision === 'APPROVED';
-          const newStatus = isApproved ? 'READY_FOR_REPAIR' : 'CANCELLED_BY_CUSTOMER';
-          const historyReason = isApproved
-            ? 'Khách hàng duyệt báo giá qua ứng dụng'
-            : `Khách hàng từ chối báo giá${cleanReason ? `: ${cleanReason}` : ''}`;
+          // Báo giá trước khi thợ xuất phát (đơn ASSIGNED): đồng ý -> thợ mới được đi; từ chối -> huỷ miễn phí.
+          // Báo giá sau khi thợ đến kiểm tra (DIAGNOSED_PENDING_QUOTATION): từ chối -> huỷ và thu phí kiểm tra.
+          const isPreVisit = request.request_status === 'ASSIGNED';
+          const isOnSite = request.request_status === 'DIAGNOSED_PENDING_QUOTATION';
+          if (!isPreVisit && !isOnSite) {
+            throw new AppError(409, 'INVALID_REQUEST_STATE', 'Đơn hàng không ở trạng thái chờ duyệt báo giá.');
+          }
+
+          const fee = !isApproved && isOnSite ? Number(inspectionFee) || 0 : 0;
+          let newStatus;
+          let historyReason;
+          if (isApproved) {
+            newStatus = isPreVisit ? 'ASSIGNED' : 'READY_FOR_REPAIR';
+            historyReason = isPreVisit
+              ? 'Khách hàng đồng ý báo giá qua ứng dụng, thợ được phép xuất phát'
+              : 'Khách hàng duyệt báo giá phát sinh qua ứng dụng';
+          } else {
+            newStatus = 'CANCELLED_BY_CUSTOMER';
+            const feeText = fee > 0
+              ? ` Thu phí kiểm tra tại nhà ${fee.toLocaleString('vi-VN')}đ.`
+              : ' Thợ chưa đến nhà nên không thu phí.';
+            historyReason = `Khách hàng từ chối báo giá${cleanReason ? `: ${cleanReason}` : ''}.${feeText}`;
+          }
 
           await repo.decideQuotation({
             quotationId: quotation.quotation_id,
@@ -328,10 +349,14 @@ export function createCustomerRequestsService({
             previousStatus: request.request_status,
             newStatus,
             historyReason,
+            cancelVisits: !isApproved,
           });
 
           const updated = await repo.findRequestById(requestId, { customerId: customer.customer_id });
-          return { request: toCustomerRequestDetail(updated) };
+          return {
+            request: toCustomerRequestDetail(updated),
+            inspection_fee: fee.toFixed(2),
+          };
         });
       },
 

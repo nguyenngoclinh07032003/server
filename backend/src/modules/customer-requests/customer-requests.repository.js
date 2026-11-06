@@ -296,6 +296,7 @@ export function createCustomerRequestsRepository(context) {
       previousStatus,
       newStatus,
       historyReason,
+      cancelVisits = false,
     }) {
       await Quotation.update(
         {
@@ -312,13 +313,26 @@ export function createCustomerRequestsRepository(context) {
         }
       );
 
-      await ServiceRequest.update(
-        { request_status: newStatus },
-        {
-          ...options,
-          where: { request_id: requestId },
-        }
-      );
+      if (newStatus !== previousStatus) {
+        await ServiceRequest.update(
+          { request_status: newStatus },
+          {
+            ...options,
+            where: { request_id: requestId },
+          }
+        );
+      }
+
+      // Huỷ đơn thì đóng chuyến thăm còn mở để thợ không thể tiếp tục thao tác.
+      if (cancelVisits) {
+        await RepairVisit.update(
+          { visit_status: 'CANCELLED' },
+          {
+            ...options,
+            where: { request_id: requestId, visit_status: { [Op.in]: ['SCHEDULED', 'IN_PROGRESS'] } },
+          }
+        );
+      }
 
       await StatusHistory.create(
         {

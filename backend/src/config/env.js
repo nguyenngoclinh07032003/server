@@ -25,6 +25,7 @@ const schema = z.object({
   DB_NAME: z.string().min(1).default('hrmss'),
   REDIS_PASSWORD: z.string().optional(),
   REDIS_URL: z.string().url().refine(v => /^rediss?:\/\//.test(v), 'Expected redis:// or rediss://').default('redis://127.0.0.1:6379'),
+  INSPECTION_FEE_VND: z.coerce.number().int().min(0).default(100000),
 });
 const result = schema.safeParse(process.env);
 if (!result.success) throw new Error('Invalid configuration fields: '+result.error.issues.map(i=>i.path.join('.')).join(', '));
