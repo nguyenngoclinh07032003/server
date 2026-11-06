@@ -185,6 +185,45 @@ export function createTechnicianJobsService({
       };
     },
 
+    // Lấy danh sách đơn hàng mới chờ nhận (RECEIVED) trên App Thợ
+    async listOpenRequests() {
+      const repo = repository();
+      if (typeof repo.listOpenRequests !== 'function') return { items: [] };
+      const rows = await repo.listOpenRequests();
+      return {
+        items: rows.map((r) => ({
+          request_id: Number.isSafeInteger(Number(r.request_id)) ? Number(r.request_id) : String(r.request_id),
+          request_code: r.request_code,
+          request_status: r.request_status,
+          problem_description: r.problem_description ?? null,
+          preferred_time: r.preferred_time ? new Date(r.preferred_time).toISOString() : null,
+          address_text: r.service_address_snapshot,
+          contact_name: r.contact_name_snapshot,
+          contact_phone: r.contact_phone_snapshot,
+          created_at: r.created_at ? new Date(r.created_at).toISOString() : null,
+          services: (r.items || []).map((it) => ({
+            request_service_id: Number.isSafeInteger(Number(it.request_service_id)) ? Number(it.request_service_id) : String(it.request_service_id),
+            service_id: Number.isSafeInteger(Number(it.service_id)) ? Number(it.service_id) : String(it.service_id),
+            service_name: it.service_name_snapshot,
+            selected_price: Number(it.selected_price || 0).toFixed(2),
+          })),
+        })),
+      };
+    },
+
+    // Thợ nhận việc mới (RECEIVED -> ASSIGNED, tạo technician_assignment ACTIVE)
+    async acceptOpenRequest(technicianId, rawRequestId) {
+      const { id: requestId } = parseOrThrow(assignmentIdSchema, { id: rawRequestId }, 'ID đơn hàng không hợp lệ.');
+      return transaction(async (client) => {
+        const repo = repository(client);
+        const assignmentId = await repo.acceptOpenRequest({ technicianId, requestId });
+        if (!assignmentId) {
+          throw new AppError(409, 'REQUEST_NOT_AVAILABLE', 'Đơn hàng không còn ở trạng thái chờ nhận hoặc đã có thợ nhận.');
+        }
+        return { job: toTechnicianJob(await repo.findJob(assignmentId)) };
+      });
+    },
+
     // Cập nhật vị trí GPS trực tiếp của kỹ thuật viên (bảng hrmss.user_location_state)
     async updateLocation(technicianId, input) {
       const data = parseOrThrow(locationUpdateSchema, input, 'Toạ độ GPS không hợp lệ.');

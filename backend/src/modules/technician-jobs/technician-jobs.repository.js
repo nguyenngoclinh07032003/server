@@ -18,7 +18,7 @@ export function createTechnicianJobsRepository(context) {
     user_location_state: LocationState,
   } = models;
 
-  const includeVisit = (withDetails = false) => ({
+  const includeVisit = (withDetails = true) => ({
     model: Visit,
     as: 'visit',
     required: true,
@@ -89,13 +89,97 @@ export function createTechnicianJobsRepository(context) {
       const { rows, count } = await Assignment.findAndCountAll({
         ...options,
         where,
-        include: [includeVisit()],
+        include: [includeVisit(true)],
         order: [['assignment_id', 'DESC']],
         limit,
         offset: (page - 1) * limit,
         distinct: true,
       });
       return { items: rows.map((r) => r.get({ plain: true })), total: count };
+    },
+
+    async listOpenRequests() {
+      const rows = await Request.findAll({
+        ...options,
+        where: { request_status: 'RECEIVED' },
+        attributes: [
+          'request_id', 'request_code', 'request_status', 'problem_description',
+          'preferred_time', 'service_address_snapshot', 'contact_name_snapshot',
+          'contact_phone_snapshot', 'created_at',
+        ],
+        include: [
+          {
+            model: RequestService,
+            as: 'items',
+            required: false,
+            attributes: ['request_service_id', 'service_id', 'service_name_snapshot', 'selected_price'],
+          },
+        ],
+        order: [['request_id', 'DESC']],
+        limit: 50,
+      });
+      return rows.map((r) => r.get({ plain: true }));
+    },
+
+    async acceptOpenRequest({ technicianId, requestId }) {
+      const reqRow = await Request.findOne({
+        ...options,
+        where: { request_id: requestId },
+        ...(options.transaction ? { lock: { level: Transaction.LOCK.UPDATE, of: Request } } : {}),
+      });
+      if (!reqRow || reqRow.request_status !== 'RECEIVED') return null;
+
+      let visitRow = await Visit.findOne({
+        ...options,
+        where: { request_id: requestId },
+        order: [['visit_number', 'ASC']],
+      });
+      if (!visitRow) {
+        visitRow = await Visit.create(
+          {
+            request_id: requestId,
+            visit_number: 1,
+            scheduled_start: reqRow.preferred_time || new Date(),
+            visit_status: 'SCHEDULED',
+          },
+          { ...options }
+        );
+      }
+
+      const existingActive = await Assignment.findOne({
+        ...options,
+        where: { visit_id: visitRow.visit_id, assignment_status: 'ACTIVE' },
+      });
+      if (existingActive) return null;
+
+      const createdAssignment = await Assignment.create(
+        {
+          visit_id: visitRow.visit_id,
+          technician_id: technicianId,
+          assigned_by: technicianId,
+          assigned_time: new Date(),
+          assignment_status: 'ACTIVE',
+          notes: 'Kỹ thuật viên nhận việc trên ứng dụng Thợ HRMSS',
+        },
+        { ...options }
+      );
+
+      await Request.update(
+        { request_status: 'ASSIGNED' },
+        { ...options, where: { request_id: requestId } }
+      );
+      await History.create(
+        {
+          request_id: requestId,
+          changed_by: technicianId,
+          previous_status: 'RECEIVED',
+          new_status: 'ASSIGNED',
+          reason: 'Kỹ thuật viên nhận việc trên ứng dụng Thợ HRMSS',
+        },
+        { ...options }
+      );
+
+      return createdAssignment.assignment_id;
     },
 
     async findJob(assignmentId, { forUpdate = false } = {}) {

@@ -234,7 +234,7 @@ export function createCustomerRequestsService({
             throw new AppError(403, 'FORBIDDEN', 'Bạn không có quyền hủy yêu cầu này.');
           }
 
-          if (request.request_status !== 'RECEIVED') {
+          if (!['RECEIVED', 'ASSIGNED'].includes(request.request_status)) {
             throw new AppError(
               409,
               'CANNOT_CANCEL',
@@ -335,7 +335,7 @@ export function createCustomerRequestsService({
           if (String(request.customer_id) !== String(customer.customer_id)) {
             throw new AppError(403, 'FORBIDDEN', 'Bạn không có quyền đánh giá yêu cầu này.');
           }
-          if (request.request_status !== 'COMPLETED') {
+          if (!['COMPLETED', 'PENDING_REVIEW', 'READY_FOR_ACCEPTANCE', 'PENDING_PAYMENT'].includes(request.request_status)) {
             throw new AppError(409, 'REQUEST_NOT_COMPLETED', 'Chỉ có thể đánh giá sau khi đơn hàng đã hoàn thành.');
           }
 

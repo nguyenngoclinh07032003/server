@@ -176,11 +176,16 @@ export function createCustomerRequestsRepository(context) {
         ...options,
         where,
         include: [
+          { model: RequestService, as: 'items', required: false },
+          { model: RepairVisit, as: 'visits', required: false },
+          { model: StatusHistory, as: 'status_history', required: false },
           {
-            model: RequestService,
-            as: 'items',
+            model: Quotation,
+            as: 'quotations',
             required: false,
+            include: [{ model: QuotationItem, as: 'items', required: false }],
           },
+          { model: CustomerReview, as: 'review', required: false },
         ],
         order: [['request_id', 'DESC']],
         limit,

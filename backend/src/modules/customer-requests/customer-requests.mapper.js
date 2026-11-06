@@ -56,21 +56,7 @@ export function toCustomerRequestSummary(row) {
     total_estimated_price: totalEstimatedPrice.toFixed(2),
     created_at: toIso(row.created_at),
     updated_at: toIso(row.updated_at),
-  };
-}
-
-export function toCustomerRequestDetail(row) {
-  if (!row) return null;
-  const summary = toCustomerRequestSummary(row);
-
-  return {
-    ...summary,
-    address: {
-      address_text: row.service_address_snapshot,
-      contact_name: row.contact_name_snapshot,
-      contact_phone: row.contact_phone_snapshot,
-    },
-    items: (row.items || []).map((it) => ({
+    items: items.map((it) => ({
       service_id: safeId(it.service_id),
       service_name: it.service_name_snapshot,
       selected_price: Number(it.selected_price).toFixed(2),
@@ -117,5 +103,19 @@ export function toCustomerRequestDetail(row) {
       reason: h.reason,
       changed_at: toIso(h.changed_at || h.created_at),
     })),
+  };
+}
+
+export function toCustomerRequestDetail(row) {
+  if (!row) return null;
+  const summary = toCustomerRequestSummary(row);
+
+  return {
+    ...summary,
+    address: {
+      address_text: row.service_address_snapshot,
+      contact_name: row.contact_name_snapshot,
+      contact_phone: row.contact_phone_snapshot,
+    },
   };
 }

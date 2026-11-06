@@ -13,6 +13,10 @@ export function createTechnicianJobsRoutes(service, sessionService) {
 
   router.get('/materials', asyncHandler(async (_req, res) =>
     success(res, { code: 'MATERIALS_RETRIEVED', message: 'Đã tải danh mục vật tư.', data: await service.listMaterials() })));
+  router.get('/open-requests', asyncHandler(async (_req, res) =>
+    success(res, { code: 'OPEN_REQUESTS_RETRIEVED', message: 'Đã tải danh sách việc mới chờ nhận.', data: await service.listOpenRequests() })));
+  router.post('/open-requests/:id/accept', asyncHandler(async (req, res) =>
+    success(res, { status: 201, code: 'OPEN_REQUEST_ACCEPTED', message: 'Đã nhận việc thành công.', data: await service.acceptOpenRequest(me(req), req.params.id) })));
   router.put('/location', asyncHandler(async (req, res) =>
     success(res, { code: 'LOCATION_UPDATED', message: 'Đã cập nhật vị trí GPS.', data: await service.updateLocation(me(req), req.body) })));
 
