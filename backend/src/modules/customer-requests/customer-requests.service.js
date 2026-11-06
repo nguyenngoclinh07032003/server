@@ -57,6 +57,16 @@ export function createCustomerRequestsService({
 
         return transaction(async (client) => {
           const repo = repository(client);
+          if (repo.isCustomerEmailVerified) {
+            const verified = await repo.isCustomerEmailVerified(userId);
+            if (!verified) {
+              throw new AppError(
+                403,
+                'EMAIL_NOT_VERIFIED',
+                'Tài khoản chưa xác thực địa chỉ Email. Vui lòng xác thực Email trước khi đặt dịch vụ.'
+              );
+            }
+          }
           const customer = await repo.findOrCreateCustomer(userId, data.new_address?.contact_phone || '');
 
           // 1. Xác định địa chỉ sửa chữa & Snapshot

@@ -27,6 +27,11 @@ export function createAuthRoutes(service, sessionService) {
   router.patch('/me/profile', authenticate(sessionService), controller.updateProfile);
   router.post('/change-password', authenticate(sessionService), controller.changePassword);
 
+  // Xác thực địa chỉ Email bằng mã OTP 6 chữ số trước khi cho phép đặt lịch dịch vụ
+  router.get('/email-verification/status', authenticate(sessionService), controller.emailVerificationStatus);
+  router.post('/email-verification/send', authenticate(sessionService), controller.sendEmailVerificationOtp);
+  router.post('/email-verification/verify', authenticate(sessionService), controller.verifyEmailOtp);
+
   // Có Bearer thì xác thực Bearer; nếu không có thì controller dùng refresh cookie đã kiểm tra Origin.
   router.post('/logout', checkAuthOrigin, authenticateIfBearer(sessionService), session.logout);
   router.post('/logout-all', checkAuthOrigin, authenticate(sessionService), session.logoutAll);

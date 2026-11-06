@@ -32,5 +32,34 @@ export function createAuthController(service, sessionService) {
         message: 'Đổi mật khẩu thành công. Vui lòng đăng nhập lại trên tất cả thiết bị.',
       });
     }),
+
+    emailVerificationStatus: asyncHandler(async (req, res) => {
+      const result = await service.getEmailVerificationStatus(req.auth.account.user_id);
+      return success(res, {
+        code: 'EMAIL_VERIFICATION_STATUS',
+        message: 'Đã lấy trạng thái xác thực Email.',
+        data: result,
+      });
+    }),
+
+    sendEmailVerificationOtp: asyncHandler(async (req, res) => {
+      const result = await service.sendEmailVerificationOtp(req.auth.account.user_id);
+      return success(res, {
+        code: 'EMAIL_OTP_SENT',
+        message: result.email_verified
+          ? 'Địa chỉ Email này đã được xác thực.'
+          : `Đã gửi mã xác thực OTP 6 chữ số tới ${result.email}.`,
+        data: result,
+      });
+    }),
+
+    verifyEmailOtp: asyncHandler(async (req, res) => {
+      const result = await service.verifyEmailOtp(req.auth.account.user_id, req.body);
+      return success(res, {
+        code: 'EMAIL_VERIFIED',
+        message: 'Xác thực địa chỉ Email thành công.',
+        data: result,
+      });
+    }),
   };
 }

@@ -66,3 +66,10 @@ export const changePasswordSchema = z
       message: "Mật khẩu mới không được trùng với mật khẩu hiện tại.",
     },
   );
+
+// Xác thực mã OTP 6 chữ số gửi qua Email trước khi đặt lịch dịch vụ.
+export const verifyEmailOtpSchema = z
+  .object({
+    otp: z.string().trim().regex(/^\d{6}$/, "Mã xác thực OTP phải gồm đúng 6 chữ số."),
+  })
+  .strict();

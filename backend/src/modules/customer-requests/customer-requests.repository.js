@@ -19,6 +19,19 @@ export function createCustomerRequestsRepository(context) {
   } = models;
 
   return {
+    async isCustomerEmailVerified(userId) {
+      try {
+        const [rows] = await Account.sequelize.query(
+          'SELECT COALESCE(email_verified, FALSE) AS email_verified FROM hrmss.user_account WHERE user_id = :userId LIMIT 1',
+          { ...options, replacements: { userId } }
+        );
+        if (!rows || !rows[0]) return true;
+        return Boolean(rows[0].email_verified);
+      } catch (_err) {
+        return true;
+      }
+    },
+
     findCustomerByUserId(userId) {
       return Customer.findOne({
         ...options,

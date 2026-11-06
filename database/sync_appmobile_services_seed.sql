@@ -130,19 +130,22 @@ INSERT INTO hrmss.material (material_id, material_name, unit_of_measure) VALUES
 -- PHẦN 5: ĐẢM BẢO TÀI KHOẢN MẪU, KHÁCH HÀNG, SỔ ĐỊA CHỈ, CHUYÊN MÔN THỢ & ĐƠN HÀNG MẪU
 -- ==============================================================================
 
--- 5.0. Đảm bảo tài khoản customer01..03, tech01..03, staff01..02, manager01 và sổ địa chỉ tồn tại
-INSERT INTO hrmss.user_account (user_id, role_id, username, email, password_hash, account_status) VALUES
-(51, 4, 'manager01', 'phamquangkhang@hrmss.vn', 'scrypt$v1$32768$8$3$f92dddd4557e6ac2b1e2f7377e5ff40d$f748c1413ec64d604c7735a0878f2cb500b5404ee9fdf4a51d80ed111611690955a17b2f7f48be733597f8855fc197a01ac80563d66ed564c9587e920ca4a22c', 'ACTIVE'),
-(52, 3, 'staff01', 'nguyenthimai@hrmss.vn', 'scrypt$v1$32768$8$3$f92dddd4557e6ac2b1e2f7377e5ff40d$f748c1413ec64d604c7735a0878f2cb500b5404ee9fdf4a51d80ed111611690955a17b2f7f48be733597f8855fc197a01ac80563d66ed564c9587e920ca4a22c', 'ACTIVE'),
-(53, 3, 'staff02', 'tranthithuhuong@hrmss.vn', 'scrypt$v1$32768$8$3$f92dddd4557e6ac2b1e2f7377e5ff40d$f748c1413ec64d604c7735a0878f2cb500b5404ee9fdf4a51d80ed111611690955a17b2f7f48be733597f8855fc197a01ac80563d66ed564c9587e920ca4a22c', 'ACTIVE'),
-(54, 2, 'tech01', 'hoangvantho@hrmss.vn', 'scrypt$v1$32768$8$3$f92dddd4557e6ac2b1e2f7377e5ff40d$f748c1413ec64d604c7735a0878f2cb500b5404ee9fdf4a51d80ed111611690955a17b2f7f48be733597f8855fc197a01ac80563d66ed564c9587e920ca4a22c', 'ACTIVE'),
-(55, 2, 'tech02', 'dangquangminh@hrmss.vn', 'scrypt$v1$32768$8$3$f92dddd4557e6ac2b1e2f7377e5ff40d$f748c1413ec64d604c7735a0878f2cb500b5404ee9fdf4a51d80ed111611690955a17b2f7f48be733597f8855fc197a01ac80563d66ed564c9587e920ca4a22c', 'ACTIVE'),
-(56, 2, 'tech03', 'lequoccuong@hrmss.vn', 'scrypt$v1$32768$8$3$f92dddd4557e6ac2b1e2f7377e5ff40d$f748c1413ec64d604c7735a0878f2cb500b5404ee9fdf4a51d80ed111611690955a17b2f7f48be733597f8855fc197a01ac80563d66ed564c9587e920ca4a22c', 'ACTIVE'),
-(57, 1, 'customer01', 'hieubt@gmail.com', 'scrypt$v1$32768$8$3$f92dddd4557e6ac2b1e2f7377e5ff40d$f748c1413ec64d604c7735a0878f2cb500b5404ee9fdf4a51d80ed111611690955a17b2f7f48be733597f8855fc197a01ac80563d66ed564c9587e920ca4a22c', 'ACTIVE'),
-(58, 1, 'customer02', 'khiemnt@gmail.com', 'scrypt$v1$32768$8$3$f92dddd4557e6ac2b1e2f7377e5ff40d$f748c1413ec64d604c7735a0878f2cb500b5404ee9fdf4a51d80ed111611690955a17b2f7f48be733597f8855fc197a01ac80563d66ed564c9587e920ca4a22c', 'ACTIVE'),
-(59, 1, 'customer03', 'xuandt@gmail.com', 'scrypt$v1$32768$8$3$f92dddd4557e6ac2b1e2f7377e5ff40d$f748c1413ec64d604c7735a0878f2cb500b5404ee9fdf4a51d80ed111611690955a17b2f7f48be733597f8855fc197a01ac80563d66ed564c9587e920ca4a22c', 'ACTIVE')
+-- 5.0. Đảm bảo cột email_verified tồn tại trên user_account (mặc định FALSE cho tài khoản tự đăng ký, TRUE cho tài khoản seed)
+ALTER TABLE hrmss.user_account ADD COLUMN IF NOT EXISTS email_verified BOOLEAN NOT NULL DEFAULT FALSE;
+
+-- Đảm bảo tài khoản customer01..03, tech01..03, staff01..02, manager01 và sổ địa chỉ tồn tại
+INSERT INTO hrmss.user_account (user_id, role_id, username, email, password_hash, account_status, email_verified) VALUES
+(51, 4, 'manager01', 'phamquangkhang@hrmss.vn', 'scrypt$v1$32768$8$3$f92dddd4557e6ac2b1e2f7377e5ff40d$f748c1413ec64d604c7735a0878f2cb500b5404ee9fdf4a51d80ed111611690955a17b2f7f48be733597f8855fc197a01ac80563d66ed564c9587e920ca4a22c', 'ACTIVE', TRUE),
+(52, 3, 'staff01', 'nguyenthimai@hrmss.vn', 'scrypt$v1$32768$8$3$f92dddd4557e6ac2b1e2f7377e5ff40d$f748c1413ec64d604c7735a0878f2cb500b5404ee9fdf4a51d80ed111611690955a17b2f7f48be733597f8855fc197a01ac80563d66ed564c9587e920ca4a22c', 'ACTIVE', TRUE),
+(53, 3, 'staff02', 'tranthithuhuong@hrmss.vn', 'scrypt$v1$32768$8$3$f92dddd4557e6ac2b1e2f7377e5ff40d$f748c1413ec64d604c7735a0878f2cb500b5404ee9fdf4a51d80ed111611690955a17b2f7f48be733597f8855fc197a01ac80563d66ed564c9587e920ca4a22c', 'ACTIVE', TRUE),
+(54, 2, 'tech01', 'hoangvantho@hrmss.vn', 'scrypt$v1$32768$8$3$f92dddd4557e6ac2b1e2f7377e5ff40d$f748c1413ec64d604c7735a0878f2cb500b5404ee9fdf4a51d80ed111611690955a17b2f7f48be733597f8855fc197a01ac80563d66ed564c9587e920ca4a22c', 'ACTIVE', TRUE),
+(55, 2, 'tech02', 'dangquangminh@hrmss.vn', 'scrypt$v1$32768$8$3$f92dddd4557e6ac2b1e2f7377e5ff40d$f748c1413ec64d604c7735a0878f2cb500b5404ee9fdf4a51d80ed111611690955a17b2f7f48be733597f8855fc197a01ac80563d66ed564c9587e920ca4a22c', 'ACTIVE', TRUE),
+(56, 2, 'tech03', 'lequoccuong@hrmss.vn', 'scrypt$v1$32768$8$3$f92dddd4557e6ac2b1e2f7377e5ff40d$f748c1413ec64d604c7735a0878f2cb500b5404ee9fdf4a51d80ed111611690955a17b2f7f48be733597f8855fc197a01ac80563d66ed564c9587e920ca4a22c', 'ACTIVE', TRUE),
+(57, 1, 'customer01', 'hieubt@gmail.com', 'scrypt$v1$32768$8$3$f92dddd4557e6ac2b1e2f7377e5ff40d$f748c1413ec64d604c7735a0878f2cb500b5404ee9fdf4a51d80ed111611690955a17b2f7f48be733597f8855fc197a01ac80563d66ed564c9587e920ca4a22c', 'ACTIVE', TRUE),
+(58, 1, 'customer02', 'khiemnt@gmail.com', 'scrypt$v1$32768$8$3$f92dddd4557e6ac2b1e2f7377e5ff40d$f748c1413ec64d604c7735a0878f2cb500b5404ee9fdf4a51d80ed111611690955a17b2f7f48be733597f8855fc197a01ac80563d66ed564c9587e920ca4a22c', 'ACTIVE', TRUE),
+(59, 1, 'customer03', 'xuandt@gmail.com', 'scrypt$v1$32768$8$3$f92dddd4557e6ac2b1e2f7377e5ff40d$f748c1413ec64d604c7735a0878f2cb500b5404ee9fdf4a51d80ed111611690955a17b2f7f48be733597f8855fc197a01ac80563d66ed564c9587e920ca4a22c', 'ACTIVE', TRUE)
 ON CONFLICT (user_id) DO UPDATE
-SET role_id = EXCLUDED.role_id, username = EXCLUDED.username, email = EXCLUDED.email, password_hash = EXCLUDED.password_hash, account_status = 'ACTIVE';
+SET role_id = EXCLUDED.role_id, username = EXCLUDED.username, email = EXCLUDED.email, password_hash = EXCLUDED.password_hash, account_status = 'ACTIVE', email_verified = TRUE;
 
 INSERT INTO hrmss.user_information (user_id, full_name, phone, address, national_id, birth_date, position_id, notes) VALUES
 (51, 'Phạm Quang Khang', '0912345678', 'Số 25 ngõ 165 đường Cầu Giấy, Hà Nội', '001092002222', '1992-05-20', 7, 'Trưởng phòng vận hành & điều phối thợ'),
