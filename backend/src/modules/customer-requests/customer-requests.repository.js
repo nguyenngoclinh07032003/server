@@ -19,7 +19,15 @@ export function createCustomerRequestsRepository(context) {
   } = models;
 
   return {
-    async findOrCreateCustomer(userId) {
+    findCustomerByUserId(userId) {
+      return Customer.findOne({
+        ...options,
+        where: { user_id: userId },
+        raw: true,
+      });
+    },
+
+    async findOrCreateCustomer(userId, fallbackPhone = '') {
       let customer = await Customer.findOne({
         ...options,
         where: { user_id: userId },
@@ -41,8 +49,8 @@ export function createCustomerRequestsRepository(context) {
           raw: true,
         });
 
-        const customerName = profile?.full_name || account?.username || `Khách hàng #${userId}`;
-        const phone = profile?.phone || '0900000000';
+        const customerName = profile?.full_name || account?.username || '';
+        const phone = profile?.phone || fallbackPhone || '';
         const email = account?.email || null;
 
         const created = await Customer.create(

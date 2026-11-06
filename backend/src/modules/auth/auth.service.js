@@ -52,7 +52,7 @@ export function createAuthService({ transaction = withTransaction, repository = 
               message: issue.message,
             })),
           );
-        const { username, email, password, full_name, phone, address } = parsed.data;
+        const { username, email, password, full_name, phone = null, address = null } = parsed.data;
         const passwordHash = await hashPassword(password);
         try {
           const result = await transaction(async (client) => {
@@ -66,7 +66,12 @@ export function createAuthService({ transaction = withTransaction, repository = 
             });
             if (!userId)
               throw new AppError(503, 'ROLE_NOT_CONFIGURED', 'Vai trò khách hàng chưa được cấu hình.');
-            await users.insertProfile({ userId, full_name, phone, address });
+            await users.insertProfile({
+              userId,
+              full_name,
+              phone: phone || null,
+              address: address || null,
+            });
             const account = await users.findAccountById(userId);
             return {
               account: toLoginAccount(account),

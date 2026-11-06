@@ -57,7 +57,7 @@ export function createCustomerRequestsService({
 
         return transaction(async (client) => {
           const repo = repository(client);
-          const customer = await repo.findOrCreateCustomer(userId);
+          const customer = await repo.findOrCreateCustomer(userId, data.new_address?.contact_phone || '');
 
           // 1. Xác định địa chỉ sửa chữa & Snapshot
           let addressText = '';
@@ -137,7 +137,10 @@ export function createCustomerRequestsService({
       // Sổ địa chỉ (SUC-010): khách chỉ thấy và thêm địa chỉ của chính mình.
       async listAddresses(userId) {
         const repo = repository();
-        const customer = await repo.findOrCreateCustomer(userId);
+        const customer = repo.findCustomerByUserId
+          ? await repo.findCustomerByUserId(userId)
+          : await repo.findOrCreateCustomer(userId);
+        if (!customer) return { items: [] };
         const rows = await repo.listAddresses(customer.customer_id);
         return { items: rows.map(toAddressDto) };
       },
@@ -146,7 +149,7 @@ export function createCustomerRequestsService({
         const data = parseOrThrow(newAddressSchema, input, 'Địa chỉ không hợp lệ.', 'body');
         return transaction(async (client) => {
           const repo = repository(client);
-          const customer = await repo.findOrCreateCustomer(userId);
+          const customer = await repo.findOrCreateCustomer(userId, data.contact_phone || '');
           const created = await repo.createAddress(customer.customer_id, {
             ...data, address_text: sanitizeRichText(data.address_text),
           });
@@ -163,7 +166,20 @@ export function createCustomerRequestsService({
         );
 
         const repo = repository();
-        const customer = await repo.findOrCreateCustomer(userId);
+        const customer = repo.findCustomerByUserId
+          ? await repo.findCustomerByUserId(userId)
+          : await repo.findOrCreateCustomer(userId);
+        if (!customer) {
+          return {
+            items: [],
+            pagination: {
+              page: filters.page,
+              limit: filters.limit,
+              total: 0,
+              totalPages: 1,
+            },
+          };
+        }
         const result = await repo.listCustomerRequests({
           customerId: customer.customer_id,
           status: filters.status,
