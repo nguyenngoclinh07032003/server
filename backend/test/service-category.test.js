@@ -16,9 +16,9 @@ function createFakeRepository() {
     categories.set(id, { category_id: id, ...input, created_at: '2026-11-03 01:02:03.123456', updated_at: '2026-11-03 01:02:03.123456' });
     return id;
   };
-  insert({ category_name: 'Điện lạnh', description: 'Điều hòa, tủ lạnh', is_active: true });
-  insert({ category_name: 'Máy giặt', description: null, is_active: true });
-  insert({ category_name: 'Ngừng kinh doanh', description: null, is_active: false });
+  insert({ category_name: 'Điện lạnh', description: 'Điều hòa, tủ lạnh', type_icon: 'air-vent', is_active: true });
+  insert({ category_name: 'Máy giặt', description: null, type_icon: null, is_active: true });
+  insert({ category_name: 'Ngừng kinh doanh', description: null, type_icon: null, is_active: false });
   const repository = {
     async listCategories({ page, limit, search, is_active }) {
       const needle = search.toLowerCase();
@@ -91,13 +91,13 @@ test('Danh mục: danh sách phân trang/tìm kiếm/lọc dùng mapper rút g�
     assert.equal(all.body.code, 'CATEGORIES_RETRIEVED');
     assert.deepEqual(all.body.data.pagination, { page: 1, limit: 2, total: 3, totalPages: 2 });
     assert.deepEqual(all.body.data.items[1], {
-      category_id: 2, category_name: 'Máy giặt', is_active: true, updated_at: '2026-11-03T01:02:03.123Z',
+      category_id: 2, category_name: 'Máy giặt', type_icon: null, is_active: true, updated_at: '2026-11-03T01:02:03.123Z',
     });
     assert.deepEqual((await request('?search=' + encodeURIComponent('TỦ LẠNH'))).body.data.items.map((c) => c.category_id), [1]);
     assert.deepEqual((await request('?is_active=false')).body.data.items.map((c) => c.category_id), [3]);
     const detail = await request('/1');
     assert.deepEqual(detail.body.data.category, {
-      category_id: 1, category_name: 'Điện lạnh', description: 'Điều hòa, tủ lạnh', is_active: true,
+      category_id: 1, category_name: 'Điện lạnh', description: 'Điều hòa, tủ lạnh', type_icon: 'air-vent', is_active: true,
       created_at: '2026-11-03T01:02:03.123Z', updated_at: '2026-11-03T01:02:03.123Z',
     });
     assert.equal((await request('/99')).body.code, 'CATEGORY_NOT_FOUND');
@@ -112,16 +112,19 @@ test('Danh mục: danh sách phân trang/tìm kiếm/lọc dùng mapper rút g�
 test('Danh mục: tạo, sửa một phần, trùng tên không phân biệt hoa thường, bật/tắt', async () => {
   const { fake, server, request } = await startServer();
   try {
-    const created = await request('', { method: 'POST', body: { category_name: '  Điều hòa ', description: '' } });
+    const created = await request('', { method: 'POST', body: { category_name: '  Điều hòa ', description: '', type_icon: ' snowflake ' } });
     assert.equal(created.status, 201);
     assert.equal(created.body.code, 'CATEGORY_CREATED');
     assert.equal(created.body.data.category.category_name, 'Điều hòa');
     assert.equal(created.body.data.category.description, null);
+    assert.equal(created.body.data.category.type_icon, 'snowflake');
     assert.equal(created.body.data.category.is_active, true);
     const id = created.body.data.category.category_id;
 
     assert.equal((await request('', { method: 'POST', body: { category_name: 'ĐIỆN LẠNH' } })).body.code, 'CATEGORY_NAME_CONFLICT');
-    for (const body of [{}, { category_name: '' }, { category_name: 'x'.repeat(201) }, { category_name: 'A', extra: 1 }]) {
+    for (const body of [{}, { category_name: '' }, { category_name: 'x'.repeat(201) }, { category_name: 'A', extra: 1 },
+      { category_name: 'A', type_icon: '<svg>' }, { category_name: 'A', type_icon: 'https://x.com/a.png' },
+      { category_name: 'A', type_icon: '-icon' }, { category_name: 'A', type_icon: 'x'.repeat(51) }, { category_name: 'A', type_icon: 1 }]) {
       assert.equal((await request('', { method: 'POST', body })).status, 400, JSON.stringify(body));
     }
 
@@ -130,6 +133,14 @@ test('Danh mục: tạo, sửa một phần, trùng tên không phân biệt hoa
     assert.equal(updated.body.data.category.description, 'Lắp đặt, vệ sinh');
     assert.equal(updated.body.data.category.category_name, 'Điều hòa');
     assert.ok(fake.locks.includes(String(id)));
+    assert.equal(updated.body.data.category.type_icon, 'snowflake');
+    // Đổi icon, rồi xóa icon bằng null hoặc chuỗi rỗng.
+    const setIcon = async (type_icon) => request(`/${id}`, { method: 'PATCH', body: { type_icon } });
+    assert.equal((await setIcon('AirVent')).body.data.category.type_icon, 'AirVent');
+    assert.equal((await setIcon(null)).body.data.category.type_icon, null);
+    assert.equal((await setIcon('ac_unit')).body.data.category.type_icon, 'ac_unit');
+    assert.equal((await setIcon('')).body.data.category.type_icon, null);
+    assert.equal((await setIcon('a b')).status, 400);
     // Đổi hoa thường tên của chính nó không bị coi là trùng.
     assert.equal((await request(`/${id}`, { method: 'PATCH', body: { category_name: 'ĐIỀU HÒA' } })).status, 200);
     assert.equal((await request(`/${id}`, { method: 'PATCH', body: { category_name: 'máy giặt' } })).status, 409);

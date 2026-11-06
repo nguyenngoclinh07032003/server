@@ -41,9 +41,9 @@ export function getModels(database = sequelize) {
   }, { defaultScope: { attributes: ['user_id', 'created_at', 'updated_at'] } });
   const ServiceCategory = database.define('service_category', {
     category_id: id(true), category_name: DataTypes.STRING(200), description: DataTypes.TEXT,
-    is_active: DataTypes.BOOLEAN, ...times,
+    is_active: DataTypes.BOOLEAN, type_icon: DataTypes.STRING(50), ...times,
   });
-  const Service = database.define('service', {
+  const Service =database.define('service', {
     service_id: id(true), category_id: DataTypes.BIGINT, service_name: DataTypes.STRING(200),
     description: DataTypes.TEXT, base_price: DataTypes.DECIMAL(15, 2), is_active: DataTypes.BOOLEAN, ...times,
   });
