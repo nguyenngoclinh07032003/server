@@ -4,6 +4,16 @@ import { descriptionSchema } from '../service-catalog/service-catalog.validator.
 
 const categoryNameSchema = z.string().trim().min(1).max(200);
 
+// Tên icon trong thư viện icon của FE (vd "air-vent", "ac_unit", "AirVent"); không nhận URL/HTML.
+// Chuỗi rỗng hoặc null = không có icon.
+const typeIconSchema = z
+  .string()
+  .trim()
+  .max(50)
+  .regex(/^([A-Za-z0-9][A-Za-z0-9_-]*)?$/, 'Tên icon chỉ gồm chữ, số, "-" hoặc "_".')
+  .nullable()
+  .transform((value) => value || null);
+
 export const categoryIdParamSchema = z.object({ id: userIdSchema }).strict();
 
 // Tìm theo tên/mô tả, lọc trạng thái; không truyền is_active thì trả cả danh mục bật và tắt.
@@ -20,6 +30,7 @@ export const createCategorySchema = z
   .object({
     category_name: categoryNameSchema,
     description: descriptionSchema.optional().default(null),
+    type_icon: typeIconSchema.optional().default(null),
     is_active: z.boolean().default(true),
   })
   .strict();
@@ -29,6 +40,7 @@ export const updateCategorySchema = z
   .object({
     category_name: categoryNameSchema.optional(),
     description: descriptionSchema.optional(),
+    type_icon: typeIconSchema.optional(),
     is_active: z.boolean().optional(),
   })
   .strict()

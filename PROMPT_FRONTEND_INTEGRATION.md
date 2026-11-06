@@ -56,8 +56,9 @@ Tất cả các API của hệ thống đều tuân thủ chặt chẽ định d
 1. **Trang Danh mục Dịch vụ công khai (Màn hình #1)**:
    - `GET /services` hoặc `GET /customer/services` (Không cần token).
    - Hiển thị danh sách dịch vụ sửa chữa (điện nước, điện lạnh, đồ gỗ...) cho khách xem trước khi đăng ký/đặt lịch.
-   - Mỗi item danh sách: `{ service_id, category_id, category_name, service_name, base_price }` (không có mô tả).
-   - Chi tiết: `GET /services/:id` hoặc `GET /customer/services/:id` (Không cần token) → 200 `SERVICE_DETAIL_RETRIEVED`, `data: { service }` với `{ service_id, category_id, service_name, description, base_price, is_active, category_name, category_description }`. ID sai → 400 `VALIDATION_ERROR`; dịch vụ không tồn tại, đang tắt hoặc thuộc danh mục đang tắt → 404 `SERVICE_NOT_FOUND`.
+   - Mỗi item danh sách: `{ service_id, category_id, category_name, category_type_icon, service_name, base_price }` (không có mô tả).
+   - `category_type_icon`: tên icon của danh mục trong thư viện icon FE (vd `"air-vent"`), có thể `null` → FE dùng icon mặc định.
+   - Chi tiết: `GET /services/:id` hoặc `GET /customer/services/:id` (Không cần token) → 200 `SERVICE_DETAIL_RETRIEVED`, `data: { service }` với `{ service_id, category_id, service_name, description, base_price, is_active, category_name, category_description, category_type_icon }`. ID sai → 400 `VALIDATION_ERROR`; dịch vụ không tồn tại, đang tắt hoặc thuộc danh mục đang tắt → 404 `SERVICE_NOT_FOUND`.
 2. **Đăng nhập hệ thống (Màn hình #2 / Login chung cho Customer, Technician, Admin)**:
    - `POST /auth/login`
    - Body:
@@ -446,13 +447,14 @@ Mọi endpoint dưới `/admin/service-categories` chỉ dành cho **ADMIN** (40
 
 | Method | Endpoint | Body / Query | Thành công |
 |---|---|---|---|
-| GET | `/admin/service-categories` | `page` (mặc định 1), `limit` (1–100, mặc định 20), `search` (tên/mô tả), `is_active` (`true`/`false`; bỏ trống = cả hai) | 200 `CATEGORIES_RETRIEVED`, `data: { items, pagination }`. Item: `{ category_id, category_name, is_active, updated_at }` |
+| GET | `/admin/service-categories` | `page` (mặc định 1), `limit` (1–100, mặc định 20), `search` (tên/mô tả), `is_active` (`true`/`false`; bỏ trống = cả hai) | 200 `CATEGORIES_RETRIEVED`, `data: { items, pagination }`. Item: `{ category_id, category_name, type_icon, is_active, updated_at }` |
 | GET | `/admin/service-categories/:id` | – | 200 `CATEGORY_DETAIL_RETRIEVED`, `data: { category }` |
-| POST | `/admin/service-categories` | `{ "category_name": "Điều hòa", "description": "..." (tùy chọn), "is_active": true (tùy chọn) }` | 201 `CATEGORY_CREATED`, `data: { category }` |
-| PATCH | `/admin/service-categories/:id` | Ít nhất một trong `category_name`, `description` (null để xóa), `is_active` | 200 `CATEGORY_UPDATED`, `data: { category }` |
+| POST | `/admin/service-categories` | `{ "category_name": "Điều hòa", "description": "..." (tùy chọn), "type_icon": "air-vent" (tùy chọn), "is_active": true (tùy chọn) }` | 201 `CATEGORY_CREATED`, `data: { category }` |
+| PATCH | `/admin/service-categories/:id` | Ít nhất một trong `category_name`, `description` (null để xóa), `type_icon` (null hoặc `""` để xóa), `is_active` | 200 `CATEGORY_UPDATED`, `data: { category }` |
 | PATCH | `/admin/service-categories/:id/status` | `{ "is_active": false }` | 200 `CATEGORY_STATUS_UPDATED`, `data: { category }` |
 
-`category` đầy đủ: `{ category_id, category_name, description, is_active, created_at, updated_at }`.
+`category` đầy đủ: `{ category_id, category_name, description, type_icon, is_active, created_at, updated_at }`.
+`type_icon` là **tên icon** trong thư viện icon của FE (không phải URL/ảnh): tối đa 50 ký tự, chỉ gồm chữ, số, `-`, `_`, bắt đầu bằng chữ hoặc số (vd `air-vent`, `ac_unit`, `AirVent`); BE tự trim. Sai định dạng → `400 VALIDATION_ERROR`. `null` = chưa có icon, FE hiển thị icon mặc định.
 Lỗi: `400 VALIDATION_ERROR`, `404 CATEGORY_NOT_FOUND`, `409 CATEGORY_NAME_CONFLICT` (trùng tên, không phân biệt hoa thường/khoảng trắng hai đầu).
 Tắt danh mục ẩn dịch vụ của nó khỏi API công khai, không đổi `is_active` của từng dịch vụ và giữ nguyên chuyên môn thợ đã gán.
 
