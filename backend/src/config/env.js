@@ -26,6 +26,12 @@ const schema = z.object({
   REDIS_PASSWORD: z.string().optional(),
   REDIS_URL: z.string().url().refine(v => /^rediss?:\/\//.test(v), 'Expected redis:// or rediss://').default('redis://127.0.0.1:6379'),
   INSPECTION_FEE_VND: z.coerce.number().int().min(0).default(0),
+  SMTP_HOST: z.string().optional().default('smtp.gmail.com'),
+  SMTP_PORT: z.coerce.number().int().default(587),
+  SMTP_SECURE: z.coerce.boolean().default(false),
+  SMTP_USER: z.string().optional().default(''),
+  SMTP_PASS: z.string().optional().default(''),
+  SMTP_FROM: z.string().optional().default('"HRMSS Support" <no-reply@hrmss.cyou>'),
 });
 const result = schema.safeParse(process.env);
 if (!result.success) throw new Error('Invalid configuration fields: '+result.error.issues.map(i=>i.path.join('.')).join(', '));
