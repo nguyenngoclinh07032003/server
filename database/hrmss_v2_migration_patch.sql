@@ -473,7 +473,6 @@ SET role_id = EXCLUDED.role_id, username = EXCLUDED.username, email = EXCLUDED.e
 
 -- 3. Thông tin cá nhân (User Information)
 INSERT INTO hrmss.user_information (user_id, full_name, phone, address, national_id, birth_date, position_id, notes) VALUES
-(18, 'Quản trị viên Hệ thống', '0901234567', 'Tầng 14, Tòa FPT Tower, Cầu Giấy, Hà Nội', '001090001111', '1990-01-15', 8, 'Tài khoản Root Admin toàn quyền'),
 (51, 'Phạm Quang Khang', '0912345678', 'Số 25 ngõ 165 đường Cầu Giấy, Hà Nội', '001092002222', '1992-05-20', 7, 'Trưởng phòng vận hành & điều phối thợ'),
 (52, 'Nguyễn Thị Mai', '0923456789', 'P502 Chung cư CT3 Mỹ Đình, Nam Từ Liêm, Hà Nội', '001195003333', '1995-08-12', 5, 'Điều phối viên ca sáng, trực tổng đài'),
 (53, 'Trần Thị Thu Hương', '0934567890', 'Số 12 đường Trần Thái Tông, Cầu Giấy, Hà Nội', '001196004444', '1996-11-05', 6, 'Kế toán quản lý công nợ và hóa đơn'),
@@ -483,6 +482,14 @@ INSERT INTO hrmss.user_information (user_id, full_name, phone, address, national
 (57, 'Bùi Trung Hiếu', '0978901234', 'Tầng 12 Phòng 1204 Tòa FPT Tower, Phố Duy Tân, Dịch Vọng Hậu, Cầu Giấy, Hà Nội', '001085008888', '1985-07-10', NULL, 'Khách hàng thân thiết VIP'),
 (58, 'Ngô Tuấn Khiêm', '0989012345', 'Phòng 2208 Tòa A, Chung cư The Sun Mễ Trì, Nam Từ Liêm, Hà Nội', '001091009999', '1991-04-02', NULL, 'Khách hàng cá nhân'),
 (59, 'Doãn Thị Xuân', '0990123456', 'Biệt thự số 12 Khu Ngoại Giao Đoàn, Liễu Giai, Ba Đình, Hà Nội', '001189001010', '1989-10-28', NULL, 'Khách hàng gia đình')
+ON CONFLICT (user_id) DO UPDATE
+SET full_name = EXCLUDED.full_name, phone = EXCLUDED.phone, address = EXCLUDED.address, position_id = EXCLUDED.position_id;
+
+-- Hồ sơ ADMIN gốc (user_id 18 do bootstrap:admin tạo trên VPS): chỉ nạp khi tài khoản đã tồn tại,
+-- để script vẫn chạy được trên DB trống.
+INSERT INTO hrmss.user_information (user_id, full_name, phone, address, national_id, birth_date, position_id, notes)
+SELECT 18, 'Quản trị viên Hệ thống', '0901234567', 'Tầng 14, Tòa FPT Tower, Cầu Giấy, Hà Nội', '001090001111', DATE '1990-01-15', 8, 'Tài khoản Root Admin toàn quyền'
+WHERE EXISTS (SELECT 1 FROM hrmss.user_account WHERE user_id = 18)
 ON CONFLICT (user_id) DO UPDATE
 SET full_name = EXCLUDED.full_name, phone = EXCLUDED.phone, address = EXCLUDED.address, position_id = EXCLUDED.position_id;
 
