@@ -104,6 +104,13 @@ export function createCustomerRequestsRepository(context) {
     },
 
     async createAddress(customerId, addressData) {
+      // Mỗi khách tối đa 1 địa chỉ mặc định: bỏ mặc định cũ trong cùng transaction (RP3 3.3).
+      if (addressData.is_default) {
+        await ServiceAddress.update(
+          { is_default: false },
+          { ...options, where: { customer_id: customerId, is_default: true } }
+        );
+      }
       const created = await ServiceAddress.create(
         {
           customer_id: customerId,
@@ -302,7 +309,7 @@ export function createCustomerRequestsRepository(context) {
         {
           quotation_status: decision,
           customer_decision: decision,
-          decision_time: new Date(),
+          decided_at: new Date(),
           decision_method: 'APP',
           decision_recorded_by: userId,
           rejection_reason: rejectionReason || null,

@@ -87,14 +87,25 @@ export function getModels(database = sequelize) {
     visit_id: id(true), request_id: DataTypes.BIGINT, visit_number: DataTypes.BIGINT,
     scheduled_start: DataTypes.DATE, scheduled_end: DataTypes.DATE, visit_status: DataTypes.STRING(40),
     follow_up_reason: DataTypes.TEXT, remaining_work: DataTypes.TEXT, work_performed: DataTypes.TEXT,
-    testing_result: DataTypes.TEXT, handover_result: DataTypes.TEXT, ...times,
+    testing_result: DataTypes.TEXT, handover_result: DataTypes.TEXT,
+    // Hoàn tất kỹ thuật toàn visit và đề nghị kéo dài gần nhất (RP3 RepairVisit).
+    technical_completed_at: DataTypes.DATE,
+    extension_requested_by: DataTypes.BIGINT, extension_requested_at: DataTypes.DATE,
+    proposed_end: DataTypes.DATE, extension_reason: DataTypes.TEXT, extension_status: DataTypes.STRING(20),
+    extension_decided_by: DataTypes.BIGINT, extension_decided_at: DataTypes.DATE,
+    extension_decision_notes: DataTypes.TEXT, ...times,
   });
 
   // Phân hệ Điều phối thợ & Chẩn đoán hiện trường
   const TechnicianAssignment = database.define('technician_assignment', {
     assignment_id: id(true), visit_id: DataTypes.BIGINT, technician_id: DataTypes.BIGINT,
-    assigned_by: DataTypes.BIGINT, assigned_time: DataTypes.DATE, ended_time: DataTypes.DATE,
-    assignment_status: DataTypes.STRING(40), notes: DataTypes.TEXT, ...times,
+    // ended_at = kết thúc hành chính (đổi/hủy thợ); completed_at = thợ tự xác nhận xong phần việc (RP3).
+    assigned_by: DataTypes.BIGINT, assigned_at: DataTypes.DATE, ended_at: DataTypes.DATE,
+    assignment_status: DataTypes.STRING(40), notes: DataTypes.TEXT,
+    planned_start: DataTypes.DATE, planned_end: DataTypes.DATE,
+    started_at: DataTypes.DATE, completed_at: DataTypes.DATE, completion_note: DataTypes.TEXT,
+    // MANAGER = Manager phân công; SELF_ACCEPT = thợ tự nhận đơn được mở trên app.
+    assignment_source: DataTypes.STRING(20), end_reason: DataTypes.TEXT, ...times,
   });
   const Diagnosis = database.define('diagnosis', {
     diagnosis_id: id(true), visit_id: DataTypes.BIGINT, recorded_by: DataTypes.BIGINT,
@@ -113,7 +124,7 @@ export function getModels(database = sequelize) {
     quotation_id: id(true), quotation_code: DataTypes.STRING(50), request_id: DataTypes.BIGINT,
     created_by: DataTypes.BIGINT, quotation_type: DataTypes.STRING(30), quotation_status: DataTypes.STRING(30),
     total_amount: DataTypes.DECIMAL(15, 2), sent_at: DataTypes.DATE, customer_decision: DataTypes.STRING(20),
-    decision_time: DataTypes.DATE, decision_method: DataTypes.STRING(30), decision_recorded_by: DataTypes.BIGINT,
+    decided_at: DataTypes.DATE, decision_method: DataTypes.STRING(30), decision_recorded_by: DataTypes.BIGINT,
     rejection_reason: DataTypes.TEXT, ...times,
   });
   const QuotationItem = database.define('quotation_item', {

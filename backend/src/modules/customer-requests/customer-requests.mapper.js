@@ -77,7 +77,8 @@ export function toCustomerRequestSummary(row) {
       total_amount: Number(q.total_amount || 0).toFixed(2),
       sent_at: toIso(q.sent_at),
       customer_decision: q.customer_decision ?? null,
-      decision_time: toIso(q.decision_time),
+      // Giữ tên trường API decision_time cho App; cột DB là decided_at (RP3).
+      decision_time: toIso(q.decided_at),
       rejection_reason: q.rejection_reason ?? null,
       items: (q.items || []).map((qi) => ({
         item_type: qi.item_type,
