@@ -17,7 +17,7 @@ export function createServiceCatalogRepository(context) {
     return { lock: { level: Transaction.LOCK.NO_KEY_UPDATE, of } };
   };
   const includeActiveCategory = {
-    model: Category, as: 'category', attributes: ['category_name', 'description'],
+    model: Category, as: 'category', attributes: ['category_name', 'description', 'type_icon'],
     where: { is_active: true }, required: true,
   };
   return {
@@ -27,7 +27,7 @@ export function createServiceCatalogRepository(context) {
         ...options,
         attributes: ['service_id', 'category_id', 'service_name', 'base_price'],
         where: { is_active: true },
-        include: [{ ...includeActiveCategory, attributes: ['category_name'] }],
+        include: [{ ...includeActiveCategory, attributes: ['category_name', 'type_icon'] }],
         order: [['category_id', 'ASC'], ['service_id', 'ASC']],
         raw: true,
         nest: true,

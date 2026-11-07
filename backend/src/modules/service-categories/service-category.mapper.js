@@ -5,6 +5,7 @@ export function toCategoryListItem(row) {
   return {
     category_id: toId(row.category_id),
     category_name: row.category_name,
+    type_icon: row.type_icon ?? null,
     is_active: row.is_active,
     updated_at: toIsoTimestamp(row.updated_at),
   };
@@ -16,6 +17,7 @@ export function toCategory(row) {
     category_id: toId(row.category_id),
     category_name: row.category_name,
     description: row.description ?? null,
+    type_icon: row.type_icon ?? null,
     is_active: row.is_active,
     created_at: toIsoTimestamp(row.created_at),
     updated_at: toIsoTimestamp(row.updated_at),

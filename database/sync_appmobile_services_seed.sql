@@ -42,14 +42,17 @@ DELETE FROM hrmss.service_category;
 -- PHẦN 2: INSERT 7 DANH MỤC DỊCH VỤ Y HỆT APPMOBILE (CATEGORIES - appmobile/src/data.js)
 -- ==============================================================================
 
-INSERT INTO hrmss.service_category (category_id, category_name, description, is_active) VALUES
-(1, 'Máy lạnh', 'Mã App: may-lanh | Vệ sinh, sạc gas, sửa chữa và bảo dưỡng định kỳ máy lạnh treo tường, âm trần, tủ đứng', TRUE),
-(2, 'Máy giặt/sấy', 'Mã App: may-giat | Vệ sinh lồng giặt cửa trên, cửa trước, sửa chữa và bảo dưỡng máy giặt quần áo', TRUE),
-(3, 'Tủ lạnh', 'Mã App: tu-lanh | Vệ sinh, khử khuẩn và sửa chữa tủ lạnh gia đình, tủ lạnh side-by-side', TRUE),
-(4, 'Máy nước nóng/Bồn nước', 'Mã App: nuoc-nong | Vệ sinh bình nước nóng, bình năng lượng mặt trời và bồn nước sinh hoạt', TRUE),
-(5, 'Máy hút mùi/khói', 'Mã App: hut-mui | Vệ sinh lưới lọc mỡ và bảo dưỡng máy hút mùi nhà bếp', TRUE),
-(6, 'Quạt điều hòa/nước', 'Mã App: quat | Vệ sinh quạt điều hòa hơi nước, quạt đứng và quạt treo tường', TRUE),
-(7, 'Máy lọc không khí', 'Mã App: loc-khong-khi | Vệ sinh màng lọc và bảo dưỡng máy lọc không khí gia đình', TRUE);
+-- type_icon = mã icon của app (trùng "Mã App" trong mô tả); cột có từ migration 20261106_service_category_type_icon.sql.
+ALTER TABLE hrmss.service_category ADD COLUMN IF NOT EXISTS type_icon character varying(50);
+
+INSERT INTO hrmss.service_category (category_id, category_name, description, type_icon, is_active) VALUES
+(1, 'Máy lạnh', 'Mã App: may-lanh | Vệ sinh, sạc gas, sửa chữa và bảo dưỡng định kỳ máy lạnh treo tường, âm trần, tủ đứng', 'may-lanh', TRUE),
+(2, 'Máy giặt/sấy', 'Mã App: may-giat | Vệ sinh lồng giặt cửa trên, cửa trước, sửa chữa và bảo dưỡng máy giặt quần áo', 'may-giat', TRUE),
+(3, 'Tủ lạnh', 'Mã App: tu-lanh | Vệ sinh, khử khuẩn và sửa chữa tủ lạnh gia đình, tủ lạnh side-by-side', 'tu-lanh', TRUE),
+(4, 'Máy nước nóng/Bồn nước', 'Mã App: nuoc-nong | Vệ sinh bình nước nóng, bình năng lượng mặt trời và bồn nước sinh hoạt', 'nuoc-nong', TRUE),
+(5, 'Máy hút mùi/khói', 'Mã App: hut-mui | Vệ sinh lưới lọc mỡ và bảo dưỡng máy hút mùi nhà bếp', 'hut-mui', TRUE),
+(6, 'Quạt điều hòa/nước', 'Mã App: quat | Vệ sinh quạt điều hòa hơi nước, quạt đứng và quạt treo tường', 'quat', TRUE),
+(7, 'Máy lọc không khí', 'Mã App: loc-khong-khi | Vệ sinh màng lọc và bảo dưỡng máy lọc không khí gia đình', 'loc-khong-khi', TRUE);
 
 -- ==============================================================================
 -- PHẦN 3: INSERT 28 DỊCH VỤ Y HỆT APPMOBILE (SERVICES + REPAIR_SERVICES + LIFETIME_SERVICES)

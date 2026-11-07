@@ -37,10 +37,10 @@ Tại root dự án (PostgreSQL và Redis đã chạy sẵn): `npm run dev`. N�
 | POST | /admin/services | ADMIN; body category_id, service_name, base_price, description?, is_active? (mặc định true) |
 | PATCH | /admin/services/:id | ADMIN; cập nhật một phần category_id, service_name, description, base_price, is_active |
 | PATCH | /admin/services/:id/status | ADMIN; body is_active: true/false |
-| GET | /admin/service-categories | ADMIN; page, limit, search (tên/mô tả), is_active. Item: category_id, category_name, is_active, updated_at |
+| GET | /admin/service-categories | ADMIN; page, limit, search (tên/mô tả), is_active. Item: category_id, category_name, type_icon, is_active, updated_at |
 | GET | /admin/service-categories/:id | ADMIN |
-| POST | /admin/service-categories | ADMIN; body category_name, description?, is_active? (mặc định true); trùng tên → 409 CATEGORY_NAME_CONFLICT |
-| PATCH | /admin/service-categories/:id | ADMIN; cập nhật một phần category_name, description, is_active |
+| POST | /admin/service-categories | ADMIN; body category_name, description?, type_icon? (tên icon FE, ≤50 ký tự, chữ/số/-/_), is_active? (mặc định true); trùng tên → 409 CATEGORY_NAME_CONFLICT |
+| PATCH | /admin/service-categories/:id | ADMIN; cập nhật một phần category_name, description, type_icon (null/"" để xóa), is_active |
 | PATCH | /admin/service-categories/:id/status | ADMIN; body is_active: true/false. Không xóa cứng |
 | GET | /admin/technicians/:user_id/specialties | ADMIN; chuyên môn (danh mục) đã gán cho thợ |
 | PUT | /admin/technicians/:user_id/specialties | ADMIN; body category_ids (thay thế toàn bộ, [] = bỏ hết) trong transaction; thợ TECHNICIAN ACTIVE, danh mục mới phải đang bật; maintained_by = ADMIN đang đăng nhập |
