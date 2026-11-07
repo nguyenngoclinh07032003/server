@@ -118,7 +118,7 @@
       ]
     },
     {
-      "name": "01 - Phân quyền /admin/services",
+      "name": "01 - Phân quyền /management/services",
       "item": [
         {
           "name": "01 - Không có token",
@@ -136,7 +136,7 @@
                 "type": "text"
               }
             ],
-            "url": "{{base_url}}/admin/services"
+            "url": "{{base_url}}/management/services"
           },
           "event": [
             {
@@ -183,7 +183,7 @@
                 "type": "text"
               }
             ],
-            "url": "{{base_url}}/admin/services"
+            "url": "{{base_url}}/management/services"
           },
           "event": [
             {
@@ -230,7 +230,7 @@
                 "type": "text"
               }
             ],
-            "url": "{{base_url}}/admin/services"
+            "url": "{{base_url}}/management/services"
           },
           "event": [
             {
@@ -277,7 +277,7 @@
                 "type": "text"
               }
             ],
-            "url": "{{base_url}}/admin/services",
+            "url": "{{base_url}}/management/services",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"category_id\": 1,\n  \"service_name\": \"Không được tạo\",\n  \"base_price\": 1\n}",
@@ -611,7 +611,7 @@
                 "type": "text"
               }
             ],
-            "url": "{{base_url}}/admin/services?page=1&limit=5&is_active=true&category_id={{category_id}}"
+            "url": "{{base_url}}/management/services?page=1&limit=5&is_active=true&category_id={{category_id}}"
           },
           "event": [
             {
@@ -669,7 +669,7 @@
                 "type": "text"
               }
             ],
-            "url": "{{base_url}}/admin/services?search={{existing_service_search}}"
+            "url": "{{base_url}}/management/services?search={{existing_service_search}}"
           },
           "event": [
             {
@@ -720,7 +720,7 @@
                 "type": "text"
               }
             ],
-            "url": "{{base_url}}/admin/services?limit=0&is_active=yes"
+            "url": "{{base_url}}/management/services?limit=0&is_active=yes"
           },
           "event": [
             {
@@ -767,7 +767,7 @@
                 "type": "text"
               }
             ],
-            "url": "{{base_url}}/admin/services?sort=price"
+            "url": "{{base_url}}/management/services?sort=price"
           },
           "event": [
             {
@@ -814,7 +814,7 @@
                 "type": "text"
               }
             ],
-            "url": "{{base_url}}/admin/services/999999999"
+            "url": "{{base_url}}/management/services/999999999"
           },
           "event": [
             {
@@ -866,7 +866,7 @@
                 "type": "text"
               }
             ],
-            "url": "{{base_url}}/admin/services",
+            "url": "{{base_url}}/management/services",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"category_id\": \"{{category_id}}\",\n  \"service_name\": \"Dịch vụ demo {{run_id}}\",\n  \"description\": \"Tạo từ Insomnia\",\n  \"base_price\": \"150000\"\n}",
@@ -945,7 +945,7 @@
                 "type": "text"
               }
             ],
-            "url": "{{base_url}}/admin/services",
+            "url": "{{base_url}}/management/services",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"category_id\": \"{{category_id}}\",\n  \"service_name\": \"  DỊCH VỤ DEMO {{run_id}}  \",\n  \"base_price\": 1\n}",
@@ -1001,7 +1001,7 @@
                 "type": "text"
               }
             ],
-            "url": "{{base_url}}/admin/services",
+            "url": "{{base_url}}/management/services",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"category_id\": \"{{category_id}}\",\n  \"service_name\": \"Giá âm {{run_id}}\",\n  \"base_price\": -1\n}",
@@ -1057,7 +1057,7 @@
                 "type": "text"
               }
             ],
-            "url": "{{base_url}}/admin/services",
+            "url": "{{base_url}}/management/services",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"category_id\": \"{{category_id}}\",\n  \"service_name\": \"Giá lẻ {{run_id}}\",\n  \"base_price\": \"1.234\"\n}",
@@ -1113,7 +1113,7 @@
                 "type": "text"
               }
             ],
-            "url": "{{base_url}}/admin/services",
+            "url": "{{base_url}}/management/services",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"category_id\": \"{{category_id}}\",\n  \"base_price\": 1\n}",
@@ -1169,7 +1169,7 @@
                 "type": "text"
               }
             ],
-            "url": "{{base_url}}/admin/services",
+            "url": "{{base_url}}/management/services",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"category_id\": \"{{category_id}}\",\n  \"service_name\": \"Trường lạ {{run_id}}\",\n  \"base_price\": 1,\n  \"service_id\": 1\n}",
@@ -1225,7 +1225,7 @@
                 "type": "text"
               }
             ],
-            "url": "{{base_url}}/admin/services",
+            "url": "{{base_url}}/management/services",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"category_id\": \"999999999\",\n  \"service_name\": \"Sai danh mục {{run_id}}\",\n  \"base_price\": 1\n}",
@@ -1286,7 +1286,7 @@
                 "type": "text"
               }
             ],
-            "url": "{{base_url}}/admin/services/{{service_id}}"
+            "url": "{{base_url}}/management/services/{{service_id}}"
           },
           "event": [
             {
@@ -1340,7 +1340,7 @@
                 "type": "text"
               }
             ],
-            "url": "{{base_url}}/admin/services/{{service_id}}",
+            "url": "{{base_url}}/management/services/{{service_id}}",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"base_price\": \"175000.50\",\n  \"description\": \"Đã cập nhật từ Insomnia\"\n}",
@@ -1407,7 +1407,7 @@
                 "type": "text"
               }
             ],
-            "url": "{{base_url}}/admin/services/{{service_id}}",
+            "url": "{{base_url}}/management/services/{{service_id}}",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"description\": \"\"\n}",
@@ -1464,7 +1464,7 @@
                 "type": "text"
               }
             ],
-            "url": "{{base_url}}/admin/services/{{service_id}}",
+            "url": "{{base_url}}/management/services/{{service_id}}",
             "body": {
               "mode": "raw",
               "raw": "{}",
@@ -1520,7 +1520,7 @@
                 "type": "text"
               }
             ],
-            "url": "{{base_url}}/admin/services/999999999",
+            "url": "{{base_url}}/management/services/999999999",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"base_price\": 1\n}",
@@ -1576,7 +1576,7 @@
                 "type": "text"
               }
             ],
-            "url": "{{base_url}}/admin/services/{{service_id}}/status",
+            "url": "{{base_url}}/management/services/{{service_id}}/status",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"is_active\": false\n}",
@@ -1721,7 +1721,7 @@
                 "type": "text"
               }
             ],
-            "url": "{{base_url}}/admin/services?is_active=false&search=Dịch vụ demo {{run_id}}"
+            "url": "{{base_url}}/management/services?is_active=false&search=Dịch vụ demo {{run_id}}"
           },
           "event": [
             {
@@ -1772,7 +1772,7 @@
                 "type": "text"
               }
             ],
-            "url": "{{base_url}}/admin/services/{{service_id}}/status",
+            "url": "{{base_url}}/management/services/{{service_id}}/status",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"is_active\": true\n}",
@@ -1877,7 +1877,7 @@
                 "type": "text"
               }
             ],
-            "url": "{{base_url}}/admin/services/{{service_id}}/status",
+            "url": "{{base_url}}/management/services/{{service_id}}/status",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"is_active\": \"yes\"\n}",

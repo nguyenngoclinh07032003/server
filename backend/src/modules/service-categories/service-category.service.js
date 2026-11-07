@@ -31,7 +31,7 @@ async function withNameConflict(work) {
   }
 }
 
-// Quản trị danh mục dịch vụ (ADMIN): tạo, sửa, bật/tắt; không xóa cứng.
+// Quản trị danh mục dịch vụ (ADMIN, MANAGER): tạo, sửa, bật/tắt; không xóa cứng.
 // Tắt danh mục ẩn dịch vụ của nó khỏi API công khai nhưng không đổi is_active của từng dịch vụ
 // và giữ nguyên chuyên môn thợ đã gán.
 export function createServiceCategoryService({
