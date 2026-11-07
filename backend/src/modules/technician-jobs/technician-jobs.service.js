@@ -74,6 +74,7 @@ export function createTechnicianJobsService({
         if (quotes.some((q) => q.quotation_status === 'SENT'))
           throw new AppError(409, 'QUOTATION_PENDING', 'Khách hàng chưa duyệt báo giá trên ứng dụng, chưa thể bắt đầu.');
         await repo.updateVisit(job.visit_id, { visit_status: 'IN_PROGRESS' });
+        if (!job.started_at) await repo.updateAssignment(job.assignment_id, { started_at: new Date() });
         const reqStatus = job.visit.request.request_status;
         if (reqStatus === 'ASSIGNED' || reqStatus === 'READY_FOR_REPAIR') {
           await repo.changeRequestStatus({
@@ -269,7 +270,10 @@ export function createTechnicianJobsService({
           visit_status: 'WORK_COMPLETED', work_performed: clean(data.work_performed),
           testing_result: clean(data.testing_result), handover_result: clean(data.handover_result),
         });
-        await repo.updateAssignment(job.assignment_id, { assignment_status: 'ENDED', ended_time: new Date() });
+        // Thợ tự xác nhận xong: ghi completed_at lần đầu; ended_at chỉ dành cho kết thúc hành chính (RP3).
+        await repo.updateAssignment(job.assignment_id, {
+          assignment_status: 'ENDED', completed_at: job.completed_at || new Date(),
+        });
         await repo.changeRequestStatus({
           requestId: job.visit.request_id, from: reqStatus, to: 'PENDING_REVIEW',
           changedBy: technicianId, reason: 'Thợ báo hoàn thành công việc',

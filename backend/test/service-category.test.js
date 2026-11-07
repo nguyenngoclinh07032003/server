@@ -4,7 +4,7 @@ import { once } from 'node:events';
 import { createApp } from '../src/app.js';
 import { createServiceCategoryService } from '../src/modules/service-categories/service-category.service.js';
 
-const tokens = { ADMIN: 'a'.repeat(64), MANAGER: 'b'.repeat(64), CUSTOMER: 'c'.repeat(64) };
+const tokens = { ADMIN: 'a'.repeat(64), MANAGER: 'b'.repeat(64), CUSTOMER: 'c'.repeat(64), OFFICE_STAFF: 'd'.repeat(64), TECHNICIAN: 'e'.repeat(64) };
 
 // Repository giả trong bộ nhớ, so tên không phân biệt hoa thường như truy vấn thật.
 function createFakeRepository() {
@@ -58,26 +58,40 @@ async function startServer() {
   };
   const server = createApp({ sessionService, serviceCategoryService }).listen(0, '127.0.0.1');
   await once(server, 'listening');
-  const base = `http://127.0.0.1:${server.address().port}/api/v1/admin/service-categories`;
-  async function request(path, { method = 'GET', role = 'ADMIN', body } = {}) {
+  const origin = `http://127.0.0.1:${server.address().port}/api/v1`;
+  async function request(path, { method = 'GET', role = 'ADMIN', body, prefix = '/management/service-categories' } = {}) {
     const headers = { 'Content-Type': 'application/json' };
     if (role) headers.Authorization = `Bearer ${tokens[role]}`;
-    const response = await fetch(base + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+    const response = await fetch(origin + prefix + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
     return { status: response.status, body: await response.json() };
   }
   return { fake, server, request };
 }
 
-test('Danh mục: chỉ ADMIN đã đăng nhập được thao tác', async () => {
+test('Danh mục: chỉ ADMIN/MANAGER đã đăng nhập được thao tác', async () => {
   const { server, request } = await startServer();
   try {
     assert.equal((await request('', { role: null })).status, 401);
-    for (const role of ['MANAGER', 'CUSTOMER']) {
+    for (const role of ['CUSTOMER', 'OFFICE_STAFF', 'TECHNICIAN']) {
       for (const [path, method, body] of [['', 'GET'], ['/1', 'GET'], ['', 'POST', {}], ['/1', 'PATCH', {}], ['/1/status', 'PATCH', {}]]) {
         const res = await request(path, { method, role, body });
         assert.equal(res.status, 403, `${role} ${method} ${path}`);
       }
     }
+    // MANAGER có toàn quyền như ADMIN: xem, tạo, sửa, bật/tắt.
+    const role = 'MANAGER';
+    assert.equal((await request('', { role })).status, 200);
+    assert.equal((await request('/1', { role })).status, 200);
+    const created = await request('', { method: 'POST', role, body: { category_name: 'Điện nước', type_icon: 'dien-nuoc' } });
+    assert.equal(created.status, 201);
+    const id = created.body.data.category.category_id;
+    assert.equal((await request(`/${id}`, { method: 'PATCH', role, body: { description: 'Sửa ống nước' } })).status, 200);
+    const off = await request(`/${id}/status`, { method: 'PATCH', role, body: { is_active: false } });
+    assert.equal(off.status, 200);
+    assert.equal(off.body.data.category.is_active, false);
+    // Alias cũ (deprecated) dùng chung router và guard.
+    assert.equal((await request('', { role, prefix: '/admin/service-categories' })).status, 200);
+    assert.equal((await request('', { role: 'CUSTOMER', prefix: '/admin/service-categories' })).status, 403);
   } finally {
     server.close();
   }

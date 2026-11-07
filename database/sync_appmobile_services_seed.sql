@@ -42,14 +42,17 @@ DELETE FROM hrmss.service_category;
 -- PHẦN 2: INSERT 7 DANH MỤC DỊCH VỤ Y HỆT APPMOBILE (CATEGORIES - appmobile/src/data.js)
 -- ==============================================================================
 
-INSERT INTO hrmss.service_category (category_id, category_name, description, is_active) VALUES
-(1, 'Máy lạnh', 'Mã App: may-lanh | Vệ sinh, sạc gas, sửa chữa và bảo dưỡng định kỳ máy lạnh treo tường, âm trần, tủ đứng', TRUE),
-(2, 'Máy giặt/sấy', 'Mã App: may-giat | Vệ sinh lồng giặt cửa trên, cửa trước, sửa chữa và bảo dưỡng máy giặt quần áo', TRUE),
-(3, 'Tủ lạnh', 'Mã App: tu-lanh | Vệ sinh, khử khuẩn và sửa chữa tủ lạnh gia đình, tủ lạnh side-by-side', TRUE),
-(4, 'Máy nước nóng/Bồn nước', 'Mã App: nuoc-nong | Vệ sinh bình nước nóng, bình năng lượng mặt trời và bồn nước sinh hoạt', TRUE),
-(5, 'Máy hút mùi/khói', 'Mã App: hut-mui | Vệ sinh lưới lọc mỡ và bảo dưỡng máy hút mùi nhà bếp', TRUE),
-(6, 'Quạt điều hòa/nước', 'Mã App: quat | Vệ sinh quạt điều hòa hơi nước, quạt đứng và quạt treo tường', TRUE),
-(7, 'Máy lọc không khí', 'Mã App: loc-khong-khi | Vệ sinh màng lọc và bảo dưỡng máy lọc không khí gia đình', TRUE);
+-- type_icon = mã icon của app (trùng "Mã App" trong mô tả); cột có từ migration 20261106_service_category_type_icon.sql.
+ALTER TABLE hrmss.service_category ADD COLUMN IF NOT EXISTS type_icon character varying(50);
+
+INSERT INTO hrmss.service_category (category_id, category_name, description, type_icon, is_active) VALUES
+(1, 'Máy lạnh', 'Mã App: may-lanh | Vệ sinh, sạc gas, sửa chữa và bảo dưỡng định kỳ máy lạnh treo tường, âm trần, tủ đứng', 'may-lanh', TRUE),
+(2, 'Máy giặt/sấy', 'Mã App: may-giat | Vệ sinh lồng giặt cửa trên, cửa trước, sửa chữa và bảo dưỡng máy giặt quần áo', 'may-giat', TRUE),
+(3, 'Tủ lạnh', 'Mã App: tu-lanh | Vệ sinh, khử khuẩn và sửa chữa tủ lạnh gia đình, tủ lạnh side-by-side', 'tu-lanh', TRUE),
+(4, 'Máy nước nóng/Bồn nước', 'Mã App: nuoc-nong | Vệ sinh bình nước nóng, bình năng lượng mặt trời và bồn nước sinh hoạt', 'nuoc-nong', TRUE),
+(5, 'Máy hút mùi/khói', 'Mã App: hut-mui | Vệ sinh lưới lọc mỡ và bảo dưỡng máy hút mùi nhà bếp', 'hut-mui', TRUE),
+(6, 'Quạt điều hòa/nước', 'Mã App: quat | Vệ sinh quạt điều hòa hơi nước, quạt đứng và quạt treo tường', 'quat', TRUE),
+(7, 'Máy lọc không khí', 'Mã App: loc-khong-khi | Vệ sinh màng lọc và bảo dưỡng máy lọc không khí gia đình', 'loc-khong-khi', TRUE);
 
 -- ==============================================================================
 -- PHẦN 3: INSERT 28 DỊCH VỤ Y HỆT APPMOBILE (SERVICES + REPAIR_SERVICES + LIFETIME_SERVICES)
@@ -267,7 +270,7 @@ INSERT INTO hrmss.repair_visit (
 );
 
 -- 5.5. Phân công thợ (Technician Assignment)
-INSERT INTO hrmss.technician_assignment (assignment_id, visit_id, technician_id, assigned_by, assigned_time, ended_time, assignment_status, notes) VALUES
+INSERT INTO hrmss.technician_assignment (assignment_id, visit_id, technician_id, assigned_by, assigned_at, ended_at, assignment_status, notes) VALUES
 (1, 1, 54, 52, (CURRENT_TIMESTAMP - INTERVAL '2 days' - INTERVAL '3 hours'), (CURRENT_TIMESTAMP - INTERVAL '2 days'), 'ENDED',  'Thợ Hoàng Văn Thọ hoàn thành vệ sinh & nạp gas máy lạnh'),
 (2, 2, 55, 52, (CURRENT_TIMESTAMP - INTERVAL '2 hours'), NULL, 'ACTIVE', 'Thợ Đặng Quang Minh đang vệ sinh & sửa máy giặt cửa trước'),
 (3, 3, 54, 52, (CURRENT_TIMESTAMP - INTERVAL '30 minutes'), NULL, 'ACTIVE', 'Phân công thợ Hoàng Văn Thọ đến vệ sinh & kiểm tra tủ lạnh');
@@ -285,7 +288,7 @@ INSERT INTO hrmss.material_usage (usage_id, visit_id, material_id, recorded_by, 
 -- 5.8. Báo giá & Chi tiết báo giá (Quotation & Quotation Item - khớp giá trên App Mobile)
 INSERT INTO hrmss.quotation (
     quotation_id, quotation_code, request_id, created_by, quotation_type,
-    quotation_status, total_amount, sent_at, customer_decision, decision_time, decision_method
+    quotation_status, total_amount, sent_at, customer_decision, decided_at, decision_method
 ) VALUES
 (1, 'QT-20261104-001', 1, 54, 'INITIAL', 'APPROVED', 430000.00, (CURRENT_TIMESTAMP - INTERVAL '2 days' - INTERVAL '2 hours'), 'APPROVED', (CURRENT_TIMESTAMP - INTERVAL '2 days' - INTERVAL '2 hours'), 'APP'),
 (2, 'QT-20261104-002', 2, 55, 'INITIAL', 'APPROVED', 732500.00, (CURRENT_TIMESTAMP - INTERVAL '1 hour'), 'APPROVED', (CURRENT_TIMESTAMP - INTERVAL '50 minutes'), 'APP');
@@ -305,10 +308,10 @@ INSERT INTO hrmss.acceptance_record (acceptance_id, request_id, recorded_by, acc
 INSERT INTO hrmss.invoice_record (invoice_id, request_id, recorded_by, invoice_reference, issued_date, invoice_amount, invoice_status, notes) VALUES
 (1, 1, 53, 'INV-20261104-001', (CURRENT_DATE - 2), 430000.00, 'PAID', 'Thanh toán qua VNPay QR trên ứng dụng Thợ HRMSS');
 
-INSERT INTO hrmss.payment (payment_id, request_id, amount, payment_method, payment_channel, payment_status, transaction_reference, paid_time, recorded_by) VALUES
+INSERT INTO hrmss.payment (payment_id, request_id, amount, payment_method, payment_channel, payment_status, transaction_reference, paid_at, recorded_by) VALUES
 (1, 1, 430000.00, 'VNPAY', 'ONLINE', 'CONFIRMED', 'VNPAY_TXN_99882314_HRMSS', (CURRENT_TIMESTAMP - INTERVAL '2 days'), 53);
 
-INSERT INTO hrmss.online_payment_transaction (online_transaction_id, payment_id, request_id, provider, provider_transaction_reference, requested_amount, transaction_status, initiated_time, confirmed_time) VALUES
+INSERT INTO hrmss.online_payment_transaction (online_transaction_id, payment_id, request_id, provider, provider_transaction_reference, requested_amount, transaction_status, initiated_at, confirmed_at) VALUES
 (1, 1, 1, 'VNPAY', 'VNPAY_TXN_99882314_HRMSS', 430000.00, 'SUCCESS', (CURRENT_TIMESTAMP - INTERVAL '2 days' - INTERVAL '5 minutes'), (CURRENT_TIMESTAMP - INTERVAL '2 days'));
 
 INSERT INTO hrmss.customer_review (review_id, request_id, customer_id, technician_id, rating, review_text, punctuality_rating, attitude_rating, expertise_rating) VALUES
@@ -352,6 +355,7 @@ SELECT pg_catalog.setval('hrmss.payment_payment_id_seq', (SELECT COALESCE(MAX(pa
 SELECT pg_catalog.setval('hrmss.online_payment_transaction_online_transaction_id_seq', (SELECT COALESCE(MAX(online_transaction_id), 1) FROM hrmss.online_payment_transaction), true);
 SELECT pg_catalog.setval('hrmss.customer_review_review_id_seq', (SELECT COALESCE(MAX(review_id), 1) FROM hrmss.customer_review), true);
 SELECT pg_catalog.setval('hrmss.request_status_history_history_id_seq', (SELECT COALESCE(MAX(history_id), 1) FROM hrmss.request_status_history), true);
+
 
 COMMIT;
 

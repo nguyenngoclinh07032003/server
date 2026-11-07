@@ -6,6 +6,7 @@ import { AppError } from '../../shared/utils/app-error.js';
 import { withTransaction } from '../../db/transaction.js';
 import { createUserRepository } from '../users/user.repository.js';
 import { toLoginAccount, toPublicProfile } from '../users/user.mapper.js';
+import { sendVerificationEmail } from '../../shared/utils/mailer.js';
 
 // Bộ lưu mã OTP xác thực Email tạm thời (TTL 5 phút, lưu SHA-256 hash)
 const emailOtpStore = new Map();
@@ -125,15 +126,21 @@ export function createAuthService({ transaction = withTransaction, repository = 
           expiresAt: Date.now() + OTP_TTL_MS,
           attempts: 0,
         });
+        await sendVerificationEmail({
+          to: status.email,
+          otp,
+          fullName: status.full_name || status.username,
+        });
         return {
           email: status.email,
           email_verified: false,
           expires_in: 300,
-          otp_code: otp,
+          ...(process.env.NODE_ENV === 'test' ? { otp_code: otp } : {}),
         };
       },
       async verifyEmailOtp(userId, input) {
-        const { otp } = parseInput(verifyEmailOtpSchema, input);
+        const parsed = parseInput(verifyEmailOtpSchema, input);
+        const otp = parsed.otp || parsed.code;
         const key = String(userId);
         const entry = emailOtpStore.get(key);
         if (!entry || Date.now() > entry.expiresAt) {

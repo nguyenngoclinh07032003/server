@@ -21,7 +21,10 @@ export function toTechnicianJob(row) {
   return {
     assignment_id: safeId(row.assignment_id),
     assignment_status: row.assignment_status,
-    assigned_time: iso(row.assigned_time),
+    // Giữ tên trường API assigned_time cho App; cột DB là assigned_at (RP3).
+    assigned_time: iso(row.assigned_at),
+    started_at: iso(row.started_at),
+    completed_at: iso(row.completed_at),
     notes: row.notes ?? null,
     visit: {
       visit_number: safeId(visit.visit_number),

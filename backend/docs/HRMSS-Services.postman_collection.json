@@ -154,7 +154,7 @@
             "auth": {
               "type": "noauth"
             },
-            "url": "{{base_url}}/admin/services",
+            "url": "{{base_url}}/management/services",
             "description": "Kỳ vọng HTTP 401. Chạy theo thứ tự trong collection."
           },
           "event": [
@@ -194,7 +194,7 @@
             "auth": {
               "type": "noauth"
             },
-            "url": "{{base_url}}/admin/services",
+            "url": "{{base_url}}/management/services",
             "description": "Kỳ vọng HTTP 403. Chạy theo thứ tự trong collection."
           },
           "event": [
@@ -279,7 +279,7 @@
             "auth": {
               "type": "noauth"
             },
-            "url": "{{base_url}}/admin/services?page=1&limit=5&is_active=true&category_id={{category_id}}",
+            "url": "{{base_url}}/management/services?page=1&limit=5&is_active=true&category_id={{category_id}}",
             "description": "Kỳ vọng HTTP 200. Chạy theo thứ tự trong collection."
           },
           "event": [
@@ -325,7 +325,7 @@
             "auth": {
               "type": "noauth"
             },
-            "url": "{{base_url}}/admin/services?search={{existing_service_search}}",
+            "url": "{{base_url}}/management/services?search={{existing_service_search}}",
             "description": "Kỳ vọng HTTP 200. Chạy theo thứ tự trong collection."
           },
           "event": [
@@ -365,7 +365,7 @@
             "auth": {
               "type": "noauth"
             },
-            "url": "{{base_url}}/admin/services?limit=0&is_active=yes",
+            "url": "{{base_url}}/management/services?limit=0&is_active=yes",
             "description": "Kỳ vọng HTTP 400. Chạy theo thứ tự trong collection."
           },
           "event": [
@@ -405,7 +405,7 @@
             "auth": {
               "type": "noauth"
             },
-            "url": "{{base_url}}/admin/services/999999999",
+            "url": "{{base_url}}/management/services/999999999",
             "description": "Kỳ vọng HTTP 404. Chạy theo thứ tự trong collection."
           },
           "event": [
@@ -450,7 +450,7 @@
             "auth": {
               "type": "noauth"
             },
-            "url": "{{base_url}}/admin/services",
+            "url": "{{base_url}}/management/services",
             "description": "Kỳ vọng HTTP 201. Chạy theo thứ tự trong collection.",
             "body": {
               "mode": "raw",
@@ -518,7 +518,7 @@
             "auth": {
               "type": "noauth"
             },
-            "url": "{{base_url}}/admin/services",
+            "url": "{{base_url}}/management/services",
             "description": "Kỳ vọng HTTP 409. Chạy theo thứ tự trong collection.",
             "body": {
               "mode": "raw",
@@ -567,7 +567,7 @@
             "auth": {
               "type": "noauth"
             },
-            "url": "{{base_url}}/admin/services",
+            "url": "{{base_url}}/management/services",
             "description": "Kỳ vọng HTTP 400. Chạy theo thứ tự trong collection.",
             "body": {
               "mode": "raw",
@@ -616,7 +616,7 @@
             "auth": {
               "type": "noauth"
             },
-            "url": "{{base_url}}/admin/services",
+            "url": "{{base_url}}/management/services",
             "description": "Kỳ vọng HTTP 404. Chạy theo thứ tự trong collection.",
             "body": {
               "mode": "raw",
@@ -670,7 +670,7 @@
             "auth": {
               "type": "noauth"
             },
-            "url": "{{base_url}}/admin/services/{{service_id}}",
+            "url": "{{base_url}}/management/services/{{service_id}}",
             "description": "Kỳ vọng HTTP 200. Chạy theo thứ tự trong collection."
           },
           "event": [
@@ -717,7 +717,7 @@
             "auth": {
               "type": "noauth"
             },
-            "url": "{{base_url}}/admin/services/{{service_id}}",
+            "url": "{{base_url}}/management/services/{{service_id}}",
             "description": "Kỳ vọng HTTP 200. Chạy theo thứ tự trong collection.",
             "body": {
               "mode": "raw",
@@ -774,7 +774,7 @@
             "auth": {
               "type": "noauth"
             },
-            "url": "{{base_url}}/admin/services/{{service_id}}",
+            "url": "{{base_url}}/management/services/{{service_id}}",
             "description": "Kỳ vọng HTTP 400. Chạy theo thứ tự trong collection.",
             "body": {
               "mode": "raw",
@@ -823,7 +823,7 @@
             "auth": {
               "type": "noauth"
             },
-            "url": "{{base_url}}/admin/services/{{service_id}}/status",
+            "url": "{{base_url}}/management/services/{{service_id}}/status",
             "description": "Kỳ vọng HTTP 200. Chạy theo thứ tự trong collection.",
             "body": {
               "mode": "raw",
@@ -912,7 +912,7 @@
             "auth": {
               "type": "noauth"
             },
-            "url": "{{base_url}}/admin/services/{{service_id}}/status",
+            "url": "{{base_url}}/management/services/{{service_id}}/status",
             "description": "Kỳ vọng HTTP 200. Chạy theo thứ tự trong collection.",
             "body": {
               "mode": "raw",
@@ -961,7 +961,7 @@
             "auth": {
               "type": "noauth"
             },
-            "url": "{{base_url}}/admin/services/{{service_id}}/status",
+            "url": "{{base_url}}/management/services/{{service_id}}/status",
             "description": "Kỳ vọng HTTP 400. Chạy theo thứ tự trong collection.",
             "body": {
               "mode": "raw",

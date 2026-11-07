@@ -139,7 +139,7 @@ function createFakeRepository() {
       if (q) {
         q.quotation_status = decision;
         q.customer_decision = decision;
-        q.decision_time = new Date().toISOString();
+        q.decided_at = new Date().toISOString();
         q.rejection_reason = rejectionReason;
       }
       r.request_status = newStatus;

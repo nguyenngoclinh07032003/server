@@ -76,14 +76,14 @@ export function createRoutes(
     "/admin/accounts",
     createAdminAccountRoutes(adminAccountService, sessionService),
   );
-  router.use(
-    "/admin/services",
-    createServiceCatalogRoutes(serviceCatalogService, sessionService),
-  );
-  router.use(
-    "/admin/service-categories",
-    createServiceCategoryRoutes(serviceCategoryService, sessionService),
-  );
+  // Quản trị dịch vụ & danh mục dịch vụ (ADMIN, MANAGER).
+  // /admin/services và /admin/service-categories là alias cũ (deprecated), sẽ xóa khi FE đã chuyển sang /management.
+  const serviceCatalogRoutes = createServiceCatalogRoutes(serviceCatalogService, sessionService);
+  const serviceCategoryRoutes = createServiceCategoryRoutes(serviceCategoryService, sessionService);
+  router.use("/management/services", serviceCatalogRoutes);
+  router.use("/management/service-categories", serviceCategoryRoutes);
+  router.use("/admin/services", serviceCatalogRoutes);
+  router.use("/admin/service-categories", serviceCategoryRoutes);
   router.use(
     "/admin/technicians",
     createTechnicianSpecialtyRoutes(technicianSpecialtyService, sessionService),

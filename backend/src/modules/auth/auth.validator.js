@@ -70,6 +70,9 @@ export const changePasswordSchema = z
 // Xác thực mã OTP 6 chữ số gửi qua Email trước khi đặt lịch dịch vụ.
 export const verifyEmailOtpSchema = z
   .object({
-    otp: z.string().trim().regex(/^\d{6}$/, "Mã xác thực OTP phải gồm đúng 6 chữ số."),
+    otp: z.string().trim().regex(/^\d{6}$/, "Mã xác thực OTP phải gồm đúng 6 chữ số.").optional(),
+    code: z.string().trim().regex(/^\d{6}$/, "Mã xác thực OTP phải gồm đúng 6 chữ số.").optional(),
   })
-  .strict();
+  .refine((data) => Boolean(data.otp || data.code), {
+    message: "Vui lòng cung cấp mã xác thực OTP 6 chữ số.",
+  });

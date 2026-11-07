@@ -158,13 +158,13 @@ test('Admin APIs với Sequelize, phân quyền, thu hồi phiên và bảo vệ
       assert.ok(await users.findAccountById(busy.id));
     });
     await t.test('danh mục + chuyên môn thợ trên DB thật: tạo, gán, giữ liên kết khi tắt danh mục, gỡ rồi xóa thợ', async () => {
-      const created = await request('/admin/service-categories', { method: 'POST', token: ownerToken,
+      const created = await request('/management/service-categories', { method: 'POST', token: ownerToken,
         body: { category_name: 'Danh mục chuyên môn test', description: 'Mô tả' } });
       assert.equal(created.status, 201);
       const categoryId = created.result.data.category.category_id;
-      assert.equal((await request('/admin/service-categories', { method: 'POST', token: ownerToken,
+      assert.equal((await request('/management/service-categories', { method: 'POST', token: ownerToken,
         body: { category_name: 'DANH MỤC CHUYÊN MÔN TEST' } })).status, 409);
-      const listed = await request('/admin/service-categories?search=chuyên môn test', { token: ownerToken });
+      const listed = await request('/management/service-categories?search=chuyên môn test', { token: ownerToken });
       assert.equal(listed.result.data.items[0].category_id, categoryId);
 
       const technician = await account('specialty_tech', 'TECHNICIAN');
@@ -173,7 +173,7 @@ test('Admin APIs với Sequelize, phân quyền, thu hồi phiên và bảo vệ
       assert.equal(put.status, 200);
       assert.equal(put.result.data.specialties[0].maintained_by, Number(owner.id));
       // Tắt danh mục: liên kết cũ vẫn giữ, nhưng không gán mới được.
-      assert.equal((await request('/admin/service-categories/' + categoryId + '/status', { method: 'PATCH',
+      assert.equal((await request('/management/service-categories/' + categoryId + '/status', { method: 'PATCH',
         token: ownerToken, body: { is_active: false } })).status, 200);
       const kept = await request(path, { token: ownerToken });
       assert.deepEqual(kept.result.data.specialties.map(s => [s.category_id, s.category_is_active]), [[categoryId, false]]);
