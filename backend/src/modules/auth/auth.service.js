@@ -135,7 +135,7 @@ export function createAuthService({ transaction = withTransaction, repository = 
           email: status.email,
           email_verified: false,
           expires_in: 300,
-          otp_code: otp,
+          ...(process.env.NODE_ENV === 'test' ? { otp_code: otp } : {}),
         };
       },
       async verifyEmailOtp(userId, input) {
