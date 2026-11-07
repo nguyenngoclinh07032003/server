@@ -394,9 +394,10 @@ Frontend gọi 1 lần khi load trang Settings hoặc khi khởi tạo ứng d�
   ```
 
 #### 7. Quản trị dịch vụ (Service Management)
-Mọi endpoint dưới `/admin/services` cần `Authorization: Bearer <token>` của **ADMIN**. Không token → `401 UNAUTHENTICATED`; role khác → `403 FORBIDDEN`. Không có API xóa cứng; dùng bật/tắt.
+Mọi endpoint dưới `/management/services` cần `Authorization: Bearer <token>` của **ADMIN** hoặc **MANAGER** (cùng toàn quyền). Không token → `401 UNAUTHENTICATED`; role khác → `403 FORBIDDEN`. Không có API xóa cứng; dùng bật/tắt.
+> Đường dẫn cũ `/admin/services` vẫn chạy tạm (deprecated, sẽ xóa); FE chuyển sang `/management/services`.
 
-**Item trong danh sách** `GET /admin/services` (không có `description`, `created_at`):
+**Item trong danh sách** `GET /management/services` (không có `description`, `created_at`):
 ```json
 {
   "service_id": 12,
@@ -425,11 +426,11 @@ Mọi endpoint dưới `/admin/services` cần `Authorization: Bearer <token>` c
 
 | Method | Endpoint | Body / Query | Thành công |
 |---|---|---|---|
-| GET | `/admin/services` | Query: `page` (mặc định 1), `limit` (1–100, mặc định 20), `search` (tên/mô tả, không phân biệt hoa thường), `category_id`, `is_active` (`true`/`false`) | 200 `SERVICES_RETRIEVED`, `data: { items: [...], pagination: { page, limit, total, totalPages } }`, sắp xếp ID mới nhất trước |
-| GET | `/admin/services/:id` | – | 200 `SERVICE_DETAIL_RETRIEVED`, `data: { service }` |
-| POST | `/admin/services` | `{ "category_id": "1", "service_name": "...", "base_price": "180000", "description": "..." (tùy chọn), "is_active": true (tùy chọn, mặc định true) }` | 201 `SERVICE_CREATED`, `data: { service }` |
-| PATCH | `/admin/services/:id` | Ít nhất một trong `category_id`, `service_name`, `description` (null để xóa), `base_price`, `is_active` | 200 `SERVICE_UPDATED`, `data: { service }` |
-| PATCH | `/admin/services/:id/status` | `{ "is_active": false }` | 200 `SERVICE_STATUS_UPDATED`, `data: { service }` |
+| GET | `/management/services` | Query: `page` (mặc định 1), `limit` (1–100, mặc định 20), `search` (tên/mô tả, không phân biệt hoa thường), `category_id`, `is_active` (`true`/`false`) | 200 `SERVICES_RETRIEVED`, `data: { items: [...], pagination: { page, limit, total, totalPages } }`, sắp xếp ID mới nhất trước |
+| GET | `/management/services/:id` | – | 200 `SERVICE_DETAIL_RETRIEVED`, `data: { service }` |
+| POST | `/management/services` | `{ "category_id": "1", "service_name": "...", "base_price": "180000", "description": "..." (tùy chọn), "is_active": true (tùy chọn, mặc định true) }` | 201 `SERVICE_CREATED`, `data: { service }` |
+| PATCH | `/management/services/:id` | Ít nhất một trong `category_id`, `service_name`, `description` (null để xóa), `base_price`, `is_active` | 200 `SERVICE_UPDATED`, `data: { service }` |
+| PATCH | `/management/services/:id/status` | `{ "is_active": false }` | 200 `SERVICE_STATUS_UPDATED`, `data: { service }` |
 
 * **Kiểu dữ liệu body**: `category_id` nhận chuỗi số hoặc số nguyên dương; `base_price` nhận số hoặc chuỗi, `>= 0`, tối đa 13 chữ số phần nguyên và 2 chữ số thập phân; `service_name` 1–200 ký tự (tự trim); trường lạ bị từ chối.
 * **Mã lỗi**:
@@ -443,15 +444,16 @@ Mọi endpoint dưới `/admin/services` cần `Authorization: Bearer <token>` c
   - Đổi `base_price` chỉ ảnh hưởng yêu cầu/báo giá tạo sau đó; giá đã lưu trong yêu cầu và báo giá cũ giữ nguyên.
 
 #### 8. Quản trị danh mục dịch vụ (Service Categories)
-Mọi endpoint dưới `/admin/service-categories` chỉ dành cho **ADMIN** (401 nếu chưa đăng nhập, 403 với role khác). Không có xóa cứng; dùng bật/tắt.
+Mọi endpoint dưới `/management/service-categories` dành cho **ADMIN** và **MANAGER** (cùng toàn quyền; 401 nếu chưa đăng nhập, 403 với role khác). Không có xóa cứng; dùng bật/tắt.
+> Đường dẫn cũ `/admin/service-categories` vẫn chạy tạm (deprecated, sẽ xóa); FE chuyển sang `/management/service-categories`.
 
 | Method | Endpoint | Body / Query | Thành công |
 |---|---|---|---|
-| GET | `/admin/service-categories` | `page` (mặc định 1), `limit` (1–100, mặc định 20), `search` (tên/mô tả), `is_active` (`true`/`false`; bỏ trống = cả hai) | 200 `CATEGORIES_RETRIEVED`, `data: { items, pagination }`. Item: `{ category_id, category_name, type_icon, is_active, updated_at }` |
-| GET | `/admin/service-categories/:id` | – | 200 `CATEGORY_DETAIL_RETRIEVED`, `data: { category }` |
-| POST | `/admin/service-categories` | `{ "category_name": "Điều hòa", "description": "..." (tùy chọn), "type_icon": "air-vent" (tùy chọn), "is_active": true (tùy chọn) }` | 201 `CATEGORY_CREATED`, `data: { category }` |
-| PATCH | `/admin/service-categories/:id` | Ít nhất một trong `category_name`, `description` (null để xóa), `type_icon` (null hoặc `""` để xóa), `is_active` | 200 `CATEGORY_UPDATED`, `data: { category }` |
-| PATCH | `/admin/service-categories/:id/status` | `{ "is_active": false }` | 200 `CATEGORY_STATUS_UPDATED`, `data: { category }` |
+| GET | `/management/service-categories` | `page` (mặc định 1), `limit` (1–100, mặc định 20), `search` (tên/mô tả), `is_active` (`true`/`false`; bỏ trống = cả hai) | 200 `CATEGORIES_RETRIEVED`, `data: { items, pagination }`. Item: `{ category_id, category_name, type_icon, is_active, updated_at }` |
+| GET | `/management/service-categories/:id` | – | 200 `CATEGORY_DETAIL_RETRIEVED`, `data: { category }` |
+| POST | `/management/service-categories` | `{ "category_name": "Điều hòa", "description": "..." (tùy chọn), "type_icon": "air-vent" (tùy chọn), "is_active": true (tùy chọn) }` | 201 `CATEGORY_CREATED`, `data: { category }` |
+| PATCH | `/management/service-categories/:id` | Ít nhất một trong `category_name`, `description` (null để xóa), `type_icon` (null hoặc `""` để xóa), `is_active` | 200 `CATEGORY_UPDATED`, `data: { category }` |
+| PATCH | `/management/service-categories/:id/status` | `{ "is_active": false }` | 200 `CATEGORY_STATUS_UPDATED`, `data: { category }` |
 
 `category` đầy đủ: `{ category_id, category_name, description, type_icon, is_active, created_at, updated_at }`.
 `type_icon` là **tên icon** trong thư viện icon của FE (không phải URL/ảnh): tối đa 50 ký tự, chỉ gồm chữ, số, `-`, `_`, bắt đầu bằng chữ hoặc số (vd `air-vent`, `ac_unit`, `AirVent`); BE tự trim. Sai định dạng → `400 VALIDATION_ERROR`. `null` = chưa có icon, FE hiển thị icon mặc định.

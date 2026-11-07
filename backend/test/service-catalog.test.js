@@ -5,7 +5,7 @@ import { createApp } from '../src/app.js';
 import { createServiceCatalogService } from '../src/modules/service-catalog/service-catalog.service.js';
 import { toAdminService } from '../src/modules/service-catalog/service-catalog.mapper.js';
 
-const tokens = { ADMIN: 'a'.repeat(64), MANAGER: 'b'.repeat(64), CUSTOMER: 'c'.repeat(64) };
+const tokens = { ADMIN: 'a'.repeat(64), MANAGER: 'b'.repeat(64), CUSTOMER: 'c'.repeat(64), OFFICE_STAFF: 'd'.repeat(64), TECHNICIAN: 'e'.repeat(64) };
 
 // Repository giả trong bộ nhớ, mô phỏng đúng phần join danh mục và so tên không phân biệt hoa thường.
 function createFakeRepository() {
@@ -81,11 +81,11 @@ async function startServer(serviceCatalogService) {
   };
   const server = createApp({ sessionService, serviceCatalogService }).listen(0, '127.0.0.1');
   await once(server, 'listening');
-  const base = `http://127.0.0.1:${server.address().port}/api/v1/admin/services`;
-  async function request(path, { method = 'GET', role = 'ADMIN', body } = {}) {
+  const origin = `http://127.0.0.1:${server.address().port}/api/v1`;
+  async function request(path, { method = 'GET', role = 'ADMIN', body, prefix = '/management/services' } = {}) {
     const headers = { 'Content-Type': 'application/json' };
     if (role) headers.Authorization = `Bearer ${tokens[role]}`;
-    const response = await fetch(base + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+    const response = await fetch(origin + prefix + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
     return { status: response.status, body: await response.json() };
   }
   return { server, request };
@@ -97,20 +97,32 @@ function setup() {
   return { fake, service };
 }
 
-test('Admin services: chỉ ADMIN đã đăng nhập được thao tác', async () => {
+test('Management services: chỉ ADMIN/MANAGER đã đăng nhập được thao tác; alias /admin/services vẫn chạy', async () => {
   const { service } = setup();
   const { server, request } = await startServer(service);
   try {
     const anonymous = await request('', { role: null });
     assert.equal(anonymous.status, 401);
     assert.equal(anonymous.body.code, 'UNAUTHENTICATED');
-    for (const role of ['MANAGER', 'CUSTOMER']) {
+    for (const role of ['CUSTOMER', 'OFFICE_STAFF', 'TECHNICIAN']) {
       for (const [path, method, body] of [['', 'GET'], ['/1', 'GET'], ['', 'POST', {}], ['/1', 'PATCH', {}], ['/1/status', 'PATCH', {}]]) {
         const res = await request(path, { method, role, body });
         assert.equal(res.status, 403, `${role} ${method} ${path}`);
         assert.equal(res.body.code, 'FORBIDDEN');
       }
     }
+    // MANAGER có toàn quyền như ADMIN: xem, tạo, sửa, bật/tắt.
+    const role = 'MANAGER';
+    assert.equal((await request('', { role })).status, 200);
+    assert.equal((await request('/1', { role })).status, 200);
+    const created = await request('', { method: 'POST', role, body: { category_id: '1', service_name: 'Thay block', base_price: '500000' } });
+    assert.equal(created.status, 201);
+    const id = created.body.data.service.service_id;
+    assert.equal((await request(`/${id}`, { method: 'PATCH', role, body: { base_price: '550000' } })).status, 200);
+    assert.equal((await request(`/${id}/status`, { method: 'PATCH', role, body: { is_active: false } })).status, 200);
+    // Alias cũ (deprecated) dùng chung router và guard.
+    assert.equal((await request('', { role, prefix: '/admin/services' })).status, 200);
+    assert.equal((await request('', { role: 'CUSTOMER', prefix: '/admin/services' })).status, 403);
   } finally {
     server.close();
   }
@@ -237,7 +249,7 @@ test('Admin services: tạo dịch vụ, dữ liệu sai, trùng tên và danh m
     assert.equal(inactiveCategory.status, 409);
     assert.equal(inactiveCategory.body.code, 'CATEGORY_INACTIVE');
 
-    const malformed = await fetch(`http://127.0.0.1:${server.address().port}/api/v1/admin/services`, {
+    const malformed = await fetch(`http://127.0.0.1:${server.address().port}/api/v1/management/services`, {
       method: 'POST', headers: { Authorization: `Bearer ${tokens.ADMIN}`, 'Content-Type': 'application/json' }, body: '{bad',
     });
     assert.equal(malformed.status, 400);
