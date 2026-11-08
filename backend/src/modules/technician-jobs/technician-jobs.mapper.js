@@ -26,6 +26,16 @@ export function toTechnicianJob(row) {
     started_at: iso(row.started_at),
     completed_at: iso(row.completed_at),
     notes: row.notes ?? null,
+    assignment_source: row.assignment_source ?? null,
+    // Hành trình: travel_started_at có giá trị và chưa arrived_at = app hiển thị "Đang đến".
+    travel_started_at: iso(row.travel_started_at),
+    arrived_at: iso(row.arrived_at),
+    check_in: row.arrived_at && row.check_in_latitude != null
+      ? { latitude: Number(row.check_in_latitude), longitude: Number(row.check_in_longitude), accuracy: row.check_in_accuracy == null ? null : Number(row.check_in_accuracy) }
+      : null,
+    customer_qr_verified_at: iso(row.customer_qr_verified_at),
+    ended_at: iso(row.ended_at),
+    end_reason: row.end_reason ?? null,
     visit: {
       visit_number: safeId(visit.visit_number),
       visit_status: visit.visit_status,
@@ -42,6 +52,11 @@ export function toTechnicianJob(row) {
       status_label: STATUS_DISPLAY_MAP[req.request_status] || req.request_status,
       problem_description: req.problem_description ?? null,
       preferred_time: iso(req.preferred_time),
+      preferred_time_end: iso(req.preferred_time_end),
+      site_condition: req.site_condition ?? null,
+      preferred_payment_method: req.preferred_payment_method ?? null,
+      late_minutes: req.late_minutes == null ? null : Number(req.late_minutes),
+      late_tier: req.late_tier ?? null,
       address_text: req.service_address_snapshot,
       contact_name: req.contact_name_snapshot,
       contact_phone: isActiveJob
@@ -53,7 +68,12 @@ export function toTechnicianJob(row) {
       service_id: safeId(it.service_id),
       service_name: it.service_name_snapshot,
       selected_price: Number(it.selected_price).toFixed(2),
+      quantity: Math.max(1, Number(it.quantity) || 1),
     })),
+    progress: (visit.progress_updates || [])
+      .slice()
+      .sort((a, b) => new Date(a.recorded_at) - new Date(b.recorded_at))
+      .map((p) => ({ progress_percent: Number(p.progress_percent), note: p.note ?? null, recorded_at: iso(p.recorded_at) })),
     diagnoses: (visit.diagnoses || []).map((d) => ({
       symptoms: d.symptoms,
       findings: d.findings,
@@ -61,6 +81,7 @@ export function toTechnicianJob(row) {
       recorded_at: iso(d.recorded_at),
     })),
     material_usages: (visit.material_usages || []).map((mu) => ({
+      usage_id: safeId(mu.usage_id),
       material_id: safeId(mu.material_id),
       material_name: mu.material?.material_name ?? null,
       unit_of_measure: mu.material?.unit_of_measure ?? null,

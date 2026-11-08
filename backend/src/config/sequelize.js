@@ -1,5 +1,10 @@
 import { Sequelize } from 'sequelize';
+import pg from 'pg';
 import { env } from './env.js';
+
+// Cột TIMESTAMP WITHOUT TIME ZONE (OID 1114) được ghi theo UTC (timezone '+00:00' bên dưới),
+// nên phải đọc lại theo UTC. Mặc định thư viện pg đọc theo giờ máy -> máy +07:00 bị lệch 7 tiếng.
+pg.types.setTypeParser(1114, (value) => (value == null ? null : new Date(`${value.replace(' ', 'T')}Z`)));
 
 // Sequelize dùng pool riêng; chỉ ánh xạ DB có sẵn, không gọi sync/alter để sửa schema.
 export function createSequelize(url) {
