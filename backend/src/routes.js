@@ -19,6 +19,8 @@ import { createTechnicianJobsRoutes } from "./modules/technician-jobs/technician
 import { createTechnicianJobsService } from "./modules/technician-jobs/technician-jobs.service.js";
 import { createUploadsRoutes } from "./modules/uploads/uploads.routes.js";
 import { createUploadsService } from "./modules/uploads/uploads.service.js";
+import { createNotificationsRoutes } from "./modules/notifications/notifications.routes.js";
+import { createNotificationsService } from "./modules/notifications/notifications.service.js";
 import { Router } from "express";
 
 // Gắn các tuyến xác thực và quản trị vào router API v1.
@@ -32,6 +34,7 @@ export function createRoutes(
   customerRequestsService = createCustomerRequestsService(),
   technicianJobsService = createTechnicianJobsService(),
   uploadsService = createUploadsService(),
+  notificationsService = createNotificationsService(),
 ) {
   const router = Router();
   const serviceCatalogController = createServiceCatalogController(serviceCatalogService);
@@ -70,6 +73,9 @@ export function createRoutes(
 
   // #4 Ảnh đính kèm (Khách & Thợ - Mobile App), lưu Cloudinary chế độ riêng tư
   router.use("/uploads", createUploadsRoutes(uploadsService, sessionService));
+
+  // #5 Thông báo trong app & chat khách ↔ thợ theo đơn (Mobile App)
+  router.use("/notifications", createNotificationsRoutes(notificationsService, sessionService));
 
   // Tuyến Roles & Permissions (Cài đặt vai trò và quyền hạn RBAC)
   router.use("/roles", createRoleRoutes(undefined, sessionService));

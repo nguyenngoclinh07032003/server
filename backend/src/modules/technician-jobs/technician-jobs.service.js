@@ -22,6 +22,7 @@ import {
   materialQuantitySchema,
 } from './technician-jobs.validator.js';
 import { TECH_POLICY, assessLateness, assessRelease, lockStatus, qrMatches } from './technician-jobs.policy.js';
+import { notifier as defaultNotifier } from '../notifications/notifications.notifier.js';
 
 const iso = (d) => (d ? new Date(d).toISOString() : null);
 const toNum = (v) => (v == null ? null : Number(v));
@@ -68,6 +69,7 @@ const clean = (v) => (v ? sanitizeRichText(v) : null);
 export function createTechnicianJobsService({
   transaction = withTransaction,
   repository = createTechnicianJobsRepository,
+  notifier = defaultNotifier,
 } = {}) {
   // Khóa phân công và chặn IDOR: thợ chỉ thao tác trên việc ACTIVE của chính mình.
   async function lockOwnActiveJob(repo, technicianId, rawId) {
@@ -183,7 +185,13 @@ export function createTechnicianJobsService({
           throw new AppError(409, 'INVALID_VISIT_STATE', 'Chuyến thăm không ở trạng thái chờ xuất phát.');
         if ((job.visit.request.quotations || []).some((q) => q.quotation_status === 'SENT'))
           throw new AppError(409, 'QUOTATION_PENDING', 'Khách hàng chưa đồng ý báo giá, chưa thể xuất phát.');
-        if (!job.travel_started_at) await repo.updateAssignment(job.assignment_id, { travel_started_at: new Date() });
+        if (!job.travel_started_at) {
+          await repo.updateAssignment(job.assignment_id, { travel_started_at: new Date() });
+          await notifier(client).requestCustomer(job.visit.request_id, {
+            type: 'TECH_ON_THE_WAY', icon: '🛵', title: `Thợ đang đến · ${job.visit.request.request_code}`,
+            body: 'Thợ đã xuất phát đến địa chỉ của bạn. Mở đơn để xem vị trí thợ.',
+          });
+        }
         return { job: toTechnicianJob(await repo.findJob(job.assignment_id)) };
       });
     },
@@ -220,6 +228,11 @@ export function createTechnicianJobsService({
           });
         }
         if (job.visit.visit_status === 'SCHEDULED') await startVisit(repo, { ...job, started_at: job.started_at }, technicianId);
+        await notifier(client).requestCustomer(job.visit.request_id, {
+          type: 'TECH_ARRIVED', icon: late.tier === 'ok' ? '🔍' : '⏰',
+          title: late.tier === 'ok' ? `Thợ đã đến · ${job.visit.request.request_code}` : `Thợ đến muộn ${late.minutesLate} phút · ${job.visit.request.request_code}`,
+          body: 'Thợ đã check-in tại địa chỉ của bạn và bắt đầu kiểm tra thiết bị.',
+        });
         return {
           job: toTechnicianJob(await repo.findJob(job.assignment_id)),
           lateness: { minutes_late: late.minutesLate, tier: late.tier, reputation_delta: -late.points },
@@ -264,6 +277,11 @@ export function createTechnicianJobsService({
           onTheWay: Boolean(job.travel_started_at) || job.visit.visit_status === 'IN_PROGRESS',
         }, now);
         const cleanReason = clean(reason);
+        // Báo khách trước khi đóng phân công (sau đó đơn mở lại cho thợ khác).
+        await notifier(client).requestCustomer(job.visit.request_id, {
+          type: 'TECH_RELEASED', icon: '↩️', title: `Đổi thợ · ${job.visit.request.request_code}`,
+          body: 'Thợ không thể tiếp tục đơn của bạn. Hệ thống đang tìm thợ khác.',
+        });
         await repo.updateAssignment(job.assignment_id, {
           assignment_status: 'CANCELLED', ended_at: now, end_reason: cleanReason,
         });
@@ -381,6 +399,11 @@ export function createTechnicianJobsService({
           (sum, it) => sum + Number(it.quantity) * Number(it.unit_price),
           0
         );
+        // Báo khách có báo giá chờ duyệt (tiền hiển thị theo tổng báo giá, chưa trừ ưu đãi).
+        await notifier(client).requestCustomer(job.visit.request_id, {
+          type: 'QUOTATION_SENT', icon: '🧾', title: `Báo giá cho đơn ${job.visit.request.request_code}`,
+          body: `Tổng ${Math.round(totalAmount).toLocaleString('vi-VN')}đ. Vui lòng xem và duyệt báo giá.`,
+        });
         // Khách đã yêu cầu báo giá lại báo giá INITIAL -> gửi lại chính báo giá đó.
         const toRevise = isPreVisit
           ? quotes.find((q) => q.quotation_type === 'INITIAL' && q.quotation_status === 'REVISION_REQUESTED')
@@ -497,7 +520,12 @@ export function createTechnicianJobsService({
         if (!assignmentId) {
           throw new AppError(409, 'REQUEST_NOT_AVAILABLE', 'Đơn hàng không còn ở trạng thái chờ nhận hoặc đã có thợ nhận.');
         }
-        return { job: toTechnicianJob(await repo.findJob(assignmentId)) };
+        const accepted = await repo.findJob(assignmentId);
+        await notifier(client).requestCustomer(requestId, {
+          type: 'TECH_ASSIGNED', icon: '🧑‍🔧', title: `Đã có thợ nhận đơn · ${accepted?.visit?.request?.request_code ?? ''}`.trim(),
+          body: 'Thợ sẽ liên hệ và đến đúng khung giờ hẹn.',
+        });
+        return { job: toTechnicianJob(accepted) };
       });
     },
 
@@ -539,6 +567,10 @@ export function createTechnicianJobsService({
         await repo.changeRequestStatus({
           requestId: job.visit.request_id, from: reqStatus, to: 'PENDING_REVIEW',
           changedBy: technicianId, reason: 'Thợ báo hoàn thành công việc',
+        });
+        await notifier(client).requestCustomer(job.visit.request_id, {
+          type: 'JOB_COMPLETED', icon: '✅', title: `Đơn ${job.visit.request.request_code} đã hoàn thành`,
+          body: 'Thợ đã báo hoàn thành. Hãy kiểm tra và đánh giá dịch vụ.',
         });
         return { job: toTechnicianJob(await repo.findJob(job.assignment_id)) };
       });

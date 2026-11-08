@@ -1,3 +1,4 @@
+import { noopNotifier } from '../src/modules/notifications/notifications.notifier.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
@@ -259,6 +260,7 @@ function setup() {
   const service = createCustomerRequestsService({
     transaction: async (work) => work({}),
     repository: () => fakeRepo,
+    notifier: noopNotifier,
   });
   return { fakeRepo, service };
 }

@@ -4,6 +4,7 @@ import { withTransaction } from '../../db/transaction.js';
 import { sanitizeRichText, isSafeHttpUrl } from '../../shared/utils/security.js';
 import { env } from '../../config/env.js';
 import { createCustomerRequestsRepository } from './customer-requests.repository.js';
+import { notifier as defaultNotifier } from '../notifications/notifications.notifier.js';
 import {
   toCustomerRequestSummary,
   toCustomerRequestDetail,
@@ -50,6 +51,7 @@ export function createCustomerRequestsService({
   transaction = withTransaction,
   repository = createCustomerRequestsRepository,
   inspectionFee = env.INSPECTION_FEE_VND,
+  notifier = defaultNotifier,
 } = {}) {
   return loggedService(
     {
@@ -317,6 +319,10 @@ export function createCustomerRequestsService({
             );
           }
 
+          await notifier(client).requestTechnicians(requestId, {
+            type: 'REQUEST_CANCELLED', icon: '✖️', title: `Khách đã hủy đơn ${request.request_code}`,
+            body: sanitizeRichText(reason).slice(0, 200),
+          });
           await repo.cancelRequest({
             requestId,
             customerId: customer.customer_id,
@@ -371,6 +377,18 @@ export function createCustomerRequestsService({
           if (!isPreVisit && !isOnSite) {
             throw new AppError(409, 'INVALID_REQUEST_STATE', 'Đơn hàng không ở trạng thái chờ duyệt báo giá.');
           }
+
+          // Báo thợ đang phụ trách (trước khi từ chối làm đóng phân công).
+          await notifier(client).requestTechnicians(requestId, {
+            type: decision === 'APPROVED' ? 'QUOTATION_APPROVED' : decision === 'REVISE' ? 'QUOTATION_REVISION' : 'QUOTATION_REJECTED',
+            icon: decision === 'APPROVED' ? '✅' : decision === 'REVISE' ? '🔄' : '❌',
+            title: decision === 'APPROVED'
+              ? `Khách đã duyệt báo giá · ${request.request_code}`
+              : decision === 'REVISE' ? `Khách yêu cầu báo giá lại · ${request.request_code}` : `Khách từ chối báo giá · ${request.request_code}`,
+            body: decision === 'APPROVED'
+              ? (isPreVisit ? 'Bạn có thể xuất phát đến nhà khách.' : 'Bắt đầu thực hiện sửa chữa.')
+              : (cleanReason || (decision === 'REVISE' ? 'Vui lòng trao đổi với khách và gửi lại báo giá.' : 'Đơn đã hủy.')),
+          });
 
           // Yêu cầu báo giá lại: không đổi trạng thái đơn, thợ gửi báo giá mới.
           if (decision === 'REVISE') {
@@ -454,11 +472,18 @@ export function createCustomerRequestsService({
             throw new AppError(409, 'REVIEW_ALREADY_EXISTS', 'Đơn hàng này đã được đánh giá trước đó.');
           }
 
+          // Gắn đánh giá cho thợ đã làm đơn để tính điểm sao trung bình của thợ.
+          const technicianId = repo.findLatestTechnicianId ? await repo.findLatestTechnicianId(requestId) : null;
+          if (technicianId) {
+            await notifier(client).users([technicianId], {
+              type: 'REVIEW_RECEIVED', icon: '⭐', title: `Khách đánh giá ${data.rating}★ · ${request.request_code}`,
+              body: data.review_text ? sanitizeRichText(data.review_text).slice(0, 200) : 'Không có nhận xét.',
+            }, requestId);
+          }
           await repo.insertReview({
             requestId,
             customerId: customer.customer_id,
-            // Gắn đánh giá cho thợ đã làm đơn để tính điểm sao trung bình của thợ.
-            technicianId: repo.findLatestTechnicianId ? await repo.findLatestTechnicianId(requestId) : null,
+            technicianId,
             rating: data.rating,
             reviewText: data.review_text ? sanitizeRichText(data.review_text) : null,
             punctualityRating: data.punctuality_rating ?? null,

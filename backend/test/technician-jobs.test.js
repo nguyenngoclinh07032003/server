@@ -1,3 +1,4 @@
+import { noopNotifier } from '../src/modules/notifications/notifications.notifier.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
@@ -96,7 +97,7 @@ async function start(repo) {
       throw Object.assign(new Error('x'), { status: 401, code: 'UNAUTHENTICATED' });
     },
   };
-  const technicianJobsService = createTechnicianJobsService({ transaction: (w) => w({}), repository: () => repo });
+  const technicianJobsService = createTechnicianJobsService({ transaction: (w) => w({}), repository: () => repo, notifier: noopNotifier });
   const server = createApp({ sessionService, technicianJobsService }).listen(0, '127.0.0.1');
   await once(server, 'listening');
   const base = `http://127.0.0.1:${server.address().port}/api/v1/technician/jobs`;

@@ -1,3 +1,4 @@
+import { noopNotifier } from '../src/modules/notifications/notifications.notifier.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
@@ -89,7 +90,7 @@ function fakeRepo({ scheduledStart = new Date(Date.now() - 30 * MIN), reputation
 }
 
 async function start(repo) {
-  const technicianJobsService = createTechnicianJobsService({ transaction: async (work) => work({}), repository: () => repo });
+  const technicianJobsService = createTechnicianJobsService({ transaction: async (work) => work({}), repository: () => repo, notifier: noopNotifier });
   const sessionService = { async authenticate(t) { if (accounts[t]) return accounts[t]; throw Object.assign(new Error('x'), { status: 401, code: 'UNAUTHENTICATED' }); } };
   const server = createApp({ sessionService, technicianJobsService }).listen(0, '127.0.0.1');
   await once(server, 'listening');
