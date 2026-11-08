@@ -1,6 +1,10 @@
 import nodemailer from 'nodemailer';
 import { env } from '../../config/env.js';
-import { logger } from './logger.js';
+import { logger, errorFields } from './logger.js';
+
+// Escape dữ liệu người dùng trước khi chèn vào HTML email (tên có thể chứa thẻ/link giả mạo).
+const escapeHtml = (value) => String(value).replace(/[&<>"']/g,
+  (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
 
 let transporter = null;
 
@@ -17,27 +21,31 @@ function getTransporter() {
       host: env.SMTP_HOST || 'smtp.gmail.com',
       port: Number(env.SMTP_PORT) || 587,
       secure: Boolean(env.SMTP_SECURE),
+      // Giữ kiểm tra chứng chỉ TLS mặc định để không lộ mật khẩu SMTP/mã OTP cho kẻ đứng giữa.
       auth: {
         user: env.SMTP_USER,
         pass: env.SMTP_PASS,
       },
-      tls: {
-        rejectUnauthorized: false,
-      },
     });
   } catch (err) {
-    logger.warn({
-      event: 'mailer.init_failed',
-      message: err.message,
-    });
+    logger.warn('mailer.init_failed', errorFields(err));
     transporter = null;
   }
 
   return transporter;
 }
 
-export function buildVerificationEmailHtml({ fullName, otp, expiresInMinutes = 5 }) {
-  const name = fullName ? String(fullName).trim() : 'Quý khách';
+const verificationHeading = 'Xác thực địa chỉ Email';
+const verificationIntro = 'Bạn vừa yêu cầu mã xác thực địa chỉ Email trên hệ thống <strong>HRMSS</strong>. Vui lòng nhập mã OTP gồm 6 chữ số dưới đây vào ứng dụng để hoàn tất:';
+
+export function buildVerificationEmailHtml({
+  fullName,
+  otp,
+  expiresInMinutes = 5,
+  heading = verificationHeading,
+  intro = verificationIntro,
+}) {
+  const name = escapeHtml(String(fullName ?? '').trim() || 'Quý khách');
   return `
 <!DOCTYPE html>
 <html lang="vi">
@@ -62,12 +70,12 @@ export function buildVerificationEmailHtml({ fullName, otp, expiresInMinutes = 5
           <!-- Body -->
           <tr>
             <td style="padding: 32px 32px 24px 32px;">
-              <h2 style="margin: 0 0 12px 0; color: #0f172a; font-size: 18px; font-weight: 700;">Xác thực địa chỉ Email</h2>
+              <h2 style="margin: 0 0 12px 0; color: #0f172a; font-size: 18px; font-weight: 700;">${heading}</h2>
               <p style="margin: 0 0 16px 0; font-size: 14.5px; line-height: 1.6; color: #334155;">
                 Xin chào <strong>${name}</strong>,
               </p>
               <p style="margin: 0 0 24px 0; font-size: 14px; line-height: 1.6; color: #475569;">
-                Bạn vừa yêu cầu mã xác thực địa chỉ Email trên hệ thống <strong>HRMSS</strong>. Vui lòng nhập mã OTP gồm 6 chữ số dưới đây vào ứng dụng để hoàn tất:
+                ${intro}
               </p>
 
               <!-- OTP Box -->
@@ -126,62 +134,48 @@ export function buildVerificationEmailHtml({ fullName, otp, expiresInMinutes = 5
  * @param {string} [params.fullName] - Tên người nhận
  */
 export async function sendVerificationEmail({ to, otp, fullName = 'Quý khách' }) {
-  const mailTransporter = getTransporter();
-
-  // Log nội dung mã xác thực để debug hoặc chạy local dev
-  logger.info({
-    event: 'mailer.otp_ready',
+  return deliverOtpEmail({
     to,
-    hasSmtp: Boolean(mailTransporter),
+    subject: `[HRMSS] Mã xác thực OTP của bạn là ${otp}`,
+    text: `Mã xác thực OTP của bạn trên hệ thống HRMSS là: ${otp}. Mã này có hiệu lực trong 5 phút. Vui lòng không chia sẻ cho bất kỳ ai.`,
+    html: buildVerificationEmailHtml({ fullName, otp }),
   });
+}
 
+/**
+ * Gửi email chứa mã OTP 6 chữ số để đặt lại mật khẩu (hiệu lực 10 phút).
+ */
+export async function sendPasswordResetEmail({ to, otp, fullName = 'Quý khách' }) {
+  return deliverOtpEmail({
+    to,
+    subject: '[HRMSS] Mã đặt lại mật khẩu',
+    text: `Mã đặt lại mật khẩu HRMSS của bạn là: ${otp}. Mã có hiệu lực trong 10 phút. Nếu bạn không yêu cầu, hãy bỏ qua email này.`,
+    html: buildVerificationEmailHtml({
+      fullName,
+      otp,
+      expiresInMinutes: 10,
+      heading: 'Đặt lại mật khẩu',
+      intro: 'Bạn vừa yêu cầu đặt lại mật khẩu tài khoản trên hệ thống <strong>HRMSS</strong>. Nhập mã OTP gồm 6 chữ số dưới đây để đặt mật khẩu mới:',
+    }),
+  });
+}
+
+// Gửi email OTP qua SMTP; không ném lỗi mà trả { sent, reason } để nơi gọi tự quyết định.
+// Không log email người nhận hay mã OTP; kết quả trả về cũng không chứa mã.
+async function deliverOtpEmail({ to, subject, text, html }) {
+  const mailTransporter = getTransporter();
   if (!mailTransporter) {
-    // Không có cấu hình SMTP -> Mô phỏng thành công để không chặn dev / test
-    return {
-      sent: false,
-      simulated: true,
-      to,
-      otp,
-      reason: 'NO_SMTP_CREDENTIALS',
-    };
+    logger.warn('mailer.smtp_not_configured', { reason: 'NO_SMTP_CREDENTIALS' });
+    return { sent: false, reason: 'NO_SMTP_CREDENTIALS' };
   }
-
   try {
-    const fromAddress = env.SMTP_FROM || `"HRMSS Support" <${env.SMTP_USER}>`;
-    const info = await mailTransporter.sendMail({
-      from: fromAddress,
-      to,
-      subject: `[HRMSS] Mã xác thực OTP của bạn là ${otp}`,
-      text: `Mã xác thực OTP của bạn trên hệ thống HRMSS là: ${otp}. Mã này có hiệu lực trong 5 phút. Vui lòng không chia sẻ cho bất kỳ ai.`,
-      html: buildVerificationEmailHtml({ fullName, otp }),
-    });
-
-    logger.info({
-      event: 'mailer.otp_sent_success',
-      messageId: info.messageId,
-      to,
-    });
-
-    return {
-      sent: true,
-      simulated: false,
-      messageId: info.messageId,
-      to,
-    };
+    const from = env.SMTP_FROM || `"HRMSS Support" <${env.SMTP_USER}>`;
+    await mailTransporter.sendMail({ from, to, subject, text, html });
+    logger.info('mailer.otp_sent');
+    return { sent: true };
   } catch (err) {
-    logger.error({
-      event: 'mailer.otp_send_error',
-      to,
-      error: err.message,
-    });
-    // Không ném lỗi ra ngoài để luồng nghiệp vụ không bị nghẽn
-    return {
-      sent: false,
-      simulated: true,
-      to,
-      otp,
-      error: err.message,
-    };
+    logger.error('mailer.otp_send_failed', errorFields(err));
+    return { sent: false, reason: 'SEND_FAILED' };
   }
 }
 

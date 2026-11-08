@@ -1,4 +1,5 @@
-import { createHash, randomInt } from 'node:crypto';
+import { createHmac, randomInt } from 'node:crypto';
+import { env } from '../../config/env.js';
 import { loggedService } from '../../shared/utils/logger.js';
 import { signupSchema, updateProfileSchema, changePasswordSchema, verifyEmailOtpSchema } from './auth.validator.js';
 import { hashPassword, verifyPassword } from '../../shared/utils/password.js';
@@ -11,7 +12,9 @@ import { sendVerificationEmail } from '../../shared/utils/mailer.js';
 // Bộ lưu mã OTP xác thực Email tạm thời (TTL 5 phút, lưu SHA-256 hash)
 const emailOtpStore = new Map();
 const OTP_TTL_MS = 5 * 60 * 1000;
-const hashOtp = (otp) => createHash('sha256').update(String(otp)).digest('hex');
+// HMAC với khóa bí mật của server (kèm user_id): mã 6 số không tra ngược được dù lộ bộ lưu.
+const hashOtp = (userId, otp) =>
+  createHmac('sha256', env.JWT_SECRET).update(`email-verify:${userId}:${otp}`).digest('hex');
 
 // Điều phối nghiệp vụ đăng ký tài khoản khách hàng và xác thực Email OTP.
 export function createAuthService({ transaction = withTransaction, repository = createUserRepository } = {}) {
@@ -121,7 +124,7 @@ export function createAuthService({ transaction = withTransaction, repository = 
         }
         const otp = String(randomInt(100000, 1000000));
         emailOtpStore.set(String(userId), {
-          hash: hashOtp(otp),
+          hash: hashOtp(userId, otp),
           email: status.email,
           expiresAt: Date.now() + OTP_TTL_MS,
           attempts: 0,
@@ -135,7 +138,6 @@ export function createAuthService({ transaction = withTransaction, repository = 
           email: status.email,
           email_verified: false,
           expires_in: 300,
-          ...(process.env.NODE_ENV === 'test' ? { otp_code: otp } : {}),
         };
       },
       async verifyEmailOtp(userId, input) {
@@ -152,7 +154,7 @@ export function createAuthService({ transaction = withTransaction, repository = 
           emailOtpStore.delete(key);
           throw new AppError(429, 'OTP_TOO_MANY_ATTEMPTS', 'Nhập sai mã OTP quá 5 lần. Vui lòng yêu cầu gửi mã mới.');
         }
-        if (entry.hash !== hashOtp(otp)) {
+        if (entry.hash !== hashOtp(key, otp)) {
           throw new AppError(400, 'OTP_INVALID', 'Mã xác thực OTP không chính xác.');
         }
         emailOtpStore.delete(key);

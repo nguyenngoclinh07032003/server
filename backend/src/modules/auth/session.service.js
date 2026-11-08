@@ -1,13 +1,18 @@
 import { loggedService, logger, errorFields } from '../../shared/utils/logger.js';
-import { randomBytes, createHash } from 'node:crypto';
+import { randomBytes, createHash, createHmac, randomInt } from 'node:crypto';
 import { createSessionRepository } from './session.repository.js';
 import { createUserRepository } from '../users/user.repository.js';
 import { createPermissionRepository } from '../roles/permission.repository.js';
 import { verifyPassword, hashPassword } from '../../shared/utils/password.js';
 import { AppError } from '../../shared/utils/app-error.js';
+import { parseOrThrow } from '../../shared/utils/validation.js';
+import { withTransaction } from '../../db/transaction.js';
 import { toPublicAccount } from '../users/user.mapper.js';
 import { toSessionResult } from './session.mapper.js';
-import { loginSchema } from './auth.validator.js';
+import { loginSchema, forgotPasswordSchema, resetPasswordSchema } from './auth.validator.js';
+import { sendPasswordResetEmail } from '../../shared/utils/mailer.js';
+import { signJwt, verifyJwt } from '../../shared/utils/jwt.js';
+import { env } from '../../config/env.js';
 // Băm token/IP trước khi dùng làm khóa Redis; không lưu token thô.
 const digest = (value) => createHash('sha256').update(value).digest('hex');
 // Dùng chung thông báo lỗi để không tiết lộ tài khoản hay bước xác thực bị sai.
@@ -16,19 +21,43 @@ const unauthorized = () =>
 // Access token sống 15 phút; nhóm refresh hết hạn tuyệt đối sau 7 ngày từ login.
 const accessSeconds = 900;
 const refreshSeconds = 7 * 24 * 60 * 60;
-// Chỉ nhận token dạng 32 byte ngẫu nhiên được biểu diễn bằng 64 ký tự hex.
+// Refresh token: chỉ nhận dạng 32 byte ngẫu nhiên được biểu diễn bằng 64 ký tự hex.
 const validToken = (token) => typeof token === 'string' && /^[a-f0-9]{64}$/.test(token);
-// Sinh độc lập hai token ngẫu nhiên bằng bộ sinh số an toàn của Node.js.
-function tokens() {
-  return { accessToken: randomBytes(32).toString('hex'), refreshToken: randomBytes(32).toString('hex') };
-}
+// Mã đặt lại mật khẩu: 6 chữ số, sống 10 phút, sai 5 lần thì hủy mã.
+const resetCodeSeconds = 600;
+const resetCodeMaxAttempts = 5;
+// Một lỗi chung cho mọi trường hợp mã sai/hết hạn/tài khoản không hợp lệ để không lộ tài khoản tồn tại.
+const invalidResetCode = () =>
+  new AppError(400, 'RESET_CODE_INVALID', 'Mã đặt lại mật khẩu không đúng hoặc đã hết hạn.');
+const parseInput = (schema, input) => parseOrThrow(schema, input, 'Dữ liệu không hợp lệ.', '');
 // Xử lý nghiệp vụ đăng nhập, làm mới token và thu hồi phiên.
 export function createSessionService({
   sessions = createSessionRepository(),
   users = createUserRepository(),
   permissions = createPermissionRepository(),
+  sendResetEmail = sendPasswordResetEmail,
+  jwtSecret = env.JWT_SECRET,
+  transaction = withTransaction,
+  userRepository = createUserRepository,
 } = {}) {
   let dummyHash;
+  // Mã OTP chỉ có 10^6 giá trị nên băm bằng HMAC với khóa bí mật của server (kèm user_id),
+  // người đọc được Redis cũng không tra ngược được mã.
+  const resetCodeHash = (userId, code) =>
+    createHmac('sha256', jwtSecret).update(`password-reset:${userId}:${code}`).digest('hex');
+  // Access token là JWT HS256 (sub, role, jti ngẫu nhiên); refresh token vẫn là 32 byte ngẫu nhiên.
+  // Redis vẫn lưu hash của access token nên logout/BL thu hồi được ngay, không chờ JWT hết hạn.
+  function tokens(user) {
+    const iat = Math.floor(Date.now() / 1000);
+    const accessToken = signJwt({
+      sub: String(user.user_id),
+      role: user.role_code || user.role?.role_code || user.role,
+      jti: randomBytes(16).toString('hex'),
+      iat,
+      exp: iat + accessSeconds,
+    }, jwtSecret);
+    return { accessToken, refreshToken: randomBytes(32).toString('hex') };
+  }
   // Chuyển lỗi Redis thành 503; không bỏ qua xác thực khi dịch vụ phiên gặp sự cố.
   async function sessionOperation(work) {
     try {
@@ -44,15 +73,7 @@ export function createSessionService({
     {
       // Giới hạn số lần thử, kiểm tra mật khẩu/trạng thái rồi tạo nhóm phiên mới.
       async login(input, ip = 'unknown') {
-        const parsed = loginSchema.safeParse(input);
-        if (!parsed.success)
-          throw new AppError(
-            400,
-            'VALIDATION_ERROR',
-            'Dữ liệu không hợp lệ.',
-            parsed.error.issues.map((issue) => ({ field: issue.path.join('.'), message: issue.message })),
-          );
-        const { identifier, password } = parsed.data;
+        const { identifier, password } = parseInput(loginSchema, input);
         await sessionOperation(async () => {
           if (!(await sessions.allowLogin(digest(ip))))
             throw new AppError(429, 'LOGIN_RATE_LIMIT', 'Thử đăng nhập quá nhiều lần, vui lòng thử lại sau.');
@@ -68,8 +89,7 @@ export function createSessionService({
           });
           throw unauthorized();
         }
-        const permissionCodes = await permissions.findPermissionsByUserId(user.user_id);
-        const pair = tokens();
+        const pair = tokens(user);
         const familyId = randomBytes(32).toString('hex');
         await sessionOperation(() =>
           sessions.create({
@@ -92,7 +112,7 @@ export function createSessionService({
           sessionRef: digest(familyId).slice(0, 16),
           expiresIn: refreshSeconds,
         });
-        return toSessionResult(pair, user, permissionCodes, refreshSeconds, accessSeconds);
+        return toSessionResult(pair, user, refreshSeconds, accessSeconds);
       },
       // Giới hạn số lần đăng ký theo IP trước khi băm mật khẩu.
       async allowSignup(ip = 'unknown') {
@@ -100,6 +120,68 @@ export function createSessionService({
           if (!(await sessions.allowSignup(digest(ip))))
             throw new AppError(429, 'SIGNUP_RATE_LIMIT', 'Đăng ký quá nhiều lần, vui lòng thử lại sau.');
         });
+      },
+      // Quên mật khẩu: luôn trả cùng kết quả dù tài khoản có tồn tại hay không.
+      // Chỉ tài khoản ACTIVE có email mới được tạo mã và gửi email; Redis chỉ lưu hash của mã.
+      async forgotPassword(input, ip = 'unknown') {
+        const { identifier } = parseInput(forgotPasswordSchema, input);
+        await sessionOperation(async () => {
+          if (!(await sessions.allowPasswordResetRequest(digest(ip))))
+            throw new AppError(429, 'PASSWORD_RESET_RATE_LIMIT', 'Yêu cầu quá nhiều lần, vui lòng thử lại sau.');
+        });
+        const user = await users.findCredentialsByIdentifier(identifier);
+        if (!user || user.account_status !== 'ACTIVE' || !user.email) {
+          logger.info('session.password_reset_skipped', { reason: !user ? 'not_found' : 'not_eligible' });
+          return;
+        }
+        // Vượt giới hạn theo tài khoản thì im lặng bỏ qua để không lộ tài khoản tồn tại.
+        const allowed = await sessionOperation(() => sessions.allowPasswordResetForUser(user.user_id));
+        if (!allowed) {
+          logger.warn('session.password_reset_throttled', { userId: user.user_id });
+          return;
+        }
+        const code = String(randomInt(100000, 1000000));
+        await sessionOperation(() =>
+          sessions.savePasswordReset(user.user_id, resetCodeHash(user.user_id, code), resetCodeSeconds));
+        // Gửi email chạy nền: không để thời gian đọc hồ sơ/gửi SMTP làm lộ tài khoản có tồn tại hay không.
+        // Mailer không ném lỗi mà trả sent=false (chưa cấu hình SMTP hoặc gửi lỗi) nên phải tự ghi log.
+        Promise.resolve()
+          .then(async () => {
+            const profile = await users.findProfileByUserId(user.user_id);
+            return sendResetEmail({ to: user.email, otp: code, fullName: profile?.full_name });
+          })
+          .then((result) => {
+            if (result?.sent === false)
+              logger.error('session.password_reset_email_failed', { userId: user.user_id, reason: result.reason });
+          })
+          .catch((error) => logger.error('session.password_reset_email_failed', { userId: user.user_id, ...errorFields(error) }));
+        logger.info('session.password_reset_requested', { userId: user.user_id });
+      },
+      // Đặt lại mật khẩu bằng mã OTP: mã dùng một lần, sai 5 lần thì hủy; thành công thì thu hồi mọi phiên.
+      async resetPassword(input, ip = 'unknown') {
+        const { identifier, otp, new_password } = parseInput(resetPasswordSchema, input);
+        await sessionOperation(async () => {
+          if (!(await sessions.allowPasswordResetVerify(digest(ip))))
+            throw new AppError(429, 'PASSWORD_RESET_RATE_LIMIT', 'Thử quá nhiều lần, vui lòng thử lại sau.');
+        });
+        const user = await users.findCredentialsByIdentifier(identifier);
+        if (!user || user.account_status !== 'ACTIVE') throw invalidResetCode();
+        const result = await sessionOperation(() =>
+          sessions.consumePasswordReset(user.user_id, resetCodeHash(user.user_id, otp), resetCodeMaxAttempts),
+        );
+        if (result === -1) {
+          logger.warn('session.password_reset_locked', { userId: user.user_id });
+          throw new AppError(429, 'RESET_CODE_LOCKED', 'Nhập sai mã quá nhiều lần, vui lòng yêu cầu mã mới.');
+        }
+        if (result !== 1) throw invalidResetCode();
+        const passwordHash = await hashPassword(new_password);
+        // Đổi mật khẩu và thu hồi phiên trong cùng transaction (giống changePassword): Redis lỗi thì rollback,
+        // mật khẩu cũ giữ nguyên và trả 503; mã đã dùng nên người dùng xin mã mới rồi thử lại.
+        await transaction(async (client) => {
+          await userRepository(client).updatePassword(user.user_id, passwordHash);
+          await sessionOperation(() => sessions.revokeAll(user.user_id));
+        });
+        logger.info('session.password_reset_completed', { userId: user.user_id });
       },
       // Kiểm tra lại tài khoản ACTIVE rồi yêu cầu Redis rotation nguyên tử.
       // TTL trả về là thời gian còn lại của nhóm; không gia hạn mốc 7 ngày.
@@ -119,8 +201,7 @@ export function createSessionService({
           });
           throw unauthorized();
         }
-        const permissionCodes = await permissions.findPermissionsByUserId(user.user_id);
-        const pair = tokens();
+        const pair = tokens(user);
         const ttl = await sessionOperation(() =>
           sessions.rotate({
             previousHash,
@@ -142,13 +223,14 @@ export function createSessionService({
           userId: state.userId,
           sessionRef: digest(state.familyId).slice(0, 16),
         });
-        return toSessionResult(pair, user, permissionCodes, Math.floor(ttl / 1000), accessSeconds);
+        return toSessionResult(pair, user, Math.floor(ttl / 1000), accessSeconds);
       },
       // Kiểm tra phiên/BL rồi đọc lại tài khoản từ DB để áp dụng role và trạng thái hiện tại.
       async authenticate(token) {
-        if (!validToken(token)) throw unauthorized();
+        const claims = verifyJwt(token, jwtSecret);
+        if (!claims) throw unauthorized();
         const userId = await sessionOperation(() => sessions.find(digest(token)));
-        if (!userId) throw unauthorized();
+        if (!userId || String(userId) !== claims.sub) throw unauthorized();
         const user = await users.findAccountById(userId);
         if (!user || user.account_status !== 'ACTIVE') throw unauthorized();
         return toPublicAccount(user);

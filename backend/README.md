@@ -24,6 +24,8 @@ Tại root dự án (PostgreSQL và Redis đã chạy sẵn): `npm run dev`. N�
 | GET | /auth/profile | Bearer token hợp lệ; chỉ đầy đủ thông tin profile của chính mình |
 | POST | /auth/logout | Bearer token hoặc refresh cookie + Origin, body {} |
 | POST | /auth/logout-all | Bearer token, body {} |
+| POST | /auth/forgot-password | Công khai; body identifier (username/email). Luôn 200 PASSWORD_RESET_REQUESTED dù tài khoản có tồn tại hay không; chỉ tài khoản ACTIVE có email nhận mã OTP 6 số (hiệu lực 10 phút). Giới hạn 5 lần/IP và 3 email/tài khoản trong 15 phút → 429 PASSWORD_RESET_RATE_LIMIT |
+| POST | /auth/reset-password | Công khai; body identifier, otp, new_password, confirm_password. Mã dùng một lần, Redis chỉ lưu hash; sai/hết hạn → 400 RESET_CODE_INVALID, sai 5 lần → 429 RESET_CODE_LOCKED (phải xin mã mới). Thành công → 200 PASSWORD_RESET, thu hồi mọi phiên của tài khoản. |
 | POST | /admin/accounts | ACTIVE ADMIN + user.create (mọi role nội bộ); ACTIVE MANAGER chỉ tạo OFFICE_STAFF/TECHNICIAN, role khác → 403 |
 | GET | /admin/accounts | ADMIN; page, limit, search, role, status. Item chỉ có account + full_name, phone, last_login_at |
 | GET | /settings/roles | ADMIN, MANAGER, OFFICE_STAFF, TECHNICIAN; trả data.roles, CUSTOMER nhận 403 |
@@ -41,7 +43,7 @@ Tại root dự án (PostgreSQL và Redis đã chạy sẵn): `npm run dev`. N�
 | GET | /management/service-categories/:id | ADMIN, MANAGER |
 | POST | /management/service-categories | ADMIN, MANAGER; body category_name, description?, type_icon? (tên icon FE, ≤50 ký tự, chữ/số/-/_), is_active? (mặc định true); trùng tên → 409 CATEGORY_NAME_CONFLICT |
 | PATCH | /management/service-categories/:id | ADMIN, MANAGER; cập nhật một phần category_name, description, type_icon (null/"" để xóa), is_active |
-| PATCH | /management/service-categories/:id/status | ADMIN, MANAGER; body is_active: true/false. Không xóa cứng |
+| PATCH | /management/service-categories/:id/status | ADMIN, MANAGER; body is_active: true/false. Không xóa cứng (danh mục và dịch vụ chỉ xóa mềm) |
 | GET | /admin/technicians/:user_id/specialties | ADMIN; chuyên môn (danh mục) đã gán cho thợ |
 | PUT | /admin/technicians/:user_id/specialties | ADMIN; body category_ids (thay thế toàn bộ, [] = bỏ hết) trong transaction; thợ TECHNICIAN ACTIVE, danh mục mới phải đang bật; maintained_by = ADMIN đang đăng nhập |
 | GET | /users/me | Bearer hợp lệ; hồ sơ của chủ token, định dạng FE |
@@ -55,7 +57,7 @@ Vai trò và quyền hạn cố định theo dữ liệu tham chiếu trong `dat
 Login body: {"identifier":"<username hoặc email>","password":"<password>"}. Lấy data.access_token gửi Authorization: Bearer <token>.
 Signup body: username, email, password, confirm_password, full_name, phone (9–15 chữ số) và address (5–500 ký tự). Tạo nội bộ cho phép phone/address tùy chọn. API tạo nội bộ thêm role: ADMIN/MANAGER/OFFICE_STAFF/TECHNICIAN. Signup không nhận role/status. Password 8–64 ký tự, không trim. Account/profile cùng transaction; password async scrypt có salt, mapper không trả hash.
 
-Phiên Redis dùng opaque Bearer token TTL 15 phút và refresh token ngẫu nhiên trong cookie HttpOnly `hrmss_refresh`. Mỗi login tạo nhóm phiên riêng, hết hạn tuyệt đối sau 7 ngày; rotation không gia hạn. Redis chỉ lưu hash token. Role/status lấy lại từ DB mỗi request và khi refresh. Giới hạn login 20/IP/15 phút.
+Phiên Redis dùng Bearer access token dạng JWT HS256 (payload sub, role, jti, iat, exp; ký bằng JWT_SECRET, bắt buộc ≥32 ký tự khi production) TTL 15 phút. JWT phải đúng chữ ký, còn hạn VÀ còn hash trong Redis nên logout/BL thu hồi ngay; role trong token chỉ để FE điều hướng, BE vẫn đọc role từ DB và refresh token ngẫu nhiên trong cookie HttpOnly `hrmss_refresh`. Mỗi login tạo nhóm phiên riêng, hết hạn tuyệt đối sau 7 ngày; rotation không gia hạn. Redis chỉ lưu hash token. Role/status lấy lại từ DB mỗi request và khi refresh. Giới hạn login 20/IP/15 phút.
 
 ### Hồ sơ của người đang đăng nhập
 GET /auth/me dùng Bearer và trả data gồm account, profile, permissions:
@@ -66,7 +68,7 @@ GET /auth/profile dùng cùng Bearer và chỉ trả data là object profile g�
 Không trả access_token/expires_in, refresh token, password/password_hash, meta hoặc requestId trong hai response này. Danh tính lấy từ Bearer đã xác thực; không nhận user_id từ query/body.
 
 ### Refresh và thu hồi phiên
-- Login/refresh giữ envelope success, code, message, data. Data chỉ gồm access_token, expires_in, user_id, role (mã role dạng chuỗi) và permissions (mảng mã quyền lấy từ DB). Không trả account, username/email/hồ sơ, refresh token hoặc meta/requestId. Refresh token chỉ xuất hiện trong Set-Cookie. ID nằm trong giới hạn số nguyên an toàn trả dạng số; BIGINT lớn hơn giữ dạng chuỗi để không mất chính xác.
+- Login/refresh giữ envelope success, code, message, data. Data chỉ gồm access_token (JWT), expires_in (giây) và account (user_id, username, email, role.role_code). Không trả permissions, hồ sơ, refresh token hoặc meta/requestId; permissions/hồ sơ lấy qua GET /auth/me. Refresh token chỉ xuất hiện trong Set-Cookie. ID nằm trong giới hạn số nguyên an toàn trả dạng số; BIGINT lớn hơn giữ dạng chuỗi.
 - POST /auth/refresh dùng body {}, cookie và Origin đúng CORS_ORIGIN. FE gọi fetch với credentials: 'include'; không cần Bearer. Refresh token chỉ dùng một lần; Lua rotation nguyên tử. FE phải gộp yêu cầu refresh để tránh refresh đồng thời, kể cả giữa nhiều tab.
 - Hash refresh đã dùng tồn tại đến hết hạn để phát hiện replay. Dùng lại token cũ thu hồi cả nhóm, bao gồm access token mới. Access token trước rotation vẫn hợp lệ đến hết TTL nếu nhóm chưa bị thu hồi.
 - Logout bằng Bearer vẫn tương thích; khi access token hết hạn có thể logout bằng refresh cookie + Origin. Logout thu hồi nhóm hiện tại và xóa cookie. Logout-all thu hồi các nhóm hiện có của user, bao gồm access token kiểu cũ; login sau đó tạo phiên mới bình thường.
@@ -92,7 +94,7 @@ Response thành công: success, code, message, data. Không tạo/trả requestI
 ## Kiểm thử
 npm test: unit/API tests; integration PostgreSQL chỉ chạy khi có PG_TEST_DATABASE_URL trỏ DB test riêng đã nạp schema. Không dùng DB đang làm việc cho các bài này.
 
-Test vòng đời refresh với Redis thật (namespace ngẫu nhiên, tự dọn): `$env:REDIS_SESSION_TEST='1'; node --test backend/test/refresh-session.test.js`. Dữ liệu user được giả lập; nếu đồng thời đặt PG_TEST_DATABASE_URL tới DB TEST riêng, bài HTTP login/refresh/logout-all dùng cả PostgreSQL và Redis thật. Bỏ biến REDIS_SESSION_TEST sau khi chạy. Không dùng FLUSHDB/FLUSHALL.
+Test vòng đời refresh với Redis thật (namespace ngẫu nhiên, tự dọn): `$env:REDIS_SESSION_TEST='1'; node --test backend/test/refresh-session.test.js` (mã đặt lại mật khẩu: `backend/test/password-reset.test.js`). Dữ liệu user được giả lập; nếu đồng thời đặt PG_TEST_DATABASE_URL tới DB TEST riêng, bài HTTP login/refresh/logout-all dùng cả PostgreSQL và Redis thật. Bỏ biến REDIS_SESSION_TEST sau khi chạy. Không dùng FLUSHDB/FLUSHALL.
 
 ## Chưa triển khai
 Sửa hồ sơ/đổi mật khẩu, đổi role, audit quản trị, FE và các nghiệp vụ sửa chữa/thanh toán đầy đủ.

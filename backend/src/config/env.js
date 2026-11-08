@@ -1,5 +1,6 @@
 import dotenv from 'dotenv';
 import { fileURLToPath } from 'node:url';
+import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
 
 
@@ -16,6 +17,7 @@ const schema = z.object({
     .pipe(z.array(z.string().url()).min(1))
     .transform((list) => list.map((item) => new URL(item).origin)),
 
+  JWT_SECRET: z.string().default(''),
   REFRESH_COOKIE_SECURE: z.enum(['true', 'false']).optional(),
   REFRESH_COOKIE_SAME_SITE: z.enum(['lax', 'strict', 'none']).default('lax'),
   DB_HOST: z.string().min(1).default('127.0.0.1'),
@@ -47,6 +49,14 @@ if ((result.data.NODE_ENV === 'production' && result.data.REFRESH_COOKIE_SECURE 
     && !(result.data.REFRESH_COOKIE_SECURE === 'true' || result.data.NODE_ENV === 'production'))) {
   throw new Error('Refresh cookies require Secure in production and with SameSite=None.');
 }
+// Khóa ký access token (JWT HS256) và HMAC mã OTP: production bắt buộc tự đặt.
+// Thiếu ở dev/test thì sinh khóa ngẫu nhiên theo tiến trình (không dùng khóa cố định công khai trong repo);
+// restart làm access token cũ mất hiệu lực, FE gọi /auth/refresh để nhận token mới.
+if (!result.data.JWT_SECRET) {
+  if (result.data.NODE_ENV === 'production') throw new Error('JWT_SECRET is required in production.');
+  result.data.JWT_SECRET = randomBytes(48).toString('base64url');
+}
+if (result.data.JWT_SECRET.length < 32) throw new Error('JWT_SECRET must be at least 32 characters.');
 // Docker có thể truyền mật khẩu riêng, tránh lỗi ký tự đặc biệt trong URL Redis.
 if (result.data.REDIS_PASSWORD) {
   const url = new URL(result.data.REDIS_URL);

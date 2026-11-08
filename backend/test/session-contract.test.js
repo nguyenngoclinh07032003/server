@@ -41,17 +41,28 @@ test('login contract, shared Bearer across endpoints and live role enforcement',
     const body = await response.json();
     assert.deepEqual(Object.keys(body).sort(), ['code', 'data', 'message', 'success']);
     assert.deepEqual(body, { success: true, code: 'LOGIN_SUCCESS', message: 'Thành công.', data: {
-      access_token: body.data.access_token, expires_in: 900, user_id: 11, role: 'ADMIN',
-      permissions: ['user.create', 'user.read'],
+      access_token: body.data.access_token, expires_in: 900,
       account: { user_id: 11, username: 'admin_fixture', email: 'private@example.test', role: { role_code: 'ADMIN' } },
     } });
-    assert.match(body.data.access_token, /^[a-f0-9]{64}$/);
+    // Access token là JWT HS256: sub/role đọc được, exp = iat + 15 phút, không chứa email.
+    const [header, payload] = body.data.access_token.split('.').slice(0, 2).map(part => JSON.parse(Buffer.from(part, 'base64url')));
+    assert.deepEqual(header, { alg: 'HS256', typ: 'JWT' });
+    assert.equal(payload.sub, '11');
+    assert.equal(payload.role, 'ADMIN');
+    assert.equal(payload.exp - payload.iat, 900);
+    assert.ok(!JSON.stringify(payload).includes(user.email));
     assert.deepEqual(lastLogins, [user.user_id]);
     assert.ok(stored.has(createHash('sha256').update(body.data.access_token).digest('hex')));
     assert.equal(response.headers.get('x-request-id'), null);
     assert.match(response.headers.get('set-cookie'), /HttpOnly/i);
     assert.ok(!JSON.stringify(body).includes(password));
     const headers = { Authorization: 'Bearer ' + body.data.access_token };
+    // Sửa payload hoặc chữ ký thì chữ ký không khớp -> 401.
+    const [h, p, s] = body.data.access_token.split('.');
+    const forged = Buffer.from(JSON.stringify({ ...JSON.parse(Buffer.from(p, 'base64url')), sub: '12' })).toString('base64url');
+    for (const bad of [`${h}.${forged}.${s}`, `${h}.${p}.${s.slice(0, -2)}AA`, 'a'.repeat(64)]) {
+      assert.equal((await fetch(base + '/auth/me', { headers: { Authorization: 'Bearer ' + bad } })).status, 401);
+    }
     const me = await fetch(base + '/auth/me', { headers });
     assert.equal(me.status, 200);
     const meBody = await me.json();
@@ -116,10 +127,10 @@ test('invalid login input is rejected before credentials or session operations',
 
 test('session result preserves BIGINT precision and remaining token lifetime', () => {
   const result = toSessionResult({ accessToken: 'access', refreshToken: 'refresh' },
-    { user_id: '9223372036854775807', role_code: 'CUSTOMER' }, [], 120, 900);
-  assert.equal(result.user_id, '9223372036854775807');
-  assert.equal(result.expires_in, 120);
-  assert.deepEqual(result.permissions, []);
+    { user_id: '9223372036854775807', username: 'u', email: null, role_code: 'CUSTOMER' }, 120, 900);
+  assert.deepEqual(result, { access_token: 'access', expires_in: 120,
+    account: { user_id: '9223372036854775807', username: 'u', email: '', role: { role_code: 'CUSTOMER' } },
+    refreshToken: 'refresh', refreshExpiresIn: 120 });
 });
 
 test('own profile supports missing optional profile and reads current permissions', async () => {

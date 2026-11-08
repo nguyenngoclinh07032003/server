@@ -320,6 +320,7 @@
                   "pm.test('HTTP 200', function () { pm.expect(pm.response.code).to.eql(200); });",
                   "",
                   "const result = pm.response.json().data;",
+                  "const claims = JSON.parse(atob(result.access_token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));",
                   "const cookie = pm.response.headers.get('Set-Cookie') || '';",
                   "pm.test('Có access token và refresh cookie', function () {",
                   "  if (!result.access_token) throw new Error('Thiếu access token');",
@@ -327,11 +328,10 @@
                   "});",
                   "pm.collectionVariables.set('token_DEMO', result.access_token);",
                   "pm.collectionVariables.set('cookie_DEMO', cookie.split(';')[0]);",
-                  "pm.collectionVariables.set('id_DEMO', String(result.user_id));",
-                  "pm.test('Vai trò CUSTOMER', function () { pm.expect(pm.response.json().data.role).to.eql('CUSTOMER'); });",
+                  "pm.collectionVariables.set('id_DEMO', String(claims.sub));",
+                  "pm.test('Vai trò CUSTOMER', function () { pm.expect(claims.role).to.eql('CUSTOMER'); });",
                   "pm.test('Login/refresh không trả hồ sơ cá nhân', function () {",
-                  "  if (!Array.isArray(result.permissions) || result.permissions.some(p => typeof p !== 'string')) throw new Error('Sai danh sách quyền');",
-                  "  if (Object.keys(result).sort().join(',') !== 'access_token,account,expires_in,permissions,role,user_id' || Object.keys(result.account).sort().join(',') !== 'email,role,user_id,username') throw new Error('Sai trường login/refresh');",
+                  "  if (Object.keys(result).sort().join(',') !== 'access_token,account,expires_in' || Object.keys(result.account).sort().join(',') !== 'email,role,user_id,username') throw new Error('Sai trường login/refresh');",
                   "});"
                 ]
               }
@@ -433,6 +433,7 @@
                   "pm.test('HTTP 200', function () { pm.expect(pm.response.code).to.eql(200); });",
                   "",
                   "const result = pm.response.json().data;",
+                  "const claims = JSON.parse(atob(result.access_token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));",
                   "const cookie = pm.response.headers.get('Set-Cookie') || '';",
                   "pm.test('Có access token và refresh cookie', function () {",
                   "  if (!result.access_token) throw new Error('Thiếu access token');",
@@ -440,11 +441,10 @@
                   "});",
                   "pm.collectionVariables.set('token_ADMIN', result.access_token);",
                   "pm.collectionVariables.set('cookie_ADMIN', cookie.split(';')[0]);",
-                  "pm.collectionVariables.set('id_ADMIN', String(result.user_id));",
-                  "pm.test('Vai trò ADMIN', function () { pm.expect(pm.response.json().data.role).to.eql('ADMIN'); });",
+                  "pm.collectionVariables.set('id_ADMIN', String(claims.sub));",
+                  "pm.test('Vai trò ADMIN', function () { pm.expect(claims.role).to.eql('ADMIN'); });",
                   "pm.test('Login/refresh không trả hồ sơ cá nhân', function () {",
-                  "  if (!Array.isArray(result.permissions) || result.permissions.some(p => typeof p !== 'string')) throw new Error('Sai danh sách quyền');",
-                  "  if (Object.keys(result).sort().join(',') !== 'access_token,account,expires_in,permissions,role,user_id' || Object.keys(result.account).sort().join(',') !== 'email,role,user_id,username') throw new Error('Sai trường login/refresh');",
+                  "  if (Object.keys(result).sort().join(',') !== 'access_token,account,expires_in' || Object.keys(result.account).sort().join(',') !== 'email,role,user_id,username') throw new Error('Sai trường login/refresh');",
                   "});"
                 ]
               }
@@ -546,6 +546,7 @@
                   "pm.test('HTTP 200', function () { pm.expect(pm.response.code).to.eql(200); });",
                   "",
                   "const result = pm.response.json().data;",
+                  "const claims = JSON.parse(atob(result.access_token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));",
                   "const cookie = pm.response.headers.get('Set-Cookie') || '';",
                   "pm.test('Có access token và refresh cookie', function () {",
                   "  if (!result.access_token) throw new Error('Thiếu access token');",
@@ -553,11 +554,10 @@
                   "});",
                   "pm.collectionVariables.set('token_CUSTOMER', result.access_token);",
                   "pm.collectionVariables.set('cookie_CUSTOMER', cookie.split(';')[0]);",
-                  "pm.collectionVariables.set('id_CUSTOMER', String(result.user_id));",
-                  "pm.test('Vai trò CUSTOMER', function () { pm.expect(pm.response.json().data.role).to.eql('CUSTOMER'); });",
+                  "pm.collectionVariables.set('id_CUSTOMER', String(claims.sub));",
+                  "pm.test('Vai trò CUSTOMER', function () { pm.expect(claims.role).to.eql('CUSTOMER'); });",
                   "pm.test('Login/refresh không trả hồ sơ cá nhân', function () {",
-                  "  if (!Array.isArray(result.permissions) || result.permissions.some(p => typeof p !== 'string')) throw new Error('Sai danh sách quyền');",
-                  "  if (Object.keys(result).sort().join(',') !== 'access_token,account,expires_in,permissions,role,user_id' || Object.keys(result.account).sort().join(',') !== 'email,role,user_id,username') throw new Error('Sai trường login/refresh');",
+                  "  if (Object.keys(result).sort().join(',') !== 'access_token,account,expires_in' || Object.keys(result.account).sort().join(',') !== 'email,role,user_id,username') throw new Error('Sai trường login/refresh');",
                   "});"
                 ]
               }
@@ -1457,6 +1457,7 @@
                   "pm.collectionVariables.set('cookie_before_rotation', pm.collectionVariables.get('cookie_ADMIN'));",
                   "pm.collectionVariables.set('access_before_rotation', pm.collectionVariables.get('token_ADMIN'));",
                   "const result = pm.response.json().data;",
+                  "const claims = JSON.parse(atob(result.access_token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));",
                   "const cookie = pm.response.headers.get('Set-Cookie') || '';",
                   "pm.test('Có access token và refresh cookie', function () {",
                   "  if (!result.access_token) throw new Error('Thiếu access token');",
@@ -1464,11 +1465,10 @@
                   "});",
                   "pm.collectionVariables.set('token_ADMIN', result.access_token);",
                   "pm.collectionVariables.set('cookie_ADMIN', cookie.split(';')[0]);",
-                  "pm.collectionVariables.set('id_ADMIN', String(result.user_id));",
-                  "pm.test('Vai trò ADMIN', function () { pm.expect(pm.response.json().data.role).to.eql('ADMIN'); });",
+                  "pm.collectionVariables.set('id_ADMIN', String(claims.sub));",
+                  "pm.test('Vai trò ADMIN', function () { pm.expect(claims.role).to.eql('ADMIN'); });",
                   "pm.test('Login/refresh không trả hồ sơ cá nhân', function () {",
-                  "  if (!Array.isArray(result.permissions) || result.permissions.some(p => typeof p !== 'string')) throw new Error('Sai danh sách quyền');",
-                  "  if (Object.keys(result).sort().join(',') !== 'access_token,account,expires_in,permissions,role,user_id' || Object.keys(result.account).sort().join(',') !== 'email,role,user_id,username') throw new Error('Sai trường login/refresh');",
+                  "  if (Object.keys(result).sort().join(',') !== 'access_token,account,expires_in' || Object.keys(result.account).sort().join(',') !== 'email,role,user_id,username') throw new Error('Sai trường login/refresh');",
                   "});"
                 ]
               }
@@ -1668,6 +1668,7 @@
                   "pm.test('HTTP 200', function () { pm.expect(pm.response.code).to.eql(200); });",
                   "",
                   "const result = pm.response.json().data;",
+                  "const claims = JSON.parse(atob(result.access_token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));",
                   "const cookie = pm.response.headers.get('Set-Cookie') || '';",
                   "pm.test('Có access token và refresh cookie', function () {",
                   "  if (!result.access_token) throw new Error('Thiếu access token');",
@@ -1675,11 +1676,10 @@
                   "});",
                   "pm.collectionVariables.set('token_A', result.access_token);",
                   "pm.collectionVariables.set('cookie_A', cookie.split(';')[0]);",
-                  "pm.collectionVariables.set('id_A', String(result.user_id));",
-                  "pm.test('Vai trò ADMIN', function () { pm.expect(pm.response.json().data.role).to.eql('ADMIN'); });",
+                  "pm.collectionVariables.set('id_A', String(claims.sub));",
+                  "pm.test('Vai trò ADMIN', function () { pm.expect(claims.role).to.eql('ADMIN'); });",
                   "pm.test('Login/refresh không trả hồ sơ cá nhân', function () {",
-                  "  if (!Array.isArray(result.permissions) || result.permissions.some(p => typeof p !== 'string')) throw new Error('Sai danh sách quyền');",
-                  "  if (Object.keys(result).sort().join(',') !== 'access_token,account,expires_in,permissions,role,user_id' || Object.keys(result.account).sort().join(',') !== 'email,role,user_id,username') throw new Error('Sai trường login/refresh');",
+                  "  if (Object.keys(result).sort().join(',') !== 'access_token,account,expires_in' || Object.keys(result.account).sort().join(',') !== 'email,role,user_id,username') throw new Error('Sai trường login/refresh');",
                   "});"
                 ]
               }
@@ -1727,6 +1727,7 @@
                   "pm.test('HTTP 200', function () { pm.expect(pm.response.code).to.eql(200); });",
                   "",
                   "const result = pm.response.json().data;",
+                  "const claims = JSON.parse(atob(result.access_token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));",
                   "const cookie = pm.response.headers.get('Set-Cookie') || '';",
                   "pm.test('Có access token và refresh cookie', function () {",
                   "  if (!result.access_token) throw new Error('Thiếu access token');",
@@ -1734,11 +1735,10 @@
                   "});",
                   "pm.collectionVariables.set('token_B', result.access_token);",
                   "pm.collectionVariables.set('cookie_B', cookie.split(';')[0]);",
-                  "pm.collectionVariables.set('id_B', String(result.user_id));",
-                  "pm.test('Vai trò ADMIN', function () { pm.expect(pm.response.json().data.role).to.eql('ADMIN'); });",
+                  "pm.collectionVariables.set('id_B', String(claims.sub));",
+                  "pm.test('Vai trò ADMIN', function () { pm.expect(claims.role).to.eql('ADMIN'); });",
                   "pm.test('Login/refresh không trả hồ sơ cá nhân', function () {",
-                  "  if (!Array.isArray(result.permissions) || result.permissions.some(p => typeof p !== 'string')) throw new Error('Sai danh sách quyền');",
-                  "  if (Object.keys(result).sort().join(',') !== 'access_token,account,expires_in,permissions,role,user_id' || Object.keys(result.account).sort().join(',') !== 'email,role,user_id,username') throw new Error('Sai trường login/refresh');",
+                  "  if (Object.keys(result).sort().join(',') !== 'access_token,account,expires_in' || Object.keys(result.account).sort().join(',') !== 'email,role,user_id,username') throw new Error('Sai trường login/refresh');",
                   "});"
                 ]
               }
@@ -2129,6 +2129,7 @@
                   "pm.test('HTTP 200', function () { pm.expect(pm.response.code).to.eql(200); });",
                   "",
                   "const result = pm.response.json().data;",
+                  "const claims = JSON.parse(atob(result.access_token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));",
                   "const cookie = pm.response.headers.get('Set-Cookie') || '';",
                   "pm.test('Có access token và refresh cookie', function () {",
                   "  if (!result.access_token) throw new Error('Thiếu access token');",
@@ -2136,11 +2137,10 @@
                   "});",
                   "pm.collectionVariables.set('token_C', result.access_token);",
                   "pm.collectionVariables.set('cookie_C', cookie.split(';')[0]);",
-                  "pm.collectionVariables.set('id_C', String(result.user_id));",
-                  "pm.test('Vai trò ADMIN', function () { pm.expect(pm.response.json().data.role).to.eql('ADMIN'); });",
+                  "pm.collectionVariables.set('id_C', String(claims.sub));",
+                  "pm.test('Vai trò ADMIN', function () { pm.expect(claims.role).to.eql('ADMIN'); });",
                   "pm.test('Login/refresh không trả hồ sơ cá nhân', function () {",
-                  "  if (!Array.isArray(result.permissions) || result.permissions.some(p => typeof p !== 'string')) throw new Error('Sai danh sách quyền');",
-                  "  if (Object.keys(result).sort().join(',') !== 'access_token,account,expires_in,permissions,role,user_id' || Object.keys(result.account).sort().join(',') !== 'email,role,user_id,username') throw new Error('Sai trường login/refresh');",
+                  "  if (Object.keys(result).sort().join(',') !== 'access_token,account,expires_in' || Object.keys(result.account).sort().join(',') !== 'email,role,user_id,username') throw new Error('Sai trường login/refresh');",
                   "});"
                 ]
               }

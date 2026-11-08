@@ -52,6 +52,7 @@ services:
       - NODE_ENV=${NODE_ENV:-development}
       - PORT=5000
       - CORS_ORIGIN=${CORS_ORIGIN:?Set CORS_ORIGIN in .env}
+      - JWT_SECRET=${JWT_SECRET:-}
       - REFRESH_COOKIE_SECURE=${REFRESH_COOKIE_SECURE:-false}
       - REFRESH_COOKIE_SAME_SITE=${REFRESH_COOKIE_SAME_SITE:-lax}
       - DB_HOST=postgres

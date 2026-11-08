@@ -171,6 +171,18 @@ test('Danh mục: tạo, sửa một phần, trùng tên không phân biệt hoa
   }
 });
 
+test('Danh mục: không có xóa cứng, chỉ xóa mềm qua bật/tắt', async () => {
+  const { fake, server, request } = await startServer();
+  try {
+    for (const role of ['ADMIN', 'MANAGER']) {
+      assert.equal((await request('/3', { method: 'DELETE', role })).status, 404);
+    }
+    assert.ok(fake.categories.has('3'));
+  } finally {
+    server.close();
+  }
+});
+
 test('Danh mục: lỗi UNIQUE ở DB khi hai request cùng tạo trả 409', async () => {
   const fake = createFakeRepository();
   fake.repository.insertCategory = async () => {
