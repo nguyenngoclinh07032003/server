@@ -64,7 +64,6 @@ và 9 bảng cho app Khách hàng/Thợ: `open_request_decline`, `technician_rep
 `repair_progress_update`, `notification` (20261108) và `loyalty_point_transaction`, `voucher`, `customer_voucher`,
 `customer_device` (20261110). Hạng thành viên và tỷ lệ thu nhập thợ là hằng số trong
 [backend/src/shared/constants/loyalty.js](backend/src/shared/constants/loyalty.js) (khớp app), không lưu bảng.
-Chi tiết từng bảng/cột: [docs/DATABASE_43_BANG_CHI_TIET.md](docs/DATABASE_43_BANG_CHI_TIET.md).
 
 Chạy **một file** [database/hrmss_full_setup_final.sql](database/hrmss_full_setup_final.sql) cho cả DB trống lẫn DB đang có
 dữ liệu (VPS). File gồm: cấu trúc baseline v2 → mọi migration → dữ liệu mặc định
