@@ -16,6 +16,8 @@ export function createCustomerRequestsRepository(context) {
     customer_review: CustomerReview,
     user_information: Profile,
     user_account: Account,
+    customer_device: CustomerDevice,
+    loyalty_tier: LoyaltyTier,
   } = models;
 
   return {
@@ -124,6 +126,27 @@ export function createCustomerRequestsRepository(context) {
       return created.get({ plain: true });
     },
 
+    // Chỉ trả thiết bị còn dùng của đúng khách (đối chiếu customer_id, chống IDOR).
+    findDeviceById(deviceId, customerId) {
+      return CustomerDevice.findOne({
+        ...options,
+        attributes: ['device_id', 'customer_id', 'category_id'],
+        where: { device_id: deviceId, customer_id: customerId, is_active: true },
+        raw: true,
+      });
+    },
+
+    // Hạng cao nhất mà điểm tích lũy trọn đời đã đạt.
+    findTierForPoints(lifetimePoints) {
+      return LoyaltyTier.findOne({
+        ...options,
+        attributes: ['tier_code', 'warranty_days', 'part_discount_percent'],
+        where: { is_active: true, min_lifetime_points: { [Op.lte]: Math.max(0, Number(lifetimePoints) || 0) } },
+        order: [['min_lifetime_points', 'DESC']],
+        raw: true,
+      });
+    },
+
     findActiveServicesByIds(serviceIds) {
       return Service.findAll({
         ...options,
@@ -146,6 +169,7 @@ export function createCustomerRequestsRepository(context) {
           service_id: it.service_id,
           service_name_snapshot: it.service_name_snapshot,
           selected_price: it.selected_price,
+          quantity: it.quantity || 1,
           notes: it.notes || null,
         }));
         await RequestService.bulkCreate(itemRows, { ...options });
@@ -157,6 +181,7 @@ export function createCustomerRequestsRepository(context) {
             request_id: requestId,
             visit_number: visit.visit_number || 1,
             scheduled_start: visit.scheduled_start || null,
+            scheduled_end: visit.scheduled_end || null,
             visit_status: visit.visit_status || 'SCHEDULED',
           },
           { ...options }

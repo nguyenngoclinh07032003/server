@@ -60,21 +60,51 @@ export const newAddressSchema = z.object({
   is_default: z.boolean().optional().default(false),
 });
 
+// Số lượng tối đa của một dịch vụ trong đơn (khớp chk_request_service_qty trong DB).
+export const MAX_SERVICE_QUANTITY = 20;
+
 export const requestItemSchema = z.object({
   service_id: serviceIdOrSlugSchema,
+  // App gửi { id, qty }; mặc định 1. Dòng trùng service_id được cộng dồn ở Service.
+  quantity: z.coerce.number().int().min(1, 'Số lượng tối thiểu 1.').max(MAX_SERVICE_QUANTITY, `Số lượng tối đa ${MAX_SERVICE_QUANTITY}.`).optional(),
+  qty: z.coerce.number().int().min(1, 'Số lượng tối thiểu 1.').max(MAX_SERVICE_QUANTITY, `Số lượng tối đa ${MAX_SERVICE_QUANTITY}.`).optional(),
   notes: safeString(500, 'Ghi chú dịch vụ').optional().nullable(),
-});
+}).transform(({ qty, quantity, ...rest }) => ({ ...rest, quantity: quantity ?? qty ?? 1 }));
+
+const isoDateTimeSchema = z.string().datetime({ offset: true }).or(z.string().datetime());
+
+// Loại nhà / vị trí thi công (appmobile data.js SITE_CONDITIONS).
+export const SITE_CONDITIONS = ['nha-pho', 'chung-cu', 'vi-tri-cao', 'van-phong'];
+// Phương thức thanh toán (appmobile data.js PAYMENTS, khớp chk_payment_method).
+export const PAYMENT_METHODS = ['CASH', 'BANK_TRANSFER', 'CARD_ATM', 'VNPAY', 'CARD_INTERNATIONAL', 'GOOGLE_PAY', 'APPLE_PAY', 'PAYOS'];
+// Khung giờ hẹn dài nhất (app dùng khung 2 tiếng).
+const MAX_SLOT_MS = 12 * 60 * 60 * 1000;
 
 export const createCustomerRequestSchema = z.object({
   service_address_id: positiveBigIntSchema.optional().nullable(),
   new_address: newAddressSchema.optional().nullable(),
-  preferred_time: z.string().datetime({ offset: true }).optional().nullable()
-    .or(z.string().datetime().optional().nullable()),
+  preferred_time: isoDateTimeSchema.optional().nullable(),
+  // Cuối khung giờ hẹn (vd 08:00 -> 10:00).
+  preferred_time_end: isoDateTimeSchema.optional().nullable(),
   problem_description: z.string().trim().max(1000, 'Mô tả vấn đề tối đa 1000 ký tự.').optional().nullable(),
+  site_condition: z.enum(SITE_CONDITIONS, { message: 'Loại nhà không hợp lệ.' }).optional().nullable(),
+  device_id: positiveBigIntSchema.optional().nullable(),
+  preferred_payment_method: z.enum(PAYMENT_METHODS, { message: 'Phương thức thanh toán không hợp lệ.' }).optional().nullable(),
+  // Mã thợ khách muốn chỉ định (app: workerCode), chỉ là mong muốn, Manager quyết định.
+  preferred_technician_code: z.string().trim().max(50, 'Mã thợ tối đa 50 ký tự.')
+    .regex(/^[A-Za-z0-9_-]*$/, 'Mã thợ chỉ gồm chữ, số, "-" và "_".').optional().nullable(),
   items: z.array(requestItemSchema).min(1, 'Đơn hàng phải chọn ít nhất 1 dịch vụ.').max(10, 'Tối đa 10 dịch vụ mỗi đơn.'),
 }).refine(
   (data) => Boolean(data.service_address_id || data.new_address),
   { message: 'Vui lòng chọn địa chỉ có sẵn hoặc nhập địa chỉ mới.', path: ['service_address_id'] }
+).refine(
+  (data) => {
+    if (!data.preferred_time_end) return true;
+    if (!data.preferred_time) return false;
+    const span = new Date(data.preferred_time_end) - new Date(data.preferred_time);
+    return span > 0 && span <= MAX_SLOT_MS;
+  },
+  { message: 'Giờ kết thúc phải sau giờ bắt đầu (khung tối đa 12 giờ) và cần có preferred_time.', path: ['preferred_time_end'] }
 );
 
 export const cancelCustomerRequestSchema = z.object({
