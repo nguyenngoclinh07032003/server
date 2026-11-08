@@ -4,6 +4,7 @@ import { withTransaction } from '../../db/transaction.js';
 import { sanitizeRichText, isSafeHttpUrl } from '../../shared/utils/security.js';
 import { env } from '../../config/env.js';
 import { createCustomerRequestsRepository } from './customer-requests.repository.js';
+import { tierForPoints } from '../../shared/constants/loyalty.js';
 import { notifier as defaultNotifier } from '../notifications/notifications.notifier.js';
 import {
   toCustomerRequestSummary,
@@ -144,7 +145,7 @@ export function createCustomerRequestsService({
           }
 
           // 5. Chụp hạng thành viên lúc đặt: số ngày bảo hành & % giảm vật tư theo hạng.
-          const tier = await repo.findTierForPoints(customer.lifetime_points ?? 0);
+          const tier = tierForPoints(customer.lifetime_points ?? 0);
 
           // 6. Sinh mã yêu cầu độc nhất
           const requestCode = `REQ-${Date.now().toString().slice(-6)}${Math.floor(1000 + Math.random() * 9000)}`;

@@ -17,7 +17,6 @@ export function createCustomerRequestsRepository(context) {
     user_information: Profile,
     user_account: Account,
     customer_device: CustomerDevice,
-    loyalty_tier: LoyaltyTier,
     technician_assignment: Assignment,
     technician_reputation: Reputation,
     user_location_state: LocationState,
@@ -150,16 +149,6 @@ export function createCustomerRequestsRepository(context) {
       });
     },
 
-    // Hạng cao nhất mà điểm tích lũy trọn đời đã đạt.
-    findTierForPoints(lifetimePoints) {
-      return LoyaltyTier.findOne({
-        ...options,
-        attributes: ['tier_code', 'warranty_days', 'part_discount_percent'],
-        where: { is_active: true, min_lifetime_points: { [Op.lte]: Math.max(0, Number(lifetimePoints) || 0) } },
-        order: [['min_lifetime_points', 'DESC']],
-        raw: true,
-      });
-    },
 
     findActiveServicesByIds(serviceIds) {
       return Service.findAll({

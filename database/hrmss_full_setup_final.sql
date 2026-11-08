@@ -1,5 +1,5 @@
 -- ==============================================================================
--- HRMSS (SEP490_G81) - SCRIPT DATABASE HOÀN CHỈNH 48 BẢNG (PostgreSQL >= 15)
+-- HRMSS (SEP490_G81) - SCRIPT DATABASE HOÀN CHỈNH 43 BẢNG (PostgreSQL >= 15)
 --
 -- Chạy được trên DB TRỐNG lẫn DB ĐANG CÓ DỮ LIỆU (VPS):
 --   * Bảng/cột/ràng buộc đã có -> bỏ qua (IF NOT EXISTS); chạy lại nhiều lần vẫn an toàn.
@@ -28,12 +28,13 @@
 --   9. database/migrations/20261111_append_only_logs.sql  -- Migration
 --   10. database/migrations/20261112_service_category_lucide_icon.sql  -- Migration
 --   11. database/migrations/20261113_backfill_category_icon.sql  -- Migration
---   12. database/seed_master_data_final.sql  -- Dữ liệu mặc định (vai trò, quyền, chức danh, danh mục, dịch vụ, vật tư)
+--   12. database/migrations/20261114_drop_unused_app_tables.sql  -- Migration
+--   13. database/seed_master_data_final.sql  -- Dữ liệu mặc định (vai trò, quyền, chức danh, danh mục, dịch vụ, vật tư)
 -- ==============================================================================
 
 
 -- ==============================================================================
--- KHỐI 1/12: database/hrmss_v2.sql
+-- KHỐI 1/13: database/hrmss_v2.sql
 -- Cấu trúc baseline v2 (chỉ phần CREATE, không dữ liệu mẫu)
 -- ==============================================================================
 
@@ -41,7 +42,7 @@
 -- DỰ ÁN TỐT NGHIỆP: SEP490 - G81
 -- HỆ THỐNG QUẢN LÝ DỊCH VỤ SỬA CHỮA VÀ BẢO TRÌ TẠI NHÀ (HRMSS)
 -- Tệp kịch bản CSDL: database/hrmss_v2.sql (Phiên bản đầy đủ v2 chuẩn SRS)
---
+-- 
 -- Tài liệu căn cứ:
 -- 1. Report 1 (Project Introduction)
 -- 2. Report 3 (Software Requirement Specification - SRS v1.0)
@@ -256,18 +257,18 @@ CREATE TABLE IF NOT EXISTS hrmss.service_request (
     request_type VARCHAR(20) NOT NULL DEFAULT 'STANDARD' CHECK (request_type IN ('STANDARD', 'WARRANTY')),
     original_request_id BIGINT CHECK (original_request_id >= 0) REFERENCES hrmss.service_request(request_id),
     problem_description TEXT,
-
+    
     -- Dữ liệu đóng băng (Snapshots) theo chuẩn GBR-03:
     service_address_snapshot TEXT NOT NULL,
     contact_name_snapshot VARCHAR(200) NOT NULL,
     contact_phone_snapshot VARCHAR(30) NOT NULL,
-
+    
     preferred_time TIMESTAMP(0) WITHOUT TIME ZONE,
     request_status VARCHAR(40) NOT NULL DEFAULT 'RECEIVED' CHECK (request_status IN (
-        'RECEIVED', 'ASSIGNED', 'IN_PROGRESS',
-        'DIAGNOSED_PENDING_QUOTATION', 'READY_FOR_REPAIR',
-        'PENDING_REVIEW', 'READY_FOR_ACCEPTANCE',
-        'PENDING_PAYMENT', 'PARTIALLY_PAID_RECEIVABLE',
+        'RECEIVED', 'ASSIGNED', 'IN_PROGRESS', 
+        'DIAGNOSED_PENDING_QUOTATION', 'READY_FOR_REPAIR', 
+        'PENDING_REVIEW', 'READY_FOR_ACCEPTANCE', 
+        'PENDING_PAYMENT', 'PARTIALLY_PAID_RECEIVABLE', 
         'COMPLETED', 'CANCELLED_BY_CUSTOMER', 'CANCELLED_BY_STAFF'
     )),
     payment_due_date DATE,
@@ -503,10 +504,10 @@ CREATE TABLE IF NOT EXISTS hrmss.attachment (
     created_at TIMESTAMP(6) WITHOUT TIME ZONE NOT NULL DEFAULT (statement_timestamp() AT TIME ZONE 'UTC'),
     updated_at TIMESTAMP(6) WITHOUT TIME ZONE NOT NULL DEFAULT (statement_timestamp() AT TIME ZONE 'UTC'),
     CONSTRAINT ck_attachment_one_owner CHECK (
-        (request_id IS NOT NULL)::integer +
-        (diagnosis_id IS NOT NULL)::integer +
-        (visit_id IS NOT NULL)::integer +
-        (acceptance_id IS NOT NULL)::integer +
+        (request_id IS NOT NULL)::integer + 
+        (diagnosis_id IS NOT NULL)::integer + 
+        (visit_id IS NOT NULL)::integer + 
+        (acceptance_id IS NOT NULL)::integer + 
         (invoice_id IS NOT NULL)::integer = 1
     )
 );
@@ -606,9 +607,9 @@ DO $$
 DECLARE
     t text;
 BEGIN
-    FOR t IN
-        SELECT table_name
-        FROM information_schema.columns
+    FOR t IN 
+        SELECT table_name 
+        FROM information_schema.columns 
         WHERE table_schema = 'hrmss' AND column_name = 'updated_at'
     LOOP
         EXECUTE format('DROP TRIGGER IF EXISTS trg_set_updated_at ON hrmss.%I;', t);
@@ -620,7 +621,7 @@ $$;
 
 
 -- ==============================================================================
--- KHỐI 2/12: database/migrations/20261106_manager_account_permissions.sql
+-- KHỐI 2/13: database/migrations/20261106_manager_account_permissions.sql
 -- Migration
 -- ==============================================================================
 
@@ -643,7 +644,7 @@ COMMIT;
 
 
 -- ==============================================================================
--- KHỐI 3/12: database/migrations/20261106_service_category_type_icon.sql
+-- KHỐI 3/13: database/migrations/20261106_service_category_type_icon.sql
 -- Migration
 -- ==============================================================================
 
@@ -659,7 +660,7 @@ COMMIT;
 
 
 -- ==============================================================================
--- KHỐI 4/12: database/migrations/20261107_align_schema_with_rp3.sql
+-- KHỐI 4/13: database/migrations/20261107_align_schema_with_rp3.sql
 -- Migration
 -- ==============================================================================
 
@@ -1006,7 +1007,7 @@ COMMIT;
 
 
 -- ==============================================================================
--- KHỐI 5/12: database/migrations/20261108_appmobile_customer_technician.sql
+-- KHỐI 5/13: database/migrations/20261108_appmobile_customer_technician.sql
 -- Migration
 -- ==============================================================================
 
@@ -1205,7 +1206,7 @@ COMMIT;
 
 
 -- ==============================================================================
--- KHỐI 6/12: database/migrations/20261109_backend_columns_for_v2_baseline.sql
+-- KHỐI 6/13: database/migrations/20261109_backend_columns_for_v2_baseline.sql
 -- Migration
 -- ==============================================================================
 
@@ -1273,7 +1274,7 @@ COMMIT;
 
 
 -- ==============================================================================
--- KHỐI 7/12: database/migrations/20261109_merge_user_identity_columns.sql
+-- KHỐI 7/13: database/migrations/20261109_merge_user_identity_columns.sql
 -- Migration
 -- ==============================================================================
 
@@ -1334,7 +1335,7 @@ COMMIT;
 
 
 -- ==============================================================================
--- KHỐI 8/12: database/migrations/20261110_appmobile_loyalty_voucher_device.sql
+-- KHỐI 8/13: database/migrations/20261110_appmobile_loyalty_voucher_device.sql
 -- Migration
 -- ==============================================================================
 
@@ -1676,7 +1677,7 @@ COMMIT;
 
 
 -- ==============================================================================
--- KHỐI 9/12: database/migrations/20261111_append_only_logs.sql
+-- KHỐI 9/13: database/migrations/20261111_append_only_logs.sql
 -- Migration
 -- ==============================================================================
 
@@ -1722,7 +1723,7 @@ COMMIT;
 
 
 -- ==============================================================================
--- KHỐI 10/12: database/migrations/20261112_service_category_lucide_icon.sql
+-- KHỐI 10/13: database/migrations/20261112_service_category_lucide_icon.sql
 -- Migration
 -- ==============================================================================
 
@@ -1757,7 +1758,7 @@ COMMIT;
 
 
 -- ==============================================================================
--- KHỐI 11/12: database/migrations/20261113_backfill_category_icon.sql
+-- KHỐI 11/13: database/migrations/20261113_backfill_category_icon.sql
 -- Migration
 -- ==============================================================================
 
@@ -1802,7 +1803,47 @@ COMMIT;
 
 
 -- ==============================================================================
--- KHỐI 12/12: database/seed_master_data_final.sql
+-- KHỐI 12/13: database/migrations/20261114_drop_unused_app_tables.sql
+-- Migration
+-- ==============================================================================
+
+-- Tối ưu theo appmobile mới nhất (48 -> 43 bảng): bỏ 5 bảng app không dùng.
+--   request_message           : app đã bỏ chat khách - thợ (appmobile/src/components/order/OrderLive.js: ChatCard = () => null).
+--   customer_favorite_service : app không có màn hình "yêu thích".
+--   user_device_token         : app chưa có push notification (không cài expo-notifications).
+--   loyalty_tier              : 4 hạng cố định -> hằng số backend/src/shared/constants/loyalty.js (khớp TIERS của app).
+--   commission_policy         : 70% công / 15% hoa hồng vật tư -> hằng số cùng file trên (khớp techIncomeBreakdown của app).
+-- service_request.customer_tier_code vẫn giữ (chụp hạng lúc đặt đơn); thay khóa ngoại bằng CHECK danh sách mã hạng.
+--
+-- CẢNH BÁO: lệnh xóa bảng không hoàn tác được. Backup trước khi chạy trên VPS:
+--   docker exec hrmss-postgres pg_dump -U postgres -d hrmss -n hrmss > hrmss_backup_truoc_20261114.sql
+-- Không dùng CASCADE: nếu còn đối tượng nào phụ thuộc ngoài dự kiến, lệnh sẽ báo lỗi và rollback toàn bộ.
+-- Chạy lại nhiều lần không lỗi (IF EXISTS / IF NOT EXISTS).
+BEGIN;
+
+ALTER TABLE hrmss.service_request DROP CONSTRAINT IF EXISTS fk_request_tier;
+
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'chk_request_customer_tier_code'
+                   AND conrelid = 'hrmss.service_request'::regclass) THEN
+    ALTER TABLE hrmss.service_request ADD CONSTRAINT chk_request_customer_tier_code
+      CHECK (customer_tier_code IS NULL OR customer_tier_code IN ('member', 'silver', 'gold', 'diamond'));
+  END IF;
+END $$;
+
+DROP TABLE IF EXISTS hrmss.request_message;
+DROP TABLE IF EXISTS hrmss.customer_favorite_service;
+DROP TABLE IF EXISTS hrmss.user_device_token;
+DROP TABLE IF EXISTS hrmss.commission_policy;
+DROP TABLE IF EXISTS hrmss.loyalty_tier;
+
+COMMIT;
+
+
+
+-- ==============================================================================
+-- KHỐI 13/13: database/seed_master_data_final.sql
 -- Dữ liệu mặc định (vai trò, quyền, chức danh, danh mục, dịch vụ, vật tư)
 -- ==============================================================================
 
@@ -1811,7 +1852,7 @@ COMMIT;
 --
 -- Chỉ nạp dữ liệu danh mục hệ thống cần có sẵn để app/web chạy được:
 --   role, permission, role_permission, position, service_category, service, material.
---   (loyalty_tier, voucher, commission_policy được nạp trong migration 20261110.)
+--   (voucher được nạp trong migration 20261110; hạng thành viên và tỷ lệ thu nhập thợ là hằng số trong backend/src/shared/constants/loyalty.js.)
 -- KHÔNG nạp dữ liệu nghiệp vụ: user_account, customer, service_address, service_request,
 --   báo giá, thanh toán... Các bảng này sinh ra khi người dùng thao tác chức năng
 --   (đăng ký / ADMIN tạo nhân viên / đặt đơn...). ADMIN đầu tiên: npm run bootstrap:admin --workspace backend
@@ -1969,7 +2010,7 @@ BEGIN
   FOR t IN SELECT * FROM (VALUES
     ('role', 'role_id'), ('permission', 'permission_id'), ('position', 'position_id'),
     ('service_category', 'category_id'), ('service', 'service_id'), ('material', 'material_id'),
-    ('voucher', 'voucher_id'), ('commission_policy', 'policy_id')) AS x(tbl, col)
+    ('voucher', 'voucher_id')) AS x(tbl, col)
   LOOP
     seq := pg_get_serial_sequence(format('hrmss.%I', t.tbl), t.col);
     CONTINUE WHEN seq IS NULL;
@@ -1984,6 +2025,6 @@ COMMIT;
 
 
 -- ==============================================================================
--- KIỂM TRA SAU KHI CHẠY (mong đợi 48 bảng)
+-- KIỂM TRA SAU KHI CHẠY (mong đợi 43 bảng)
 -- ==============================================================================
 SELECT count(*) AS so_bang FROM information_schema.tables WHERE table_schema = 'hrmss' AND table_type = 'BASE TABLE';

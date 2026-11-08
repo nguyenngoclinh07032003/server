@@ -32,10 +32,6 @@ function createFakeRepository() {
     ['7', { device_id: '7', customer_id: '1', category_id: '1', is_active: true }],
     ['8', { device_id: '8', customer_id: '2', category_id: '1', is_active: true }],
   ]);
-  const tiers = [
-    { tier_code: 'member', min_lifetime_points: 0, warranty_days: 60, part_discount_percent: '0.00' },
-    { tier_code: 'gold', min_lifetime_points: 500, warranty_days: 90, part_discount_percent: '5.00' },
-  ];
 
   const requests = new Map();
   let nextReqId = 1;
@@ -47,9 +43,6 @@ function createFakeRepository() {
     async findDeviceById(deviceId, customerId) {
       const d = devices.get(String(deviceId));
       return d && d.is_active && d.customer_id === String(customerId) ? d : null;
-    },
-    async findTierForPoints(points) {
-      return [...tiers].reverse().find((t) => t.min_lifetime_points <= points) || null;
     },
     async findCustomerByUserId(userId) { return customers.get(String(userId)) || null; },
     async requestQuotationRevision({ quotationId, requestId, note }) {
@@ -666,4 +659,12 @@ test('Customer addresses: Sửa / xóa địa chỉ của mình; địa chỉ ng
     assert.equal(del.status, 200);
     assert.equal((await call('DELETE', '/101')).status, 404);
   } finally { server.close(); }
+});
+
+test('Hạng thành viên theo điểm trọn đời khớp mốc của app (0/200/500/1000)', async () => {
+  const { tierForPoints, LOYALTY_TIERS } = await import('../src/shared/constants/loyalty.js');
+  const cases = [[-5, 'member'], [null, 'member'], [0, 'member'], [199, 'member'], [200, 'silver'], [499, 'silver'],
+    [500, 'gold'], [999, 'gold'], [1000, 'diamond'], [99999, 'diamond']];
+  for (const [points, code] of cases) assert.equal(tierForPoints(points).tier_code, code, `điểm ${points}`);
+  assert.deepEqual(LOYALTY_TIERS.map((t) => [t.warranty_days, t.part_discount_percent]), [[60, 0], [75, 0], [90, 5], [120, 10]]);
 });

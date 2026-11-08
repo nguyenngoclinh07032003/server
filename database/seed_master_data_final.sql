@@ -3,7 +3,7 @@
 --
 -- Chỉ nạp dữ liệu danh mục hệ thống cần có sẵn để app/web chạy được:
 --   role, permission, role_permission, position, service_category, service, material.
---   (loyalty_tier, voucher, commission_policy được nạp trong migration 20261110.)
+--   (voucher được nạp trong migration 20261110; hạng thành viên và tỷ lệ thu nhập thợ là hằng số trong backend/src/shared/constants/loyalty.js.)
 -- KHÔNG nạp dữ liệu nghiệp vụ: user_account, customer, service_address, service_request,
 --   báo giá, thanh toán... Các bảng này sinh ra khi người dùng thao tác chức năng
 --   (đăng ký / ADMIN tạo nhân viên / đặt đơn...). ADMIN đầu tiên: npm run bootstrap:admin --workspace backend
@@ -161,7 +161,7 @@ BEGIN
   FOR t IN SELECT * FROM (VALUES
     ('role', 'role_id'), ('permission', 'permission_id'), ('position', 'position_id'),
     ('service_category', 'category_id'), ('service', 'service_id'), ('material', 'material_id'),
-    ('voucher', 'voucher_id'), ('commission_policy', 'policy_id')) AS x(tbl, col)
+    ('voucher', 'voucher_id')) AS x(tbl, col)
   LOOP
     seq := pg_get_serial_sequence(format('hrmss.%I', t.tbl), t.col);
     CONTINUE WHEN seq IS NULL;

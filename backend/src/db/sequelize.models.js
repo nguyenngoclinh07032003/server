@@ -509,15 +509,6 @@ export function getModels(database = sequelize) {
     note: DataTypes.TEXT,
     recorded_at: DataTypes.DATE,
   });
-  const RequestMessage = database.define("request_message", {
-    message_id: id(true),
-    request_id: DataTypes.BIGINT,
-    sender_id: DataTypes.BIGINT,
-    sender_role: DataTypes.STRING(20),
-    message_text: DataTypes.STRING(400),
-    sent_at: DataTypes.DATE,
-    read_at: DataTypes.DATE,
-  });
   const Notification = database.define("notification", {
     notification_id: id(true),
     recipient_id: DataTypes.BIGINT,
@@ -532,16 +523,6 @@ export function getModels(database = sequelize) {
   });
 
   // Hạng thành viên, điểm, voucher, thiết bị, yêu thích, thu nhập thợ, push token (migration 20261110)
-  const LoyaltyTier = database.define("loyalty_tier", {
-    tier_code: { type: DataTypes.STRING(20), primaryKey: true },
-    tier_name: DataTypes.STRING(100),
-    min_lifetime_points: DataTypes.INTEGER,
-    warranty_days: DataTypes.INTEGER,
-    part_discount_percent: DataTypes.DECIMAL(5, 2),
-    summary: DataTypes.TEXT,
-    is_active: DataTypes.BOOLEAN,
-    ...times,
-  });
   // PUBLIC có voucher_code; REDEEM / LATE_COMPENSATION / APOLOGY là mẫu có code_prefix để phát mã vào ví.
   const Voucher = database.define("voucher", {
     voucher_id: id(true),
@@ -598,29 +579,6 @@ export function getModels(database = sequelize) {
     last_service_at: DataTypes.DATE,
     is_active: DataTypes.BOOLEAN,
     ...times,
-  });
-  const CustomerFavoriteService = database.define("customer_favorite_service", {
-    customer_id: id(),
-    service_id: id(),
-    created_at: DataTypes.DATE,
-  });
-  const CommissionPolicy = database.define("commission_policy", {
-    policy_id: id(true),
-    labor_share_percent: DataTypes.DECIMAL(5, 2),
-    material_commission_percent: DataTypes.DECIMAL(5, 2),
-    effective_from: DataTypes.DATEONLY,
-    notes: DataTypes.TEXT,
-    created_by: DataTypes.BIGINT,
-    created_at: DataTypes.DATE,
-  });
-  const UserDeviceToken = database.define("user_device_token", {
-    device_token_id: id(true),
-    user_id: DataTypes.BIGINT,
-    push_token: DataTypes.STRING(255),
-    platform: DataTypes.STRING(10),
-    is_active: DataTypes.BOOLEAN,
-    created_at: DataTypes.DATE,
-    last_seen_at: DataTypes.DATE,
   });
 
   TechnicianAssignment.belongsTo(RepairVisit, {
@@ -897,18 +855,6 @@ export function getModels(database = sequelize) {
     as: "visit",
     foreignKey: "visit_id",
   });
-  ServiceRequest.hasMany(RequestMessage, {
-    as: "messages",
-    foreignKey: "request_id",
-  });
-  RequestMessage.belongsTo(ServiceRequest, {
-    as: "request",
-    foreignKey: "request_id",
-  });
-  RequestMessage.belongsTo(UserAccount, {
-    as: "sender",
-    foreignKey: "sender_id",
-  });
   Notification.belongsTo(UserAccount, {
     as: "recipient",
     foreignKey: "recipient_id",
@@ -918,8 +864,6 @@ export function getModels(database = sequelize) {
     foreignKey: "request_id",
   });
 
-  // Hạng hiện tại của khách tính từ customer.lifetime_points (không có FK); đơn chụp hạng lúc đặt.
-  ServiceRequest.belongsTo(LoyaltyTier, { as: "tier", foreignKey: "customer_tier_code", targetKey: "tier_code" });
   ServiceRequest.belongsTo(CustomerDevice, { as: "device", foreignKey: "device_id" });
   CustomerDevice.hasMany(ServiceRequest, { as: "requests", foreignKey: "device_id" });
   ServiceRequest.belongsTo(Voucher, { as: "voucher", foreignKey: "voucher_id" });
@@ -934,14 +878,6 @@ export function getModels(database = sequelize) {
   Customer.hasMany(CustomerDevice, { as: "devices", foreignKey: "customer_id" });
   CustomerDevice.belongsTo(Customer, { as: "customer", foreignKey: "customer_id" });
   CustomerDevice.belongsTo(ServiceCategory, { as: "category", foreignKey: "category_id" });
-  Customer.belongsToMany(Service, {
-    as: "favorite_services",
-    through: CustomerFavoriteService,
-    foreignKey: "customer_id",
-    otherKey: "service_id",
-  });
-  UserAccount.hasMany(UserDeviceToken, { as: "device_tokens", foreignKey: "user_id" });
-  UserDeviceToken.belongsTo(UserAccount, { as: "user", foreignKey: "user_id" });
 
   const models = {
     role: Role,
@@ -982,16 +918,11 @@ export function getModels(database = sequelize) {
     technician_reputation: TechnicianReputation,
     technician_reputation_event: TechnicianReputationEvent,
     repair_progress_update: RepairProgressUpdate,
-    request_message: RequestMessage,
     notification: Notification,
-    loyalty_tier: LoyaltyTier,
     voucher: Voucher,
     customer_voucher: CustomerVoucher,
     loyalty_point_transaction: LoyaltyPointTransaction,
     customer_device: CustomerDevice,
-    customer_favorite_service: CustomerFavoriteService,
-    commission_policy: CommissionPolicy,
-    user_device_token: UserDeviceToken,
   };
   registry.set(database, models);
   return models;

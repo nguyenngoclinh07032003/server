@@ -29,7 +29,7 @@ const parts = [
 const bar = '-- ' + '='.repeat(78);
 const out = [
   bar,
-  '-- HRMSS (SEP490_G81) - SCRIPT DATABASE HOÀN CHỈNH 48 BẢNG (PostgreSQL >= 15)',
+  '-- HRMSS (SEP490_G81) - SCRIPT DATABASE HOÀN CHỈNH 43 BẢNG (PostgreSQL >= 15)',
   '--',
   '-- Chạy được trên DB TRỐNG lẫn DB ĐANG CÓ DỮ LIỆU (VPS):',
   '--   * Bảng/cột/ràng buộc đã có -> bỏ qua (IF NOT EXISTS); chạy lại nhiều lần vẫn an toàn.',
@@ -53,7 +53,7 @@ const out = [
 parts.forEach(([f, d, sql], i) => {
   out.push('', '', bar, `-- KHỐI ${i + 1}/${parts.length}: database/${f}`, `-- ${d}`, bar, '', sql.trimEnd(), '');
 });
-out.push('', bar, '-- KIỂM TRA SAU KHI CHẠY (mong đợi 48 bảng)', bar,
+out.push('', bar, '-- KIỂM TRA SAU KHI CHẠY (mong đợi 43 bảng)', bar,
   "SELECT count(*) AS so_bang FROM information_schema.tables WHERE table_schema = 'hrmss' AND table_type = 'BASE TABLE';");
 fs.writeFileSync(path.join(dir, 'hrmss_full_setup_final.sql'), out.join('\n') + '\n');
 console.log(`Đã ghép ${parts.length} phần -> database/hrmss_full_setup_final.sql`);
