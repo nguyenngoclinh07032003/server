@@ -10,6 +10,8 @@ const ServiceCategoryModel = createReadModel({
     'description',
     'is_active',
     'type_icon',
+    'icon',
+    'color_icon',
     'created_at',
     'updated_at',
   ],

@@ -4,8 +4,9 @@ import { parseOrThrow } from '../../shared/utils/validation.js';
 import { withTransaction } from '../../db/transaction.js';
 import { userIdSchema } from '../users/user-query.validator.js';
 import { createTechnicianSpecialtyRepository } from './technician-specialty.repository.js';
-import { toTechnicianSpecialties } from './technician-specialty.mapper.js';
+import { toServiceTechnicians, toTechnicianSpecialties } from './technician-specialty.mapper.js';
 import { technicianIdParamSchema, replaceSpecialtiesSchema } from './technician-specialty.validator.js';
+import { serviceIdParamSchema } from '../service-catalog/service-catalog.validator.js';
 
 function parseTechnicianId(userId) {
   const { user_id: id } = parseOrThrow(technicianIdParamSchema, { user_id: userId }, 'ID tài khoản không hợp lệ.', 'user_id');
@@ -34,6 +35,18 @@ export function createTechnicianSpecialtyService({
         ensureTechnician(await specialties.findTechnicianAccount(technicianId));
         const rows = await specialties.listSpecialties(technicianId);
         return toTechnicianSpecialties(technicianId, rows);
+      },
+
+      // Thợ làm được dịch vụ: lấy category_id của dịch vụ rồi tìm thợ được nối với danh mục đó trong technician_specialty.
+      // Dịch vụ hoặc danh mục đang tắt coi như không tồn tại (giống API dịch vụ công khai).
+      async listTechniciansForService(serviceId) {
+        const { id } = parseOrThrow(serviceIdParamSchema, { id: serviceId }, 'ID dịch vụ không hợp lệ.', 'id');
+        const specialties = repository();
+        const service = await specialties.findServiceWithCategory(id);
+        if (!service?.is_active || !service.category.is_active)
+          throw new AppError(404, 'SERVICE_NOT_FOUND', 'Không tìm thấy dịch vụ.');
+        const rows = await specialties.listTechniciansByCategory(service.category_id);
+        return toServiceTechnicians(service, rows);
       },
 
       // Thay thế toàn bộ danh sách trong một transaction: lỗi giữa chừng thì rollback, giữ danh sách cũ.

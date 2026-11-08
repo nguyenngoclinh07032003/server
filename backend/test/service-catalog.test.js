@@ -10,7 +10,7 @@ const tokens = { ADMIN: 'a'.repeat(64), MANAGER: 'b'.repeat(64), CUSTOMER: 'c'.r
 // Repository giả trong bộ nhớ, mô phỏng đúng phần join danh mục và so tên không phân biệt hoa thường.
 function createFakeRepository() {
   const categories = new Map([
-    ['1', { category_id: '1', category_name: 'Điện lạnh', type_icon: 'air-vent', is_active: true }],
+    ['1', { category_id: '1', category_name: 'Điện lạnh', type_icon: 'may-lanh', icon: 'air-vent', color_icon: '#1e88e5', is_active: true }],
     ['2', { category_id: '2', category_name: 'Máy giặt', is_active: true }],
     ['3', { category_id: '3', category_name: 'Ngừng kinh doanh', is_active: false }],
   ]);
@@ -35,7 +35,8 @@ function createFakeRepository() {
     async listPublicServices() {
       return [...services.values()]
         .filter((row) => row.is_active && categories.get(row.category_id).is_active)
-        .map((row) => ({ ...row, category: { category_name: categories.get(row.category_id).category_name, description: null, type_icon: categories.get(row.category_id).type_icon } }));
+        .map((row) => ({ ...row, category: { category_name: categories.get(row.category_id).category_name, description: null, type_icon: categories.get(row.category_id).type_icon,
+          icon: categories.get(row.category_id).icon, color_icon: categories.get(row.category_id).color_icon } }));
     },
     async findPublicServiceById(id) {
       return (await repository.listPublicServices()).find((row) => row.service_id === String(id)) ?? null;
@@ -390,7 +391,8 @@ test('Public services: Guest/Customer chỉ thấy dịch vụ đang bật thu�
       assert.deepEqual(body.data.items.map((s) => s.service_id), [1, 3]);
       // Thẻ danh sách không có mô tả; mô tả dịch vụ/danh mục lấy ở GET /services/:id.
       assert.deepEqual(body.data.items[0], {
-        service_id: 1, category_id: 1, category_name: 'Điện lạnh', category_type_icon: 'air-vent', service_name: 'Vệ sinh điều hòa',
+        service_id: 1, category_id: 1, category_name: 'Điện lạnh', category_type_icon: 'may-lanh', category_icon: 'air-vent',
+        category_color_icon: '#1e88e5', service_name: 'Vệ sinh điều hòa',
         base_price: '180000.00',
       });
     }
@@ -419,7 +421,8 @@ test('Public services: xem chi tiết chỉ với dịch vụ đang bật thuộ
       assert.equal(detail.body.code, 'SERVICE_DETAIL_RETRIEVED');
       assert.deepEqual(detail.body.data.service, {
         service_id: 1, category_id: 1, service_name: 'Vệ sinh điều hòa', description: 'Vệ sinh dàn lạnh',
-        base_price: '180000.00', is_active: true, category_name: 'Điện lạnh', category_description: null, category_type_icon: 'air-vent',
+        base_price: '180000.00', is_active: true, category_name: 'Điện lạnh', category_description: null, category_type_icon: 'may-lanh',
+        category_icon: 'air-vent', category_color_icon: '#1e88e5',
       });
     }
     assert.equal((await get('/services/abc')).status, 400);

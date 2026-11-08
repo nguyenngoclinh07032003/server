@@ -56,9 +56,9 @@ Tất cả các API của hệ thống đều tuân thủ chặt chẽ định d
 1. **Trang Danh mục Dịch vụ công khai (Màn hình #1)**:
    - `GET /services` hoặc `GET /customer/services` (Không cần token).
    - Hiển thị danh sách dịch vụ sửa chữa (điện nước, điện lạnh, đồ gỗ...) cho khách xem trước khi đăng ký/đặt lịch.
-   - Mỗi item danh sách: `{ service_id, category_id, category_name, category_type_icon, service_name, base_price }` (không có mô tả).
-   - `category_type_icon`: tên icon của danh mục trong thư viện icon FE (vd `"air-vent"`), có thể `null` → FE dùng icon mặc định.
-   - Chi tiết: `GET /services/:id` hoặc `GET /customer/services/:id` (Không cần token) → 200 `SERVICE_DETAIL_RETRIEVED`, `data: { service }` với `{ service_id, category_id, service_name, description, base_price, is_active, category_name, category_description, category_type_icon }`. ID sai → 400 `VALIDATION_ERROR`; dịch vụ không tồn tại, đang tắt hoặc thuộc danh mục đang tắt → 404 `SERVICE_NOT_FOUND`.
+   - Mỗi item danh sách: `{ service_id, category_id, category_name, category_type_icon, category_icon, category_color_icon, service_name, base_price }` (không có mô tả).
+   - `category_icon`: tên icon Lucide của danh mục (kebab-case, vd `"air-vent"`), `category_color_icon`: màu hex `"#rrggbb"`; `category_type_icon`: mã icon riêng của app mobile (vd `"may-lanh"`). Có thể `null` → FE dùng icon mặc định.
+   - Chi tiết: `GET /services/:id` hoặc `GET /customer/services/:id` (Không cần token) → 200 `SERVICE_DETAIL_RETRIEVED`, `data: { service }` với `{ service_id, category_id, service_name, description, base_price, is_active, category_name, category_description, category_type_icon, category_icon, category_color_icon }`. ID sai → 400 `VALIDATION_ERROR`; dịch vụ không tồn tại, đang tắt hoặc thuộc danh mục đang tắt → 404 `SERVICE_NOT_FOUND`.
 2. **Đăng nhập hệ thống (Màn hình #2 / Login chung cho Customer, Technician, Admin)**:
    - `POST /auth/login`
    - Body:
@@ -449,14 +449,15 @@ Mọi endpoint dưới `/management/service-categories` dành cho **ADMIN** và 
 
 | Method | Endpoint | Body / Query | Thành công |
 |---|---|---|---|
-| GET | `/management/service-categories` | `page` (mặc định 1), `limit` (1–100, mặc định 20), `search` (tên/mô tả), `is_active` (`true`/`false`; bỏ trống = cả hai) | 200 `CATEGORIES_RETRIEVED`, `data: { items, pagination }`. Item: `{ category_id, category_name, type_icon, is_active, updated_at }` |
+| GET | `/management/service-categories` | `page` (mặc định 1), `limit` (1–100, mặc định 20), `search` (tên/mô tả), `is_active` (`true`/`false`; bỏ trống = cả hai) | 200 `CATEGORIES_RETRIEVED`, `data: { items, pagination }`. Item: `{ category_id, category_name, type_icon, icon, color_icon, is_active, updated_at }` |
 | GET | `/management/service-categories/:id` | – | 200 `CATEGORY_DETAIL_RETRIEVED`, `data: { category }` |
-| POST | `/management/service-categories` | `{ "category_name": "Điều hòa", "description": "..." (tùy chọn), "type_icon": "air-vent" (tùy chọn), "is_active": true (tùy chọn) }` | 201 `CATEGORY_CREATED`, `data: { category }` |
-| PATCH | `/management/service-categories/:id` | Ít nhất một trong `category_name`, `description` (null để xóa), `type_icon` (null hoặc `""` để xóa), `is_active` | 200 `CATEGORY_UPDATED`, `data: { category }` |
+| POST | `/management/service-categories` | `{ "category_name": "Điều hòa", "description": "..." (tùy chọn), "type_icon": "may-lanh" (tùy chọn), "icon": "air-vent" (tùy chọn), "color_icon": "#1e88e5" (tùy chọn), "is_active": true (tùy chọn) }` | 201 `CATEGORY_CREATED`, `data: { category }` |
+| PATCH | `/management/service-categories/:id` | Ít nhất một trong `category_name`, `description` (null để xóa), `type_icon`, `icon`, `color_icon` (null hoặc `""` để xóa), `is_active` | 200 `CATEGORY_UPDATED`, `data: { category }` |
 | PATCH | `/management/service-categories/:id/status` | `{ "is_active": false }` | 200 `CATEGORY_STATUS_UPDATED`, `data: { category }` |
 
-`category` đầy đủ: `{ category_id, category_name, description, type_icon, is_active, created_at, updated_at }`.
-`type_icon` là **tên icon** trong thư viện icon của FE (không phải URL/ảnh): tối đa 50 ký tự, chỉ gồm chữ, số, `-`, `_`, bắt đầu bằng chữ hoặc số (vd `air-vent`, `ac_unit`, `AirVent`); BE tự trim. Sai định dạng → `400 VALIDATION_ERROR`. `null` = chưa có icon, FE hiển thị icon mặc định.
+`category` đầy đủ: `{ category_id, category_name, description, type_icon, icon, color_icon, is_active, created_at, updated_at }`.
+`icon` là **tên icon Lucide dạng kebab-case** (đúng tên trên lucide.dev, vd `air-vent`, `washing-machine`); BE kiểm tra tên có trong thư viện `lucide`, tên PascalCase (`AirVent`) hoặc không tồn tại → `400 VALIDATION_ERROR`. FE React: `import { DynamicIcon } from "lucide-react/dynamic"; <DynamicIcon name={icon} color={color_icon} />`. `color_icon` là màu hex `#rrggbb` (BE lưu chữ thường). `null` hoặc `""` = chưa có, FE dùng icon/màu mặc định.
+`type_icon` là mã icon riêng của app mobile (không phải URL/ảnh): tối đa 50 ký tự, chỉ gồm chữ, số, `-`, `_`, bắt đầu bằng chữ hoặc số (vd `may-lanh`); BE tự trim.
 Lỗi: `400 VALIDATION_ERROR`, `404 CATEGORY_NOT_FOUND`, `409 CATEGORY_NAME_CONFLICT` (trùng tên, không phân biệt hoa thường/khoảng trắng hai đầu).
 Tắt danh mục ẩn dịch vụ của nó khỏi API công khai, không đổi `is_active` của từng dịch vụ và giữ nguyên chuyên môn thợ đã gán.
 
@@ -483,6 +484,18 @@ Response:
 * Danh mục bị tắt sau khi gán: liên kết cũ vẫn giữ (`category_is_active: false`) và vẫn giữ được nếu còn trong `category_ids`.
 * PUT chạy trong một transaction: lỗi giữa chừng thì rollback, danh sách cũ còn nguyên.
 * Thợ còn chuyên môn thì không xóa cứng được (`409 ACCOUNT_IN_USE`); gỡ hết chuyên môn hoặc khóa tài khoản.
+
+**Thợ phù hợp với dịch vụ** — `GET /services/:id/technicians` (**ADMIN, MANAGER, OFFICE_STAFF**; 401 chưa đăng nhập, 403 role khác) → 200 `SERVICE_TECHNICIANS_RETRIEVED`:
+```json
+{
+  "service_id": 5, "category_id": 1, "category_name": "Máy lạnh",
+  "technicians": [
+    { "user_id": 11, "username": "tech01", "full_name": "Nguyễn Văn A", "phone": "0901...", "work_area": "Quận 1", "avatar_url": null }
+  ]
+}
+```
+* BE lấy `category_id` của dịch vụ rồi tìm thợ được gán danh mục đó trong `technician_specialty`; chỉ trả tài khoản role `TECHNICIAN`, `account_status = ACTIVE`, hồ sơ nhân sự `employment_status = active`. Không suy ra chuyên môn từ tên dịch vụ.
+* Danh mục chưa có thợ → `technicians: []`. ID sai → `400 VALIDATION_ERROR`; dịch vụ không tồn tại, đang tắt hoặc thuộc danh mục đang tắt → `404 SERVICE_NOT_FOUND`.
 
 ---
 

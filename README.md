@@ -58,26 +58,31 @@ Các module hiện có trong `backend/src/modules/`: `auth`, `users`, `roles`, `
 
 ### 2. Khởi tạo database
 
-Schema hiện tại: **40 bảng** trong schema `hrmss` (PostgreSQL ≥ 15). Gồm 28 thực thể theo RP3 mục 3.2, 6 bảng hỗ trợ
+Schema hiện tại: **48 bảng** trong schema `hrmss` (PostgreSQL ≥ 15). Gồm 28 thực thể theo RP3 mục 3.2, 6 bảng hỗ trợ
 (`permission`, `role_permission`, `position`, `user_information`, `user_location_state`, `customer_review`)
-và 6 bảng cho app Khách hàng/Thợ (`open_request_decline`, `technician_reputation`, `technician_reputation_event`,
-`repair_progress_update`, `request_message`, `notification`).
+và 14 bảng cho app Khách hàng/Thợ: `open_request_decline`, `technician_reputation`, `technician_reputation_event`,
+`repair_progress_update`, `request_message`, `notification` (20261108) và `loyalty_tier`, `loyalty_point_transaction`,
+`voucher`, `customer_voucher`, `customer_device`, `customer_favorite_service`, `commission_policy`,
+`user_device_token` (20261110).
 
-**DB mới (trống):**
+Chạy **một file** [database/hrmss_full_setup_final.sql](database/hrmss_full_setup_final.sql) cho cả DB trống lẫn DB đang có
+dữ liệu (VPS). File gồm: cấu trúc baseline v2 → mọi migration → dữ liệu mặc định
+([database/seed_master_data_final.sql](database/seed_master_data_final.sql)).
+
+- Đã có thì bỏ qua: bảng/cột `IF NOT EXISTS`, dữ liệu `ON CONFLICT DO NOTHING`. Không xóa, không ghi đè dòng nào.
+- Dữ liệu mặc định: 5 vai trò, 20 quyền, phân quyền, 8 chức danh, 7 danh mục + 28 dịch vụ + 18 vật tư (khớp appmobile),
+  4 hạng thành viên, 8 voucher, tỷ lệ thu nhập thợ.
+- **Không** nạp dữ liệu nghiệp vụ (tài khoản, khách hàng, địa chỉ, đơn, báo giá, thanh toán…): các bảng này
+  sinh ra khi dùng chức năng (đăng ký, ADMIN tạo nhân viên, đặt đơn…).
 
 ```bash
-psql -U <db_user> -d hrmss -v ON_ERROR_STOP=1 -f database/hrmss_v2.sql
-for f in database/migrations/2026*.sql; do psql -U <db_user> -d hrmss -v ON_ERROR_STOP=1 -f "$f"; done
-# Tùy chọn: dữ liệu mẫu khớp appmobile (chạy SAU migration)
-psql -U <db_user> -d hrmss -v ON_ERROR_STOP=1 -f database/sync_appmobile_services_seed.sql
+pg_dump -U <db_user> -d hrmss -n hrmss -F c -f hrmss_backup_$(date +%Y%m%d).dump   # DB có dữ liệu: sao lưu trước
+psql -U <db_user> -d hrmss -v ON_ERROR_STOP=1 -f database/hrmss_full_setup_final.sql
+npm run bootstrap:admin --workspace backend   # DB mới: tạo tài khoản ADMIN đầu tiên
 ```
 
-**DB đang có dữ liệu (VPS):** không chạy lại baseline — chỉ sao lưu rồi chạy các migration chưa áp:
-
-```bash
-pg_dump -U <db_user> -d hrmss -n hrmss -F c -f hrmss_backup_$(date +%Y%m%d).dump
-for f in database/migrations/2026*.sql; do psql -U <db_user> -d hrmss -v ON_ERROR_STOP=1 -f "$f"; done
-```
+Dữ liệu demo (tài khoản `customer01`, `tech01`… và đơn mẫu) nằm riêng ở
+`database/sync_appmobile_services_seed.sql` — **file này XÓA toàn bộ đơn/báo giá/thanh toán**, chỉ dùng cho DB demo.
 
 | Migration | Nội dung |
 |---|---|
@@ -85,6 +90,15 @@ for f in database/migrations/2026*.sql; do psql -U <db_user> -d hrmss -v ON_ERRO
 | `20261106_service_category_type_icon.sql` | Cột `service_category.type_icon` (tên icon FE/app) |
 | `20261107_align_schema_with_rp3.sql` | Đồng bộ RP3 3.2/3.3: đổi tên cột (`assigned_at`, `ended_at`, `decided_at`, `paid_at`, `old_start/old_end`…), kế hoạch & hoàn thành riêng từng thợ, đề nghị kéo dài, ca `AVAILABLE/UNAVAILABLE/CANCELLED`, 1 địa chỉ mặc định, 1 báo giá INITIAL, bảo hành trỏ đơn STANDARD cùng khách |
 | `20261108_appmobile_customer_technician.sql` | Giao việc 2 chế độ (Manager / thợ tự nhận đơn được mở), uy tín thợ, chat, thông báo, tiến độ, hành trình & check-in, checklist an toàn |
+| `20261109_backend_columns_for_v2_baseline.sql` | Bổ sung cột backend đang dùng mà baseline v2 thiếu (`employee_code`, `email_verified`, hồ sơ nhân sự `department`, `hire_date`, `id_card_number`, `bank_account`…) |
+| `20261110_appmobile_loyalty_voucher_device.sql` | Phần còn lại của appmobile: hạng thành viên & sổ điểm, voucher & ví voucher, thiết bị của khách, dịch vụ yêu thích, dữ liệu màn đặt lịch (khung giờ, loại nhà, số lượng, giảm giá, voucher), số ngày bảo hành theo hạng, bồi thường đến muộn, thợ trực tuyến, tỷ lệ thu nhập thợ, push token, báo giá "yêu cầu sửa", phương thức thanh toán của app |
+| `20261109_merge_user_identity_columns.sql` | Gộp `national_id` → `id_card_number`, `birth_date` → `date_of_birth` rồi **xoá 2 cột trùng** (ngoại lệ duy nhất của quy tắc "không xóa"); dừng và rollback nếu 2 cột có giá trị khác nhau |
+| `20261111_append_only_logs.sql` | Chặn UPDATE/DELETE trực tiếp trên `technician_reputation_event`, `repair_progress_update`, `loyalty_point_transaction` (bảng nhật ký cộng dồn); vẫn cho FK cascade |
+| `20261112_service_category_lucide_icon.sql` | Đổi tên cột `type_icon` cũ thành `icon` (tên icon Lucide kebab-case, giữ giá trị), thêm `type_icon` mới (mã icon app, NULL) và `color_icon` (màu hex); DB đã có cột `icon` thì bỏ qua bước đổi tên |
+| `20261113_backfill_category_icon.sql` | DB có `icon` là mã app (`may-lanh`…) sau khi đổi tên: chuyển mã app về `type_icon`, đổi `icon` sang tên Lucide tương ứng; `icon` đã là tên Lucide thì giữ nguyên |
+
+Sau khi thêm/sửa migration hoặc seed, ghép lại file setup: `node database/build_full_setup.mjs`.
+Mỗi bảng có đúng một model Sequelize trong [backend/src/db/sequelize.models.js](backend/src/db/sequelize.models.js) (48 bảng ↔ 48 model).
 
 > ⚠️ **Thứ tự deploy:** chạy migration **trước**, rồi build lại backend **ngay** (`docker compose up -d --build backend`).
 > Code backend mới đọc cột tên mới; code cũ sẽ lỗi `column does not exist` sau migration `20261107`.

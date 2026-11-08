@@ -7,6 +7,8 @@ export function toPublicServiceListItem(row) {
     category_id: toId(row.category_id),
     category_name: row.category.category_name,
     category_type_icon: row.category.type_icon ?? null,
+    category_icon: row.category.icon ?? null,
+    category_color_icon: row.category.color_icon ?? null,
     service_name: row.service_name,
     base_price: String(row.base_price),
   };
@@ -24,6 +26,8 @@ export function toPublicService(row) {
     category_name: row.category.category_name,
     category_description: row.category.description ?? null,
     category_type_icon: row.category.type_icon ?? null,
+    category_icon: row.category.icon ?? null,
+    category_color_icon: row.category.color_icon ?? null,
   };
 }
 

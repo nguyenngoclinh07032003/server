@@ -1,7 +1,7 @@
 import { Op, Transaction, fn, col, literal, where } from 'sequelize';
 import { ormContext } from '../../db/orm-context.js';
 
-const categoryFields = ['category_name', 'description', 'type_icon', 'is_active'];
+const categoryFields = ['category_name', 'description', 'type_icon', 'icon', 'color_icon', 'is_active'];
 
 // Truy vấn bảng service_category bằng Sequelize; không xóa cứng, chỉ đổi is_active.
 export function createServiceCategoryRepository(context) {
@@ -18,7 +18,7 @@ export function createServiceCategoryRepository(context) {
       }
       const result = await Category.findAndCountAll({
         ...options,
-        attributes: ['category_id', 'category_name', 'type_icon', 'is_active', 'updated_at'],
+        attributes: ['category_id', 'category_name', 'type_icon', 'icon', 'color_icon', 'is_active', 'updated_at'],
         where: filter,
         order: [['category_id', 'DESC']],
         limit,

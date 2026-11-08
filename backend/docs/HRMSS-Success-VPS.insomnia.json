@@ -1,0 +1,647 @@
+{
+  "_type": "export",
+  "__export_format": 4,
+  "__export_date": "2026-11-08T10:09:39.513Z",
+  "__export_source": "insomnia.desktop.app:v13.4.0",
+  "resources": [
+    {
+      "_id": "wrk_success_vps",
+      "_type": "workspace",
+      "parentId": null,
+      "name": "HRMSS - Success API (VPS)",
+      "description": "Collection chỉ gọi các luồng thành công, ưu tiên xem response. Điền thông tin đăng nhập trong environment rồi chạy tuần tự.",
+      "scope": "collection"
+    },
+    {
+      "_id": "env_success_base_vps",
+      "_type": "environment",
+      "parentId": "wrk_success_vps",
+      "name": "Base Environment",
+      "isPrivate": false,
+      "data": {
+        "base_url": "https://server.hrmss.cyou/api/v1",
+        "admin_identifier": "",
+        "admin_password": "",
+        "manager_identifier": "",
+        "manager_password": "",
+        "customer_identifier": "",
+        "customer_password": "",
+        "token_ADMIN": "",
+        "token_MANAGER": "",
+        "token_CUSTOMER": "",
+        "category_id": "",
+        "service_id": "",
+        "public_service_id": ""
+      }
+    },
+    {
+      "_id": "env_success_private_vps",
+      "_type": "environment",
+      "parentId": "env_success_base_vps",
+      "name": "Credentials - điền trên máy",
+      "isPrivate": true,
+      "data": {
+        "admin_password": "",
+        "manager_password": "",
+        "customer_password": ""
+      }
+    },
+    {
+      "_id": "fld_login_vps",
+      "_type": "request_group",
+      "parentId": "wrk_success_vps",
+      "name": "00 - Đăng nhập và lưu token",
+      "description": "",
+      "environment": {},
+      "metaSortKey": 1000
+    },
+    {
+      "_id": "req_vps_1",
+      "_type": "request",
+      "parentId": "fld_login_vps",
+      "name": "ADMIN - Login",
+      "method": "POST",
+      "url": "{{ _.base_url }}/auth/login",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"identifier\": \"{{ _.admin_identifier }}\",\n  \"password\": \"{{ _.admin_password }}\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json();\ninsomnia.test('HTTP thành công', () => insomnia.expect(insomnia.response.code).to.be.within(200, 299));\ninsomnia.test('Envelope success', () => { insomnia.expect(b.success).to.eql(true); insomnia.expect(b.code).to.be.a('string'); insomnia.expect(b.message).to.be.a('string'); insomnia.expect(b).to.have.property('data'); });\ninsomnia.test('Đăng nhập ADMIN', () => { insomnia.expect(b.data.access_token).to.be.a('string'); });\ninsomnia.environment.set('token_ADMIN', b.data.access_token);",
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 2000
+    },
+    {
+      "_id": "req_vps_2",
+      "_type": "request",
+      "parentId": "fld_login_vps",
+      "name": "MANAGER - Login",
+      "method": "POST",
+      "url": "{{ _.base_url }}/auth/login",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"identifier\": \"{{ _.manager_identifier }}\",\n  \"password\": \"{{ _.manager_password }}\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json();\ninsomnia.test('HTTP thành công', () => insomnia.expect(insomnia.response.code).to.be.within(200, 299));\ninsomnia.test('Envelope success', () => { insomnia.expect(b.success).to.eql(true); insomnia.expect(b.code).to.be.a('string'); insomnia.expect(b.message).to.be.a('string'); insomnia.expect(b).to.have.property('data'); });\ninsomnia.test('Đăng nhập MANAGER', () => { insomnia.expect(b.data.access_token).to.be.a('string'); });\ninsomnia.environment.set('token_MANAGER', b.data.access_token);",
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 2100
+    },
+    {
+      "_id": "req_vps_3",
+      "_type": "request",
+      "parentId": "fld_login_vps",
+      "name": "CUSTOMER - Login",
+      "method": "POST",
+      "url": "{{ _.base_url }}/auth/login",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"identifier\": \"{{ _.customer_identifier }}\",\n  \"password\": \"{{ _.customer_password }}\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json();\ninsomnia.test('HTTP thành công', () => insomnia.expect(insomnia.response.code).to.be.within(200, 299));\ninsomnia.test('Envelope success', () => { insomnia.expect(b.success).to.eql(true); insomnia.expect(b.code).to.be.a('string'); insomnia.expect(b.message).to.be.a('string'); insomnia.expect(b).to.have.property('data'); });\ninsomnia.test('Đăng nhập CUSTOMER', () => { insomnia.expect(b.data.access_token).to.be.a('string'); });\ninsomnia.environment.set('token_CUSTOMER', b.data.access_token);",
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 2200
+    },
+    {
+      "_id": "fld_public_vps",
+      "_type": "request_group",
+      "parentId": "wrk_success_vps",
+      "name": "01 - API công khai",
+      "description": "",
+      "environment": {},
+      "metaSortKey": 2300
+    },
+    {
+      "_id": "req_vps_4",
+      "_type": "request",
+      "parentId": "fld_public_vps",
+      "name": "Danh sách dịch vụ đang mở",
+      "method": "GET",
+      "url": "{{ _.base_url }}/services?page=1&limit=10",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json();\ninsomnia.test('HTTP thành công', () => insomnia.expect(insomnia.response.code).to.be.within(200, 299));\ninsomnia.test('Envelope success', () => { insomnia.expect(b.success).to.eql(true); insomnia.expect(b.code).to.be.a('string'); insomnia.expect(b.message).to.be.a('string'); insomnia.expect(b).to.have.property('data'); });\nconst rows = b.data.items;\ninsomnia.test('Danh sách trả về', () => insomnia.expect(rows).to.be.an('array'));\nif (rows.length && rows[0].service_id != null) insomnia.environment.set('public_service_id', String(rows[0].service_id));",
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 3300
+    },
+    {
+      "_id": "req_vps_5",
+      "_type": "request",
+      "parentId": "fld_public_vps",
+      "name": "Chi tiết dịch vụ đầu danh sách",
+      "method": "GET",
+      "url": "{{ _.base_url }}/services/{{ _.public_service_id }}",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json();\ninsomnia.test('HTTP thành công', () => insomnia.expect(insomnia.response.code).to.be.within(200, 299));\ninsomnia.test('Envelope success', () => { insomnia.expect(b.success).to.eql(true); insomnia.expect(b.code).to.be.a('string'); insomnia.expect(b.message).to.be.a('string'); insomnia.expect(b).to.have.property('data'); });\ninsomnia.test('Có dữ liệu chi tiết', () => insomnia.expect(b.data).to.exist);",
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 3400
+    },
+    {
+      "_id": "fld_admin_vps",
+      "_type": "request_group",
+      "parentId": "wrk_success_vps",
+      "name": "02 - ADMIN xem quản trị",
+      "description": "",
+      "environment": {},
+      "metaSortKey": 3500
+    },
+    {
+      "_id": "req_vps_6",
+      "_type": "request",
+      "parentId": "fld_admin_vps",
+      "name": "Thông tin tài khoản ADMIN",
+      "method": "GET",
+      "url": "{{ _.base_url }}/auth/me",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_ADMIN }}"
+      },
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json();\ninsomnia.test('HTTP thành công', () => insomnia.expect(insomnia.response.code).to.be.within(200, 299));\ninsomnia.test('Envelope success', () => { insomnia.expect(b.success).to.eql(true); insomnia.expect(b.code).to.be.a('string'); insomnia.expect(b.message).to.be.a('string'); insomnia.expect(b).to.have.property('data'); });\ninsomnia.test('Role ADMIN', () => insomnia.expect(b.data.account.role.role_code).to.eql('ADMIN'));",
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 4500
+    },
+    {
+      "_id": "req_vps_7",
+      "_type": "request",
+      "parentId": "fld_admin_vps",
+      "name": "Danh sách service categories",
+      "method": "GET",
+      "url": "{{ _.base_url }}/management/service-categories?page=1&limit=10",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_ADMIN }}"
+      },
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json();\ninsomnia.test('HTTP thành công', () => insomnia.expect(insomnia.response.code).to.be.within(200, 299));\ninsomnia.test('Envelope success', () => { insomnia.expect(b.success).to.eql(true); insomnia.expect(b.code).to.be.a('string'); insomnia.expect(b.message).to.be.a('string'); insomnia.expect(b).to.have.property('data'); });\nconst rows = b.data.items;\ninsomnia.test('Danh sách trả về', () => insomnia.expect(rows).to.be.an('array'));\nif (rows.length && rows[0].category_id != null) insomnia.environment.set('category_id', String(rows[0].category_id));",
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 4600
+    },
+    {
+      "_id": "req_vps_8",
+      "_type": "request",
+      "parentId": "fld_admin_vps",
+      "name": "Chi tiết category đầu danh sách",
+      "method": "GET",
+      "url": "{{ _.base_url }}/management/service-categories/{{ _.category_id }}",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_ADMIN }}"
+      },
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json();\ninsomnia.test('HTTP thành công', () => insomnia.expect(insomnia.response.code).to.be.within(200, 299));\ninsomnia.test('Envelope success', () => { insomnia.expect(b.success).to.eql(true); insomnia.expect(b.code).to.be.a('string'); insomnia.expect(b.message).to.be.a('string'); insomnia.expect(b).to.have.property('data'); });\ninsomnia.test('Có dữ liệu chi tiết', () => insomnia.expect(b.data).to.exist);",
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 4700
+    },
+    {
+      "_id": "req_vps_9",
+      "_type": "request",
+      "parentId": "fld_admin_vps",
+      "name": "Danh sách services",
+      "method": "GET",
+      "url": "{{ _.base_url }}/management/services?page=1&limit=10",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_ADMIN }}"
+      },
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json();\ninsomnia.test('HTTP thành công', () => insomnia.expect(insomnia.response.code).to.be.within(200, 299));\ninsomnia.test('Envelope success', () => { insomnia.expect(b.success).to.eql(true); insomnia.expect(b.code).to.be.a('string'); insomnia.expect(b.message).to.be.a('string'); insomnia.expect(b).to.have.property('data'); });\nconst rows = b.data.items;\ninsomnia.test('Danh sách trả về', () => insomnia.expect(rows).to.be.an('array'));\nif (rows.length && rows[0].service_id != null) insomnia.environment.set('service_id', String(rows[0].service_id));",
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 4800
+    },
+    {
+      "_id": "req_vps_10",
+      "_type": "request",
+      "parentId": "fld_admin_vps",
+      "name": "Chi tiết service đầu danh sách",
+      "method": "GET",
+      "url": "{{ _.base_url }}/management/services/{{ _.service_id }}",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_ADMIN }}"
+      },
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json();\ninsomnia.test('HTTP thành công', () => insomnia.expect(insomnia.response.code).to.be.within(200, 299));\ninsomnia.test('Envelope success', () => { insomnia.expect(b.success).to.eql(true); insomnia.expect(b.code).to.be.a('string'); insomnia.expect(b.message).to.be.a('string'); insomnia.expect(b).to.have.property('data'); });\ninsomnia.test('Có dữ liệu chi tiết', () => insomnia.expect(b.data).to.exist);",
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 4900
+    },
+    {
+      "_id": "fld_manager_vps",
+      "_type": "request_group",
+      "parentId": "wrk_success_vps",
+      "name": "03 - MANAGER xem quản trị",
+      "description": "",
+      "environment": {},
+      "metaSortKey": 5000
+    },
+    {
+      "_id": "req_vps_11",
+      "_type": "request",
+      "parentId": "fld_manager_vps",
+      "name": "Thông tin tài khoản MANAGER",
+      "method": "GET",
+      "url": "{{ _.base_url }}/auth/me",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_MANAGER }}"
+      },
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json();\ninsomnia.test('HTTP thành công', () => insomnia.expect(insomnia.response.code).to.be.within(200, 299));\ninsomnia.test('Envelope success', () => { insomnia.expect(b.success).to.eql(true); insomnia.expect(b.code).to.be.a('string'); insomnia.expect(b.message).to.be.a('string'); insomnia.expect(b).to.have.property('data'); });\ninsomnia.test('Role MANAGER', () => insomnia.expect(b.data.account.role.role_code).to.eql('MANAGER'));",
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 6000
+    },
+    {
+      "_id": "req_vps_12",
+      "_type": "request",
+      "parentId": "fld_manager_vps",
+      "name": "Danh sách service categories",
+      "method": "GET",
+      "url": "{{ _.base_url }}/management/service-categories?page=1&limit=10",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_MANAGER }}"
+      },
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json();\ninsomnia.test('HTTP thành công', () => insomnia.expect(insomnia.response.code).to.be.within(200, 299));\ninsomnia.test('Envelope success', () => { insomnia.expect(b.success).to.eql(true); insomnia.expect(b.code).to.be.a('string'); insomnia.expect(b.message).to.be.a('string'); insomnia.expect(b).to.have.property('data'); });\nconst rows = b.data.items;\ninsomnia.test('Danh sách trả về', () => insomnia.expect(rows).to.be.an('array'));\nif (rows.length && rows[0].category_id != null) insomnia.environment.set('category_id', String(rows[0].category_id));",
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 6100
+    },
+    {
+      "_id": "req_vps_13",
+      "_type": "request",
+      "parentId": "fld_manager_vps",
+      "name": "Danh sách services",
+      "method": "GET",
+      "url": "{{ _.base_url }}/management/services?page=1&limit=10",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_MANAGER }}"
+      },
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json();\ninsomnia.test('HTTP thành công', () => insomnia.expect(insomnia.response.code).to.be.within(200, 299));\ninsomnia.test('Envelope success', () => { insomnia.expect(b.success).to.eql(true); insomnia.expect(b.code).to.be.a('string'); insomnia.expect(b.message).to.be.a('string'); insomnia.expect(b).to.have.property('data'); });\nconst rows = b.data.items;\ninsomnia.test('Danh sách trả về', () => insomnia.expect(rows).to.be.an('array'));\nif (rows.length && rows[0].service_id != null) insomnia.environment.set('service_id', String(rows[0].service_id));",
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 6200
+    },
+    {
+      "_id": "fld_customer_vps",
+      "_type": "request_group",
+      "parentId": "wrk_success_vps",
+      "name": "04 - CUSTOMER xem thông tin",
+      "description": "",
+      "environment": {},
+      "metaSortKey": 6300
+    },
+    {
+      "_id": "req_vps_14",
+      "_type": "request",
+      "parentId": "fld_customer_vps",
+      "name": "Thông tin tài khoản CUSTOMER",
+      "method": "GET",
+      "url": "{{ _.base_url }}/auth/me",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_CUSTOMER }}"
+      },
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json();\ninsomnia.test('HTTP thành công', () => insomnia.expect(insomnia.response.code).to.be.within(200, 299));\ninsomnia.test('Envelope success', () => { insomnia.expect(b.success).to.eql(true); insomnia.expect(b.code).to.be.a('string'); insomnia.expect(b.message).to.be.a('string'); insomnia.expect(b).to.have.property('data'); });\ninsomnia.test('Role CUSTOMER', () => insomnia.expect(b.data.account.role.role_code).to.eql('CUSTOMER'));",
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 7300
+    },
+    {
+      "_id": "req_vps_15",
+      "_type": "request",
+      "parentId": "fld_customer_vps",
+      "name": "Danh sách yêu cầu của tôi",
+      "method": "GET",
+      "url": "{{ _.base_url }}/customer/requests?page=1&limit=10",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_CUSTOMER }}"
+      },
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json();\ninsomnia.test('HTTP thành công', () => insomnia.expect(insomnia.response.code).to.be.within(200, 299));\ninsomnia.test('Envelope success', () => { insomnia.expect(b.success).to.eql(true); insomnia.expect(b.code).to.be.a('string'); insomnia.expect(b.message).to.be.a('string'); insomnia.expect(b).to.have.property('data'); });\ninsomnia.test('Danh sách data', () => insomnia.expect(b.data).to.exist);",
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 7400
+    },
+    {
+      "_id": "req_vps_16",
+      "_type": "request",
+      "parentId": "fld_customer_vps",
+      "name": "Địa chỉ của tôi",
+      "method": "GET",
+      "url": "{{ _.base_url }}/customer/addresses",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_CUSTOMER }}"
+      },
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json();\ninsomnia.test('HTTP thành công', () => insomnia.expect(insomnia.response.code).to.be.within(200, 299));\ninsomnia.test('Envelope success', () => { insomnia.expect(b.success).to.eql(true); insomnia.expect(b.code).to.be.a('string'); insomnia.expect(b.message).to.be.a('string'); insomnia.expect(b).to.have.property('data'); });\ninsomnia.test('Danh sách data', () => insomnia.expect(b.data).to.exist);",
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 7500
+    },
+    {
+      "_id": "fld_icon_vps",
+      "_type": "request_group",
+      "parentId": "wrk_success_vps",
+      "name": "05 - Icon Lucide & thợ theo dịch vụ",
+      "description": "Cần backend có migration 20261112/20261113 và code mới. Chỉ đọc; PATCH icon sai bị từ chối nên không ghi dữ liệu.",
+      "environment": {},
+      "metaSortKey": 7500
+    },
+    {
+      "_id": "req_vps_icon_1",
+      "_type": "request",
+      "parentId": "fld_icon_vps",
+      "name": "Dịch vụ công khai có category_icon (Lucide)",
+      "method": "GET",
+      "url": "{{ _.base_url }}/services?page=1&limit=100",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json();\ninsomnia.test('HTTP thành công', () => insomnia.expect(insomnia.response.code).to.be.within(200, 299));\nconst isKebab = (v) => typeof v === 'string' && /^[a-z0-9]+(-[a-z0-9]+)*$/.test(v);\nconst isColor = (v) => v === null || /^#[0-9a-f]{6}$/.test(v);\nconst rows = b.data.items;\ninsomnia.test('Có trường category_icon, category_color_icon', () => rows.forEach((s) => { insomnia.expect(s).to.have.property('category_icon'); insomnia.expect(s).to.have.property('category_color_icon'); }));\ninsomnia.test('category_icon là tên Lucide kebab-case', () => rows.forEach((s) => insomnia.expect(isKebab(s.category_icon), s.category_name + ': ' + s.category_icon).to.eql(true)));\ninsomnia.test('category_color_icon null hoặc #rrggbb', () => rows.forEach((s) => insomnia.expect(isColor(s.category_color_icon)).to.eql(true)));\nif (rows.length) insomnia.environment.set('public_service_id', String(rows[0].service_id));",
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 7600
+    },
+    {
+      "_id": "req_vps_icon_2",
+      "_type": "request",
+      "parentId": "fld_icon_vps",
+      "name": "ADMIN - Danh mục đều đã có icon",
+      "method": "GET",
+      "url": "{{ _.base_url }}/management/service-categories?page=1&limit=100",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_ADMIN }}"
+      },
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json();\ninsomnia.test('HTTP thành công', () => insomnia.expect(insomnia.response.code).to.be.within(200, 299));\nconst isKebab = (v) => typeof v === 'string' && /^[a-z0-9]+(-[a-z0-9]+)*$/.test(v);\nconst isColor = (v) => v === null || /^#[0-9a-f]{6}$/.test(v);\nconst rows = b.data.items;\ninsomnia.test('Item có icon, color_icon, type_icon', () => rows.forEach((c) => ['icon', 'color_icon', 'type_icon'].forEach((k) => insomnia.expect(c).to.have.property(k))));\ninsomnia.test('Mọi danh mục đều có icon Lucide (icon khác null)', () => rows.forEach((c) => insomnia.expect(isKebab(c.icon), c.category_name + ': ' + c.icon).to.eql(true)));\ninsomnia.test('color_icon null hoặc #rrggbb', () => rows.forEach((c) => insomnia.expect(isColor(c.color_icon)).to.eql(true)));\nif (rows.length) insomnia.environment.set('category_id', String(rows[0].category_id));",
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 7700
+    },
+    {
+      "_id": "req_vps_icon_3",
+      "_type": "request",
+      "parentId": "fld_icon_vps",
+      "name": "ADMIN - Icon không có trong Lucide bị từ chối (400, không ghi)",
+      "method": "PATCH",
+      "url": "{{ _.base_url }}/management/service-categories/{{ _.category_id }}",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"icon\": \"AirVent\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_ADMIN }}"
+      },
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json();\ninsomnia.test('400 VALIDATION_ERROR', () => { insomnia.expect(insomnia.response.code).to.eql(400); insomnia.expect(b.code).to.eql('VALIDATION_ERROR'); });",
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 7800
+    },
+    {
+      "_id": "req_vps_icon_4",
+      "_type": "request",
+      "parentId": "fld_icon_vps",
+      "name": "ADMIN - Thợ phù hợp với dịch vụ",
+      "method": "GET",
+      "url": "{{ _.base_url }}/services/{{ _.public_service_id }}/technicians",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_ADMIN }}"
+      },
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json();\ninsomnia.test('HTTP thành công', () => insomnia.expect(insomnia.response.code).to.be.within(200, 299));\nconst d = b.data;\ninsomnia.test('Code SERVICE_TECHNICIANS_RETRIEVED', () => insomnia.expect(b.code).to.eql('SERVICE_TECHNICIANS_RETRIEVED'));\ninsomnia.test('Trả service_id, category_id, category_name, technicians[]', () => { insomnia.expect(String(d.service_id)).to.eql(insomnia.environment.get('public_service_id')); insomnia.expect(d.category_id).to.not.eql(null); insomnia.expect(d.category_name).to.be.a('string'); insomnia.expect(d.technicians).to.be.an('array'); });\ninsomnia.test('Mỗi thợ đủ trường, không lộ dữ liệu nhạy cảm', () => d.technicians.forEach((t) => { insomnia.expect(Object.keys(t).sort()).to.eql(['avatar_url', 'full_name', 'phone', 'user_id', 'username', 'work_area']); }));",
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 7900
+    },
+    {
+      "_id": "req_vps_icon_5",
+      "_type": "request",
+      "parentId": "fld_icon_vps",
+      "name": "MANAGER - Thợ phù hợp với dịch vụ",
+      "method": "GET",
+      "url": "{{ _.base_url }}/services/{{ _.public_service_id }}/technicians",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_MANAGER }}"
+      },
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json();\ninsomnia.test('HTTP thành công', () => insomnia.expect(insomnia.response.code).to.be.within(200, 299));\ninsomnia.test('Code SERVICE_TECHNICIANS_RETRIEVED', () => insomnia.expect(b.code).to.eql('SERVICE_TECHNICIANS_RETRIEVED'));",
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 8000
+    },
+    {
+      "_id": "req_vps_icon_6",
+      "_type": "request",
+      "parentId": "fld_icon_vps",
+      "name": "CUSTOMER - Không được xem thợ theo dịch vụ (403)",
+      "method": "GET",
+      "url": "{{ _.base_url }}/services/{{ _.public_service_id }}/technicians",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_CUSTOMER }}"
+      },
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json();\ninsomnia.test('403 FORBIDDEN', () => insomnia.expect(insomnia.response.code).to.eql(403));",
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 8100
+    },
+    {
+      "_id": "req_vps_icon_7",
+      "_type": "request",
+      "parentId": "fld_icon_vps",
+      "name": "ADMIN - Dịch vụ không tồn tại (404)",
+      "method": "GET",
+      "url": "{{ _.base_url }}/services/999999999/technicians",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_ADMIN }}"
+      },
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json();\ninsomnia.test('404 SERVICE_NOT_FOUND', () => { insomnia.expect(insomnia.response.code).to.eql(404); insomnia.expect(b.code).to.eql('SERVICE_NOT_FOUND'); });",
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 8200
+    }
+  ]
+}

@@ -177,6 +177,8 @@ CREATE TABLE hrmss.service_category (
     description text,
     is_active boolean DEFAULT true NOT NULL,
     type_icon character varying(50),
+    icon character varying(50),
+    color_icon character varying(20),
     created_at timestamp(6) without time zone DEFAULT (statement_timestamp() AT TIME ZONE 'UTC'::text) NOT NULL,
     updated_at timestamp(6) without time zone DEFAULT (statement_timestamp() AT TIME ZONE 'UTC'::text) NOT NULL,
     CONSTRAINT service_category_category_id_check CHECK ((category_id >= 0))

@@ -16,7 +16,7 @@ function createFakeRepository() {
     categories.set(id, { category_id: id, ...input, created_at: '2026-11-03 01:02:03.123456', updated_at: '2026-11-03 01:02:03.123456' });
     return id;
   };
-  insert({ category_name: 'Điện lạnh', description: 'Điều hòa, tủ lạnh', type_icon: 'air-vent', is_active: true });
+  insert({ category_name: 'Điện lạnh', description: 'Điều hòa, tủ lạnh', type_icon: 'may-lanh', icon: 'air-vent', color_icon: '#1e88e5', is_active: true });
   insert({ category_name: 'Máy giặt', description: null, type_icon: null, is_active: true });
   insert({ category_name: 'Ngừng kinh doanh', description: null, type_icon: null, is_active: false });
   const repository = {
@@ -105,13 +105,14 @@ test('Danh mục: danh sách phân trang/tìm kiếm/lọc dùng mapper rút g�
     assert.equal(all.body.code, 'CATEGORIES_RETRIEVED');
     assert.deepEqual(all.body.data.pagination, { page: 1, limit: 2, total: 3, totalPages: 2 });
     assert.deepEqual(all.body.data.items[1], {
-      category_id: 2, category_name: 'Máy giặt', type_icon: null, is_active: true, updated_at: '2026-11-03T01:02:03.123Z',
+      category_id: 2, category_name: 'Máy giặt', type_icon: null, icon: null, color_icon: null, is_active: true, updated_at: '2026-11-03T01:02:03.123Z',
     });
     assert.deepEqual((await request('?search=' + encodeURIComponent('TỦ LẠNH'))).body.data.items.map((c) => c.category_id), [1]);
     assert.deepEqual((await request('?is_active=false')).body.data.items.map((c) => c.category_id), [3]);
     const detail = await request('/1');
     assert.deepEqual(detail.body.data.category, {
-      category_id: 1, category_name: 'Điện lạnh', description: 'Điều hòa, tủ lạnh', type_icon: 'air-vent', is_active: true,
+      category_id: 1, category_name: 'Điện lạnh', description: 'Điều hòa, tủ lạnh', type_icon: 'may-lanh', icon: 'air-vent',
+      color_icon: '#1e88e5', is_active: true,
       created_at: '2026-11-03T01:02:03.123Z', updated_at: '2026-11-03T01:02:03.123Z',
     });
     assert.equal((await request('/99')).body.code, 'CATEGORY_NOT_FOUND');
@@ -166,6 +167,44 @@ test('Danh mục: tạo, sửa một phần, trùng tên không phân biệt hoa
     assert.equal(off.body.data.category.is_active, false);
     assert.equal((await request(`/${id}/status`, { method: 'PATCH', body: { is_active: 'no' } })).status, 400);
     assert.equal((await request('/99/status', { method: 'PATCH', body: { is_active: true } })).status, 404);
+  } finally {
+    server.close();
+  }
+});
+
+test('Danh mục: icon phải là tên kebab-case có trong thư viện Lucide, color_icon dạng #RRGGBB', async () => {
+  const { server, request } = await startServer();
+  try {
+    const created = await request('', { method: 'POST', body: { category_name: 'Điện nước', icon: ' droplets ', color_icon: '#1E88E5' } });
+    assert.equal(created.status, 201);
+    assert.equal(created.body.data.category.icon, 'droplets');
+    assert.equal(created.body.data.category.color_icon, '#1e88e5');
+    const id = created.body.data.category.category_id;
+
+    // Tên PascalCase, icon không tồn tại, URL/HTML và màu sai định dạng đều bị từ chối.
+    for (const body of [{ icon: 'Droplets' }, { icon: 'khong-co-icon-nay' }, { icon: '<svg>' }, { icon: 'constructor' },
+      { icon: 1 }, { color_icon: 'red' }, { color_icon: '#fff' }, { color_icon: '#12345g' }]) {
+      assert.equal((await request(`/${id}`, { method: 'PATCH', body })).status, 400, JSON.stringify(body));
+    }
+    const changed = await request(`/${id}`, { method: 'PATCH', body: { icon: 'washing-machine' } });
+    assert.equal(changed.body.data.category.icon, 'washing-machine');
+    assert.equal(changed.body.data.category.color_icon, '#1e88e5');
+    // null hoặc chuỗi rỗng = bỏ icon/màu.
+    const cleared = await request(`/${id}`, { method: 'PATCH', body: { icon: '', color_icon: null } });
+    assert.equal(cleared.body.data.category.icon, null);
+    assert.equal(cleared.body.data.category.color_icon, null);
+  } finally {
+    server.close();
+  }
+});
+
+test('Danh mục: không có xóa cứng, chỉ xóa mềm qua bật/tắt', async () => {
+  const { fake, server, request } = await startServer();
+  try {
+    for (const role of ['ADMIN', 'MANAGER']) {
+      assert.equal((await request('/3', { method: 'DELETE', role })).status, 404);
+    }
+    assert.ok(fake.categories.has('3'));
   } finally {
     server.close();
   }

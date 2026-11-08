@@ -1,10 +1,11 @@
 import { z } from 'zod';
 import { userIdSchema } from '../users/user-query.validator.js';
 import { descriptionSchema } from '../service-catalog/service-catalog.validator.js';
+import { isLucideIconName } from '../../shared/utils/lucide-icon.js';
 
 const categoryNameSchema = z.string().trim().min(1).max(200);
 
-// Tên icon trong thư viện icon của FE (vd "air-vent", "ac_unit", "AirVent"); không nhận URL/HTML.
+// type_icon: mã icon riêng của app mobile (vd "may-lanh"); không nhận URL/HTML.
 // Chuỗi rỗng hoặc null = không có icon.
 const typeIconSchema = z
   .string()
@@ -13,6 +14,31 @@ const typeIconSchema = z
   .regex(/^([A-Za-z0-9][A-Za-z0-9_-]*)?$/, 'Tên icon chỉ gồm chữ, số, "-" hoặc "_".')
   .nullable()
   .transform((value) => value || null);
+
+// Chuỗi rỗng hoặc null = không có giá trị (FE dùng mặc định).
+const emptyToNull = (value) => (typeof value === 'string' && value.trim() === '' ? null : value);
+
+// Tên icon Lucide dạng kebab-case, phải có trong bộ icon của thư viện lucide (vd "air-vent").
+const lucideIconSchema = z.preprocess(
+  emptyToNull,
+  z
+    .string()
+    .trim()
+    .max(50)
+    .refine(isLucideIconName, 'Icon không có trong thư viện Lucide (dùng tên kebab-case, vd "air-vent").')
+    .nullable(),
+);
+
+// Màu icon dạng hex "#rrggbb", lưu chữ thường.
+const colorIconSchema = z.preprocess(
+  emptyToNull,
+  z
+    .string()
+    .trim()
+    .regex(/^#[0-9A-Fa-f]{6}$/, 'Màu icon phải có dạng #RRGGBB.')
+    .transform((value) => value.toLowerCase())
+    .nullable(),
+);
 
 export const categoryIdParamSchema = z.object({ id: userIdSchema }).strict();
 
@@ -31,6 +57,8 @@ export const createCategorySchema = z
     category_name: categoryNameSchema,
     description: descriptionSchema.optional().default(null),
     type_icon: typeIconSchema.optional().default(null),
+    icon: lucideIconSchema.optional().default(null),
+    color_icon: colorIconSchema.optional().default(null),
     is_active: z.boolean().default(true),
   })
   .strict();
@@ -41,6 +69,8 @@ export const updateCategorySchema = z
     category_name: categoryNameSchema.optional(),
     description: descriptionSchema.optional(),
     type_icon: typeIconSchema.optional(),
+    icon: lucideIconSchema.optional(),
+    color_icon: colorIconSchema.optional(),
     is_active: z.boolean().optional(),
   })
   .strict()

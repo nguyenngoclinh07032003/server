@@ -45,6 +45,22 @@ function createFake() {
         created_at: '2026-11-06 00:00:00', updated_at: '2026-11-06 00:00:00' });
     },
   };
+  const services = new Map([
+    ['5', { service_id: '5', category_id: '1', is_active: true }],
+    ['6', { service_id: '6', category_id: '3', is_active: true }],
+    ['7', { service_id: '7', category_id: '1', is_active: false }],
+    ['8', { service_id: '8', category_id: '2', is_active: true }],
+  ]);
+  const profiles = new Map([['11', { full_name: 'Thợ Một', phone: '0901', work_area: 'Q1', ava_storage_reference: null }]]);
+  repository.findServiceWithCategory = async (id) => {
+    const row = services.get(String(id));
+    return row ? { ...row, category: categories.get(row.category_id) } : null;
+  };
+  // Mô phỏng truy vấn thật: role TECHNICIAN, tài khoản ACTIVE, có liên kết với danh mục.
+  repository.listTechniciansByCategory = async (categoryId) => [...accounts.values()]
+    .filter((a) => a.role_code === 'TECHNICIAN' && a.account_status === 'ACTIVE')
+    .filter((a) => links.some((l) => l.technician_id === a.user_id && l.category_id === categoryId))
+    .map((a) => ({ user_id: a.user_id, username: 'tech' + a.user_id, profile: profiles.get(a.user_id) ?? {} }));
   const transaction = async (work) => {
     const saved = structuredClone(links);
     try {
@@ -146,4 +162,49 @@ test('Chuyên môn thợ: từ chối sai role/không ACTIVE/danh mục không h
   state.failInsert = true;
   await assert.rejects(put('11', ['2']), /insert failed/);
   assert.deepEqual(links().map((link) => link.category_id), ['1']);
+});
+
+test('Thợ theo dịch vụ: lấy category_id của dịch vụ rồi tìm thợ được nối với danh mục đó', async () => {
+  const { service } = createFake();
+  const roleTokens = { ADMIN: 'a'.repeat(64), MANAGER: 'b'.repeat(64), OFFICE_STAFF: 'd'.repeat(64),
+    TECHNICIAN: 'c'.repeat(64), CUSTOMER: 'e'.repeat(64) };
+  const sessionService = {
+    async authenticate(token) {
+      const role = Object.keys(roleTokens).find((key) => roleTokens[key] === token);
+      if (role) return { user_id: '1', account_status: 'ACTIVE', role: { role_code: role } };
+      throw Object.assign(new Error('Unauthorized'), { status: 401, code: 'UNAUTHENTICATED' });
+    },
+  };
+  const server = createApp({ sessionService, technicianSpecialtyService: service }).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const base = `http://127.0.0.1:${server.address().port}/api/v1/services`;
+  const get = async (path, role = 'ADMIN') => {
+    const headers = role ? { Authorization: `Bearer ${roleTokens[role]}` } : {};
+    const response = await fetch(base + path, { headers });
+    return { status: response.status, body: await response.json() };
+  };
+  try {
+    assert.equal((await get('/5/technicians', null)).status, 401);
+    for (const role of ['TECHNICIAN', 'CUSTOMER']) assert.equal((await get('/5/technicians', role)).status, 403, role);
+    // Route công khai /services/:id không bị guard của route mới chặn.
+    assert.notEqual((await get('/5', null)).status, 401);
+
+    // Gán thợ 11 vào danh mục 1 của dịch vụ 5.
+    await service.replaceSpecialties('1', '11', { category_ids: ['1'] });
+    for (const role of ['ADMIN', 'MANAGER', 'OFFICE_STAFF']) {
+      const result = await get('/5/technicians', role);
+      assert.equal(result.status, 200, role);
+      assert.equal(result.body.code, 'SERVICE_TECHNICIANS_RETRIEVED');
+      assert.deepEqual(result.body.data, { service_id: 5, category_id: 1, category_name: 'Điện lạnh', technicians: [{
+        user_id: 11, username: 'tech11', full_name: 'Thợ Một', phone: '0901', work_area: 'Q1', avatar_url: null,
+      }] });
+    }
+    // Danh mục không có thợ nào -> danh sách rỗng, không suy ra từ tên dịch vụ.
+    assert.deepEqual((await get('/8/technicians')).body.data.technicians, []);
+    // Dịch vụ tắt, danh mục tắt, không tồn tại -> 404; ID sai -> 400.
+    for (const id of ['6', '7', '99']) assert.equal((await get(`/${id}/technicians`)).body.code, 'SERVICE_NOT_FOUND', id);
+    assert.equal((await get('/abc/technicians')).status, 400);
+  } finally {
+    server.close();
+  }
 });

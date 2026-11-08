@@ -11,7 +11,7 @@ import { createSettingsRoutes } from "./modules/admin-accounts/settings.routes.j
 import { createUsersRoutes } from "./modules/users/users.routes.js";
 import { createServiceCategoryRoutes } from "./modules/service-categories/service-category.routes.js";
 import { createServiceCategoryService } from "./modules/service-categories/service-category.service.js";
-import { createTechnicianSpecialtyRoutes } from "./modules/technician-specialties/technician-specialty.routes.js";
+import { createTechnicianSpecialtyRoutes, createServiceTechnicianRoutes } from "./modules/technician-specialties/technician-specialty.routes.js";
 import { createTechnicianSpecialtyService } from "./modules/technician-specialties/technician-specialty.service.js";
 import { createCustomerRequestsRoutes, createCustomerAddressRoutes } from "./modules/customer-requests/customer-requests.routes.js";
 import { createCustomerRequestsService } from "./modules/customer-requests/customer-requests.service.js";
@@ -42,6 +42,8 @@ export function createRoutes(
   router.get("/customer/services", serviceCatalogController.publicList);
   router.get("/services/:id", serviceCatalogController.publicDetail);
   router.get("/customer/services/:id", serviceCatalogController.publicDetail);
+  // Thợ phù hợp với dịch vụ theo chuyên môn (ADMIN, MANAGER, OFFICE_STAFF).
+  router.use("/services", createServiceTechnicianRoutes(technicianSpecialtyService, sessionService));
 
   // #2 Phân hệ Khách hàng tạo & quản lý đơn sửa chữa (Customer Requests - Mobile App)
   router.use(

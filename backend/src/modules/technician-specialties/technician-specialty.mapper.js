@@ -13,6 +13,23 @@ export function toSpecialty(row) {
   };
 }
 
+// Thợ phù hợp một dịch vụ: hồ sơ có thể chưa có nên các trường hồ sơ trả null.
+export function toServiceTechnicians(service, rows) {
+  return {
+    service_id: toId(service.service_id),
+    category_id: toId(service.category_id),
+    category_name: service.category.category_name,
+    technicians: rows.map((row) => ({
+      user_id: toId(row.user_id),
+      username: row.username,
+      full_name: row.profile?.full_name ?? null,
+      phone: row.profile?.phone ?? null,
+      work_area: row.profile?.work_area ?? null,
+      avatar_url: row.profile?.ava_storage_reference ?? null,
+    })),
+  };
+}
+
 export function toTechnicianSpecialties(technicianId, rows) {
   return { technician_id: toId(technicianId), specialties: rows.map(toSpecialty) };
 }
