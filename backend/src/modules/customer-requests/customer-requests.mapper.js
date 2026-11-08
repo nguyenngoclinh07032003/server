@@ -34,8 +34,10 @@ const maskPhone = (phone) => {
 export function toCustomerRequestSummary(row) {
   if (!row) return null;
   const items = row.items || [];
+  const qtyOf = (it) => Math.max(1, Number(it.quantity) || 1);
+  // Tạm tính theo giá niêm yết × số lượng (chưa trừ giảm giá).
   const totalEstimatedPrice = items.reduce(
-    (sum, it) => sum + (Number(it.selected_price) || 0),
+    (sum, it) => sum + (Number(it.selected_price) || 0) * qtyOf(it),
     0
   );
 
@@ -51,7 +53,18 @@ export function toCustomerRequestSummary(row) {
       contact_phone: maskPhone(row.contact_phone_snapshot),
     },
     preferred_time: toIso(row.preferred_time),
-    item_count: items.length,
+    preferred_time_end: toIso(row.preferred_time_end),
+    site_condition: row.site_condition ?? null,
+    device_id: safeId(row.device_id),
+    preferred_payment_method: row.preferred_payment_method ?? null,
+    preferred_technician_code: row.preferred_technician_code ?? null,
+    customer_tier_code: row.customer_tier_code ?? null,
+    warranty_days: row.warranty_days != null ? Number(row.warranty_days) : null,
+    warranty_start_date: row.warranty_start_date ?? null,
+    warranty_end_date: row.warranty_end_date ?? null,
+    request_type: row.request_type ?? 'STANDARD',
+    original_request_id: safeId(row.original_request_id),
+    item_count: items.reduce((sum, it) => sum + qtyOf(it), 0),
     services_summary: items.map((it) => it.service_name_snapshot),
     total_estimated_price: totalEstimatedPrice.toFixed(2),
     created_at: toIso(row.created_at),
@@ -60,6 +73,7 @@ export function toCustomerRequestSummary(row) {
       service_id: safeId(it.service_id),
       service_name: it.service_name_snapshot,
       selected_price: Number(it.selected_price).toFixed(2),
+      quantity: qtyOf(it),
       notes: it.notes,
     })),
     visits: (row.visits || []).map((v) => ({

@@ -32,6 +32,11 @@ const schema = z.object({
   SMTP_USER: z.string().optional().default(''),
   SMTP_PASS: z.string().optional().default(''),
   SMTP_FROM: z.string().optional().default('"HRMSS Support" <no-reply@hrmss.cyou>'),
+  // Cloudinary (upload ảnh). Thiếu một trong ba -> API upload trả 503 UPLOAD_NOT_CONFIGURED.
+  CLOUDINARY_CLOUD_NAME: z.string().trim().regex(/^[a-z0-9_-]*$/i).optional().default(''),
+  CLOUDINARY_API_KEY: z.string().trim().regex(/^\d*$/).optional().default(''),
+  CLOUDINARY_API_SECRET: z.string().trim().optional().default(''),
+  UPLOAD_MAX_BYTES: z.coerce.number().int().min(100 * 1024).max(10 * 1024 * 1024).default(5 * 1024 * 1024),
 });
 const result = schema.safeParse(process.env);
 if (!result.success) throw new Error('Invalid configuration fields: '+result.error.issues.map(i=>i.path.join('.')).join(', '));

@@ -1,0 +1,83 @@
+import { Op } from 'sequelize';
+import { ormContext } from '../../db/orm-context.js';
+
+const ATTACHMENT_FIELDS = [
+  'attachment_id', 'request_id', 'visit_id', 'uploaded_by', 'evidence_type', 'original_file_name',
+  'storage_reference', 'mime_type', 'file_size', 'description', 'uploaded_at',
+];
+
+// Truy vấn bảng attachment và các bảng dùng để kiểm tra quyền sở hữu (đơn của khách, việc của thợ).
+export function createUploadsRepository(context) {
+  const { models, options } = ormContext(context);
+  const {
+    attachment: Attachment,
+    service_request: ServiceRequest,
+    customer: Customer,
+    repair_visit: RepairVisit,
+    technician_assignment: Assignment,
+  } = models;
+
+  return {
+    // Đơn thuộc khách có user_id này; null nếu không có hoặc của người khác.
+    findCustomerRequest(requestId, userId) {
+      return ServiceRequest.findOne({
+        ...options,
+        attributes: ['request_id', 'request_status'],
+        where: { request_id: requestId },
+        include: [{ model: Customer, as: 'customer', attributes: [], where: { user_id: userId }, required: true }],
+        raw: true,
+      });
+    },
+
+    // Việc (assignment) của đúng thợ này, kèm visit_id.
+    findTechnicianAssignment(assignmentId, technicianId) {
+      return Assignment.findOne({
+        ...options,
+        attributes: ['assignment_id', 'visit_id', 'assignment_status'],
+        where: { assignment_id: assignmentId, technician_id: technicianId },
+        raw: true,
+      });
+    },
+
+    findVisitRequestId(visitId) {
+      return RepairVisit.findOne({ ...options, attributes: ['visit_id', 'request_id'], where: { visit_id: visitId }, raw: true });
+    },
+
+    // Thợ từng được phân công vào lần sửa này (kể cả đã kết thúc) thì được xem ảnh.
+    async technicianHasVisit(technicianId, visitId) {
+      const row = await Assignment.findOne({
+        ...options, attributes: ['assignment_id'], where: { technician_id: technicianId, visit_id: visitId }, raw: true,
+      });
+      return Boolean(row);
+    },
+
+    countAttachments({ requestId, visitId }) {
+      return Attachment.count({ ...options, where: requestId ? { request_id: requestId } : { visit_id: visitId } });
+    },
+
+    async insertAttachment(fields) {
+      const created = await Attachment.create(fields, { ...options });
+      const row = created.get({ plain: true });
+      return Object.fromEntries(ATTACHMENT_FIELDS.map((k) => [k, row[k] ?? null]));
+    },
+
+    findAttachmentById(attachmentId) {
+      return Attachment.findOne({ ...options, attributes: ATTACHMENT_FIELDS, where: { attachment_id: attachmentId }, raw: true });
+    },
+
+    // Theo đơn: ảnh khách gửi kèm đơn + ảnh thợ chụp ở mọi lần sửa của đơn đó. Theo lần sửa: chỉ ảnh lần sửa.
+    async listAttachments({ requestId, visitId }) {
+      let where;
+      if (requestId) {
+        const visits = await RepairVisit.findAll({ ...options, attributes: ['visit_id'], where: { request_id: requestId }, raw: true });
+        const visitIds = visits.map((v) => v.visit_id);
+        where = visitIds.length
+          ? { [Op.or]: [{ request_id: requestId }, { visit_id: { [Op.in]: visitIds } }] }
+          : { request_id: requestId };
+      } else {
+        where = { visit_id: visitId };
+      }
+      return Attachment.findAll({ ...options, attributes: ATTACHMENT_FIELDS, where, order: [['attachment_id', 'ASC']], raw: true });
+    },
+  };
+}

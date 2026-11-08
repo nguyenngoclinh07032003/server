@@ -16,6 +16,7 @@ import {
   newAddressSchema,
   quotationDecisionSchema,
   customerReviewSchema,
+  MAX_SERVICE_QUANTITY,
 } from './customer-requests.validator.js';
 
 const toAddressDto = (a) => ({
@@ -91,29 +92,63 @@ export function createCustomerRequestsService({
             contactPhone = createdAddr.contact_phone;
           }
 
-          // 2. Kiểm tra danh sách dịch vụ & Snapshot giá hiện tại
-          const serviceIds = [...new Set(data.items.map((it) => it.service_id))];
-          const activeServices = await repo.findActiveServicesByIds(serviceIds);
-          if (activeServices.length !== serviceIds.length) {
-            throw new AppError(400, 'INVALID_SERVICE', 'Có dịch vụ không tồn tại hoặc đang tạm ngừng kinh doanh.');
+          // 2. Gộp dòng trùng dịch vụ (app cũ gửi lặp lại theo số lượng) -> 1 dòng có quantity,
+          //    vì service_request_service có UNIQUE (request_id, service_id).
+          const merged = new Map();
+          for (const it of data.items) {
+            const key = String(it.service_id);
+            const prev = merged.get(key);
+            if (prev) {
+              prev.quantity += it.quantity;
+              if (!prev.notes && it.notes) prev.notes = it.notes;
+            } else {
+              merged.set(key, { service_id: key, quantity: it.quantity, notes: it.notes || null });
+            }
+          }
+          const lines = [...merged.values()];
+          const tooMany = lines.find((l) => l.quantity > MAX_SERVICE_QUANTITY);
+          if (tooMany) {
+            throw new AppError(400, 'VALIDATION_ERROR', `Mỗi dịch vụ tối đa ${MAX_SERVICE_QUANTITY} cái.`, [
+              { field: 'items', message: `service_id ${tooMany.service_id} vượt quá ${MAX_SERVICE_QUANTITY}.` },
+            ]);
           }
 
+          // 3. Kiểm tra dịch vụ còn bán & chụp tên, giá hiện tại
+          const activeServices = await repo.findActiveServicesByIds(lines.map((l) => l.service_id));
+          if (activeServices.length !== lines.length) {
+            throw new AppError(400, 'INVALID_SERVICE', 'Có dịch vụ không tồn tại hoặc đang tạm ngừng kinh doanh.');
+          }
           const serviceMap = new Map(activeServices.map((s) => [String(s.service_id), s]));
-          const snapshotItems = data.items.map((it) => {
-            const s = serviceMap.get(String(it.service_id));
+          const snapshotItems = lines.map((l) => {
+            const s = serviceMap.get(l.service_id);
             return {
-              service_id: it.service_id,
+              service_id: l.service_id,
               service_name_snapshot: s.service_name,
               selected_price: s.base_price,
-              notes: it.notes ? sanitizeRichText(it.notes) : null,
+              quantity: l.quantity,
+              notes: l.notes ? sanitizeRichText(l.notes) : null,
             };
           });
 
-          // 3. Sinh mã yêu cầu độc nhất
+          // 4. Thiết bị phải thuộc chính khách này (chống IDOR).
+          if (data.device_id) {
+            const device = await repo.findDeviceById(data.device_id, customer.customer_id);
+            if (!device) {
+              throw new AppError(404, 'DEVICE_NOT_FOUND', 'Không tìm thấy thiết bị đã chọn.');
+            }
+          }
+
+          // 5. Chụp hạng thành viên lúc đặt: số ngày bảo hành & % giảm vật tư theo hạng.
+          const tier = await repo.findTierForPoints(customer.lifetime_points ?? 0);
+
+          // 6. Sinh mã yêu cầu độc nhất
           const requestCode = `REQ-${Date.now().toString().slice(-6)}${Math.floor(1000 + Math.random() * 9000)}`;
           const preferredTime = data.preferred_time ? new Date(data.preferred_time) : null;
+          const preferredTimeEnd = data.preferred_time_end ? new Date(data.preferred_time_end) : null;
 
-          // 4. Lưu Service Request, Visit #1 và Lịch sử trạng thái
+          // 7. Lưu Service Request, Visit #1 và Lịch sử trạng thái.
+          // Tiền giảm (giá cũ, combo, voucher) và estimated_total CHƯA ghi ở đây:
+          // công thức tính tiền thuộc AIAS Mức 1 (AGENTS.md) — thành viên nhóm tự viết, DB để mặc định 0.
           const requestId = await repo.insertServiceRequest({
             request: {
               request_code: requestCode,
@@ -125,12 +160,21 @@ export function createCustomerRequestsService({
               contact_name_snapshot: contactName,
               contact_phone_snapshot: contactPhone,
               preferred_time: preferredTime,
+              preferred_time_end: preferredTimeEnd,
+              site_condition: data.site_condition ?? null,
+              device_id: data.device_id ?? null,
+              preferred_payment_method: data.preferred_payment_method ?? null,
+              preferred_technician_code: data.preferred_technician_code || null,
+              customer_tier_code: tier?.tier_code ?? null,
+              warranty_days: tier?.warranty_days ?? null,
+              tier_part_discount_percent: tier?.part_discount_percent ?? 0,
               request_status: 'RECEIVED',
             },
             items: snapshotItems,
             visit: {
               visit_number: 1,
               scheduled_start: preferredTime,
+              scheduled_end: preferredTimeEnd,
               visit_status: 'SCHEDULED',
             },
             history: {

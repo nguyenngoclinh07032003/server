@@ -27,12 +27,29 @@ function createFakeRepository() {
     ['3', { service_id: '3', category_id: '2', service_name: 'Sửa tủ lạnh', base_price: '350000.00', is_active: true }],
   ]);
 
+  const devices = new Map([
+    ['7', { device_id: '7', customer_id: '1', category_id: '1', is_active: true }],
+    ['8', { device_id: '8', customer_id: '2', category_id: '1', is_active: true }],
+  ]);
+  const tiers = [
+    { tier_code: 'member', min_lifetime_points: 0, warranty_days: 60, part_discount_percent: '0.00' },
+    { tier_code: 'gold', min_lifetime_points: 500, warranty_days: 90, part_discount_percent: '5.00' },
+  ];
+
   const requests = new Map();
   let nextReqId = 1;
   let nextAddrId = 301;
 
   return {
     requests,
+    customers,
+    async findDeviceById(deviceId, customerId) {
+      const d = devices.get(String(deviceId));
+      return d && d.is_active && d.customer_id === String(customerId) ? d : null;
+    },
+    async findTierForPoints(points) {
+      return [...tiers].reverse().find((t) => t.min_lifetime_points <= points) || null;
+    },
     async findOrCreateCustomer(userId) {
       if (!customers.has(String(userId))) {
         const id = String(customers.size + 1);
@@ -264,6 +281,101 @@ test('Customer requests: Tạo đơn sửa chữa thành công (hỗ trợ cả 
     assert.ok(!data.problem_description.includes('<script>'));
     assert.ok(data.visits.length > 0);
     assert.equal(data.visits[0].visit_number, 1);
+  } finally {
+    server.close();
+  }
+});
+
+test('Customer requests: Gộp dòng trùng dịch vụ thành số lượng, lưu khung giờ & thông tin đặt lịch của app', async () => {
+  const { service } = setup();
+  const { server, request } = await startServer(service);
+  try {
+    // App cũ gửi lặp dòng theo số lượng; app mới gửi qty. Cùng dịch vụ 1 -> 1 dòng quantity = 3.
+    const res = await request('', {
+      method: 'POST',
+      body: {
+        service_address_id: '101',
+        preferred_time: '2026-11-10T01:00:00.000Z',
+        preferred_time_end: '2026-11-10T03:00:00.000Z',
+        site_condition: 'chung-cu',
+        device_id: '7',
+        preferred_payment_method: 'VNPAY',
+        preferred_technician_code: 'TECH-01',
+        items: [{ service_id: '1', qty: 2 }, { service_id: 'vs-ml-1' }, { service_id: '3', quantity: 1 }],
+      },
+    });
+    assert.equal(res.status, 201);
+    const data = res.body.data.request;
+    assert.equal(data.items.length, 2);
+    const line1 = data.items.find((it) => it.service_id === 1);
+    assert.equal(line1.quantity, 3);
+    assert.equal(data.item_count, 4);
+    // 180.000 × 3 + 350.000 × 1
+    assert.equal(data.total_estimated_price, '890000.00');
+    assert.equal(data.preferred_time_end, '2026-11-10T03:00:00.000Z');
+    assert.equal(data.visits[0].scheduled_end, '2026-11-10T03:00:00.000Z');
+    assert.equal(data.site_condition, 'chung-cu');
+    assert.equal(data.device_id, 7);
+    assert.equal(data.preferred_payment_method, 'VNPAY');
+    assert.equal(data.preferred_technician_code, 'TECH-01');
+    // Khách 0 điểm -> hạng member, bảo hành 60 ngày.
+    assert.equal(data.customer_tier_code, 'member');
+    assert.equal(data.warranty_days, 60);
+  } finally {
+    server.close();
+  }
+});
+
+test('Customer requests: Hạng thành viên theo điểm trọn đời quyết định số ngày bảo hành', async () => {
+  const { fakeRepo, service } = setup();
+  fakeRepo.customers.get('10').lifetime_points = 650;
+  const { server, request } = await startServer(service);
+  try {
+    const res = await request('', { method: 'POST', body: { service_address_id: '101', items: [{ service_id: '1' }] } });
+    assert.equal(res.status, 201);
+    assert.equal(res.body.data.request.customer_tier_code, 'gold');
+    assert.equal(res.body.data.request.warranty_days, 90);
+  } finally {
+    server.close();
+  }
+});
+
+test('Customer requests: Chặn thiết bị của khách khác, khung giờ sai, số lượng vượt mức và giá trị lạ', async () => {
+  const { service } = setup();
+  const { server, request } = await startServer(service);
+  const base = { service_address_id: '101', items: [{ service_id: '1' }] };
+  try {
+    const foreignDevice = await request('', { method: 'POST', body: { ...base, device_id: '8' } });
+    assert.equal(foreignDevice.status, 404);
+    assert.equal(foreignDevice.body.code, 'DEVICE_NOT_FOUND');
+
+    const endBeforeStart = await request('', {
+      method: 'POST',
+      body: { ...base, preferred_time: '2026-11-10T03:00:00.000Z', preferred_time_end: '2026-11-10T01:00:00.000Z' },
+    });
+    assert.equal(endBeforeStart.status, 400);
+    assert.equal(endBeforeStart.body.code, 'VALIDATION_ERROR');
+
+    const endWithoutStart = await request('', { method: 'POST', body: { ...base, preferred_time_end: '2026-11-10T03:00:00.000Z' } });
+    assert.equal(endWithoutStart.status, 400);
+
+    // Mỗi dòng hợp lệ (15 + 10) nhưng cộng dồn 25 > 20.
+    const mergedTooMany = await request('', {
+      method: 'POST',
+      body: { service_address_id: '101', items: [{ service_id: '1', qty: 15 }, { service_id: 'vs-ml-1', qty: 10 }] },
+    });
+    assert.equal(mergedTooMany.status, 400);
+    assert.equal(mergedTooMany.body.code, 'VALIDATION_ERROR');
+
+    const lineTooMany = await request('', { method: 'POST', body: { service_address_id: '101', items: [{ service_id: '1', qty: 21 }] } });
+    assert.equal(lineTooMany.status, 400);
+
+    const badSite = await request('', { method: 'POST', body: { ...base, site_condition: 'lau-dai' } });
+    assert.equal(badSite.status, 400);
+    const badPay = await request('', { method: 'POST', body: { ...base, preferred_payment_method: 'BITCOIN' } });
+    assert.equal(badPay.status, 400);
+    const badTechCode = await request('', { method: 'POST', body: { ...base, preferred_technician_code: '<b>x</b>' } });
+    assert.equal(badTechCode.status, 400);
   } finally {
     server.close();
   }
