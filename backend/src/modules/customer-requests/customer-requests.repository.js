@@ -18,7 +18,21 @@ export function createCustomerRequestsRepository(context) {
     user_account: Account,
     customer_device: CustomerDevice,
     loyalty_tier: LoyaltyTier,
+    technician_assignment: Assignment,
+    technician_reputation: Reputation,
+    user_location_state: LocationState,
+    repair_progress_update: ProgressUpdate,
   } = models;
+
+  // Đóng mọi phân công còn ACTIVE của đơn (khách hủy / từ chối báo giá) để thợ không thao tác tiếp.
+  async function endActiveAssignments(requestId, reason) {
+    const visits = await RepairVisit.findAll({ ...options, attributes: ['visit_id'], where: { request_id: requestId }, raw: true });
+    if (!visits.length) return;
+    await Assignment.update(
+      { assignment_status: 'CANCELLED', ended_at: new Date(), end_reason: reason },
+      { ...options, where: { visit_id: { [Op.in]: visits.map((v) => v.visit_id) }, assignment_status: 'ACTIVE' } },
+    );
+  }
 
   return {
     async isCustomerEmailVerified(userId) {
@@ -280,7 +294,8 @@ export function createCustomerRequestsRepository(context) {
       return found ? found.get({ plain: true }) : null;
     },
 
-    async cancelRequest({ requestId, customerId, changedBy, reason }) {
+    async cancelRequest({ requestId, customerId, changedBy, reason, previousStatus = 'RECEIVED' }) {
+      await endActiveAssignments(requestId, `Khách hàng hủy đơn: ${reason}`);
       await ServiceRequest.update(
         { request_status: 'CANCELLED_BY_CUSTOMER' },
         {
@@ -301,7 +316,7 @@ export function createCustomerRequestsRepository(context) {
         {
           request_id: requestId,
           changed_by: changedBy,
-          previous_status: 'RECEIVED',
+          previous_status: previousStatus,
           new_status: 'CANCELLED_BY_CUSTOMER',
           reason,
         },
@@ -355,8 +370,9 @@ export function createCustomerRequestsRepository(context) {
         );
       }
 
-      // Huỷ đơn thì đóng chuyến thăm còn mở để thợ không thể tiếp tục thao tác.
+      // Huỷ đơn thì đóng chuyến thăm còn mở và phân công của thợ để thợ không thể tiếp tục thao tác.
       if (cancelVisits) {
+        await endActiveAssignments(requestId, 'Khách hàng từ chối báo giá, đơn đã hủy');
         await RepairVisit.update(
           { visit_status: 'CANCELLED' },
           {
@@ -376,6 +392,92 @@ export function createCustomerRequestsRepository(context) {
         },
         { ...options }
       );
+    },
+
+    // Khách yêu cầu báo giá lại: báo giá SENT -> REVISION_REQUESTED, trạng thái đơn giữ nguyên để thợ gửi báo giá mới.
+    async requestQuotationRevision({ quotationId, requestId, note }) {
+      await Quotation.update(
+        { quotation_status: 'REVISION_REQUESTED', revision_note: note },
+        { ...options, where: { quotation_id: quotationId, request_id: requestId, quotation_status: 'SENT' } },
+      );
+    },
+
+    // ---- Sổ địa chỉ ----
+    async updateAddress(addressId, customerId, fields) {
+      if (fields.is_default) {
+        await ServiceAddress.update(
+          { is_default: false },
+          { ...options, where: { customer_id: customerId, is_default: true, address_id: { [Op.ne]: addressId } } },
+        );
+      }
+      await ServiceAddress.update(fields, { ...options, where: { address_id: addressId, customer_id: customerId } });
+      return ServiceAddress.findOne({
+        ...options,
+        attributes: ['address_id', 'customer_id', 'address_text', 'contact_name', 'contact_phone', 'is_default'],
+        where: { address_id: addressId, customer_id: customerId },
+        raw: true,
+      });
+    },
+
+    async deleteAddress(addressId, customerId) {
+      // Đơn đã đặt lưu bản chụp địa chỉ (service_address_snapshot) nên xóa sổ địa chỉ không ảnh hưởng đơn cũ.
+      return ServiceAddress.destroy({ ...options, where: { address_id: addressId, customer_id: customerId } });
+    },
+
+    // ---- Sửa đơn chờ tiếp nhận ----
+    async updatePendingRequest(requestId, customerId, fields, visitFields) {
+      const [count] = await ServiceRequest.update(fields, {
+        ...options, where: { request_id: requestId, customer_id: customerId, request_status: 'RECEIVED' },
+      });
+      if (count && visitFields) {
+        await RepairVisit.update(visitFields, { ...options, where: { request_id: requestId, visit_status: 'SCHEDULED' } });
+      }
+      return count;
+    },
+
+    // ---- Theo dõi thợ ----
+    // Phân công gần nhất của đơn (ưu tiên đang ACTIVE), kèm hồ sơ thợ, uy tín, vị trí, tiến độ.
+    async findTracking(requestId) {
+      const visits = await RepairVisit.findAll({ ...options, attributes: ['visit_id'], where: { request_id: requestId }, raw: true });
+      if (!visits.length) return null;
+      const visitIds = visits.map((v) => v.visit_id);
+      const assignments = await Assignment.findAll({
+        ...options,
+        where: { visit_id: { [Op.in]: visitIds } },
+        order: [['assignment_id', 'DESC']],
+        raw: true,
+      });
+      const assignment = assignments.find((a) => a.assignment_status === 'ACTIVE') || assignments[0];
+      if (!assignment) return null;
+      const techId = assignment.technician_id;
+      const [profile, reputation, location, progress, rating] = await Promise.all([
+        Profile.findOne({ ...options, attributes: ['full_name', 'phone', 'ava_storage_reference'], where: { user_id: techId }, raw: true }),
+        Reputation.findOne({ ...options, attributes: ['reputation_score'], where: { technician_id: techId }, raw: true }),
+        LocationState.unscoped().findOne({ ...options, where: { user_id: techId }, raw: true }),
+        ProgressUpdate.findAll({
+          ...options, attributes: ['progress_percent', 'note', 'recorded_at'],
+          where: { visit_id: assignment.visit_id }, order: [['recorded_at', 'ASC']], raw: true,
+        }),
+        CustomerReview.findOne({
+          ...options,
+          attributes: [[CustomerReview.sequelize.fn('AVG', CustomerReview.sequelize.col('rating')), 'avg'], [CustomerReview.sequelize.fn('COUNT', CustomerReview.sequelize.col('review_id')), 'count']],
+          where: { technician_id: techId },
+          raw: true,
+        }),
+      ]);
+      return { assignment, profile, reputation, location, progress, rating };
+    },
+
+    // Thợ thực hiện đơn (phân công gần nhất), dùng để gắn đánh giá cho đúng thợ.
+    async findLatestTechnicianId(requestId) {
+      const tracking = await RepairVisit.findAll({ ...options, attributes: ['visit_id'], where: { request_id: requestId }, raw: true });
+      if (!tracking.length) return null;
+      const a = await Assignment.findOne({
+        ...options, attributes: ['technician_id'],
+        where: { visit_id: { [Op.in]: tracking.map((v) => v.visit_id) }, assignment_status: { [Op.ne]: 'CANCELLED' } },
+        order: [['assignment_id', 'DESC']], raw: true,
+      });
+      return a?.technician_id ?? null;
     },
 
     async findReviewByRequestId(requestId) {

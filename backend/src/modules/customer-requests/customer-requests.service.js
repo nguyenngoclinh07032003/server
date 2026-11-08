@@ -1,7 +1,7 @@
 import { loggedService } from '../../shared/utils/logger.js';
 import { AppError } from '../../shared/utils/app-error.js';
 import { withTransaction } from '../../db/transaction.js';
-import { sanitizeRichText } from '../../shared/utils/security.js';
+import { sanitizeRichText, isSafeHttpUrl } from '../../shared/utils/security.js';
 import { env } from '../../config/env.js';
 import { createCustomerRequestsRepository } from './customer-requests.repository.js';
 import {
@@ -17,6 +17,9 @@ import {
   quotationDecisionSchema,
   customerReviewSchema,
   MAX_SERVICE_QUANTITY,
+  updateAddressSchema,
+  addressIdParamSchema,
+  updatePendingRequestSchema,
 } from './customer-requests.validator.js';
 
 const toAddressDto = (a) => ({
@@ -319,6 +322,7 @@ export function createCustomerRequestsService({
             customerId: customer.customer_id,
             changedBy: userId,
             reason: sanitizeRichText(reason),
+            previousStatus: request.request_status,
           });
 
           const updated = await repo.findRequestById(requestId, { customerId: customer.customer_id });
@@ -366,6 +370,17 @@ export function createCustomerRequestsService({
           const isOnSite = request.request_status === 'DIAGNOSED_PENDING_QUOTATION';
           if (!isPreVisit && !isOnSite) {
             throw new AppError(409, 'INVALID_REQUEST_STATE', 'Đơn hàng không ở trạng thái chờ duyệt báo giá.');
+          }
+
+          // Yêu cầu báo giá lại: không đổi trạng thái đơn, thợ gửi báo giá mới.
+          if (decision === 'REVISE') {
+            await repo.requestQuotationRevision({
+              quotationId: quotation.quotation_id,
+              requestId,
+              note: cleanReason || 'Khách yêu cầu điều chỉnh hạng mục / chi phí',
+            });
+            const updated = await repo.findRequestById(requestId, { customerId: customer.customer_id });
+            return { request: toCustomerRequestDetail(updated), inspection_fee: '0.00' };
           }
 
           const fee = !isApproved && isOnSite ? Number(inspectionFee) || 0 : 0;
@@ -442,6 +457,8 @@ export function createCustomerRequestsService({
           await repo.insertReview({
             requestId,
             customerId: customer.customer_id,
+            // Gắn đánh giá cho thợ đã làm đơn để tính điểm sao trung bình của thợ.
+            technicianId: repo.findLatestTechnicianId ? await repo.findLatestTechnicianId(requestId) : null,
             rating: data.rating,
             reviewText: data.review_text ? sanitizeRichText(data.review_text) : null,
             punctualityRating: data.punctuality_rating ?? null,
@@ -453,7 +470,143 @@ export function createCustomerRequestsService({
           return { request: toCustomerRequestDetail(updated) };
         });
       },
+
+      // Theo dõi thợ của đơn: thông tin thợ, mốc hành trình, vị trí (chỉ khi đang đến), tiến độ, mã QR của khách.
+      async getTracking(userId, rawRequestId) {
+        const { id: requestId } = parseOrThrow(requestIdParamSchema, { id: rawRequestId }, 'ID yêu cầu không hợp lệ.', 'params');
+        const repo = repository();
+        const request = await ownRequest(repo, userId, requestId);
+        const t = await repo.findTracking(requestId);
+        const isOpen = !['COMPLETED', 'CANCELLED_BY_CUSTOMER', 'CANCELLED_BY_STAFF'].includes(request.request_status);
+        const base = {
+          request_id: safeIdOut(request.request_id),
+          request_status: request.request_status,
+          // Mã khách đưa thợ quét khi đến nhà (POST /technician/jobs/:id/verify-qr).
+          customer_qr_code: isOpen ? `HRMSS:${String(request.contact_phone_snapshot || '').replace(/\D/g, '')}` : null,
+        };
+        if (!t) return { ...base, technician: null, journey: null, location: null, progress: [] };
+
+        const a = t.assignment;
+        const active = a.assignment_status === 'ACTIVE';
+        const onTheWay = active && Boolean(a.travel_started_at) && !a.arrived_at;
+        const loc = t.location;
+        const locationFresh = loc?.location_sharing_enabled && loc.latitude != null
+          && (!loc.location_session_expires_at || new Date(loc.location_session_expires_at) > new Date());
+        const avatar = t.profile?.ava_storage_reference && isSafeHttpUrl(t.profile.ava_storage_reference)
+          ? t.profile.ava_storage_reference : null;
+        return {
+          ...base,
+          technician: {
+            technician_id: safeIdOut(a.technician_id),
+            full_name: t.profile?.full_name ?? null,
+            // Chỉ lộ SĐT thợ khi thợ còn đang phục vụ đơn này.
+            phone: active ? (t.profile?.phone ?? null) : null,
+            avatar_url: avatar,
+            reputation_score: t.reputation?.reputation_score ?? 100,
+            rating_average: t.rating?.avg != null ? Math.round(Number(t.rating.avg) * 10) / 10 : null,
+            rating_count: Number(t.rating?.count || 0),
+          },
+          journey: {
+            assignment_status: a.assignment_status,
+            assigned_at: toIsoOut(a.assigned_at),
+            travel_started_at: toIsoOut(a.travel_started_at),
+            arrived_at: toIsoOut(a.arrived_at),
+            started_at: toIsoOut(a.started_at),
+            completed_at: toIsoOut(a.completed_at),
+            customer_qr_verified_at: toIsoOut(a.customer_qr_verified_at),
+            on_the_way: onTheWay,
+          },
+          // Vị trí trực tiếp chỉ trả khi thợ đang trên đường tới nhà khách.
+          location: onTheWay && locationFresh ? {
+            latitude: Number(loc.latitude),
+            longitude: Number(loc.longitude),
+            accuracy: loc.location_accuracy == null ? null : Number(loc.location_accuracy),
+            recorded_at: toIsoOut(loc.location_recorded_at),
+          } : null,
+          progress: (t.progress || []).map((p) => ({
+            progress_percent: Number(p.progress_percent), note: p.note ?? null, recorded_at: toIsoOut(p.recorded_at),
+          })),
+        };
+      },
+
+      // Sửa đơn khi còn chờ tiếp nhận (chưa có thợ).
+      async updatePendingRequest(userId, rawRequestId, input) {
+        const { id: requestId } = parseOrThrow(requestIdParamSchema, { id: rawRequestId }, 'ID yêu cầu không hợp lệ.', 'params');
+        const data = parseOrThrow(updatePendingRequestSchema, input, 'Dữ liệu sửa đơn không hợp lệ.', 'body');
+        return transaction(async (client) => {
+          const repo = repository(client);
+          const request = await ownRequest(repo, userId, requestId);
+          if (request.request_status !== 'RECEIVED') {
+            throw new AppError(409, 'CANNOT_EDIT', 'Chỉ sửa được đơn khi chưa có thợ nhận.');
+          }
+          const start = data.preferred_time !== undefined ? new Date(data.preferred_time) : (request.preferred_time ? new Date(request.preferred_time) : null);
+          let end = data.preferred_time_end !== undefined
+            ? (data.preferred_time_end ? new Date(data.preferred_time_end) : null)
+            : (request.preferred_time_end ? new Date(request.preferred_time_end) : null);
+          // Đổi giờ bắt đầu mà không gửi giờ kết thúc: giữ nguyên độ dài khung cũ.
+          if (data.preferred_time !== undefined && data.preferred_time_end === undefined && end && request.preferred_time) {
+            end = new Date(start.getTime() + (new Date(request.preferred_time_end) - new Date(request.preferred_time)));
+          }
+          if (end && (!start || end <= start || end - start > 12 * 3600 * 1000)) {
+            throw new AppError(400, 'VALIDATION_ERROR', 'Giờ kết thúc phải sau giờ bắt đầu (khung tối đa 12 giờ).', [{ field: 'preferred_time_end', message: 'Khung giờ không hợp lệ.' }]);
+          }
+          const fields = {};
+          if (data.preferred_time !== undefined || data.preferred_time_end !== undefined) {
+            fields.preferred_time = start;
+            fields.preferred_time_end = end;
+          }
+          if (data.problem_description !== undefined) fields.problem_description = data.problem_description ? sanitizeRichText(data.problem_description) : null;
+          if (data.site_condition !== undefined) fields.site_condition = data.site_condition;
+          if (data.preferred_payment_method !== undefined) fields.preferred_payment_method = data.preferred_payment_method;
+          if (data.preferred_technician_code !== undefined) fields.preferred_technician_code = data.preferred_technician_code || null;
+          const visitFields = 'preferred_time' in fields ? { scheduled_start: start, scheduled_end: end } : null;
+          const changed = await repo.updatePendingRequest(requestId, request.customer_id, fields, visitFields);
+          if (!changed) throw new AppError(409, 'CANNOT_EDIT', 'Chỉ sửa được đơn khi chưa có thợ nhận.');
+          const updated = await repo.findRequestById(requestId, { customerId: request.customer_id });
+          return { request: toCustomerRequestDetail(updated) };
+        });
+      },
+
+      async updateAddress(userId, rawAddressId, input) {
+        const { id: addressId } = parseOrThrow(addressIdParamSchema, { id: rawAddressId }, 'ID địa chỉ không hợp lệ.', 'params');
+        const data = parseOrThrow(updateAddressSchema, input, 'Địa chỉ không hợp lệ.', 'body');
+        return transaction(async (client) => {
+          const repo = repository(client);
+          const customer = await repo.findCustomerByUserId(userId);
+          const existing = customer && await repo.findAddressById(addressId, customer.customer_id);
+          if (!existing) throw new AppError(404, 'ADDRESS_NOT_FOUND', 'Không tìm thấy địa chỉ.');
+          const fields = { ...data };
+          if (fields.address_text) fields.address_text = sanitizeRichText(fields.address_text);
+          const updated = await repo.updateAddress(addressId, customer.customer_id, fields);
+          return { address: toAddressDto(updated) };
+        });
+      },
+
+      async deleteAddress(userId, rawAddressId) {
+        const { id: addressId } = parseOrThrow(addressIdParamSchema, { id: rawAddressId }, 'ID địa chỉ không hợp lệ.', 'params');
+        return transaction(async (client) => {
+          const repo = repository(client);
+          const customer = await repo.findCustomerByUserId(userId);
+          const deleted = customer ? await repo.deleteAddress(addressId, customer.customer_id) : 0;
+          if (!deleted) throw new AppError(404, 'ADDRESS_NOT_FOUND', 'Không tìm thấy địa chỉ.');
+          return { address_id: safeIdOut(addressId), deleted: true };
+        });
+      },
     },
     'customerRequests'
   );
+
+  // Đơn phải thuộc đúng khách đang đăng nhập (chống IDOR); trả 404 nếu không có, 403 nếu của người khác.
+  async function ownRequest(repo, userId, requestId) {
+    const customer = await repo.findCustomerByUserId(userId);
+    const request = await repo.findRequestById(requestId);
+    if (!request) throw new AppError(404, 'REQUEST_NOT_FOUND', 'Không tìm thấy yêu cầu sửa chữa.');
+    if (!customer || String(request.customer_id) !== String(customer.customer_id)) {
+      throw new AppError(403, 'FORBIDDEN', 'Bạn không có quyền truy cập yêu cầu này.');
+    }
+    return request;
+  }
 }
+
+const safeIdOut = (v) => (v == null ? null : (Number.isSafeInteger(Number(v)) ? Number(v) : String(v)));
+const toIsoOut = (d) => (d ? new Date(d).toISOString() : null);

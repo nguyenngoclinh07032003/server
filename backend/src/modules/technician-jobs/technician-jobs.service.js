@@ -381,6 +381,15 @@ export function createTechnicianJobsService({
           (sum, it) => sum + Number(it.quantity) * Number(it.unit_price),
           0
         );
+        // Khách đã yêu cầu báo giá lại báo giá INITIAL -> gửi lại chính báo giá đó.
+        const toRevise = isPreVisit
+          ? quotes.find((q) => q.quotation_type === 'INITIAL' && q.quotation_status === 'REVISION_REQUESTED')
+          : null;
+        if (toRevise) {
+          await repo.reviseQuotation({ quotationId: toRevise.quotation_id, totalAmount: totalAmount.toFixed(2), items: sanitizedItems });
+          return { job: toTechnicianJob(await repo.findJob(job.assignment_id)) };
+        }
+
         const quotationCode = `QT-${Date.now().toString().slice(-6)}${Math.floor(100 + Math.random() * 900)}`;
 
         await repo.insertQuotation({
