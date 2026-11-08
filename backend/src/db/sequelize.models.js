@@ -70,9 +70,6 @@ export function getModels(database = sequelize) {
     date_of_birth: DataTypes.DATEONLY,
     bank_account: DataTypes.STRING(50),
     bank_name: DataTypes.STRING(100),
-    // Cột của baseline v2 (trùng nghĩa id_card_number/date_of_birth; migration 20261109 đồng bộ dữ liệu).
-    national_id: DataTypes.STRING(30),
-    birth_date: DataTypes.DATEONLY,
     notes: DataTypes.TEXT,
     // Khu vực làm việc của thợ (app Thợ: techProfile.area).
     work_area: DataTypes.STRING(200),

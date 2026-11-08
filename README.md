@@ -92,6 +92,8 @@ Dữ liệu demo (tài khoản `customer01`, `tech01`… và đơn mẫu) nằm 
 | `20261108_appmobile_customer_technician.sql` | Giao việc 2 chế độ (Manager / thợ tự nhận đơn được mở), uy tín thợ, chat, thông báo, tiến độ, hành trình & check-in, checklist an toàn |
 | `20261109_backend_columns_for_v2_baseline.sql` | Bổ sung cột backend đang dùng mà baseline v2 thiếu (`employee_code`, `email_verified`, hồ sơ nhân sự `department`, `hire_date`, `id_card_number`, `bank_account`…) |
 | `20261110_appmobile_loyalty_voucher_device.sql` | Phần còn lại của appmobile: hạng thành viên & sổ điểm, voucher & ví voucher, thiết bị của khách, dịch vụ yêu thích, dữ liệu màn đặt lịch (khung giờ, loại nhà, số lượng, giảm giá, voucher), số ngày bảo hành theo hạng, bồi thường đến muộn, thợ trực tuyến, tỷ lệ thu nhập thợ, push token, báo giá "yêu cầu sửa", phương thức thanh toán của app |
+| `20261109_merge_user_identity_columns.sql` | Gộp `national_id` → `id_card_number`, `birth_date` → `date_of_birth` rồi **xoá 2 cột trùng** (ngoại lệ duy nhất của quy tắc "không xóa"); dừng và rollback nếu 2 cột có giá trị khác nhau |
+| `20261111_append_only_logs.sql` | Chặn UPDATE/DELETE trực tiếp trên `technician_reputation_event`, `repair_progress_update`, `loyalty_point_transaction` (bảng nhật ký cộng dồn); vẫn cho FK cascade |
 
 Sau khi thêm/sửa migration hoặc seed, ghép lại file setup: `node database/build_full_setup.mjs`.
 Mỗi bảng có đúng một model Sequelize trong [backend/src/db/sequelize.models.js](backend/src/db/sequelize.models.js) (48 bảng ↔ 48 model).

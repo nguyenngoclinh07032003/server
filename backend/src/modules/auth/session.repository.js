@@ -69,9 +69,8 @@ export function createSessionRepository({ client = redis, connect = connectRedis
       const value = await evaluate(`
         if redis.call('EXISTS', KEYS[2]) == 1 then return false end
         return redis.call('GET', KEYS[1])`, [accessKey(hash), blacklistKey('access', hash)]);
-      if (!value) return null;
-      // Phiên kiểu cũ chỉ lưu user_id; tiếp tục hỗ trợ đến khi hết hạn hoặc bị logout.
-      if (!value.startsWith('{')) return value;
+      // Giá trị không phải JSON là phiên opaque kiểu cũ (trước JWT): không còn chấp nhận.
+      if (!value?.startsWith('{')) return null;
       const state = JSON.parse(value);
       const valid = await evaluate(`${blacklistLua}
         if redis.call('EXISTS', KEYS[3]) == 1 then return 0 end
@@ -186,6 +185,39 @@ export function createSessionRepository({ client = redis, connect = connectRedis
     // Giới hạn 10 lần đăng ký/IP trong 1 giờ; mỗi lần đăng ký tốn scrypt (CPU/RAM).
     allowSignup(hash) {
       return allowAttempt(prefix + 'signup-attempt:' + hash, 10, 3600);
+    },
+
+    // Quên mật khẩu: 5 lần yêu cầu mã/IP và 3 lần/tài khoản trong 15 phút để chặn spam email.
+    allowPasswordResetRequest(ipHash) {
+      return allowAttempt(prefix + 'reset-request-ip:' + ipHash, 5, 900);
+    },
+    allowPasswordResetForUser(userId) {
+      return allowAttempt(prefix + 'reset-request-user:' + userId, 3, 900);
+    },
+    // Giới hạn 20 lần gửi mã đặt lại/IP trong 15 phút (mỗi lần đúng mã tốn scrypt).
+    allowPasswordResetVerify(ipHash) {
+      return allowAttempt(prefix + 'reset-verify-ip:' + ipHash, 20, 900);
+    },
+
+    // Lưu hash mã đặt lại mật khẩu (không lưu mã thô); mã mới ghi đè mã cũ và đặt lại số lần thử.
+    async savePasswordReset(userId, codeHash, seconds) {
+      await connect();
+      await client.set(key(prefix + 'password-reset:' + userId),
+        JSON.stringify({ hash: codeHash, attempts: 0 }), { EX: seconds });
+    },
+
+    // Kiểm tra mã nguyên tử: đúng thì xóa (dùng một lần) và trả 1; sai thì tăng số lần thử và trả 0;
+    // sai đến lần thứ maxAttempts thì xóa mã và trả -1; không có/hết hạn trả 0.
+    async consumePasswordReset(userId, codeHash, maxAttempts) {
+      return Number(await evaluate(`
+        local value = redis.call('GET', KEYS[1])
+        if not value then return 0 end
+        local state = cjson.decode(value)
+        if state.hash == ARGV[1] then redis.call('DEL', KEYS[1]); return 1 end
+        state.attempts = state.attempts + 1
+        if state.attempts >= tonumber(ARGV[2]) then redis.call('DEL', KEYS[1]); return -1 end
+        redis.call('SET', KEYS[1], cjson.encode(state), 'KEEPTTL')
+        return 0`, [prefix + 'password-reset:' + userId], [codeHash, maxAttempts]));
     },
   };
 }

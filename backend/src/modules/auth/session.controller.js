@@ -4,10 +4,9 @@ import { readRefreshCookie, setRefreshCookie, clearRefreshCookie } from './refre
 
 // Chỉ xuất các trường phiên công khai; refresh token được giữ trong cookie HttpOnly.
 function sendTokens(res, code, result) {
-  const { refreshToken, refreshExpiresIn, access_token, expires_in, user_id, role, permissions, account } =
-    result;
+  const { refreshToken, refreshExpiresIn, access_token, expires_in, account } = result;
   setRefreshCookie(res, refreshToken, refreshExpiresIn);
-  return success(res, { code, data: { access_token, expires_in, user_id, role, permissions, account } });
+  return success(res, { code, data: { access_token, expires_in, account } });
 }
 
 // Điều phối các thao tác đăng nhập, làm mới và đăng xuất từ HTTP sang service.
@@ -47,6 +46,25 @@ export function createSessionController(service) {
       else await service.logoutRefresh(readRefreshCookie(req));
       clearRefreshCookie(res);
       return success(res, { code: 'LOGOUT_SUCCESS', message: 'Đã đăng xuất.' });
+    }),
+
+    // Luôn trả cùng thông báo để không tiết lộ tài khoản có tồn tại hay không.
+    forgotPassword: asyncHandler(async (req, res) => {
+      await service.forgotPassword(req.body, req.ip);
+      return success(res, {
+        code: 'PASSWORD_RESET_REQUESTED',
+        message: 'Nếu tài khoản tồn tại và có email, mã đặt lại mật khẩu đã được gửi. Mã có hiệu lực 10 phút.',
+      });
+    }),
+
+    // Đặt lại mật khẩu thành công thì mọi phiên cũ bị thu hồi; xóa cookie trên trình duyệt hiện tại.
+    resetPassword: asyncHandler(async (req, res) => {
+      await service.resetPassword(req.body, req.ip);
+      clearRefreshCookie(res);
+      return success(res, {
+        code: 'PASSWORD_RESET',
+        message: 'Đặt lại mật khẩu thành công. Vui lòng đăng nhập lại.',
+      });
     }),
 
     // Thu hồi các phiên của tài khoản hiện tại và xóa cookie trên trình duyệt.

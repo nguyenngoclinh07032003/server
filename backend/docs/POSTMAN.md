@@ -13,7 +13,7 @@ Chạy lại sớm nhiều lần có thể bị rate limit 429. Không export co
 
 Log hiện trong terminal: tìm theo `sessionRef`. `LOG_LEVEL=debug` hiển thị thêm các hàm service được gọi.
 
-Login/refresh trả data gồm access_token, expires_in, user_id, role và permissions (mảng mã quyền). Không trả account/username/email/hồ sơ hoặc meta/requestId. Refresh token chỉ nằm trong cookie HttpOnly. GET /auth/me trả account + profile + permissions. GET /auth/profile chỉ trả object profile đầy đủ qua mapper. Cả hai dùng Bearer của chính user.
+Login/refresh chỉ trả data gồm access_token (JWT), expires_in (giây) và account (user_id, username, email, role.role_code). Không trả permissions/hồ sơ hoặc meta/requestId. Refresh token chỉ nằm trong cookie HttpOnly. GET /auth/me trả account + profile + permissions. GET /auth/profile chỉ trả object profile đầy đủ qua mapper. Cả hai dùng Bearer của chính user.
 Để thử hai khách hàng: tự đăng ký hai tài khoản với username/email khác nhau, login từng tài khoản rồi gọi profile bằng token tương ứng. Không có dữ liệu hay mật khẩu demo từ máy cũ được sao chép sang.
 Logger hiển thị giờ Việt Nam (+07:00). Body Signup dùng biến để bạn tự nhập; riêng request kiểm tra 409 cố ý gửi lại dữ liệu vừa đăng ký.
 

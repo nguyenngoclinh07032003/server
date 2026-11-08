@@ -26,6 +26,9 @@ export function createAuthRoutes(service, sessionService) {
   router.get('/me', authenticate(sessionService), session.me);
   router.patch('/me/profile', authenticate(sessionService), controller.updateProfile);
   router.post('/change-password', authenticate(sessionService), controller.changePassword);
+  // Quên mật khẩu (không cần đăng nhập): gửi mã OTP qua email rồi đặt mật khẩu mới bằng mã đó.
+  router.post('/forgot-password', checkAuthOrigin, session.forgotPassword);
+  router.post('/reset-password', checkAuthOrigin, session.resetPassword);
 
   // Xác thực địa chỉ Email bằng mã OTP 6 chữ số trước khi cho phép đặt lịch dịch vụ
   router.get('/email-verification/status', authenticate(sessionService), controller.emailVerificationStatus);

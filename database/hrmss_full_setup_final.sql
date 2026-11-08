@@ -23,13 +23,15 @@
 --   4. database/migrations/20261107_align_schema_with_rp3.sql  -- Migration
 --   5. database/migrations/20261108_appmobile_customer_technician.sql  -- Migration
 --   6. database/migrations/20261109_backend_columns_for_v2_baseline.sql  -- Migration
---   7. database/migrations/20261110_appmobile_loyalty_voucher_device.sql  -- Migration
---   8. database/seed_master_data_final.sql  -- Dữ liệu mặc định (vai trò, quyền, chức danh, danh mục, dịch vụ, vật tư)
+--   7. database/migrations/20261109_merge_user_identity_columns.sql  -- Migration
+--   8. database/migrations/20261110_appmobile_loyalty_voucher_device.sql  -- Migration
+--   9. database/migrations/20261111_append_only_logs.sql  -- Migration
+--   10. database/seed_master_data_final.sql  -- Dữ liệu mặc định (vai trò, quyền, chức danh, danh mục, dịch vụ, vật tư)
 -- ==============================================================================
 
 
 -- ==============================================================================
--- KHỐI 1/8: database/hrmss_v2.sql
+-- KHỐI 1/10: database/hrmss_v2.sql
 -- Cấu trúc baseline v2 (chỉ phần CREATE, không dữ liệu mẫu)
 -- ==============================================================================
 
@@ -616,7 +618,7 @@ $$;
 
 
 -- ==============================================================================
--- KHỐI 2/8: database/migrations/20261106_manager_account_permissions.sql
+-- KHỐI 2/10: database/migrations/20261106_manager_account_permissions.sql
 -- Migration
 -- ==============================================================================
 
@@ -639,7 +641,7 @@ COMMIT;
 
 
 -- ==============================================================================
--- KHỐI 3/8: database/migrations/20261106_service_category_type_icon.sql
+-- KHỐI 3/10: database/migrations/20261106_service_category_type_icon.sql
 -- Migration
 -- ==============================================================================
 
@@ -655,7 +657,7 @@ COMMIT;
 
 
 -- ==============================================================================
--- KHỐI 4/8: database/migrations/20261107_align_schema_with_rp3.sql
+-- KHỐI 4/10: database/migrations/20261107_align_schema_with_rp3.sql
 -- Migration
 -- ==============================================================================
 
@@ -1002,7 +1004,7 @@ COMMIT;
 
 
 -- ==============================================================================
--- KHỐI 5/8: database/migrations/20261108_appmobile_customer_technician.sql
+-- KHỐI 5/10: database/migrations/20261108_appmobile_customer_technician.sql
 -- Migration
 -- ==============================================================================
 
@@ -1201,7 +1203,7 @@ COMMIT;
 
 
 -- ==============================================================================
--- KHỐI 6/8: database/migrations/20261109_backend_columns_for_v2_baseline.sql
+-- KHỐI 6/10: database/migrations/20261109_backend_columns_for_v2_baseline.sql
 -- Migration
 -- ==============================================================================
 
@@ -1269,7 +1271,68 @@ COMMIT;
 
 
 -- ==============================================================================
--- KHỐI 7/8: database/migrations/20261110_appmobile_loyalty_voucher_device.sql
+-- KHỐI 7/10: database/migrations/20261109_merge_user_identity_columns.sql
+-- Migration
+-- ==============================================================================
+
+-- ==============================================================================
+-- HRMSS - Gộp cột trùng trong user_information
+--   national_id -> id_card_number, birth_date -> date_of_birth
+-- Backend chỉ đọc/ghi id_card_number, date_of_birth; national_id/birth_date là tên cột của hrmss_v2.sql.
+--
+-- An toàn dữ liệu:
+--   * Dừng (RAISE EXCEPTION, rollback cả file) nếu có dòng mà cả 2 cột đều có giá trị nhưng khác nhau
+--     -> xử lý tay các dòng đó rồi chạy lại.
+--   * Chỉ chép vào cột giữ lại khi cột đó đang NULL, sau đó mới DROP cột trùng.
+-- Idempotent: chạy lại khi cột trùng đã bị xoá thì không làm gì.
+--
+-- Rollback (sau khi đã chạy):
+--   ALTER TABLE hrmss.user_information ADD COLUMN national_id VARCHAR(30), ADD COLUMN birth_date DATE;
+--   UPDATE hrmss.user_information SET national_id = id_card_number, birth_date = date_of_birth;
+-- ==============================================================================
+BEGIN;
+
+-- DB dựng từ hrmss_v2.sql chưa có 2 cột backend đọc.
+ALTER TABLE hrmss.user_information ADD COLUMN IF NOT EXISTS id_card_number VARCHAR(30);
+ALTER TABLE hrmss.user_information ADD COLUMN IF NOT EXISTS date_of_birth DATE;
+
+DO $$
+DECLARE conflicts INTEGER;
+BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.columns
+             WHERE table_schema = 'hrmss' AND table_name = 'user_information' AND column_name = 'national_id') THEN
+    EXECUTE 'SELECT count(*) FROM hrmss.user_information
+             WHERE national_id IS NOT NULL AND id_card_number IS NOT NULL AND national_id <> id_card_number'
+      INTO conflicts;
+    IF conflicts > 0 THEN
+      RAISE EXCEPTION 'Có % dòng user_information mà national_id khác id_card_number, cần xử lý tay trước', conflicts;
+    END IF;
+    EXECUTE 'UPDATE hrmss.user_information SET id_card_number = national_id
+             WHERE id_card_number IS NULL AND national_id IS NOT NULL';
+  END IF;
+
+  IF EXISTS (SELECT 1 FROM information_schema.columns
+             WHERE table_schema = 'hrmss' AND table_name = 'user_information' AND column_name = 'birth_date') THEN
+    EXECUTE 'SELECT count(*) FROM hrmss.user_information
+             WHERE birth_date IS NOT NULL AND date_of_birth IS NOT NULL AND birth_date <> date_of_birth'
+      INTO conflicts;
+    IF conflicts > 0 THEN
+      RAISE EXCEPTION 'Có % dòng user_information mà birth_date khác date_of_birth, cần xử lý tay trước', conflicts;
+    END IF;
+    EXECUTE 'UPDATE hrmss.user_information SET date_of_birth = birth_date
+             WHERE date_of_birth IS NULL AND birth_date IS NOT NULL';
+  END IF;
+END $$;
+
+ALTER TABLE hrmss.user_information DROP COLUMN IF EXISTS national_id;
+ALTER TABLE hrmss.user_information DROP COLUMN IF EXISTS birth_date;
+
+COMMIT;
+
+
+
+-- ==============================================================================
+-- KHỐI 8/10: database/migrations/20261110_appmobile_loyalty_voucher_device.sql
 -- Migration
 -- ==============================================================================
 
@@ -1611,7 +1674,53 @@ COMMIT;
 
 
 -- ==============================================================================
--- KHỐI 8/8: database/seed_master_data_final.sql
+-- KHỐI 9/10: database/migrations/20261111_append_only_logs.sql
+-- Migration
+-- ==============================================================================
+
+-- ==============================================================================
+-- HRMSS - Chặn sửa/xoá trực tiếp trên bảng nhật ký (chỉ được thêm mới)
+--   technician_reputation_event : trigger cộng dồn điểm uy tín chỉ chạy khi INSERT, sửa/xoá làm lệch điểm
+--   repair_progress_update      : lịch sử tiến độ cho khách xem, cần giữ nguyên
+--   loyalty_point_transaction   : sổ điểm khách (tạo ở 20261110, nên file này chạy sau 20261110)
+--
+-- Vẫn cho phép thay đổi do FK ON DELETE CASCADE / SET NULL (ví dụ xoá đơn, xoá thợ):
+-- các thao tác này chạy bên trong trigger RI nên pg_trigger_depth() > 1.
+-- Điều chỉnh điểm thì thêm dòng mới (MANUAL_ADJUSTMENT / ADJUSTMENT), không sửa dòng cũ.
+--
+-- Rollback: DROP TRIGGER trg_append_only ON <bảng>; DROP FUNCTION hrmss.trg_block_log_mutation();
+-- ==============================================================================
+BEGIN;
+
+CREATE OR REPLACE FUNCTION hrmss.trg_block_log_mutation()
+RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF pg_trigger_depth() > 1 THEN
+    IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
+    RETURN NEW;
+  END IF;
+  RAISE EXCEPTION 'Bảng hrmss.% chỉ cho phép thêm mới, không được %', TG_TABLE_NAME, TG_OP;
+END;
+$$;
+
+DO $$
+DECLARE t TEXT;
+BEGIN
+  FOREACH t IN ARRAY ARRAY['technician_reputation_event', 'repair_progress_update', 'loyalty_point_transaction'] LOOP
+    IF to_regclass('hrmss.' || t) IS NOT NULL THEN
+      EXECUTE format('DROP TRIGGER IF EXISTS trg_append_only ON hrmss.%I', t);
+      EXECUTE format('CREATE TRIGGER trg_append_only BEFORE UPDATE OR DELETE ON hrmss.%I
+                      FOR EACH ROW EXECUTE FUNCTION hrmss.trg_block_log_mutation()', t);
+    END IF;
+  END LOOP;
+END $$;
+
+COMMIT;
+
+
+
+-- ==============================================================================
+-- KHỐI 10/10: database/seed_master_data_final.sql
 -- Dữ liệu mặc định (vai trò, quyền, chức danh, danh mục, dịch vụ, vật tư)
 -- ==============================================================================
 

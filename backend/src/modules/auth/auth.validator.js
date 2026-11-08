@@ -67,6 +67,22 @@ export const changePasswordSchema = z
     },
   );
 
+// Quên mật khẩu: nhận username hoặc email.
+export const forgotPasswordSchema = z.object({
+  identifier: z.string().trim().toLowerCase().min(1).max(254),
+}).strict();
+
+// Đặt lại mật khẩu bằng mã OTP 6 chữ số đã gửi qua email.
+export const resetPasswordSchema = z.object({
+  identifier: z.string().trim().toLowerCase().min(1).max(254),
+  otp: z.string().trim().regex(/^\d{6}$/, 'Mã OTP phải gồm đúng 6 chữ số.'),
+  new_password: z.string().min(8).max(64),
+  confirm_password: z.string().min(8).max(64),
+}).strict().refine((value) => value.new_password === value.confirm_password, {
+  path: ['confirm_password'],
+  message: 'Xác nhận mật khẩu mới không khớp.',
+});
+
 // Xác thực mã OTP 6 chữ số gửi qua Email trước khi đặt lịch dịch vụ.
 export const verifyEmailOtpSchema = z
   .object({
