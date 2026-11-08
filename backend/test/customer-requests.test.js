@@ -27,12 +27,56 @@ function createFakeRepository() {
     ['3', { service_id: '3', category_id: '2', service_name: 'Sửa tủ lạnh', base_price: '350000.00', is_active: true }],
   ]);
 
+  const devices = new Map([
+    ['7', { device_id: '7', customer_id: '1', category_id: '1', is_active: true }],
+    ['8', { device_id: '8', customer_id: '2', category_id: '1', is_active: true }],
+  ]);
+  const tiers = [
+    { tier_code: 'member', min_lifetime_points: 0, warranty_days: 60, part_discount_percent: '0.00' },
+    { tier_code: 'gold', min_lifetime_points: 500, warranty_days: 90, part_discount_percent: '5.00' },
+  ];
+
   const requests = new Map();
   let nextReqId = 1;
   let nextAddrId = 301;
 
   return {
     requests,
+    customers,
+    async findDeviceById(deviceId, customerId) {
+      const d = devices.get(String(deviceId));
+      return d && d.is_active && d.customer_id === String(customerId) ? d : null;
+    },
+    async findTierForPoints(points) {
+      return [...tiers].reverse().find((t) => t.min_lifetime_points <= points) || null;
+    },
+    async findCustomerByUserId(userId) { return customers.get(String(userId)) || null; },
+    async requestQuotationRevision({ quotationId, requestId, note }) {
+      const q = requests.get(String(requestId)).quotations.find((x) => String(x.quotation_id) === String(quotationId));
+      if (q && q.quotation_status === 'SENT') { q.quotation_status = 'REVISION_REQUESTED'; q.revision_note = note; }
+    },
+    async updatePendingRequest(requestId, customerId, fields, visitFields) {
+      const r = requests.get(String(requestId));
+      if (!r || r.customer_id !== String(customerId) || r.request_status !== 'RECEIVED') return 0;
+      Object.assign(r, fields);
+      if (visitFields && r.visits[0]) Object.assign(r.visits[0], visitFields);
+      return 1;
+    },
+    async updateAddress(addressId, customerId, fields) {
+      if (fields.is_default) for (const a of addresses.values()) if (a.customer_id === String(customerId)) a.is_default = false;
+      const a = addresses.get(String(addressId));
+      Object.assign(a, fields);
+      return a;
+    },
+    async deleteAddress(addressId, customerId) {
+      const a = addresses.get(String(addressId));
+      if (!a || a.customer_id !== String(customerId)) return 0;
+      addresses.delete(String(addressId));
+      return 1;
+    },
+    tracking: null,
+    async findTracking() { return this.tracking; },
+    async findLatestTechnicianId() { return '30'; },
     async findOrCreateCustomer(userId) {
       if (!customers.has(String(userId))) {
         const id = String(customers.size + 1);
@@ -269,6 +313,101 @@ test('Customer requests: Tạo đơn sửa chữa thành công (hỗ trợ cả 
   }
 });
 
+test('Customer requests: Gộp dòng trùng dịch vụ thành số lượng, lưu khung giờ & thông tin đặt lịch của app', async () => {
+  const { service } = setup();
+  const { server, request } = await startServer(service);
+  try {
+    // App cũ gửi lặp dòng theo số lượng; app mới gửi qty. Cùng dịch vụ 1 -> 1 dòng quantity = 3.
+    const res = await request('', {
+      method: 'POST',
+      body: {
+        service_address_id: '101',
+        preferred_time: '2026-11-10T01:00:00.000Z',
+        preferred_time_end: '2026-11-10T03:00:00.000Z',
+        site_condition: 'chung-cu',
+        device_id: '7',
+        preferred_payment_method: 'VNPAY',
+        preferred_technician_code: 'TECH-01',
+        items: [{ service_id: '1', qty: 2 }, { service_id: 'vs-ml-1' }, { service_id: '3', quantity: 1 }],
+      },
+    });
+    assert.equal(res.status, 201);
+    const data = res.body.data.request;
+    assert.equal(data.items.length, 2);
+    const line1 = data.items.find((it) => it.service_id === 1);
+    assert.equal(line1.quantity, 3);
+    assert.equal(data.item_count, 4);
+    // 180.000 × 3 + 350.000 × 1
+    assert.equal(data.total_estimated_price, '890000.00');
+    assert.equal(data.preferred_time_end, '2026-11-10T03:00:00.000Z');
+    assert.equal(data.visits[0].scheduled_end, '2026-11-10T03:00:00.000Z');
+    assert.equal(data.site_condition, 'chung-cu');
+    assert.equal(data.device_id, 7);
+    assert.equal(data.preferred_payment_method, 'VNPAY');
+    assert.equal(data.preferred_technician_code, 'TECH-01');
+    // Khách 0 điểm -> hạng member, bảo hành 60 ngày.
+    assert.equal(data.customer_tier_code, 'member');
+    assert.equal(data.warranty_days, 60);
+  } finally {
+    server.close();
+  }
+});
+
+test('Customer requests: Hạng thành viên theo điểm trọn đời quyết định số ngày bảo hành', async () => {
+  const { fakeRepo, service } = setup();
+  fakeRepo.customers.get('10').lifetime_points = 650;
+  const { server, request } = await startServer(service);
+  try {
+    const res = await request('', { method: 'POST', body: { service_address_id: '101', items: [{ service_id: '1' }] } });
+    assert.equal(res.status, 201);
+    assert.equal(res.body.data.request.customer_tier_code, 'gold');
+    assert.equal(res.body.data.request.warranty_days, 90);
+  } finally {
+    server.close();
+  }
+});
+
+test('Customer requests: Chặn thiết bị của khách khác, khung giờ sai, số lượng vượt mức và giá trị lạ', async () => {
+  const { service } = setup();
+  const { server, request } = await startServer(service);
+  const base = { service_address_id: '101', items: [{ service_id: '1' }] };
+  try {
+    const foreignDevice = await request('', { method: 'POST', body: { ...base, device_id: '8' } });
+    assert.equal(foreignDevice.status, 404);
+    assert.equal(foreignDevice.body.code, 'DEVICE_NOT_FOUND');
+
+    const endBeforeStart = await request('', {
+      method: 'POST',
+      body: { ...base, preferred_time: '2026-11-10T03:00:00.000Z', preferred_time_end: '2026-11-10T01:00:00.000Z' },
+    });
+    assert.equal(endBeforeStart.status, 400);
+    assert.equal(endBeforeStart.body.code, 'VALIDATION_ERROR');
+
+    const endWithoutStart = await request('', { method: 'POST', body: { ...base, preferred_time_end: '2026-11-10T03:00:00.000Z' } });
+    assert.equal(endWithoutStart.status, 400);
+
+    // Mỗi dòng hợp lệ (15 + 10) nhưng cộng dồn 25 > 20.
+    const mergedTooMany = await request('', {
+      method: 'POST',
+      body: { service_address_id: '101', items: [{ service_id: '1', qty: 15 }, { service_id: 'vs-ml-1', qty: 10 }] },
+    });
+    assert.equal(mergedTooMany.status, 400);
+    assert.equal(mergedTooMany.body.code, 'VALIDATION_ERROR');
+
+    const lineTooMany = await request('', { method: 'POST', body: { service_address_id: '101', items: [{ service_id: '1', qty: 21 }] } });
+    assert.equal(lineTooMany.status, 400);
+
+    const badSite = await request('', { method: 'POST', body: { ...base, site_condition: 'lau-dai' } });
+    assert.equal(badSite.status, 400);
+    const badPay = await request('', { method: 'POST', body: { ...base, preferred_payment_method: 'BITCOIN' } });
+    assert.equal(badPay.status, 400);
+    const badTechCode = await request('', { method: 'POST', body: { ...base, preferred_technician_code: '<b>x</b>' } });
+    assert.equal(badTechCode.status, 400);
+  } finally {
+    server.close();
+  }
+});
+
 test('Customer requests: Bẫy dữ liệu đầu vào & Bẫy dịch vụ tạm ngừng', async () => {
   const { service } = setup();
   const { server, request } = await startServer(service);
@@ -425,4 +564,104 @@ test('Customer requests: Khách hàng duyệt báo giá & gửi đánh giá dị
   } finally {
     server.close();
   }
+});
+
+test('Customer requests: Yêu cầu báo giá lại giữ trạng thái đơn, báo giá chuyển REVISION_REQUESTED', async () => {
+  const { fakeRepo, service } = setup();
+  const { server, request } = await startServer(service);
+  try {
+    await request('', { method: 'POST', body: { service_address_id: '101', items: [{ service_id: '1' }] } });
+    const r = fakeRepo.requests.get('1');
+    r.request_status = 'DIAGNOSED_PENDING_QUOTATION';
+    r.quotations.push({ quotation_id: '501', quotation_code: 'QT-501', quotation_type: 'SUPPLEMENTAL', quotation_status: 'SENT', total_amount: '500000.00', items: [] });
+    const res = await request('/1/quotation-decision', { method: 'POST', body: { decision: 'REVISE', rejection_reason: 'Giá vật tư cao quá' } });
+    assert.equal(res.status, 200);
+    assert.equal(res.body.data.request.request_status, 'DIAGNOSED_PENDING_QUOTATION');
+    assert.equal(r.quotations[0].quotation_status, 'REVISION_REQUESTED');
+    assert.equal(r.quotations[0].revision_note, 'Giá vật tư cao quá');
+    // Không còn báo giá SENT -> quyết định tiếp phải chờ báo giá mới
+    assert.equal((await request('/1/quotation-decision', { method: 'POST', body: { decision: 'APPROVED' } })).body.code, 'QUOTATION_NOT_FOUND');
+  } finally { server.close(); }
+});
+
+test('Customer requests: Sửa đơn khi còn chờ (giữ độ dài khung giờ), chặn khi đã có thợ và chặn đơn người khác', async () => {
+  const { fakeRepo, service } = setup();
+  const { server, request } = await startServer(service);
+  try {
+    await request('', {
+      method: 'POST',
+      body: { service_address_id: '101', preferred_time: '2026-11-10T01:00:00.000Z', preferred_time_end: '2026-11-10T03:00:00.000Z', items: [{ service_id: '1' }] },
+    });
+    const moved = await request('/1', { method: 'PATCH', body: { preferred_time: '2026-11-11T07:00:00.000Z', site_condition: 'van-phong', problem_description: 'Máy kêu to <script>x()</script>' } });
+    assert.equal(moved.status, 200);
+    const d = moved.body.data.request;
+    assert.equal(d.preferred_time, '2026-11-11T07:00:00.000Z');
+    assert.equal(d.preferred_time_end, '2026-11-11T09:00:00.000Z');
+    assert.equal(d.visits[0].scheduled_start, '2026-11-11T07:00:00.000Z');
+    assert.equal(d.site_condition, 'van-phong');
+    assert.ok(!d.problem_description.includes('<script>'));
+    assert.equal((await request('/1', { method: 'PATCH', body: {} })).status, 400);
+    assert.equal((await request('/1', { method: 'PATCH', body: { request_status: 'COMPLETED' } })).status, 400);
+    assert.equal((await request('/1', { method: 'PATCH', body: { preferred_time_end: '2026-11-11T06:00:00.000Z' } })).status, 400);
+    assert.equal((await request('/1', { method: 'PATCH', token: tokens.CUSTOMER_2, body: { site_condition: 'nha-pho' } })).status, 403);
+    fakeRepo.requests.get('1').request_status = 'ASSIGNED';
+    assert.equal((await request('/1', { method: 'PATCH', body: { site_condition: 'nha-pho' } })).body.code, 'CANNOT_EDIT');
+  } finally { server.close(); }
+});
+
+test('Customer requests: Theo dõi thợ: chỉ lộ vị trí khi đang đến, SĐT thợ khi còn phục vụ, có mã QR của khách', async () => {
+  const { fakeRepo, service } = setup();
+  const { server, request } = await startServer(service);
+  try {
+    await request('', { method: 'POST', body: { service_address_id: '101', items: [{ service_id: '1' }] } });
+    const none = await request('/1/tracking');
+    assert.equal(none.status, 200);
+    assert.equal(none.body.data.technician, null);
+    assert.equal(none.body.data.customer_qr_code, 'HRMSS:0901234567');
+
+    const now = new Date();
+    fakeRepo.tracking = {
+      assignment: { technician_id: '30', assignment_status: 'ACTIVE', assigned_at: now, travel_started_at: now, arrived_at: null },
+      profile: { full_name: 'Thợ Mẫu', phone: '0912000000', ava_storage_reference: 'javascript:alert(1)' },
+      reputation: { reputation_score: 91 },
+      location: { location_sharing_enabled: true, latitude: '21.0300000', longitude: '105.7800000', location_accuracy: '12.00', location_recorded_at: now, location_session_expires_at: new Date(Date.now() + 3600e3) },
+      progress: [{ progress_percent: 40, note: 'Đang làm', recorded_at: now }],
+      rating: { avg: '4.666', count: '3' },
+    };
+    const onway = (await request('/1/tracking')).body.data;
+    assert.equal(onway.journey.on_the_way, true);
+    assert.deepEqual([onway.location.latitude, onway.location.longitude], [21.03, 105.78]);
+    assert.equal(onway.technician.phone, '0912000000');
+    assert.equal(onway.technician.avatar_url, null, 'không trả URL avatar không an toàn');
+    assert.equal(onway.technician.rating_average, 4.7);
+    assert.equal(onway.technician.rating_count, 3);
+
+    fakeRepo.tracking.assignment.arrived_at = now;
+    assert.equal((await request('/1/tracking')).body.data.location, null, 'đến nơi rồi thì không trả vị trí');
+    fakeRepo.tracking.assignment.assignment_status = 'ENDED';
+    assert.equal((await request('/1/tracking')).body.data.technician.phone, null);
+    assert.equal((await request('/1/tracking', { token: tokens.CUSTOMER_2 })).status, 403);
+  } finally { server.close(); }
+});
+
+test('Customer addresses: Sửa / xóa địa chỉ của mình; địa chỉ người khác trả 404', async () => {
+  const { service } = setup();
+  const { server } = await startServer(service);
+  const base = `http://127.0.0.1:${server.address().port}/api/v1/customer/addresses`;
+  const call = async (method, path, body, token = tokens.CUSTOMER_1) => {
+    const r = await fetch(base + path, { method, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+    return { status: r.status, body: await r.json() };
+  };
+  try {
+    const upd = await call('PATCH', '/101', { contact_name: 'Nguyễn Văn A2', contact_phone: '0987654321' });
+    assert.equal(upd.status, 200);
+    assert.equal(upd.body.data.address.contact_name, 'Nguyễn Văn A2');
+    assert.equal((await call('PATCH', '/101', { contact_phone: '123' })).status, 400);
+    assert.equal((await call('PATCH', '/101', { customer_id: '2' })).status, 400);
+    assert.equal((await call('PATCH', '/201', { contact_name: 'Hack' })).body.code, 'ADDRESS_NOT_FOUND');
+    assert.equal((await call('DELETE', '/201')).body.code, 'ADDRESS_NOT_FOUND');
+    const del = await call('DELETE', '/101');
+    assert.equal(del.status, 200);
+    assert.equal((await call('DELETE', '/101')).status, 404);
+  } finally { server.close(); }
 });

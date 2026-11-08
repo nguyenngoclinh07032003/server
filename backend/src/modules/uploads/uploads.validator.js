@@ -1,0 +1,35 @@
+import { z } from 'zod';
+
+const positiveId = z.string().trim().regex(/^[1-9]\d{0,18}$/, 'ID phải là số nguyên dương.');
+
+// Trường text đi kèm file trong multipart (luôn là chuỗi).
+// Khách: gắn ảnh vào đơn của mình (request_id). Thợ: gắn ảnh vào việc của mình (job_id = assignment_id).
+export const uploadFieldsSchema = z.object({
+  request_id: positiveId.optional(),
+  job_id: positiveId.optional(),
+  // Chỉ dùng cho ảnh của thợ (gắn vào lần sửa): chk_attachment_evidence_owner trong DB.
+  evidence_type: z.enum(['BEFORE_REPAIR', 'AFTER_REPAIR', 'PROBLEM_PHOTO', 'DOCUMENT'], {
+    message: 'evidence_type phải là BEFORE_REPAIR, AFTER_REPAIR, PROBLEM_PHOTO hoặc DOCUMENT.',
+  }).optional(),
+  description: z.string().trim().max(500, 'Mô tả tối đa 500 ký tự.').optional(),
+}).strict().refine((d) => Boolean(d.request_id) !== Boolean(d.job_id), {
+  message: 'Gửi đúng một trong request_id (khách) hoặc job_id (thợ).', path: ['request_id'],
+});
+
+export const attachmentIdParamSchema = z.object({ id: positiveId });
+
+// Nhận dạng ảnh theo byte đầu file (không tin đuôi file hay Content-Type do client gửi).
+export function detectImageMime(buffer) {
+  if (!buffer || buffer.length < 12) return null;
+  if (buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) return 'image/jpeg';
+  if (buffer.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'image/png';
+  if (buffer.toString('ascii', 0, 4) === 'RIFF' && buffer.toString('ascii', 8, 12) === 'WEBP') return 'image/webp';
+  return null;
+}
+
+// Tên file gốc chỉ để hiển thị: bỏ đường dẫn, ký tự điều khiển, ký tự HTML; tối đa 255 ký tự.
+export function cleanFileName(name) {
+  const base = String(name || '').split(/[\\/]/).pop()
+    .replace(/[\u0000-\u001f\u007f-\u009f<>"'`]/g, '').trim();
+  return (base || 'image').slice(0, 255);
+}

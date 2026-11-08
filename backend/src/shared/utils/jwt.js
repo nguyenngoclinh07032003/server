@@ -1,0 +1,19 @@
+import jwt from 'jsonwebtoken';
+
+// JWT chuẩn RFC 7519 qua thư viện jsonwebtoken, chỉ dùng HS256.
+
+// Ký JWT HS256. Payload tự đặt iat/exp (giây); client đọc được nên không đưa thông tin nhạy cảm vào.
+export function signJwt(payload, secret) {
+  return jwt.sign(payload, secret, { algorithm: 'HS256' });
+}
+
+// Trả payload khi đúng HS256 (chặn "none"/đổi thuật toán), chữ ký khớp, exp chưa qua, nbf (nếu có) đã tới
+// và token bắt buộc có exp; ngược lại trả null.
+export function verifyJwt(token, secret, now = Date.now()) {
+  try {
+    const claims = jwt.verify(token, secret, { algorithms: ['HS256'], clockTimestamp: Math.floor(now / 1000) });
+    return typeof claims?.exp === 'number' ? claims : null;
+  } catch {
+    return null;
+  }
+}

@@ -118,6 +118,7 @@ CREATE TABLE hrmss.role (
     description text,
     created_at timestamp(6) without time zone DEFAULT (statement_timestamp() AT TIME ZONE 'UTC'::text) NOT NULL,
     updated_at timestamp(6) without time zone DEFAULT (statement_timestamp() AT TIME ZONE 'UTC'::text) NOT NULL,
+    is_internal boolean DEFAULT false NOT NULL,
     CONSTRAINT role_role_id_check CHECK ((role_id >= 0))
 );
 
@@ -244,6 +245,9 @@ CREATE TABLE hrmss.user_account (
     updated_at timestamp(6) without time zone DEFAULT (statement_timestamp() AT TIME ZONE 'UTC'::text) NOT NULL,
     employee_code character varying(50),
     last_login_at timestamp(6) without time zone,
+    failed_login_attempts integer DEFAULT 0 NOT NULL,
+    locked_until timestamp(6) without time zone,
+    email_verified boolean DEFAULT false NOT NULL,
     CONSTRAINT chk_email_canonical CHECK (((email IS NULL) OR (((email)::text = lower(btrim((email)::text))) AND ((email)::text ~ '^[^[:space:]@]+@[^[:space:]@]+[.][^[:space:]@]+$'::text)))),
     CONSTRAINT chk_username_canonical CHECK ((((username)::text = lower(btrim((username)::text))) AND (length((username)::text) > 0) AND (POSITION(('@'::text) IN (username)) = 0))),
     CONSTRAINT user_account_account_status_check CHECK (((account_status)::text = ANY (ARRAY[('ACTIVE'::character varying)::text, ('INACTIVE'::character varying)::text, ('LOCKED'::character varying)::text]))),
@@ -287,6 +291,7 @@ CREATE TABLE hrmss.user_information (
     date_of_birth date,
     bank_account character varying(50),
     bank_name character varying(100),
+    notes text,
     CONSTRAINT user_information_employment_status_check CHECK (((employment_status)::text = ANY (ARRAY[('active'::character varying)::text, ('on_leave'::character varying)::text, ('terminated'::character varying)::text]))),
     CONSTRAINT user_information_full_name_check CHECK ((length(btrim((full_name)::text)) > 0))
 );
@@ -703,11 +708,11 @@ INSERT INTO hrmss."position" (position_id, name, description, default_salary, is
 -- Data for Name: role; Type: TABLE DATA; Schema: hrmss; Owner: -
 --
 
-INSERT INTO hrmss.role (role_id, role_code, role_name, description, created_at, updated_at) VALUES (1, 'CUSTOMER', 'Customer', NULL, '2026-10-29 18:26:47.900376', '2026-10-29 18:26:47.900376');
-INSERT INTO hrmss.role (role_id, role_code, role_name, description, created_at, updated_at) VALUES (2, 'TECHNICIAN', 'Technician', NULL, '2026-10-29 18:26:47.900376', '2026-10-29 18:26:47.900376');
-INSERT INTO hrmss.role (role_id, role_code, role_name, description, created_at, updated_at) VALUES (3, 'OFFICE_STAFF', 'Office Staff', NULL, '2026-10-29 18:26:47.900376', '2026-10-29 18:26:47.900376');
-INSERT INTO hrmss.role (role_id, role_code, role_name, description, created_at, updated_at) VALUES (4, 'MANAGER', 'Manager', NULL, '2026-10-29 18:26:47.900376', '2026-10-29 18:26:47.900376');
-INSERT INTO hrmss.role (role_id, role_code, role_name, description, created_at, updated_at) VALUES (5, 'ADMIN', 'Admin', NULL, '2026-10-29 18:26:47.900376', '2026-10-29 18:26:47.900376');
+INSERT INTO hrmss.role (role_id, role_code, role_name, description, created_at, updated_at, is_internal) VALUES (1, 'CUSTOMER', 'Customer', NULL, '2026-10-29 18:26:47.900376', '2026-10-29 18:26:47.900376', false);
+INSERT INTO hrmss.role (role_id, role_code, role_name, description, created_at, updated_at, is_internal) VALUES (2, 'TECHNICIAN', 'Technician', NULL, '2026-10-29 18:26:47.900376', '2026-10-29 18:26:47.900376', true);
+INSERT INTO hrmss.role (role_id, role_code, role_name, description, created_at, updated_at, is_internal) VALUES (3, 'OFFICE_STAFF', 'Office Staff', NULL, '2026-10-29 18:26:47.900376', '2026-10-29 18:26:47.900376', true);
+INSERT INTO hrmss.role (role_id, role_code, role_name, description, created_at, updated_at, is_internal) VALUES (4, 'MANAGER', 'Manager', NULL, '2026-10-29 18:26:47.900376', '2026-10-29 18:26:47.900376', true);
+INSERT INTO hrmss.role (role_id, role_code, role_name, description, created_at, updated_at, is_internal) VALUES (5, 'ADMIN', 'Admin', NULL, '2026-10-29 18:26:47.900376', '2026-10-29 18:26:47.900376', true);
 
 
 --

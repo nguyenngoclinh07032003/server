@@ -149,7 +149,7 @@ INSERT INTO hrmss.user_account (user_id, role_id, username, email, password_hash
 ON CONFLICT (user_id) DO UPDATE
 SET role_id = EXCLUDED.role_id, username = EXCLUDED.username, email = EXCLUDED.email, password_hash = EXCLUDED.password_hash, account_status = 'ACTIVE', email_verified = TRUE;
 
-INSERT INTO hrmss.user_information (user_id, full_name, phone, address, national_id, birth_date, position_id, notes) VALUES
+INSERT INTO hrmss.user_information (user_id, full_name, phone, address, id_card_number, date_of_birth, position_id, notes) VALUES
 (51, 'Phạm Quang Khang', '0912345678', 'Số 25 ngõ 165 đường Cầu Giấy, Hà Nội', '001092002222', '1992-05-20', 7, 'Trưởng phòng vận hành & điều phối thợ'),
 (52, 'Nguyễn Thị Mai', '0923456789', 'P502 Chung cư CT3 Mỹ Đình, Nam Từ Liêm, Hà Nội', '001195003333', '1995-08-12', 5, 'Điều phối viên ca sáng, trực tổng đài'),
 (53, 'Trần Thị Thu Hương', '0934567890', 'Số 12 đường Trần Thái Tông, Cầu Giấy, Hà Nội', '001196004444', '1996-11-05', 6, 'Kế toán quản lý công nợ và hóa đơn'),

@@ -1,0 +1,2668 @@
+{
+  "info": {
+    "_postman_id": "c3eebfe3-262c-4bbc-9a1a-006ed48aab51",
+    "name": "HRMSS - Service & Category Manager VPS Retest",
+    "description": "Luồng ADMIN và MANAGER. Đọc danh sách/chi tiết qua /services (công khai) hoặc alias đọc /admin/...; chỉ POST/PATCH trạng thái, sửa/xóa logic qua /management/.... Có happy paths và lỗi tiêu biểu.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "00 - Đăng nhập và lấy token",
+      "item": [
+        {
+          "name": "ADMIN - Login",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{base_url}}/auth/login",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"identifier\": \"{{admin_identifier}}\",\n  \"password\": \"{{admin_password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};\npm.test('Envelope + Cache-Control', () => {\n  pm.expect(body.success).to.be.a('boolean');\n  pm.expect(body.code).to.be.a('string');\n  pm.expect(body.message).to.be.a('string');\n  pm.expect(body).to.have.property('data');\n  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');\n  pm.expect(body).not.to.have.property('requestId');\n  pm.expect(body).not.to.have.property('meta');\n  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);\n  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }\n});",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Role ADMIN', () => pm.expect(body.data?.role).to.eql('ADMIN'));",
+                  "const token = body.data && body.data?.access_token;",
+                  "pm.expect(token).to.be.a('string').and.to.have.length(64);",
+                  "pm.environment.set('token_ADMIN', token);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CUSTOMER - Login",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{base_url}}/auth/login",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"identifier\": \"{{customer_identifier}}\",\n  \"password\": \"{{customer_password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};\npm.test('Envelope + Cache-Control', () => {\n  pm.expect(body.success).to.be.a('boolean');\n  pm.expect(body.code).to.be.a('string');\n  pm.expect(body.message).to.be.a('string');\n  pm.expect(body).to.have.property('data');\n  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');\n  pm.expect(body).not.to.have.property('requestId');\n  pm.expect(body).not.to.have.property('meta');\n  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);\n  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }\n});",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Role CUSTOMER', () => pm.expect(body.data?.role).to.eql('CUSTOMER'));",
+                  "const token = body.data && body.data?.access_token;",
+                  "pm.expect(token).to.be.a('string').and.to.have.length(64);",
+                  "pm.environment.set('token_CUSTOMER', token);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "MANAGER - Login",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{base_url}}/auth/login",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"identifier\": \"{{manager_identifier}}\",\n  \"password\": \"{{manager_password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};\npm.test('Envelope + Cache-Control', () => {\n  pm.expect(body.success).to.be.a('boolean');\n  pm.expect(body.code).to.be.a('string');\n  pm.expect(body.message).to.be.a('string');\n  pm.expect(body).to.have.property('data');\n  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');\n  pm.expect(body).not.to.have.property('requestId');\n  pm.expect(body).not.to.have.property('meta');\n  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);\n  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }\n});",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Role MANAGER', () => pm.expect(body.data?.role).to.eql('MANAGER'));",
+                  "const token = body.data && body.data?.access_token;",
+                  "pm.expect(token).to.be.a('string').and.to.have.length(64);",
+                  "pm.environment.set('token_MANAGER', token);"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "01 - Phân quyền Service và Service Category",
+      "item": [
+        {
+          "name": "CUSTOMER tạo service bị từ chối",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_CUSTOMER}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": "{{base_url}}/management/services",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"category_id\":1,\"service_name\":\"Forbidden customer service\",\"base_price\":\"100000\"}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('Envelope + Cache-Control', () => {",
+                  "  pm.expect(body.success).to.be.a('boolean');",
+                  "  pm.expect(body.code).to.be.a('string');",
+                  "  pm.expect(body.message).to.be.a('string');",
+                  "  pm.expect(body).to.have.property('data');",
+                  "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
+                  "  pm.expect(body).not.to.have.property('requestId');",
+                  "  pm.expect(body).not.to.have.property('meta');",
+                  "  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);",
+                  "  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }",
+                  "});",
+                  "pm.test('HTTP 403', () => pm.response.to.have.status(403));",
+                  "pm.test('Code FORBIDDEN', () => pm.expect(body.code).to.eql('FORBIDDEN'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "ADMIN đọc danh sách services",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_ADMIN}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{base_url}}/admin/services?page=1&limit=5"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('Envelope + Cache-Control', () => {",
+                  "  pm.expect(body.success).to.be.a('boolean');",
+                  "  pm.expect(body.code).to.be.a('string');",
+                  "  pm.expect(body.message).to.be.a('string');",
+                  "  pm.expect(body).to.have.property('data');",
+                  "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
+                  "  pm.expect(body).not.to.have.property('requestId');",
+                  "  pm.expect(body).not.to.have.property('meta');",
+                  "  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);",
+                  "  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }",
+                  "});",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Code SERVICES_RETRIEVED', () => pm.expect(body.code).to.eql('SERVICES_RETRIEVED'));",
+                  "pm.test('Có danh sách services', () => pm.expect(body.data?.items).to.be.an('array'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "ADMIN đọc danh sách categories",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_ADMIN}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{base_url}}/admin/service-categories?page=1&limit=5"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('Envelope + Cache-Control', () => {",
+                  "  pm.expect(body.success).to.be.a('boolean');",
+                  "  pm.expect(body.code).to.be.a('string');",
+                  "  pm.expect(body.message).to.be.a('string');",
+                  "  pm.expect(body).to.have.property('data');",
+                  "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
+                  "  pm.expect(body).not.to.have.property('requestId');",
+                  "  pm.expect(body).not.to.have.property('meta');",
+                  "  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);",
+                  "  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }",
+                  "});",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Code CATEGORIES_RETRIEVED', () => pm.expect(body.code).to.eql('CATEGORIES_RETRIEVED'));",
+                  "pm.test('Category có type_icon và trạng thái', () => {",
+                  "  pm.expect(body.data?.items).to.be.an('array');",
+                  "  if (body.data?.items?.length) { pm.expect(body.data?.items[0]).to.have.property('type_icon'); pm.expect(body.data?.items[0]).to.have.property('is_active'); }",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "MANAGER được xem services",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_MANAGER}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{base_url}}/admin/services?page=1&limit=5"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('Envelope + Cache-Control', () => {",
+                  "  pm.expect(body.success).to.be.a('boolean');",
+                  "  pm.expect(body.code).to.be.a('string');",
+                  "  pm.expect(body.message).to.be.a('string');",
+                  "  pm.expect(body).to.have.property('data');",
+                  "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
+                  "  pm.expect(body).not.to.have.property('requestId');",
+                  "  pm.expect(body).not.to.have.property('meta');",
+                  "  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);",
+                  "  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }",
+                  "});",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Code SERVICES_RETRIEVED', () => pm.expect(body.code).to.eql('SERVICES_RETRIEVED'));",
+                  "pm.test('Có danh sách services', () => pm.expect(body.data?.items).to.be.an('array'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "MANAGER được xem categories",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_MANAGER}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{base_url}}/admin/service-categories?page=1&limit=5"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('Envelope + Cache-Control', () => {",
+                  "  pm.expect(body.success).to.be.a('boolean');",
+                  "  pm.expect(body.code).to.be.a('string');",
+                  "  pm.expect(body.message).to.be.a('string');",
+                  "  pm.expect(body).to.have.property('data');",
+                  "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
+                  "  pm.expect(body).not.to.have.property('requestId');",
+                  "  pm.expect(body).not.to.have.property('meta');",
+                  "  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);",
+                  "  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }",
+                  "});",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Code CATEGORIES_RETRIEVED', () => pm.expect(body.code).to.eql('CATEGORIES_RETRIEVED'));",
+                  "pm.test('Category có type_icon và trạng thái', () => {",
+                  "  pm.expect(body.data?.items).to.be.an('array');",
+                  "  if (body.data?.items?.length) { pm.expect(body.data?.items[0]).to.have.property('type_icon'); pm.expect(body.data?.items[0]).to.have.property('is_active'); }",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Query category sai bị từ chối",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_MANAGER}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{base_url}}/admin/service-categories?limit=0&unknown=x"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('Envelope + Cache-Control', () => {",
+                  "  pm.expect(body.success).to.be.a('boolean');",
+                  "  pm.expect(body.code).to.be.a('string');",
+                  "  pm.expect(body.message).to.be.a('string');",
+                  "  pm.expect(body).to.have.property('data');",
+                  "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
+                  "  pm.expect(body).not.to.have.property('requestId');",
+                  "  pm.expect(body).not.to.have.property('meta');",
+                  "  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);",
+                  "  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }",
+                  "});",
+                  "pm.test('HTTP 400', () => pm.response.to.have.status(400));",
+                  "pm.test('Code VALIDATION_ERROR', () => pm.expect(body.code).to.eql('VALIDATION_ERROR'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "02 - MANAGER CRUD danh mục và dịch vụ",
+      "item": [
+        {
+          "name": "Tạo danh mục demo",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_MANAGER}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{base_url}}/management/service-categories",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"category_name\": \"{{manager_category_name}}\",\n  \"description\": \"Postman VPS retest\",\n  \"type_icon\": \"ac-unit\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const runId = Date.now().toString(36);",
+                  "pm.environment.set('manager_run_id', runId);",
+                  "pm.environment.set('manager_category_name', 'Postman manager category ' + runId);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('Envelope + Cache-Control', () => {",
+                  "  pm.expect(body.success).to.be.a('boolean');",
+                  "  pm.expect(body.code).to.be.a('string');",
+                  "  pm.expect(body.message).to.be.a('string');",
+                  "  pm.expect(body).to.have.property('data');",
+                  "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
+                  "  pm.expect(body).not.to.have.property('requestId');",
+                  "  pm.expect(body).not.to.have.property('meta');",
+                  "  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);",
+                  "  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }",
+                  "});",
+                  "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+                  "pm.test('Code CATEGORY_CREATED', () => pm.expect(body.code).to.eql('CATEGORY_CREATED'));",
+                  "const c=body.data?.category;",
+                  "pm.test('Lưu category_id/type_icon', () => {",
+                  "  pm.expect(c?.category_id).to.be.a('number');",
+                  "  pm.expect(c?.category_name).to.eql(pm.environment.get('manager_category_name'));",
+                  "  pm.expect(c?.type_icon).to.eql('ac-unit');",
+                  "  pm.environment.set('manager_category_id', String(c?.category_id));",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Trùng tên danh mục bị từ chối",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_MANAGER}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{base_url}}/management/service-categories",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"category_name\": \"{{manager_category_name}}\",\n  \"type_icon\": \"ac-unit\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('Envelope + Cache-Control', () => {",
+                  "  pm.expect(body.success).to.be.a('boolean');",
+                  "  pm.expect(body.code).to.be.a('string');",
+                  "  pm.expect(body.message).to.be.a('string');",
+                  "  pm.expect(body).to.have.property('data');",
+                  "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
+                  "  pm.expect(body).not.to.have.property('requestId');",
+                  "  pm.expect(body).not.to.have.property('meta');",
+                  "  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);",
+                  "  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }",
+                  "});",
+                  "pm.test('HTTP 409', () => pm.response.to.have.status(409));",
+                  "pm.test('Code CATEGORY_NAME_CONFLICT', () => pm.expect(body.code).to.eql('CATEGORY_NAME_CONFLICT'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Manager xem chi tiết category vừa tạo",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_MANAGER}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{base_url}}/admin/service-categories/{{manager_category_id}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('Envelope + Cache-Control', () => {",
+                  "  pm.expect(body.success).to.be.a('boolean');",
+                  "  pm.expect(body.code).to.be.a('string');",
+                  "  pm.expect(body.message).to.be.a('string');",
+                  "  pm.expect(body).to.have.property('data');",
+                  "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
+                  "  pm.expect(body).not.to.have.property('requestId');",
+                  "  pm.expect(body).not.to.have.property('meta');",
+                  "  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);",
+                  "  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }",
+                  "});",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Code CATEGORY_DETAIL_RETRIEVED', () => pm.expect(body.code).to.eql('CATEGORY_DETAIL_RETRIEVED'));",
+                  "pm.test('Đúng category vừa tạo', () => pm.expect(body.data?.category?.category_id).to.eql(Number(pm.environment.get('manager_category_id'))));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Manager sửa description và gỡ type_icon",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_MANAGER}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{base_url}}/management/service-categories/{{manager_category_id}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"description\": \"Updated by Manager\",\n  \"type_icon\": null\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('Envelope + Cache-Control', () => {",
+                  "  pm.expect(body.success).to.be.a('boolean');",
+                  "  pm.expect(body.code).to.be.a('string');",
+                  "  pm.expect(body.message).to.be.a('string');",
+                  "  pm.expect(body).to.have.property('data');",
+                  "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
+                  "  pm.expect(body).not.to.have.property('requestId');",
+                  "  pm.expect(body).not.to.have.property('meta');",
+                  "  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);",
+                  "  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }",
+                  "});",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Code CATEGORY_UPDATED', () => pm.expect(body.code).to.eql('CATEGORY_UPDATED'));",
+                  "pm.test('type_icon null được lưu', () => { pm.expect(body.data?.category?.description).to.eql('Updated by Manager'); pm.expect(body.data?.category?.type_icon).to.eql(null); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "MANAGER giá âm bị từ chối",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_MANAGER}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{base_url}}/management/services",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"category_id\": \"{{manager_category_id}}\",\n  \"service_name\": \"Postman Manager service {{manager_run_id}}\",\n  \"description\": \"Created by Manager\",\n  \"base_price\": \"-1\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('Envelope + Cache-Control', () => {",
+                  "  pm.expect(body.success).to.eql(false);",
+                  "  pm.expect(body.code).to.eql('VALIDATION_ERROR');",
+                  "  pm.expect(body).to.have.property('data', null);",
+                  "  pm.expect(body.errors).to.be.an('array');",
+                  "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
+                  "  pm.expect(body).not.to.have.property('requestId');",
+                  "});",
+                  "pm.test('HTTP 400', () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Manager tạo service trong category mới",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_MANAGER}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{base_url}}/management/services",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"category_id\": \"{{manager_category_id}}\",\n  \"service_name\": \"Postman Manager service {{manager_run_id}}\",\n  \"description\": \"Created by Manager\",\n  \"base_price\": \"150000\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('Envelope + Cache-Control', () => {",
+                  "  pm.expect(body.success).to.be.a('boolean');",
+                  "  pm.expect(body.code).to.be.a('string');",
+                  "  pm.expect(body.message).to.be.a('string');",
+                  "  pm.expect(body).to.have.property('data');",
+                  "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
+                  "  pm.expect(body).not.to.have.property('requestId');",
+                  "  pm.expect(body).not.to.have.property('meta');",
+                  "  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);",
+                  "  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }",
+                  "});",
+                  "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+                  "pm.test('Code SERVICE_CREATED', () => pm.expect(body.code).to.eql('SERVICE_CREATED'));",
+                  "const s=body.data?.service;",
+                  "pm.test('Manager tạo service thành công', () => {",
+                  "  pm.expect(s?.category_id).to.eql(Number(pm.environment.get('manager_category_id')));",
+                  "  pm.expect(s?.is_active).to.eql(true);",
+                  "  pm.environment.set('manager_service_id', String(s?.service_id));",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Manager sửa giá và mô tả service",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_MANAGER}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{base_url}}/management/services/{{manager_service_id}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"base_price\": \"175000.50\",\n  \"description\": \"Updated by Manager\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('Envelope + Cache-Control', () => {",
+                  "  pm.expect(body.success).to.be.a('boolean');",
+                  "  pm.expect(body.code).to.be.a('string');",
+                  "  pm.expect(body.message).to.be.a('string');",
+                  "  pm.expect(body).to.have.property('data');",
+                  "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
+                  "  pm.expect(body).not.to.have.property('requestId');",
+                  "  pm.expect(body).not.to.have.property('meta');",
+                  "  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);",
+                  "  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }",
+                  "});",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Code SERVICE_UPDATED', () => pm.expect(body.code).to.eql('SERVICE_UPDATED'));",
+                  "pm.test('Giá và mô tả đã sửa', () => { pm.expect(body.data?.service?.base_price).to.eql('175000.50'); pm.expect(body.data?.service?.description).to.eql('Updated by Manager'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Manager tắt service demo",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_MANAGER}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{base_url}}/management/services/{{manager_service_id}}/status",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"is_active\":false}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('Envelope + Cache-Control', () => {",
+                  "  pm.expect(body.success).to.be.a('boolean');",
+                  "  pm.expect(body.code).to.be.a('string');",
+                  "  pm.expect(body.message).to.be.a('string');",
+                  "  pm.expect(body).to.have.property('data');",
+                  "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
+                  "  pm.expect(body).not.to.have.property('requestId');",
+                  "  pm.expect(body).not.to.have.property('meta');",
+                  "  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);",
+                  "  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }",
+                  "});",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Code SERVICE_STATUS_UPDATED', () => pm.expect(body.code).to.eql('SERVICE_STATUS_UPDATED'));",
+                  "pm.test('Service đã tắt', () => pm.expect(body.data?.service?.is_active).to.eql(false));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Chi tiết public service tắt trả 404",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{base_url}}/services/{{manager_service_id}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('Envelope + Cache-Control', () => {",
+                  "  pm.expect(body.success).to.be.a('boolean');",
+                  "  pm.expect(body.code).to.be.a('string');",
+                  "  pm.expect(body.message).to.be.a('string');",
+                  "  pm.expect(body).to.have.property('data');",
+                  "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
+                  "  pm.expect(body).not.to.have.property('requestId');",
+                  "  pm.expect(body).not.to.have.property('meta');",
+                  "  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);",
+                  "  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }",
+                  "});",
+                  "pm.test('HTTP 404', () => pm.response.to.have.status(404));",
+                  "pm.test('Code SERVICE_NOT_FOUND', () => pm.expect(body.code).to.eql('SERVICE_NOT_FOUND'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "MANAGER vẫn xem được service tắt",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_MANAGER}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{base_url}}/admin/services/{{manager_service_id}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('Envelope + Cache-Control', () => {",
+                  "  pm.expect(body.success).to.be.a('boolean');",
+                  "  pm.expect(body.code).to.be.a('string');",
+                  "  pm.expect(body.message).to.be.a('string');",
+                  "  pm.expect(body).to.have.property('data');",
+                  "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
+                  "  pm.expect(body).not.to.have.property('requestId');",
+                  "  pm.expect(body).not.to.have.property('meta');",
+                  "  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);",
+                  "  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }",
+                  "});",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Code SERVICE_DETAIL_RETRIEVED', () => pm.expect(body.code).to.eql('SERVICE_DETAIL_RETRIEVED'));",
+                  "pm.test('Manager vẫn đọc được trạng thái tắt', () => pm.expect(body.data?.service?.is_active).to.eql(false));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Manager bật lại service demo",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_MANAGER}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{base_url}}/management/services/{{manager_service_id}}/status",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"is_active\":true}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('Envelope + Cache-Control', () => {",
+                  "  pm.expect(body.success).to.be.a('boolean');",
+                  "  pm.expect(body.code).to.be.a('string');",
+                  "  pm.expect(body.message).to.be.a('string');",
+                  "  pm.expect(body).to.have.property('data');",
+                  "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
+                  "  pm.expect(body).not.to.have.property('requestId');",
+                  "  pm.expect(body).not.to.have.property('meta');",
+                  "  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);",
+                  "  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }",
+                  "});",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Code SERVICE_STATUS_UPDATED', () => pm.expect(body.code).to.eql('SERVICE_STATUS_UPDATED'));",
+                  "pm.test('Service đã bật', () => pm.expect(body.data?.service?.is_active).to.eql(true));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Service bật lại xuất hiện public",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{base_url}}/services/{{manager_service_id}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('Envelope + Cache-Control', () => {",
+                  "  pm.expect(body.success).to.be.a('boolean');",
+                  "  pm.expect(body.code).to.be.a('string');",
+                  "  pm.expect(body.message).to.be.a('string');",
+                  "  pm.expect(body).to.have.property('data');",
+                  "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
+                  "  pm.expect(body).not.to.have.property('requestId');",
+                  "  pm.expect(body).not.to.have.property('meta');",
+                  "  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);",
+                  "  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }",
+                  "});",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Code SERVICE_DETAIL_RETRIEVED', () => pm.expect(body.code).to.eql('SERVICE_DETAIL_RETRIEVED'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Tắt category vẫn ẩn service public",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_MANAGER}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{base_url}}/management/service-categories/{{manager_category_id}}/status",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"is_active\":false}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('Envelope + Cache-Control', () => {",
+                  "  pm.expect(body.success).to.be.a('boolean');",
+                  "  pm.expect(body.code).to.be.a('string');",
+                  "  pm.expect(body.message).to.be.a('string');",
+                  "  pm.expect(body).to.have.property('data');",
+                  "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
+                  "  pm.expect(body).not.to.have.property('requestId');",
+                  "  pm.expect(body).not.to.have.property('meta');",
+                  "  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);",
+                  "  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }",
+                  "});",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Code CATEGORY_STATUS_UPDATED', () => pm.expect(body.code).to.eql('CATEGORY_STATUS_UPDATED'));",
+                  "pm.test('Category đã tắt', () => pm.expect(body.data?.category?.is_active).to.eql(false));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Service thuộc category tắt trả 404 public",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{base_url}}/services/{{manager_service_id}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('Envelope + Cache-Control', () => {",
+                  "  pm.expect(body.success).to.be.a('boolean');",
+                  "  pm.expect(body.code).to.be.a('string');",
+                  "  pm.expect(body.message).to.be.a('string');",
+                  "  pm.expect(body).to.have.property('data');",
+                  "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
+                  "  pm.expect(body).not.to.have.property('requestId');",
+                  "  pm.expect(body).not.to.have.property('meta');",
+                  "  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);",
+                  "  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }",
+                  "});",
+                  "pm.test('HTTP 404', () => pm.response.to.have.status(404));",
+                  "pm.test('Code SERVICE_NOT_FOUND', () => pm.expect(body.code).to.eql('SERVICE_NOT_FOUND'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Manager vẫn xem category đã tắt",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_MANAGER}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{base_url}}/admin/service-categories/{{manager_category_id}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('Envelope + Cache-Control', () => {",
+                  "  pm.expect(body.success).to.be.a('boolean');",
+                  "  pm.expect(body.code).to.be.a('string');",
+                  "  pm.expect(body.message).to.be.a('string');",
+                  "  pm.expect(body).to.have.property('data');",
+                  "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
+                  "  pm.expect(body).not.to.have.property('requestId');",
+                  "  pm.expect(body).not.to.have.property('meta');",
+                  "  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);",
+                  "  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }",
+                  "});",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Code CATEGORY_DETAIL_RETRIEVED', () => pm.expect(body.code).to.eql('CATEGORY_DETAIL_RETRIEVED'));",
+                  "pm.test('Category vẫn tồn tại và tắt', () => pm.expect(body.data?.category?.is_active).to.eql(false));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Bật lại category demo",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_MANAGER}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{base_url}}/management/service-categories/{{manager_category_id}}/status",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"is_active\":true}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('Envelope + Cache-Control', () => {",
+                  "  pm.expect(body.success).to.be.a('boolean');",
+                  "  pm.expect(body.code).to.be.a('string');",
+                  "  pm.expect(body.message).to.be.a('string');",
+                  "  pm.expect(body).to.have.property('data');",
+                  "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
+                  "  pm.expect(body).not.to.have.property('requestId');",
+                  "  pm.expect(body).not.to.have.property('meta');",
+                  "  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);",
+                  "  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }",
+                  "});",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Code CATEGORY_STATUS_UPDATED', () => pm.expect(body.code).to.eql('CATEGORY_STATUS_UPDATED'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Dọn service demo (tắt)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_MANAGER}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{base_url}}/management/services/{{manager_service_id}}/status",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"is_active\":false}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('Envelope + Cache-Control', () => {",
+                  "  pm.expect(body.success).to.be.a('boolean');",
+                  "  pm.expect(body.code).to.be.a('string');",
+                  "  pm.expect(body.message).to.be.a('string');",
+                  "  pm.expect(body).to.have.property('data');",
+                  "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
+                  "  pm.expect(body).not.to.have.property('requestId');",
+                  "  pm.expect(body).not.to.have.property('meta');",
+                  "  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);",
+                  "  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }",
+                  "});",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Code SERVICE_STATUS_UPDATED', () => pm.expect(body.code).to.eql('SERVICE_STATUS_UPDATED'));",
+                  "pm.test('Dữ liệu demo được để ở trạng thái tắt', () => pm.expect(body.data?.service?.is_active).to.eql(false));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Dọn category demo (tắt)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_MANAGER}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{base_url}}/management/service-categories/{{manager_category_id}}/status",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"is_active\":false}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('Envelope + Cache-Control', () => {",
+                  "  pm.expect(body.success).to.be.a('boolean');",
+                  "  pm.expect(body.code).to.be.a('string');",
+                  "  pm.expect(body.message).to.be.a('string');",
+                  "  pm.expect(body).to.have.property('data');",
+                  "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
+                  "  pm.expect(body).not.to.have.property('requestId');",
+                  "  pm.expect(body).not.to.have.property('meta');",
+                  "  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);",
+                  "  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }",
+                  "});",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Code CATEGORY_STATUS_UPDATED', () => pm.expect(body.code).to.eql('CATEGORY_STATUS_UPDATED'));",
+                  "pm.test('Dữ liệu demo được để ở trạng thái tắt', () => pm.expect(body.data?.category?.is_active).to.eql(false));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Tạo danh mục rỗng để xóa",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_MANAGER}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{base_url}}/management/service-categories",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"category_name\": \"{{manager_empty_category_name}}\",\n  \"description\": \"Postman VPS retest - xóa danh mục rỗng\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const runId = Date.now().toString(36);",
+                  "pm.environment.set('manager_empty_category_name', 'Postman Manager empty category ' + runId);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('Envelope + Cache-Control', () => {",
+                  "  pm.expect(body.success).to.be.a('boolean');",
+                  "  pm.expect(body.code).to.be.a('string');",
+                  "  pm.expect(body.message).to.be.a('string');",
+                  "  pm.expect(body).to.have.property('data');",
+                  "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
+                  "  pm.expect(body).not.to.have.property('requestId');",
+                  "  pm.expect(body).not.to.have.property('meta');",
+                  "  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);",
+                  "  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }",
+                  "});",
+                  "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+                  "pm.test('Code CATEGORY_CREATED', () => pm.expect(body.code).to.eql('CATEGORY_CREATED'));",
+                  "const c = body.data?.category;",
+                  "pm.test('Lưu empty category_id', () => {",
+                  "  pm.expect(c?.category_id).to.be.a('number');",
+                  "  pm.environment.set('manager_empty_category_id', String(c?.category_id));",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Danh mục đã xóa trả 404",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_MANAGER}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{base_url}}/management/service-categories/{{manager_empty_category_id}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('Envelope + Cache-Control', () => {",
+                  "  pm.expect(body.success).to.be.a('boolean');",
+                  "  pm.expect(body.code).to.be.a('string');",
+                  "  pm.expect(body.message).to.be.a('string');",
+                  "  pm.expect(body).to.have.property('data');",
+                  "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
+                  "  pm.expect(body).not.to.have.property('requestId');",
+                  "  pm.expect(body).not.to.have.property('meta');",
+                  "  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);",
+                  "  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }",
+                  "});",
+                  "pm.test('HTTP 404', () => pm.response.to.have.status(404));",
+                  "pm.test('Code CATEGORY_NOT_FOUND', () => pm.expect(body.code).to.eql('CATEGORY_NOT_FOUND'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "03 - ADMIN CRUD danh mục và dịch vụ",
+      "item": [
+        {
+          "name": "Tạo danh mục demo",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_ADMIN}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{base_url}}/management/service-categories",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"category_name\": \"{{admin_category_name}}\",\n  \"description\": \"Postman VPS retest\",\n  \"type_icon\": \"ac-unit\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const runId = Date.now().toString(36);",
+                  "pm.environment.set('admin_run_id', runId);",
+                  "pm.environment.set('admin_category_name', 'Postman manager category ' + runId);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('Envelope + Cache-Control', () => {",
+                  "  pm.expect(body.success).to.be.a('boolean');",
+                  "  pm.expect(body.code).to.be.a('string');",
+                  "  pm.expect(body.message).to.be.a('string');",
+                  "  pm.expect(body).to.have.property('data');",
+                  "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
+                  "  pm.expect(body).not.to.have.property('requestId');",
+                  "  pm.expect(body).not.to.have.property('meta');",
+                  "  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);",
+                  "  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }",
+                  "});",
+                  "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+                  "pm.test('Code CATEGORY_CREATED', () => pm.expect(body.code).to.eql('CATEGORY_CREATED'));",
+                  "const c=body.data?.category;",
+                  "pm.test('Lưu category_id/type_icon', () => {",
+                  "  pm.expect(c?.category_id).to.be.a('number');",
+                  "  pm.expect(c?.category_name).to.eql(pm.environment.get('admin_category_name'));",
+                  "  pm.expect(c?.type_icon).to.eql('ac-unit');",
+                  "  pm.environment.set('admin_category_id', String(c?.category_id));",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Trùng tên danh mục bị từ chối",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_ADMIN}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{base_url}}/management/service-categories",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"category_name\": \"{{admin_category_name}}\",\n  \"type_icon\": \"ac-unit\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('Envelope + Cache-Control', () => {",
+                  "  pm.expect(body.success).to.be.a('boolean');",
+                  "  pm.expect(body.code).to.be.a('string');",
+                  "  pm.expect(body.message).to.be.a('string');",
+                  "  pm.expect(body).to.have.property('data');",
+                  "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
+                  "  pm.expect(body).not.to.have.property('requestId');",
+                  "  pm.expect(body).not.to.have.property('meta');",
+                  "  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);",
+                  "  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }",
+                  "});",
+                  "pm.test('HTTP 409', () => pm.response.to.have.status(409));",
+                  "pm.test('Code CATEGORY_NAME_CONFLICT', () => pm.expect(body.code).to.eql('CATEGORY_NAME_CONFLICT'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "ADMIN xem chi tiết category vừa tạo",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_ADMIN}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{base_url}}/admin/service-categories/{{admin_category_id}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('Envelope + Cache-Control', () => {",
+                  "  pm.expect(body.success).to.be.a('boolean');",
+                  "  pm.expect(body.code).to.be.a('string');",
+                  "  pm.expect(body.message).to.be.a('string');",
+                  "  pm.expect(body).to.have.property('data');",
+                  "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
+                  "  pm.expect(body).not.to.have.property('requestId');",
+                  "  pm.expect(body).not.to.have.property('meta');",
+                  "  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);",
+                  "  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }",
+                  "});",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Code CATEGORY_DETAIL_RETRIEVED', () => pm.expect(body.code).to.eql('CATEGORY_DETAIL_RETRIEVED'));",
+                  "pm.test('Đúng category vừa tạo', () => pm.expect(body.data?.category?.category_id).to.eql(Number(pm.environment.get('admin_category_id'))));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "ADMIN sửa description và gỡ type_icon",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_ADMIN}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{base_url}}/management/service-categories/{{admin_category_id}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"description\": \"Updated by ADMIN\",\n  \"type_icon\": null\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('Envelope + Cache-Control', () => {",
+                  "  pm.expect(body.success).to.be.a('boolean');",
+                  "  pm.expect(body.code).to.be.a('string');",
+                  "  pm.expect(body.message).to.be.a('string');",
+                  "  pm.expect(body).to.have.property('data');",
+                  "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
+                  "  pm.expect(body).not.to.have.property('requestId');",
+                  "  pm.expect(body).not.to.have.property('meta');",
+                  "  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);",
+                  "  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }",
+                  "});",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Code CATEGORY_UPDATED', () => pm.expect(body.code).to.eql('CATEGORY_UPDATED'));",
+                  "pm.test('type_icon null được lưu', () => { pm.expect(body.data?.category?.description).to.eql('Updated by ADMIN'); pm.expect(body.data?.category?.type_icon).to.eql(null); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "ADMIN giá âm bị từ chối",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_ADMIN}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{base_url}}/management/services",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"category_id\": \"{{admin_category_id}}\",\n  \"service_name\": \"Postman ADMIN service {{admin_run_id}}\",\n  \"description\": \"Created by ADMIN\",\n  \"base_price\": \"-1\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('Envelope + Cache-Control', () => {",
+                  "  pm.expect(body.success).to.eql(false);",
+                  "  pm.expect(body.code).to.eql('VALIDATION_ERROR');",
+                  "  pm.expect(body).to.have.property('data', null);",
+                  "  pm.expect(body.errors).to.be.an('array');",
+                  "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
+                  "  pm.expect(body).not.to.have.property('requestId');",
+                  "});",
+                  "pm.test('HTTP 400', () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "ADMIN tạo service trong category mới",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_ADMIN}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{base_url}}/management/services",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"category_id\": \"{{admin_category_id}}\",\n  \"service_name\": \"Postman ADMIN service {{admin_run_id}}\",\n  \"description\": \"Created by ADMIN\",\n  \"base_price\": \"150000\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('Envelope + Cache-Control', () => {",
+                  "  pm.expect(body.success).to.be.a('boolean');",
+                  "  pm.expect(body.code).to.be.a('string');",
+                  "  pm.expect(body.message).to.be.a('string');",
+                  "  pm.expect(body).to.have.property('data');",
+                  "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
+                  "  pm.expect(body).not.to.have.property('requestId');",
+                  "  pm.expect(body).not.to.have.property('meta');",
+                  "  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);",
+                  "  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }",
+                  "});",
+                  "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+                  "pm.test('Code SERVICE_CREATED', () => pm.expect(body.code).to.eql('SERVICE_CREATED'));",
+                  "const s=body.data?.service;",
+                  "pm.test('ADMIN tạo service thành công', () => {",
+                  "  pm.expect(s?.category_id).to.eql(Number(pm.environment.get('admin_category_id')));",
+                  "  pm.expect(s?.is_active).to.eql(true);",
+                  "  pm.environment.set('admin_service_id', String(s?.service_id));",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "ADMIN sửa giá và mô tả service",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_ADMIN}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{base_url}}/management/services/{{admin_service_id}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"base_price\": \"175000.50\",\n  \"description\": \"Updated by ADMIN\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('Envelope + Cache-Control', () => {",
+                  "  pm.expect(body.success).to.be.a('boolean');",
+                  "  pm.expect(body.code).to.be.a('string');",
+                  "  pm.expect(body.message).to.be.a('string');",
+                  "  pm.expect(body).to.have.property('data');",
+                  "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
+                  "  pm.expect(body).not.to.have.property('requestId');",
+                  "  pm.expect(body).not.to.have.property('meta');",
+                  "  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);",
+                  "  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }",
+                  "});",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Code SERVICE_UPDATED', () => pm.expect(body.code).to.eql('SERVICE_UPDATED'));",
+                  "pm.test('Giá và mô tả đã sửa', () => { pm.expect(body.data?.service?.base_price).to.eql('175000.50'); pm.expect(body.data?.service?.description).to.eql('Updated by ADMIN'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "ADMIN tắt service demo",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_ADMIN}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{base_url}}/management/services/{{admin_service_id}}/status",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"is_active\":false}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('Envelope + Cache-Control', () => {",
+                  "  pm.expect(body.success).to.be.a('boolean');",
+                  "  pm.expect(body.code).to.be.a('string');",
+                  "  pm.expect(body.message).to.be.a('string');",
+                  "  pm.expect(body).to.have.property('data');",
+                  "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
+                  "  pm.expect(body).not.to.have.property('requestId');",
+                  "  pm.expect(body).not.to.have.property('meta');",
+                  "  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);",
+                  "  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }",
+                  "});",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Code SERVICE_STATUS_UPDATED', () => pm.expect(body.code).to.eql('SERVICE_STATUS_UPDATED'));",
+                  "pm.test('Service đã tắt', () => pm.expect(body.data?.service?.is_active).to.eql(false));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Chi tiết public service tắt trả 404",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{base_url}}/services/{{admin_service_id}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('Envelope + Cache-Control', () => {",
+                  "  pm.expect(body.success).to.be.a('boolean');",
+                  "  pm.expect(body.code).to.be.a('string');",
+                  "  pm.expect(body.message).to.be.a('string');",
+                  "  pm.expect(body).to.have.property('data');",
+                  "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
+                  "  pm.expect(body).not.to.have.property('requestId');",
+                  "  pm.expect(body).not.to.have.property('meta');",
+                  "  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);",
+                  "  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }",
+                  "});",
+                  "pm.test('HTTP 404', () => pm.response.to.have.status(404));",
+                  "pm.test('Code SERVICE_NOT_FOUND', () => pm.expect(body.code).to.eql('SERVICE_NOT_FOUND'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "ADMIN vẫn xem được service tắt",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_ADMIN}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{base_url}}/admin/services/{{admin_service_id}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('Envelope + Cache-Control', () => {",
+                  "  pm.expect(body.success).to.be.a('boolean');",
+                  "  pm.expect(body.code).to.be.a('string');",
+                  "  pm.expect(body.message).to.be.a('string');",
+                  "  pm.expect(body).to.have.property('data');",
+                  "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
+                  "  pm.expect(body).not.to.have.property('requestId');",
+                  "  pm.expect(body).not.to.have.property('meta');",
+                  "  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);",
+                  "  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }",
+                  "});",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Code SERVICE_DETAIL_RETRIEVED', () => pm.expect(body.code).to.eql('SERVICE_DETAIL_RETRIEVED'));",
+                  "pm.test('ADMIN vẫn đọc được trạng thái tắt', () => pm.expect(body.data?.service?.is_active).to.eql(false));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "ADMIN bật lại service demo",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_ADMIN}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{base_url}}/management/services/{{admin_service_id}}/status",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"is_active\":true}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('Envelope + Cache-Control', () => {",
+                  "  pm.expect(body.success).to.be.a('boolean');",
+                  "  pm.expect(body.code).to.be.a('string');",
+                  "  pm.expect(body.message).to.be.a('string');",
+                  "  pm.expect(body).to.have.property('data');",
+                  "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
+                  "  pm.expect(body).not.to.have.property('requestId');",
+                  "  pm.expect(body).not.to.have.property('meta');",
+                  "  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);",
+                  "  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }",
+                  "});",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Code SERVICE_STATUS_UPDATED', () => pm.expect(body.code).to.eql('SERVICE_STATUS_UPDATED'));",
+                  "pm.test('Service đã bật', () => pm.expect(body.data?.service?.is_active).to.eql(true));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Service bật lại xuất hiện public",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{base_url}}/services/{{admin_service_id}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('Envelope + Cache-Control', () => {",
+                  "  pm.expect(body.success).to.be.a('boolean');",
+                  "  pm.expect(body.code).to.be.a('string');",
+                  "  pm.expect(body.message).to.be.a('string');",
+                  "  pm.expect(body).to.have.property('data');",
+                  "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
+                  "  pm.expect(body).not.to.have.property('requestId');",
+                  "  pm.expect(body).not.to.have.property('meta');",
+                  "  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);",
+                  "  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }",
+                  "});",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Code SERVICE_DETAIL_RETRIEVED', () => pm.expect(body.code).to.eql('SERVICE_DETAIL_RETRIEVED'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Tắt category vẫn ẩn service public",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_ADMIN}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{base_url}}/management/service-categories/{{admin_category_id}}/status",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"is_active\":false}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('Envelope + Cache-Control', () => {",
+                  "  pm.expect(body.success).to.be.a('boolean');",
+                  "  pm.expect(body.code).to.be.a('string');",
+                  "  pm.expect(body.message).to.be.a('string');",
+                  "  pm.expect(body).to.have.property('data');",
+                  "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
+                  "  pm.expect(body).not.to.have.property('requestId');",
+                  "  pm.expect(body).not.to.have.property('meta');",
+                  "  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);",
+                  "  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }",
+                  "});",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Code CATEGORY_STATUS_UPDATED', () => pm.expect(body.code).to.eql('CATEGORY_STATUS_UPDATED'));",
+                  "pm.test('Category đã tắt', () => pm.expect(body.data?.category?.is_active).to.eql(false));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Service thuộc category tắt trả 404 public",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{base_url}}/services/{{admin_service_id}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('Envelope + Cache-Control', () => {",
+                  "  pm.expect(body.success).to.be.a('boolean');",
+                  "  pm.expect(body.code).to.be.a('string');",
+                  "  pm.expect(body.message).to.be.a('string');",
+                  "  pm.expect(body).to.have.property('data');",
+                  "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
+                  "  pm.expect(body).not.to.have.property('requestId');",
+                  "  pm.expect(body).not.to.have.property('meta');",
+                  "  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);",
+                  "  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }",
+                  "});",
+                  "pm.test('HTTP 404', () => pm.response.to.have.status(404));",
+                  "pm.test('Code SERVICE_NOT_FOUND', () => pm.expect(body.code).to.eql('SERVICE_NOT_FOUND'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "ADMIN vẫn xem category đã tắt",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_ADMIN}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{base_url}}/admin/service-categories/{{admin_category_id}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('Envelope + Cache-Control', () => {",
+                  "  pm.expect(body.success).to.be.a('boolean');",
+                  "  pm.expect(body.code).to.be.a('string');",
+                  "  pm.expect(body.message).to.be.a('string');",
+                  "  pm.expect(body).to.have.property('data');",
+                  "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
+                  "  pm.expect(body).not.to.have.property('requestId');",
+                  "  pm.expect(body).not.to.have.property('meta');",
+                  "  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);",
+                  "  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }",
+                  "});",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Code CATEGORY_DETAIL_RETRIEVED', () => pm.expect(body.code).to.eql('CATEGORY_DETAIL_RETRIEVED'));",
+                  "pm.test('Category vẫn tồn tại và tắt', () => pm.expect(body.data?.category?.is_active).to.eql(false));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Bật lại category demo",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_ADMIN}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{base_url}}/management/service-categories/{{admin_category_id}}/status",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"is_active\":true}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('Envelope + Cache-Control', () => {",
+                  "  pm.expect(body.success).to.be.a('boolean');",
+                  "  pm.expect(body.code).to.be.a('string');",
+                  "  pm.expect(body.message).to.be.a('string');",
+                  "  pm.expect(body).to.have.property('data');",
+                  "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
+                  "  pm.expect(body).not.to.have.property('requestId');",
+                  "  pm.expect(body).not.to.have.property('meta');",
+                  "  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);",
+                  "  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }",
+                  "});",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Code CATEGORY_STATUS_UPDATED', () => pm.expect(body.code).to.eql('CATEGORY_STATUS_UPDATED'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Dọn service demo (tắt)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_ADMIN}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{base_url}}/management/services/{{admin_service_id}}/status",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"is_active\":false}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('Envelope + Cache-Control', () => {",
+                  "  pm.expect(body.success).to.be.a('boolean');",
+                  "  pm.expect(body.code).to.be.a('string');",
+                  "  pm.expect(body.message).to.be.a('string');",
+                  "  pm.expect(body).to.have.property('data');",
+                  "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
+                  "  pm.expect(body).not.to.have.property('requestId');",
+                  "  pm.expect(body).not.to.have.property('meta');",
+                  "  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);",
+                  "  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }",
+                  "});",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Code SERVICE_STATUS_UPDATED', () => pm.expect(body.code).to.eql('SERVICE_STATUS_UPDATED'));",
+                  "pm.test('Dữ liệu demo được để ở trạng thái tắt', () => pm.expect(body.data?.service?.is_active).to.eql(false));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Dọn category demo (tắt)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_ADMIN}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{base_url}}/management/service-categories/{{admin_category_id}}/status",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"is_active\":false}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('Envelope + Cache-Control', () => {",
+                  "  pm.expect(body.success).to.be.a('boolean');",
+                  "  pm.expect(body.code).to.be.a('string');",
+                  "  pm.expect(body.message).to.be.a('string');",
+                  "  pm.expect(body).to.have.property('data');",
+                  "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
+                  "  pm.expect(body).not.to.have.property('requestId');",
+                  "  pm.expect(body).not.to.have.property('meta');",
+                  "  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);",
+                  "  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }",
+                  "});",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Code CATEGORY_STATUS_UPDATED', () => pm.expect(body.code).to.eql('CATEGORY_STATUS_UPDATED'));",
+                  "pm.test('Dữ liệu demo được để ở trạng thái tắt', () => pm.expect(body.data?.category?.is_active).to.eql(false));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Tạo danh mục rỗng để xóa",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_ADMIN}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{base_url}}/management/service-categories",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"category_name\": \"{{admin_empty_category_name}}\",\n  \"description\": \"Postman VPS retest - xóa danh mục rỗng\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const runId = Date.now().toString(36);",
+                  "pm.environment.set('admin_empty_category_name', 'Postman ADMIN empty category ' + runId);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('Envelope + Cache-Control', () => {",
+                  "  pm.expect(body.success).to.be.a('boolean');",
+                  "  pm.expect(body.code).to.be.a('string');",
+                  "  pm.expect(body.message).to.be.a('string');",
+                  "  pm.expect(body).to.have.property('data');",
+                  "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
+                  "  pm.expect(body).not.to.have.property('requestId');",
+                  "  pm.expect(body).not.to.have.property('meta');",
+                  "  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);",
+                  "  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }",
+                  "});",
+                  "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+                  "pm.test('Code CATEGORY_CREATED', () => pm.expect(body.code).to.eql('CATEGORY_CREATED'));",
+                  "const c = body.data?.category;",
+                  "pm.test('Lưu empty category_id', () => {",
+                  "  pm.expect(c?.category_id).to.be.a('number');",
+                  "  pm.environment.set('admin_empty_category_id', String(c?.category_id));",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Danh mục đã xóa trả 404",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{origin}}",
+                "type": "text"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token_ADMIN}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{base_url}}/management/service-categories/{{admin_empty_category_id}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('Envelope + Cache-Control', () => {",
+                  "  pm.expect(body.success).to.be.a('boolean');",
+                  "  pm.expect(body.code).to.be.a('string');",
+                  "  pm.expect(body.message).to.be.a('string');",
+                  "  pm.expect(body).to.have.property('data');",
+                  "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
+                  "  pm.expect(body).not.to.have.property('requestId');",
+                  "  pm.expect(body).not.to.have.property('meta');",
+                  "  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);",
+                  "  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }",
+                  "});",
+                  "pm.test('HTTP 404', () => pm.response.to.have.status(404));",
+                  "pm.test('Code CATEGORY_NOT_FOUND', () => pm.expect(body.code).to.eql('CATEGORY_NOT_FOUND'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

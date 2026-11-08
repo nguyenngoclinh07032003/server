@@ -51,6 +51,41 @@ export const submitQuotationSchema = z.object({
   items: z.array(quotationItemInputSchema).min(1, 'Báo giá phải có ít nhất 1 hạng mục.').max(20),
 }).strict();
 
+// ---- Hành trình & uy tín (appmobile store.js / techPolicy.js) ----
+export const onlineSchema = z.object({
+  is_online: z.boolean({ message: 'is_online phải là true hoặc false.' }),
+}).strict();
+
+export const reasonSchema = z.object({
+  reason: text(500, 'Lý do').optional().nullable(),
+}).strict();
+
+export const releaseSchema = z.object({
+  reason: text(500, 'Lý do trả việc').min(3, 'Lý do trả việc tối thiểu 3 ký tự.'),
+}).strict();
+
+export const arriveSchema = z.object({
+  latitude: z.coerce.number().min(-90, 'Vĩ độ không hợp lệ.').max(90, 'Vĩ độ không hợp lệ.'),
+  longitude: z.coerce.number().min(-180, 'Kinh độ không hợp lệ.').max(180, 'Kinh độ không hợp lệ.'),
+  location_accuracy: z.coerce.number().min(0).max(10000).default(15),
+}).strict();
+
+export const verifyQrSchema = z.object({
+  qr_code: z.string().trim().min(4, 'Mã QR không hợp lệ.').max(100, 'Mã QR không hợp lệ.'),
+}).strict();
+
+export const progressSchema = z.object({
+  progress_percent: z.coerce.number().int().min(0, 'Tiến độ từ 0 đến 100.').max(100, 'Tiến độ từ 0 đến 100.'),
+  note: text(1000, 'Ghi chú tiến độ').optional().nullable(),
+}).strict();
+
+export const materialUsageParamsSchema = z.object({ id: idSchema, usageId: idSchema });
+
+export const materialQuantitySchema = z.object({
+  used_quantity: z.coerce.number().positive('Số lượng vật tư phải lớn hơn 0.').max(10000),
+  notes: text(500, 'Ghi chú vật tư').optional().nullable(),
+}).strict();
+
 export const locationUpdateSchema = z.object({
   latitude: z.coerce.number().min(-90, 'Vĩ độ không hợp lệ.').max(90, 'Vĩ độ không hợp lệ.'),
   longitude: z.coerce.number().min(-180, 'Kinh độ không hợp lệ.').max(180, 'Kinh độ không hợp lệ.'),

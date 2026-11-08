@@ -84,17 +84,14 @@ test('HTTP tổng luồng với đủ role, PostgreSQL và Redis thật', { skip
     async function login(role) {
       const result = await request('/auth/login', { body: { identifier: accounts[role].username, password } });
       assert.equal(result.status, 200);
-      assert.deepEqual(Object.keys(result.data.data).sort(), ['access_token', 'account', 'expires_in', 'permissions', 'role', 'user_id']);
-      assert.equal(result.data.data.user_id, Number(accounts[role].id));
-      // account tối thiểu cho Admin FE; không kèm hồ sơ hay trạng thái.
+      // Login trả JWT, thời gian hết hạn và account tối thiểu cho app; hồ sơ/quyền lấy qua /auth/me.
+      assert.deepEqual(Object.keys(result.data.data).sort(), ['access_token', 'account', 'expires_in']);
       assert.deepEqual(result.data.data.account, { user_id: Number(accounts[role].id), username: accounts[role].username,
         email: accounts[role].email, role: { role_code: role } });
-      assert.equal(result.data.data.role, role);
       assert.equal(result.data.data.expires_in, 900);
-      assert.match(result.data.data.access_token, /^[a-f0-9]{64}$/);
-      assert.deepEqual(result.data.data.permissions, await permissions.findPermissionsByUserId(accounts[role].id));
-      assert.equal(result.data.data.profile, undefined);
-      assert.equal(result.data.data.token_type, undefined);
+      const claims = JSON.parse(Buffer.from(result.data.data.access_token.split('.')[1], 'base64url'));
+      assert.equal(claims.sub, String(accounts[role].id));
+      assert.equal(claims.role, role);
       return { ...result, token: result.data.data.access_token };
     }
     const validBody = { username: prefix + '_child', email: prefix + '_child@example.test', password,
@@ -200,8 +197,7 @@ test('HTTP tổng luồng với đủ role, PostgreSQL và Redis thật', { skip
       assert.equal(me.data.data.account.role.role_code, 'TECHNICIAN');
       const refreshed = await request('/auth/refresh', { body: {}, cookie: accounts.MANAGER.session.cookie });
       assert.equal(refreshed.status, 200);
-      assert.equal(refreshed.data.data.role, 'TECHNICIAN');
-      assert.deepEqual(refreshed.data.data.permissions, await permissions.findPermissionsByUserId(accounts.MANAGER.id));
+      assert.equal(JSON.parse(Buffer.from(refreshed.data.data.access_token.split('.')[1], 'base64url')).role, 'TECHNICIAN');
       await db.query(`UPDATE hrmss.user_account SET role_id=(SELECT role_id FROM hrmss.role WHERE role_code='MANAGER') WHERE user_id=$1`, [accounts.MANAGER.id]);
     });
     await t.test('tài khoản LOCKED bị chặn login, /me và refresh', async () => {

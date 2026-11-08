@@ -21,25 +21,25 @@ UPDATE hrmss.role SET is_internal = TRUE WHERE role_code IN ('TECHNICIAN', 'OFFI
 ALTER TABLE hrmss.user_account ADD COLUMN IF NOT EXISTS failed_login_attempts INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE hrmss.user_account ADD COLUMN IF NOT EXISTS locked_until TIMESTAMP(6) WITHOUT TIME ZONE;
 
--- 3. Bổ sung các cột hồ sơ cho user_information
-ALTER TABLE hrmss.user_information ADD COLUMN IF NOT EXISTS national_id VARCHAR(30);
-ALTER TABLE hrmss.user_information ADD COLUMN IF NOT EXISTS birth_date DATE;
+-- 3. Bổ sung các cột hồ sơ cho user_information (backend đọc id_card_number / date_of_birth)
+ALTER TABLE hrmss.user_information ADD COLUMN IF NOT EXISTS id_card_number VARCHAR(30);
+ALTER TABLE hrmss.user_information ADD COLUMN IF NOT EXISTS date_of_birth DATE;
 ALTER TABLE hrmss.user_information ADD COLUMN IF NOT EXISTS notes TEXT;
 
--- Đồng bộ national_id từ id_card_number cũ (nếu có)
+-- Chép từ cột tên v2 (national_id / birth_date) nếu DB còn các cột này
 DO $$
 BEGIN
     IF EXISTS (
-        SELECT 1 FROM information_schema.columns 
-        WHERE table_schema = 'hrmss' AND table_name = 'user_information' AND column_name = 'id_card_number'
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = 'hrmss' AND table_name = 'user_information' AND column_name = 'national_id'
     ) THEN
-        UPDATE hrmss.user_information SET national_id = id_card_number WHERE national_id IS NULL;
+        UPDATE hrmss.user_information SET id_card_number = national_id WHERE id_card_number IS NULL;
     END IF;
     IF EXISTS (
-        SELECT 1 FROM information_schema.columns 
-        WHERE table_schema = 'hrmss' AND table_name = 'user_information' AND column_name = 'date_of_birth'
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = 'hrmss' AND table_name = 'user_information' AND column_name = 'birth_date'
     ) THEN
-        UPDATE hrmss.user_information SET birth_date = date_of_birth WHERE birth_date IS NULL;
+        UPDATE hrmss.user_information SET date_of_birth = birth_date WHERE date_of_birth IS NULL;
     END IF;
 END $$;
 
@@ -472,7 +472,7 @@ ON CONFLICT (user_id) DO UPDATE
 SET role_id = EXCLUDED.role_id, username = EXCLUDED.username, email = EXCLUDED.email, password_hash = EXCLUDED.password_hash;
 
 -- 3. Thông tin cá nhân (User Information)
-INSERT INTO hrmss.user_information (user_id, full_name, phone, address, national_id, birth_date, position_id, notes) VALUES
+INSERT INTO hrmss.user_information (user_id, full_name, phone, address, id_card_number, date_of_birth, position_id, notes) VALUES
 (51, 'Phạm Quang Khang', '0912345678', 'Số 25 ngõ 165 đường Cầu Giấy, Hà Nội', '001092002222', '1992-05-20', 7, 'Trưởng phòng vận hành & điều phối thợ'),
 (52, 'Nguyễn Thị Mai', '0923456789', 'P502 Chung cư CT3 Mỹ Đình, Nam Từ Liêm, Hà Nội', '001195003333', '1995-08-12', 5, 'Điều phối viên ca sáng, trực tổng đài'),
 (53, 'Trần Thị Thu Hương', '0934567890', 'Số 12 đường Trần Thái Tông, Cầu Giấy, Hà Nội', '001196004444', '1996-11-05', 6, 'Kế toán quản lý công nợ và hóa đơn'),
@@ -487,7 +487,7 @@ SET full_name = EXCLUDED.full_name, phone = EXCLUDED.phone, address = EXCLUDED.a
 
 -- Hồ sơ ADMIN gốc (user_id 18 do bootstrap:admin tạo trên VPS): chỉ nạp khi tài khoản đã tồn tại,
 -- để script vẫn chạy được trên DB trống.
-INSERT INTO hrmss.user_information (user_id, full_name, phone, address, national_id, birth_date, position_id, notes)
+INSERT INTO hrmss.user_information (user_id, full_name, phone, address, id_card_number, date_of_birth, position_id, notes)
 SELECT 18, 'Quản trị viên Hệ thống', '0901234567', 'Tầng 14, Tòa FPT Tower, Cầu Giấy, Hà Nội', '001090001111', DATE '1990-01-15', 8, 'Tài khoản Root Admin toàn quyền'
 WHERE EXISTS (SELECT 1 FROM hrmss.user_account WHERE user_id = 18)
 ON CONFLICT (user_id) DO UPDATE

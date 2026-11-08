@@ -1,4 +1,4 @@
-import { Transaction } from 'sequelize';
+import { Op, Transaction } from 'sequelize';
 import { ormContext } from '../../db/orm-context.js';
 
 // Truy vấn việc được giao cho thợ; mọi SQL của phân hệ Technician nằm ở tầng này.
@@ -16,6 +16,10 @@ export function createTechnicianJobsRepository(context) {
     quotation: Quotation,
     quotation_item: QuotationItem,
     user_location_state: LocationState,
+    technician_reputation: Reputation,
+    technician_reputation_event: ReputationEvent,
+    open_request_decline: Decline,
+    repair_progress_update: ProgressUpdate,
   } = models;
 
   const includeVisit = (withDetails = true) => ({
@@ -33,14 +37,16 @@ export function createTechnicianJobsRepository(context) {
         required: true,
         attributes: [
           'request_id', 'request_code', 'request_status', 'problem_description',
-          'preferred_time', 'service_address_snapshot', 'contact_name_snapshot', 'contact_phone_snapshot',
+          'preferred_time', 'preferred_time_end', 'site_condition', 'preferred_payment_method',
+          'service_address_snapshot', 'contact_name_snapshot', 'contact_phone_snapshot',
+          'late_minutes', 'late_tier',
         ],
         include: [
           {
             model: RequestService,
             as: 'items',
             required: false,
-            attributes: ['request_service_id', 'service_id', 'service_name_snapshot', 'selected_price'],
+            attributes: ['request_service_id', 'service_id', 'service_name_snapshot', 'selected_price', 'quantity'],
           },
           ...(withDetails ? [{
             model: Quotation,
@@ -78,6 +84,12 @@ export function createTechnicianJobsRepository(context) {
             attributes: ['material_id', 'material_name', 'unit_of_measure'],
           }],
         },
+        {
+          model: ProgressUpdate,
+          as: 'progress_updates',
+          required: false,
+          attributes: ['progress_id', 'progress_percent', 'note', 'recorded_at'],
+        },
       ] : []),
     ],
   });
@@ -98,10 +110,16 @@ export function createTechnicianJobsRepository(context) {
       return { items: rows.map((r) => r.get({ plain: true })), total: count };
     },
 
-    async listOpenRequests() {
+    // Đơn chờ nhận; bỏ các đơn thợ này đã từ chối (open_request_decline).
+    async listOpenRequests(technicianId = null) {
+      const where = { request_status: 'RECEIVED' };
+      if (technicianId) {
+        const declined = await Decline.findAll({ ...options, attributes: ['request_id'], where: { technician_id: technicianId }, raw: true });
+        if (declined.length) where.request_id = { [Op.notIn]: declined.map((d) => d.request_id) };
+      }
       const rows = await Request.findAll({
         ...options,
-        where: { request_status: 'RECEIVED' },
+        where,
         attributes: [
           'request_id', 'request_code', 'request_status', 'problem_description',
           'preferred_time', 'service_address_snapshot', 'contact_name_snapshot',
@@ -276,6 +294,90 @@ export function createTechnicianJobsRepository(context) {
         await QuotationItem.bulkCreate(rows, { ...options });
       }
       return createdQuote.get({ plain: true });
+    },
+
+    // ---- Uy tín, trực tuyến, từ chối đơn ----
+    findReputation(technicianId) {
+      return Reputation.findOne({ ...options, where: { technician_id: technicianId }, raw: true });
+    },
+
+    async setOnline(technicianId, isOnline) {
+      await Reputation.upsert({ technician_id: technicianId, is_online: Boolean(isOnline) }, { ...options });
+    },
+
+    listReputationEvents(technicianId, limit = 20) {
+      return ReputationEvent.findAll({
+        ...options,
+        attributes: ['event_id', 'request_id', 'assignment_id', 'event_type', 'severity', 'score_delta', 'minutes_late', 'lock_until', 'reason', 'occurred_at'],
+        where: { technician_id: technicianId },
+        order: [['occurred_at', 'DESC'], ['event_id', 'DESC']],
+        limit,
+        raw: true,
+      });
+    },
+
+    // Trigger trg_apply_reputation_event cập nhật điểm, khóa và bộ đếm.
+    async insertReputationEvent(fields) {
+      await ReputationEvent.create(fields, { ...options });
+    },
+
+    countActiveJobs(technicianId) {
+      return Assignment.count({ ...options, where: { technician_id: technicianId, assignment_status: 'ACTIVE' } });
+    },
+
+    findRequestStatus(requestId) {
+      return Request.findOne({ ...options, attributes: ['request_id', 'request_status'], where: { request_id: requestId }, raw: true });
+    },
+
+    async insertDecline({ requestId, technicianId, reason }) {
+      await Decline.bulkCreate(
+        [{ request_id: requestId, technician_id: technicianId, reason: reason ?? null }],
+        { ...options, ignoreDuplicates: true },
+      );
+    },
+
+    async updateRequest(requestId, fields) {
+      await Request.update(fields, { ...options, where: { request_id: requestId } });
+    },
+
+    // ---- Tiến độ & vật tư ----
+    async insertProgress({ visitId, assignmentId, recordedBy, percent, note }) {
+      const created = await ProgressUpdate.create(
+        { visit_id: visitId, assignment_id: assignmentId, recorded_by: recordedBy, progress_percent: percent, note },
+        { ...options },
+      );
+      return created.get({ plain: true });
+    },
+
+    findMaterialUsage(usageId, visitId) {
+      return MaterialUsage.findOne({ ...options, where: { usage_id: usageId, visit_id: visitId }, raw: true });
+    },
+
+    async updateMaterialUsage(usageId, fields) {
+      await MaterialUsage.update(fields, { ...options, where: { usage_id: usageId } });
+    },
+
+    async deleteMaterialUsage(usageId) {
+      await MaterialUsage.destroy({ ...options, where: { usage_id: usageId } });
+    },
+
+    // Báo giá INITIAL bị khách yêu cầu báo giá lại: thay hạng mục và gửi lại chính báo giá đó
+    // (mỗi đơn chỉ 1 báo giá INITIAL - ux_quotation_one_initial).
+    async reviseQuotation({ quotationId, totalAmount, items }) {
+      await Quotation.update(
+        { quotation_status: 'SENT', total_amount: totalAmount, sent_at: new Date(), customer_decision: null, decided_at: null },
+        { ...options, where: { quotation_id: quotationId, quotation_status: 'REVISION_REQUESTED' } },
+      );
+      await QuotationItem.destroy({ ...options, where: { quotation_id: quotationId } });
+      await QuotationItem.bulkCreate(items.map((it) => ({
+        quotation_id: quotationId,
+        item_type: it.item_type,
+        request_service_id: it.request_service_id || null,
+        material_id: it.material_id || null,
+        description_snapshot: it.description_snapshot,
+        quantity: it.quantity,
+        unit_price: it.unit_price,
+      })), { ...options });
     },
 
     async upsertTechnicianLocation({ technicianId, latitude, longitude, accuracy, sharingEnabled }) {

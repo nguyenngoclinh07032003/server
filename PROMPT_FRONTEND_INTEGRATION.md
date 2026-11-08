@@ -15,7 +15,8 @@ Dưới đây là thông số kỹ thuật, quy chuẩn response và toàn bộ 
 * **Header bắt buộc khi gửi dữ liệu JSON**: `Content-Type: application/json`
 * **Header chứng thực khi đã đăng nhập**: `Authorization: Bearer <access_token>`
 * **Cơ chế xác thực (Authentication)**:
-  - Khi login thành công, Backend trả về `access_token` (32-byte hex ngẫu nhiên, sống 15 phút, `expires_in: 900`).
+  - Khi login (và refresh) thành công, Backend trả về `access_token` (JWT chuẩn RFC 7519, ký HS256, sống 15 phút), `expires_in` (số giây còn lại, thường là `900`; có thể nhỏ hơn khi phiên 7 ngày sắp hết) và `account` (`user_id`, `username`, `email`, `role.role_code`) cho app. FE tự tính mốc hết hạn bằng `Date.now() + expires_in * 1000`.
+  - Payload JWT (decode base64url phần giữa để đọc; client **không** verify vì không có khóa): `{ "sub": "<user_id dạng chuỗi>", "role": "ADMIN", "jti": "...", "iat": <giây>, "exp": <giây> }`. Hồ sơ và `permissions` lấy qua `GET /auth/me`. BE luôn đọc lại role/trạng thái từ DB ở mỗi request.
   - Cookie `hrmss_refresh` (refresh token, sống tối đa 7 ngày) sẽ được trình duyệt tự động lưu (`HttpOnly; Secure; SameSite=None; Path=/api/v1/auth`).
   - Frontend Axios/Fetch client **bắt buộc cấu hình `withCredentials: true`** (hoặc `credentials: 'include'`) để trình duyệt tự động gửi cookie refresh token khi gọi `/auth/refresh` và `/auth/logout`.
 
@@ -75,11 +76,8 @@ Tất cả các API của hệ thống đều tuân thủ chặt chẽ định d
        "code": "LOGIN_SUCCESS",
        "message": "Thành công.",
        "data": {
-         "access_token": "9a7f3e...",
+         "access_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxIiwicm9sZSI6IkFETUlOIiwi...",
          "expires_in": 900,
-         "user_id": 1,
-         "role": "ADMIN",
-         "permissions": ["user.create", "user.read"],
          "account": {
            "user_id": 1,
            "username": "admin",
@@ -91,8 +89,8 @@ Tất cả các API của hệ thống đều tuân thủ chặt chẽ định d
        }
      }
      ```
-   - *Điều hướng giao diện*:
-     - `role === "ADMIN"` (hoặc `account.role.role_code === "ADMIN"`): Điều hướng vào **Admin Portal** (`/admin/dashboard` hoặc `/admin/accounts`).
+   - *Điều hướng giao diện* theo `account.role.role_code` (hoặc `role` trong payload JWT):
+     - `role === "ADMIN"`: Điều hướng vào **Admin Portal** (`/admin/dashboard` hoặc `/admin/accounts`).
      - `role === "CUSTOMER"`: Điều hướng vào **Customer Portal** (`/customer/dashboard`).
      - `role === "TECHNICIAN"`: Điều hướng vào **Technician Portal** (`/technician/dashboard`).
 3. **Đăng ký tài khoản Khách hàng (Màn hình #3)**:
@@ -116,7 +114,8 @@ Tất cả các API của hệ thống đều tuân thủ chặt chẽ định d
    - `POST /auth/refresh` (Khi access token hết hạn 15 phút, trình duyệt gửi cookie `hrmss_refresh` để lấy access token mới).
    - `POST /auth/logout` (Đăng xuất xóa session hiện tại).
    - `POST /auth/logout-all` (Đăng xuất khỏi tất cả thiết bị).
-
+   - `POST /auth/forgot-password` (Quên mật khẩu, không cần đăng nhập: `{ "identifier": "username hoặc email" }`). Luôn trả 200 `PASSWORD_RESET_REQUESTED` với cùng thông báo, kể cả khi tài khoản không tồn tại; FE chỉ hiển thị thông báo đó rồi chuyển sang màn nhập mã. Gọi quá nhiều → 429 `PASSWORD_RESET_RATE_LIMIT`.
+   - `POST /auth/reset-password` (Đặt mật khẩu mới: `{ "identifier": "...", "otp": "123456", "new_password": "...", "confirm_password": "..." }`). Thành công → 200 `PASSWORD_RESET`, mọi phiên cũ bị thu hồi, FE chuyển về màn đăng nhập. Lỗi: 400 `VALIDATION_ERROR`, 400 `RESET_CODE_INVALID` (mã sai/hết hạn, mã hiệu lực 10 phút), 429 `RESET_CODE_LOCKED` (sai 5 lần, phải gửi lại yêu cầu quên mật khẩu).
 ---
 
 ### 🔵 PHẦN 2: DÀNH CHO KHÁCH HÀNG (CUSTOMER PORTAL / APP)
@@ -444,7 +443,7 @@ Mọi endpoint dưới `/management/services` cần `Authorization: Bearer <toke
   - Đổi `base_price` chỉ ảnh hưởng yêu cầu/báo giá tạo sau đó; giá đã lưu trong yêu cầu và báo giá cũ giữ nguyên.
 
 #### 8. Quản trị danh mục dịch vụ (Service Categories)
-Mọi endpoint dưới `/management/service-categories` dành cho **ADMIN** và **MANAGER** (cùng toàn quyền; 401 nếu chưa đăng nhập, 403 với role khác). Không có xóa cứng; dùng bật/tắt.
+Mọi endpoint dưới `/management/service-categories` dành cho **ADMIN** và **MANAGER** (cùng toàn quyền; 401 nếu chưa đăng nhập, 403 với role khác). Không có API xóa cứng; "xóa" = xóa mềm bằng `PATCH /:id/status` với `{ "is_active": false }`.
 > Đường dẫn cũ `/admin/service-categories` vẫn chạy tạm (deprecated, sẽ xóa); FE chuyển sang `/management/service-categories`.
 
 | Method | Endpoint | Body / Query | Thành công |
