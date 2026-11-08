@@ -361,6 +361,25 @@ export function createTechnicianJobsRepository(context) {
       await MaterialUsage.destroy({ ...options, where: { usage_id: usageId } });
     },
 
+    // Báo giá INITIAL bị khách yêu cầu báo giá lại: thay hạng mục và gửi lại chính báo giá đó
+    // (mỗi đơn chỉ 1 báo giá INITIAL - ux_quotation_one_initial).
+    async reviseQuotation({ quotationId, totalAmount, items }) {
+      await Quotation.update(
+        { quotation_status: 'SENT', total_amount: totalAmount, sent_at: new Date(), customer_decision: null, decided_at: null },
+        { ...options, where: { quotation_id: quotationId, quotation_status: 'REVISION_REQUESTED' } },
+      );
+      await QuotationItem.destroy({ ...options, where: { quotation_id: quotationId } });
+      await QuotationItem.bulkCreate(items.map((it) => ({
+        quotation_id: quotationId,
+        item_type: it.item_type,
+        request_service_id: it.request_service_id || null,
+        material_id: it.material_id || null,
+        description_snapshot: it.description_snapshot,
+        quantity: it.quantity,
+        unit_price: it.unit_price,
+      })), { ...options });
+    },
+
     async upsertTechnicianLocation({ technicianId, latitude, longitude, accuracy, sharingEnabled }) {
       const now = new Date();
       const expiresAt = new Date(now.getTime() + 12 * 3600 * 1000);

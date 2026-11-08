@@ -112,11 +112,32 @@ export const cancelCustomerRequestSchema = z.object({
 });
 
 export const quotationDecisionSchema = z.object({
-  decision: z.enum(['APPROVED', 'REJECTED'], {
-    message: 'Quyết định báo giá phải là APPROVED hoặc REJECTED.',
+  // REVISE = khách yêu cầu thợ báo giá lại (app: respondQuote 'revise').
+  decision: z.enum(['APPROVED', 'REJECTED', 'REVISE'], {
+    message: 'Quyết định báo giá phải là APPROVED, REJECTED hoặc REVISE.',
   }),
   rejection_reason: z.string().trim().max(500, 'Lý do từ chối tối đa 500 ký tự.').optional().nullable(),
 });
+
+// Sửa địa chỉ: gửi trường nào sửa trường đó.
+export const updateAddressSchema = z.object({
+  address_text: z.string().trim().min(5, 'Địa chỉ tối thiểu 5 ký tự.').max(500, 'Địa chỉ tối đa 500 ký tự.').optional(),
+  contact_name: safeString(200, 'Tên liên hệ').min(2, 'Tên liên hệ tối thiểu 2 ký tự.').optional(),
+  contact_phone: z.string().trim().regex(/^(0|\+84)[3|5|7|8|9][0-9]{8}$/, 'Số điện thoại liên hệ không hợp lệ.').optional(),
+  is_default: z.boolean().optional(),
+}).strict().refine((d) => Object.keys(d).length > 0, { message: 'Không có thông tin nào để cập nhật.' });
+
+export const addressIdParamSchema = z.object({ id: positiveBigIntSchema });
+
+// Sửa đơn khi còn chờ tiếp nhận (app: updatePendingRequest).
+export const updatePendingRequestSchema = z.object({
+  preferred_time: isoDateTimeSchema.optional(),
+  preferred_time_end: isoDateTimeSchema.optional().nullable(),
+  problem_description: z.string().trim().max(1000, 'Mô tả vấn đề tối đa 1000 ký tự.').optional().nullable(),
+  site_condition: z.enum(SITE_CONDITIONS, { message: 'Loại nhà không hợp lệ.' }).optional().nullable(),
+  preferred_payment_method: z.enum(PAYMENT_METHODS, { message: 'Phương thức thanh toán không hợp lệ.' }).optional().nullable(),
+  preferred_technician_code: z.string().trim().max(50).regex(/^[A-Za-z0-9_-]*$/, 'Mã thợ chỉ gồm chữ, số, "-" và "_".').optional().nullable(),
+}).strict().refine((d) => Object.keys(d).length > 0, { message: 'Không có thông tin nào để cập nhật.' });
 
 export const customerReviewSchema = z.object({
   rating: z.coerce.number().int().min(1, 'Điểm đánh giá từ 1 đến 5 sao.').max(5, 'Điểm đánh giá tối đa 5 sao.'),
