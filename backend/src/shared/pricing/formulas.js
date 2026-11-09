@@ -1,17 +1,17 @@
 import { AppError } from '../utils/app-error.js';
 
 // =============================================================================================
-// CÔNG THỨC TIỀN & ĐIỂM — AIAS MỨC 1 (AGENTS.md §6): THÀNH VIÊN NHÓM TỰ VIẾT 100%, KHÔNG DÙNG AI.
+// CÔNG THỨC TIỀN & ĐIỂM — AIAS MỨC 1 (AGENTS.md §6).
 //
-// File này chỉ khai báo tên hàm, đầu vào, đầu ra và chỉ chỗ app đang tính để đối chiếu.
-// Thân hàm để trống có chủ đích: khi chưa viết, hàm ném 501 FORMULA_NOT_IMPLEMENTED và API báo rõ
-// "chưa có công thức" thay vì trả một con số sai.
+// NGUỒN: thuật toán do thành viên nhóm (Linh) viết tay trong app mobile. File này CHUYỂN NGUYÊN VĂN
+// từng phép tính của app sang backend để server là nơi tính tiền duy nhất (quyết định của nhóm,
+// 09/11/2026). Việc chép sang có AI hỗ trợ (Claude Code) -> phải khai trong Bản tuyên bố sử dụng AI,
+// và một thành viên nhóm đối chiếu lại từng hàm với dòng app ghi ở chú thích trước khi merge.
 //
-// Quy ước chung:
-//   * Tiền là số nguyên đồng (VND), không âm. Đầu vào đã được service kiểm tra kiểu (số hữu hạn).
+// Quy ước:
+//   * Tiền là số đồng (VND). Đầu vào từ DB (DECIMAL) có thể là chuỗi -> ép Number trước khi tính.
 //   * Hàm THUẦN: không đọc DB, không đọc giờ hệ thống, không ghi gì — cùng đầu vào luôn cùng kết quả.
-//   * Người viết thêm test cho từng hàm ở backend/test/pricing-formulas.test.js (tự viết, AIAS mức 1).
-//   * Viết xong một hàm: xóa dòng `notImplemented(...)` của hàm đó.
+//   * Muốn đổi luật tiền: đổi Ở CẢ app và file này (app vẫn hiển thị tạm trước khi có số từ server).
 // =============================================================================================
 
 export function notImplemented(name) {
@@ -24,89 +24,118 @@ export function isFormulaNotImplemented(error) {
   return error instanceof AppError && error.code === 'FORMULA_NOT_IMPLEMENTED';
 }
 
+const num = (v) => Number(v) || 0;
+
 /**
  * 1. Tiền hàng và giảm giá sản phẩm của đơn lúc đặt.
- * App: appmobile/src/screens/booking/BookingScreens.js:439-444 (goods, productDiscount).
- * @param {Array<{list_price:number, price:number, qty:number}>} lines
- *        list_price = giá niêm yết (giá gạch ngang, nếu không có thì bằng price); price = giá bán; qty = số lượng.
+ * App: appmobile/src/screens/booking/BookingScreens.js:439-440
+ *   goods = Σ (oldPrice || price) × qty ;  productDiscount = Σ ((oldPrice || price) − price) × qty
+ * @param {Array<{list_price:number, price:number, qty:number}>} lines  list_price = giá niêm yết (app: oldPrice)
  * @returns {{ goods_amount:number, product_discount_amount:number }}
  */
 export function orderGoods(lines) {
-  return notImplemented('orderGoods');
+  const goods = lines.reduce((sum, x) => sum + (num(x.list_price) || num(x.price)) * num(x.qty), 0);
+  const productDiscount = lines.reduce((sum, x) => sum + ((num(x.list_price) || num(x.price)) - num(x.price)) * num(x.qty), 0);
+  return { goods_amount: goods, product_discount_amount: productDiscount };
 }
 
 /**
- * 2. Giảm giá combo khi đặt nhiều dịch vụ.
- * App: appmobile/src/constants/data.js:711-724 (comboDiscountFor).
+ * 2. Giảm giá combo nhiều máy: từ 2 máy giảm 5% (tối đa 50.000đ), từ 3 máy giảm 10% (tối đa 120.000đ).
+ * App: appmobile/src/constants/data.js:711-724 (comboDiscountFor)
  * @param {Array<{price:number, qty:number}>} lines
- * @returns {{ amount:number, label:string|null }}  label hiển thị trên hóa đơn (null nếu không giảm).
+ * @returns {{ amount:number, label:string|null }}
  */
 export function comboDiscount(lines) {
-  return notImplemented('comboDiscount');
+  const totalQty = lines.reduce((s, it) => s + num(it.qty), 0);
+  if (totalQty < 2) return { amount: 0, label: null };
+  const sub = lines.reduce((s, it) => s + num(it.price) * num(it.qty), 0);
+  if (totalQty === 2) {
+    return { amount: Math.min(50000, Math.round(sub * 0.05)), label: 'Combo 2 thiết bị (-5%)' };
+  }
+  return { amount: Math.min(120000, Math.round(sub * 0.1)), label: `Combo ${totalQty} thiết bị (-10%)` };
 }
 
 /**
  * 3. Số tiền giảm của một voucher trên số tiền tạm tính.
- * App: appmobile/src/constants/data.js:478-484 (voucherDiscount).
- * @param {{discount_amount:number|null, discount_percent:number|null, max_discount_amount:number|null,
- *          min_order_amount:number}} voucher  (đúng các cột bảng hrmss.voucher)
+ * App: appmobile/src/constants/data.js:478-484 (voucherDiscount)
+ *   app voucher {min, discount, percent, max}  <->  DB hrmss.voucher {min_order_amount, discount_amount,
+ *   discount_percent, max_discount_amount}
+ * @param {object} voucher  dòng hrmss.voucher
  * @param {number} subtotal  tiền hàng − giảm giá sản phẩm − giảm combo
  * @returns {number}
  */
 export function voucherDiscount(voucher, subtotal) {
-  return notImplemented('voucherDiscount');
+  if (!voucher) return 0;
+  const min = num(voucher.min_order_amount);
+  const discount = num(voucher.discount_amount);
+  const percent = num(voucher.discount_percent);
+  const max = num(voucher.max_discount_amount);
+  if (min && subtotal < min) return 0;
+  if (discount) return Math.min(discount, subtotal);
+  if (percent) return Math.min(Math.round((subtotal * percent) / 100), max || Infinity);
+  return 0;
 }
 
 /**
- * 4. Giảm giá linh kiện theo hạng thành viên (chỉ áp cho dòng vật tư của báo giá).
- * App: appmobile/src/context/AppContext.js:80-87.
+ * 4. Giảm giá vật tư/linh kiện theo hạng thành viên (Vàng −5%, Kim cương −10%).
+ * App: appmobile/src/context/AppContext.js:80-87 (tierPartDiscountAmount; dòng type 'part' = item_type MATERIAL)
  * @param {Array<{unit_price:number, quantity:number}>} materialLines  dòng MATERIAL của báo giá đã duyệt
- * @param {number} percent  service_request.tier_part_discount_percent (0..100)
+ * @param {number} percent  service_request.tier_part_discount_percent
  * @returns {number}
  */
 export function tierPartDiscount(materialLines, percent) {
-  return notImplemented('tierPartDiscount');
+  const pct = num(percent);
+  if (!pct || !materialLines?.length) return 0;
+  const partsSum = materialLines.reduce((sum, l) => sum + num(l.unit_price) * num(l.quantity), 0);
+  return Math.round((partsSum * pct) / 100);
 }
 
 /**
- * 5. Giảm giá bồi thường thợ đến muộn (trừ trên tiền công).
- * App: appmobile/src/context/AppContext.js:89-96; mức % lấy từ technician-jobs.policy.js (assessLateness).
- * @param {number} laborAmount  tiền công (dòng SERVICE + LABOR của báo giá đã duyệt, hoặc tiền dịch vụ lúc đặt)
- * @param {number} percent      service_request.late_compensation_percent (0..100)
- * @param {number|null} max     service_request.late_compensation_max (null = không giới hạn)
+ * 5. Giảm giá bồi thường thợ đến muộn (theo %, có trần).
+ * App: appmobile/src/context/AppContext.js:89-96 (lateDiscountAmount)
+ *   nền = tổng báo giá nếu có, không thì tiền đã đặt; trần mặc định 200.000đ khi ≥ 50%, còn lại 100.000đ.
+ * @param {number} baseAmount   tổng báo giá đã duyệt, hoặc tiền đã đặt (bill.js chọn đúng như app)
+ * @param {number} percent      service_request.late_compensation_percent
+ * @param {number|null} max     service_request.late_compensation_max (null = dùng trần mặc định)
  * @returns {number}
  */
-export function lateDiscount(laborAmount, percent, max) {
-  return notImplemented('lateDiscount');
+export function lateDiscount(baseAmount, percent, max) {
+  const pct = num(percent);
+  if (!pct) return 0;
+  const raw = Math.round(Math.max(0, num(baseAmount)) * (pct / 100));
+  const cap = max != null ? num(max) : (pct >= 50 ? 200000 : 100000);
+  return Math.min(raw, cap);
 }
 
 /**
  * 6. Số tiền khách phải trả cho đơn.
- * App: appmobile/src/context/AppContext.js:98-107 (orderTotal).
- * @param {{
- *   request_type: 'STANDARD'|'WARRANTY',
- *   cancelled: boolean,            đơn đã hủy
- *   inspection_fee: number,        phí kiểm tra khi hủy/từ chối báo giá (env INSPECTION_FEE_VND)
- *   booked_amount: number,         goods − product_discount − combo_discount lúc đặt
- *   quotation_total: number|null,  tổng báo giá đã duyệt (null nếu chưa có)
- *   tier_part_discount: number,    kết quả hàm 4
- *   voucher_discount: number,      service_request.voucher_discount_amount (chốt lúc đặt)
- *   late_discount: number,         kết quả hàm 5
- * }} input
+ * App: appmobile/src/context/AppContext.js:98-107 (orderTotal) và BookingScreens.js:441-444 (total lúc đặt)
+ *   bảo hành -> 0; đơn hủy -> phí kiểm tra; có báo giá -> báo giá − giảm theo hạng − voucher − đến muộn;
+ *   chưa có báo giá -> (tiền đã đặt − voucher) − đến muộn. Không bao giờ âm.
+ * @param {{ request_type:string, cancelled:boolean, inspection_fee:number, booked_amount:number,
+ *           quotation_total:number|null, tier_part_discount:number, voucher_discount:number, late_discount:number }} input
  * @returns {number}
  */
 export function amountDue(input) {
-  return notImplemented('amountDue');
+  if (input.request_type === 'WARRANTY') return 0;
+  if (input.cancelled) return num(input.inspection_fee);
+  if (input.quotation_total != null) {
+    const raw = num(input.quotation_total) - num(input.tier_part_discount) - num(input.voucher_discount) - num(input.late_discount);
+    return Math.max(0, raw);
+  }
+  const base = Math.max(0, num(input.booked_amount) - num(input.voucher_discount));
+  return Math.max(0, base - num(input.late_discount));
 }
 
 /**
- * 7. Điểm thưởng khi đơn hoàn thành.
- * App: appmobile/src/context/AppContext.js:1708-1709.
- * @param {{ request_type: 'STANDARD'|'WARRANTY', amount_due: number }} input
- * @returns {number}  số nguyên ≥ 0 (0 = không cộng)
+ * 7. Điểm thưởng khi đơn hoàn thành: 10.000đ = 1 điểm, tối thiểu 1 điểm; đơn bảo hành không có điểm.
+ * App: appmobile/src/context/AppContext.js:1708-1709 (completeJob)
+ * @param {{ request_type:string, amount_due:number }} input
+ * @returns {number}
  */
 export function pointsForCompletedOrder(input) {
-  return notImplemented('pointsForCompletedOrder');
+  if (input.request_type === 'WARRANTY') return 0;
+  return Math.max(1, Math.floor(num(input.amount_due) / 10000));
 }
 
 // Gom để service nhận qua tham số (test có thể truyền bộ công thức giả).

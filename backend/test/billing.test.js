@@ -6,7 +6,11 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { createApp } from '../src/app.js';
 import { createBillingService, createBillingOps } from '../src/modules/billing/billing.service.js';
-import { formulas as realFormulas } from '../src/shared/pricing/formulas.js';
+import { notImplemented } from '../src/shared/pricing/formulas.js';
+
+// Bộ công thức "chưa viết": kiểm tra cơ chế dự phòng khi một công thức còn thiếu (501, bỏ qua cộng điểm...).
+const pendingFormulas = Object.fromEntries(['orderGoods', 'comboDiscount', 'voucherDiscount', 'tierPartDiscount',
+  'lateDiscount', 'amountDue', 'pointsForCompletedOrder'].map((n) => [n, () => notImplemented(n)]));
 import { noopNotifier } from '../src/modules/notifications/notifications.notifier.js';
 import { AppError } from '../src/shared/utils/app-error.js';
 
@@ -114,7 +118,7 @@ test('Hóa đơn: khách xem được đơn của mình, không xem đơn ngư�
     assert.equal((await call('C1', 'GET', '/abc/bill')).status, 400);
   } finally { server.close(); }
 
-  const real = await start(fakeRepo(), { formulas: realFormulas });
+  const real = await start(fakeRepo(), { formulas: pendingFormulas });
   try {
     const r = await real.call('C1', 'GET', '/5/bill');
     assert.equal(r.status, 501);
@@ -172,7 +176,7 @@ test('Hoàn thành đơn: bảo hành theo số ngày chụp lúc đặt, cộng
   assert.equal(repo.state.points.length, 1);
 
   const repo2 = fakeRepo();
-  const pending = await createBillingOps(repo2, { formulas: realFormulas }).onCompleted(5, 40, new Date('2026-11-09T00:00:00Z'));
+  const pending = await createBillingOps(repo2, { formulas: pendingFormulas }).onCompleted(5, 40, new Date('2026-11-09T00:00:00Z'));
   assert.equal(pending.points_awarded, null);
   assert.equal(pending.points_pending_formula, true);
   assert.equal(pending.warranty_end_date, '2027-01-08', 'bảo hành vẫn ghi');
@@ -225,7 +229,7 @@ test('Voucher lúc đặt đơn: mã ví của chính khách / mã công khai; m
   assert.equal(await code(ops.bookingPricing(lines, 'KHONGCO', 1)), 'VOUCHER_NOT_FOUND');
 
   // Chưa có công thức: không voucher -> vẫn đặt được (pricing_pending); có voucher -> 501.
-  const pending = createBillingOps(fakeRepo(), { formulas: realFormulas });
+  const pending = createBillingOps(fakeRepo(), { formulas: pendingFormulas });
   assert.deepEqual(await pending.bookingPricing(lines, null, 1), { amounts: null, voucher: null, pricing_pending: true });
   assert.equal(await code(pending.bookingPricing(lines, 'THO20', 1)), 'FORMULA_NOT_IMPLEMENTED');
 });

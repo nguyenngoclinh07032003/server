@@ -1,9 +1,7 @@
 // Ghép hóa đơn của một đơn từ dữ liệu DB: chỉ gom số liệu và GỌI các hàm trong formulas.js.
 // Không có phép tính tiền nào ở đây ngoài cộng dồn dòng báo giá (đơn giá × số lượng là dữ liệu đã chốt).
 
-const LABOR_TYPES = new Set(['SERVICE', 'LABOR', 'OTHER']);
 const money = (value) => Number(value ?? 0);
-const lineAmount = (line) => money(line.unit_price) * Number(line.quantity ?? 0);
 
 /**
  * Tiền lúc đặt đơn (ghi vào service_request): tiền hàng, giảm giá sản phẩm, combo, voucher, tổng tạm tính.
@@ -15,7 +13,8 @@ export function bookingAmounts(formulas, lines, voucher = null) {
   const priced = lines.map((l) => ({ list_price: money(l.price), price: money(l.price), qty: Number(l.qty) }));
   const goods = formulas.orderGoods(priced);
   const combo = formulas.comboDiscount(priced);
-  const subtotal = money(goods.goods_amount) - money(goods.product_discount_amount) - money(combo.amount);
+  // App (BookingScreens.js:442): subtotal = max(0, goods − productDiscount − combo).
+  const subtotal = Math.max(0, money(goods.goods_amount) - money(goods.product_discount_amount) - money(combo.amount));
   const voucherAmount = voucher ? formulas.voucherDiscount(voucher, subtotal) : 0;
   const estimated = formulas.amountDue({
     request_type: 'STANDARD', cancelled: false, inspection_fee: 0, booked_amount: subtotal, quotation_total: null,
@@ -43,13 +42,13 @@ export function buildBill(formulas, { request, quotations = [], inspectionFee = 
   const items = approved.flatMap((q) => q.items ?? []);
   const hasQuote = approved.length > 0;
   const materialLines = items.filter((i) => i.item_type === 'MATERIAL');
-  const laborFromQuote = items.filter((i) => LABOR_TYPES.has(i.item_type)).reduce((s, i) => s + lineAmount(i), 0);
   const quotationTotal = hasQuote ? approved.reduce((s, q) => s + money(q.total_amount), 0) : null;
 
   const goods = money(request.goods_amount);
   const productDiscount = money(request.product_discount_amount);
   const combo = money(request.combo_discount_amount);
-  const booked = goods - productDiscount - combo;
+  // App (AppContext.js:76 bookedValue): max(0, goods − productDiscount − combo).
+  const booked = Math.max(0, goods - productDiscount - combo);
   const voucher = money(request.voucher_discount_amount);
   const cancelled = String(request.request_status ?? '').startsWith('CANCELLED');
 
@@ -57,7 +56,8 @@ export function buildBill(formulas, { request, quotations = [], inspectionFee = 
     ? formulas.tierPartDiscount(materialLines, money(request.tier_part_discount_percent))
     : 0;
   const late = Number(request.late_compensation_percent) > 0
-    ? formulas.lateDiscount(hasQuote ? laborFromQuote : booked,
+    ? // Như app (lateDiscountAmount): nền = tổng báo giá nếu có, không thì tiền đã đặt.
+        formulas.lateDiscount(hasQuote ? quotationTotal : booked,
         money(request.late_compensation_percent),
         request.late_compensation_max == null ? null : money(request.late_compensation_max))
     : 0;
