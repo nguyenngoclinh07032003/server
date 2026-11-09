@@ -1,7 +1,7 @@
 import { createHmac, randomInt } from 'node:crypto';
 import { env } from '../../config/env.js';
 import { logger } from '../../shared/utils/logger.js';
-import { signupSchema, updateProfileSchema, changePasswordSchema, verifyEmailOtpSchema } from './auth.validator.js';
+import { signupSchema, updateProfileSchema, changePasswordSchema, verifyEmailOtpSchema, deleteOwnAccountSchema } from './auth.validator.js';
 import { hashPassword, verifyPassword } from '../../shared/utils/password.js';
 import { AppError } from '../../shared/utils/app-error.js';
 import { withTransaction } from '../../db/transaction.js';
@@ -52,6 +52,28 @@ export function createAuthService({ transaction = withTransaction, repository = 
           await sessionService.logoutAll(userId);
         });
         log.auth('PASSWORD_CHANGED', userId, 'all sessions revoked');
+      },
+      // (App) Khách tự xóa tài khoản: xóa mềm (INACTIVE) + thu hồi mọi phiên. Lịch sử đơn vẫn giữ cho văn phòng.
+      // Chỉ CUSTOMER; nhân viên/thợ do ADMIN/MANAGER xử lý ở web. Còn đơn đang xử lý thì chặn.
+      async deleteOwnAccount(userId, input, sessionService) {
+        const data = parseInput(deleteOwnAccountSchema, input);
+        await transaction(async (client) => {
+          const users = repository(client);
+          const account = await users.findCredentialsByUserId(userId);
+          if (!account || account.account_status !== 'ACTIVE' || !(await verifyPassword(data.password, account.password_hash))) {
+            throw new AppError(401, 'UNAUTHENTICATED', 'Incorrect password.');
+          }
+          if (account.role_code !== 'CUSTOMER') {
+            throw new AppError(403, 'FORBIDDEN', 'Only customer accounts can delete themselves. Staff should contact an administrator.');
+          }
+          if (await users.countOpenCustomerRequests(userId) > 0) {
+            throw new AppError(409, 'HAS_OPEN_REQUESTS', 'You still have requests in progress. Complete or cancel them before deleting your account.');
+          }
+          await users.updateAccountStatus(userId, 'INACTIVE');
+          await sessionService.logoutAll(userId);
+        });
+        log.operation('UPDATE', 'user_account', { action: 'self_delete', userId });
+        return { deleted: true };
       },
       // Kiểm tra dữ liệu, băm mật khẩu rồi tạo account/profile trong cùng transaction.
       async signup(input) {

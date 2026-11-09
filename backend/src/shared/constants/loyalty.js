@@ -1,0 +1,31 @@
+// Hạng thành viên và tỷ lệ thu nhập thợ: cố định theo app (appmobile/src/constants/data.js TIERS,
+// appmobile/src/screens/tech/TechScreens.js techIncomeBreakdown). Thay cho 2 bảng loyalty_tier và commission_policy.
+// Đổi số ở đây thì phải đổi cùng lúc bên app.
+
+// min = điểm tích lũy trọn đời tối thiểu (customer.lifetime_points). Sắp xếp tăng dần.
+export const LOYALTY_TIERS = Object.freeze([
+  Object.freeze({ tier_code: 'member', tier_name: 'Thành viên', min_lifetime_points: 0, warranty_days: 60, part_discount_percent: 0 }),
+  Object.freeze({ tier_code: 'silver', tier_name: 'Bạc', min_lifetime_points: 200, warranty_days: 75, part_discount_percent: 0 }),
+  Object.freeze({ tier_code: 'gold', tier_name: 'Vàng', min_lifetime_points: 500, warranty_days: 90, part_discount_percent: 5 }),
+  Object.freeze({ tier_code: 'diamond', tier_name: 'Kim cương', min_lifetime_points: 1000, warranty_days: 120, part_discount_percent: 10 }),
+]);
+
+// Hạng cao nhất mà số điểm trọn đời đã đạt (điểm âm/không hợp lệ -> hạng thấp nhất).
+export function tierForPoints(lifetimePoints) {
+  const points = Math.max(0, Number(lifetimePoints) || 0);
+  let current = LOYALTY_TIERS[0];
+  for (const tier of LOYALTY_TIERS) if (points >= tier.min_lifetime_points) current = tier;
+  return current;
+}
+
+// Hạng kế tiếp (null nếu đã ở hạng cao nhất).
+export function nextTierForPoints(lifetimePoints) {
+  const points = Math.max(0, Number(lifetimePoints) || 0);
+  return LOYALTY_TIERS.find((tier) => tier.min_lifetime_points > points) ?? null;
+}
+
+// Điểm thưởng khi khách đánh giá đơn (app: rate() cộng 20 điểm). Mỗi đơn chỉ cộng 1 lần (ux_point_txn_once_per_request).
+export const REVIEW_BONUS_POINTS = 20;
+
+// Tỷ lệ thu nhập thợ (%): 70% phí nhân công, 15% hoa hồng vật tư kho.
+export const TECHNICIAN_COMMISSION = Object.freeze({ labor_share_percent: 70, material_commission_percent: 15 });

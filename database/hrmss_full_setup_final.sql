@@ -1,11 +1,20 @@
 -- ==============================================================================
--- HRMSS (SEP490_G81) - SCRIPT DATABASE HOÀN CHỈNH 48 BẢNG (PostgreSQL >= 15)
+-- HRMSS (SEP490_G81) - SCRIPT DATABASE HOÀN CHỈNH 42 BẢNG (PostgreSQL >= 15)
 --
 -- Chạy được trên DB TRỐNG lẫn DB ĐANG CÓ DỮ LIỆU (VPS):
 --   * Bảng/cột/ràng buộc đã có -> bỏ qua (IF NOT EXISTS); chạy lại nhiều lần vẫn an toàn.
---   * Dữ liệu mặc định trùng khóa -> bỏ qua (ON CONFLICT DO NOTHING), không ghi đè, không xóa dòng nào.
---   * KHÔNG nạp dữ liệu nghiệp vụ (tài khoản, khách hàng, đơn hàng, báo giá, thanh toán...):
---     các bảng này sinh ra khi người dùng thao tác chức năng trên app/web.
+--   * Dữ liệu mặc định trùng khóa -> bỏ qua (ON CONFLICT DO NOTHING), không ghi đè.
+--   * CÓ XÓA 8 bảng + 4 cột app không còn dùng (KHỐI 20261114, 20261115; DB trống thì không có gì để xóa):
+--       request_message, customer_favorite_service, user_device_token, commission_policy, loyalty_tier,
+--       technician_reputation, technician_reputation_event, customer_device;
+--       service_request.device_id, technician_assignment.customer_qr_verified_at,
+--       user_location_state.is_online, user_location_state.online_changed_at.
+--     Dữ liệu trong các bảng/cột này MẤT HẲN -> bắt buộc sao lưu trước khi chạy trên VPS.
+--   * Khối cuối (seed_demo_data.sql) nạp DỮ LIỆU MẪU GIẢ để chạy thử trên DB local:
+--     tài khoản admin / manager01 / staff01 / tech01..03 / customer01..02, mật khẩu chung Hrmss@2026,
+--     3 khách, 4 địa chỉ, 6 đơn ở 6 trạng thái, báo giá, đánh giá, điểm, voucher, thông báo.
+--     DB đã có tài khoản thật (VPS) -> khối này tự báo lỗi và ROLLBACK, các khối trước vẫn giữ nguyên.
+--     Trên VPS: chạy từng file migration thay vì file này.
 --
 -- DB đang có dữ liệu: SAO LƯU trước khi chạy
 --   docker exec hrmss-postgres pg_dump -U postgres -d hrmss -n hrmss -F c -f /tmp/hrmss_backup.dump
@@ -14,6 +23,20 @@
 --             (VPS) docker exec -i hrmss-postgres psql -U postgres -d hrmss -v ON_ERROR_STOP=1 < database/hrmss_full_setup_final.sql
 --             hoặc DBeaver: mở file -> Execute SQL Script (Alt + X).
 -- DB mới: tạo ADMIN đầu tiên bằng  npm run bootstrap:admin --workspace backend
+--
+-- 42 BẢNG SAU KHI CHẠY  ([APP] = app mobile Khách/Thợ dùng -> backend phải có API; [WEB] = chỉ web văn phòng)
+--   Tài khoản  [APP] role, user_account, user_information        [WEB] permission, role_permission, position
+--   Khách hàng [APP] customer, service_address, voucher, customer_voucher, loyalty_point_transaction
+--   Danh mục   [APP] service_category, service, service_image, material, technician_specialty
+--   Đơn hàng   [APP] service_request, service_request_service, request_status_history, repair_visit,
+--                    technician_assignment, diagnosis, material_usage, repair_progress_update, attachment,
+--                    customer_review, open_request_decline
+--   Thợ        [APP] user_location_state                         [WEB] technician_shift, schedule_change_history
+--   Tiền       [APP] quotation, quotation_item, payment, online_payment_transaction (VietQR)
+--              [WEB] repair_result_review, acceptance_record, invoice_record,
+--                    collection_handover, collection_handover_item, receivable_follow_up
+--   Thông báo  [APP] notification                                [WEB] menu (sidebar động theo quyền)
+--   => App: 30 bảng, chỉ web: 12 bảng.
 --
 -- File GHÉP TỰ ĐỘNG bằng `node database/build_full_setup.mjs`. Sửa file nguồn rồi chạy lại script,
 -- KHÔNG sửa trực tiếp file này. Nguồn:
@@ -28,12 +51,20 @@
 --   9. database/migrations/20261111_append_only_logs.sql  -- Migration
 --   10. database/migrations/20261112_service_category_lucide_icon.sql  -- Migration
 --   11. database/migrations/20261113_backfill_category_icon.sql  -- Migration
---   12. database/seed_master_data_final.sql  -- Dữ liệu mặc định (vai trò, quyền, chức danh, danh mục, dịch vụ, vật tư)
+--   12. database/migrations/20261114_drop_unused_app_tables.sql  -- Migration
+--   13. database/migrations/20261114_rbac_dynamic_menu.sql  -- Migration
+--   14. database/migrations/20261115_drop_reputation_device.sql  -- Migration
+--   15. database/migrations/20261115_service_image.sql  -- Migration
+--   16. database/migrations/20261116_apology_voucher_20k.sql  -- Migration
+--   17. database/migrations/20261117_warranty_review_acceptance.sql  -- Migration
+--   18. database/seed_master_data_final.sql  -- Dữ liệu mặc định (vai trò, quyền, chức danh, danh mục, dịch vụ, vật tư)
+--   19. database/migrations/20261114_rbac_dynamic_menu.sql  -- Chạy lại sau seed: gắn đủ quyền mặc định và quyền của menu (idempotent)
+--   20. database/seed_demo_data.sql  -- Dữ liệu MẪU giả lập (tài khoản 5 role, khách, 6 đơn); tự dừng nếu DB đã có tài khoản thật
 -- ==============================================================================
 
 
 -- ==============================================================================
--- KHỐI 1/12: database/hrmss_v2.sql
+-- KHỐI 1/20: database/hrmss_v2.sql
 -- Cấu trúc baseline v2 (chỉ phần CREATE, không dữ liệu mẫu)
 -- ==============================================================================
 
@@ -41,7 +72,7 @@
 -- DỰ ÁN TỐT NGHIỆP: SEP490 - G81
 -- HỆ THỐNG QUẢN LÝ DỊCH VỤ SỬA CHỮA VÀ BẢO TRÌ TẠI NHÀ (HRMSS)
 -- Tệp kịch bản CSDL: database/hrmss_v2.sql (Phiên bản đầy đủ v2 chuẩn SRS)
---
+-- 
 -- Tài liệu căn cứ:
 -- 1. Report 1 (Project Introduction)
 -- 2. Report 3 (Software Requirement Specification - SRS v1.0)
@@ -256,18 +287,18 @@ CREATE TABLE IF NOT EXISTS hrmss.service_request (
     request_type VARCHAR(20) NOT NULL DEFAULT 'STANDARD' CHECK (request_type IN ('STANDARD', 'WARRANTY')),
     original_request_id BIGINT CHECK (original_request_id >= 0) REFERENCES hrmss.service_request(request_id),
     problem_description TEXT,
-
+    
     -- Dữ liệu đóng băng (Snapshots) theo chuẩn GBR-03:
     service_address_snapshot TEXT NOT NULL,
     contact_name_snapshot VARCHAR(200) NOT NULL,
     contact_phone_snapshot VARCHAR(30) NOT NULL,
-
+    
     preferred_time TIMESTAMP(0) WITHOUT TIME ZONE,
     request_status VARCHAR(40) NOT NULL DEFAULT 'RECEIVED' CHECK (request_status IN (
-        'RECEIVED', 'ASSIGNED', 'IN_PROGRESS',
-        'DIAGNOSED_PENDING_QUOTATION', 'READY_FOR_REPAIR',
-        'PENDING_REVIEW', 'READY_FOR_ACCEPTANCE',
-        'PENDING_PAYMENT', 'PARTIALLY_PAID_RECEIVABLE',
+        'RECEIVED', 'ASSIGNED', 'IN_PROGRESS', 
+        'DIAGNOSED_PENDING_QUOTATION', 'READY_FOR_REPAIR', 
+        'PENDING_REVIEW', 'READY_FOR_ACCEPTANCE', 
+        'PENDING_PAYMENT', 'PARTIALLY_PAID_RECEIVABLE', 
         'COMPLETED', 'CANCELLED_BY_CUSTOMER', 'CANCELLED_BY_STAFF'
     )),
     payment_due_date DATE,
@@ -503,10 +534,10 @@ CREATE TABLE IF NOT EXISTS hrmss.attachment (
     created_at TIMESTAMP(6) WITHOUT TIME ZONE NOT NULL DEFAULT (statement_timestamp() AT TIME ZONE 'UTC'),
     updated_at TIMESTAMP(6) WITHOUT TIME ZONE NOT NULL DEFAULT (statement_timestamp() AT TIME ZONE 'UTC'),
     CONSTRAINT ck_attachment_one_owner CHECK (
-        (request_id IS NOT NULL)::integer +
-        (diagnosis_id IS NOT NULL)::integer +
-        (visit_id IS NOT NULL)::integer +
-        (acceptance_id IS NOT NULL)::integer +
+        (request_id IS NOT NULL)::integer + 
+        (diagnosis_id IS NOT NULL)::integer + 
+        (visit_id IS NOT NULL)::integer + 
+        (acceptance_id IS NOT NULL)::integer + 
         (invoice_id IS NOT NULL)::integer = 1
     )
 );
@@ -606,9 +637,9 @@ DO $$
 DECLARE
     t text;
 BEGIN
-    FOR t IN
-        SELECT table_name
-        FROM information_schema.columns
+    FOR t IN 
+        SELECT table_name 
+        FROM information_schema.columns 
         WHERE table_schema = 'hrmss' AND column_name = 'updated_at'
     LOOP
         EXECUTE format('DROP TRIGGER IF EXISTS trg_set_updated_at ON hrmss.%I;', t);
@@ -620,7 +651,7 @@ $$;
 
 
 -- ==============================================================================
--- KHỐI 2/12: database/migrations/20261106_manager_account_permissions.sql
+-- KHỐI 2/20: database/migrations/20261106_manager_account_permissions.sql
 -- Migration
 -- ==============================================================================
 
@@ -643,7 +674,7 @@ COMMIT;
 
 
 -- ==============================================================================
--- KHỐI 3/12: database/migrations/20261106_service_category_type_icon.sql
+-- KHỐI 3/20: database/migrations/20261106_service_category_type_icon.sql
 -- Migration
 -- ==============================================================================
 
@@ -659,7 +690,7 @@ COMMIT;
 
 
 -- ==============================================================================
--- KHỐI 4/12: database/migrations/20261107_align_schema_with_rp3.sql
+-- KHỐI 4/20: database/migrations/20261107_align_schema_with_rp3.sql
 -- Migration
 -- ==============================================================================
 
@@ -1006,7 +1037,7 @@ COMMIT;
 
 
 -- ==============================================================================
--- KHỐI 5/12: database/migrations/20261108_appmobile_customer_technician.sql
+-- KHỐI 5/20: database/migrations/20261108_appmobile_customer_technician.sql
 -- Migration
 -- ==============================================================================
 
@@ -1020,13 +1051,16 @@ COMMIT;
 --   * KHÔNG đưa vào DB: ưu đãi & phí (hạng, điểm, voucher, combo, phí kiểm tra) và thiết bị của khách.
 -- Các nhóm dưới đây NẰM NGOÀI RP3 bản hiện tại -> phải cập nhật RP1/RP3/WBS tương ứng.
 --
---   C. Uy tín thợ   : technician_reputation, technician_reputation_event, open_request_decline,
+--   C. Giao việc    : open_request_decline,
 --                     technician_assignment.assignment_source / end_reason,
 --                     service_request.opened_to_technicians_at
---   D. Liên lạc     : request_message, notification, repair_progress_update,
+--   D. Liên lạc     : notification, repair_progress_update,
 --                     mốc đi/đến/check-in trên technician_assignment, repair_visit.safety_checklist
 --
 -- Chạy SAU 20261107_align_schema_with_rp3.sql. Idempotent, không DROP TABLE.
+-- Cập nhật 09/11/2026: bỏ bảng chat request_message (app đã bỏ chat). DB cũ đã có bảng này: 20261114 xóa.
+-- Cập nhật 09/11/2026 (43 -> 40 bảng): bỏ technician_reputation, technician_reputation_event và cột
+-- technician_assignment.customer_qr_verified_at (app đã bỏ điểm uy tín, khóa thợ, quét QR). DB cũ: 20261115 xóa.
 -- Không lưu lịch sử di chuyển: vị trí trực tiếp vẫn chỉ là bản ghi mới nhất trong user_location_state.
 -- ==============================================================================
 
@@ -1034,7 +1068,7 @@ BEGIN;
 SET LOCAL search_path = hrmss, public;
 
 -- ==============================================================================
--- C. UY TÍN THỢ & GIAO VIỆC 2 CHẾ ĐỘ
+-- C. GIAO VIỆC 2 CHẾ ĐỘ
 -- ==============================================================================
 
 -- Manager phân công là chính; đơn được mở (opened_to_technicians_at) thì thợ có thể tự nhận.
@@ -1061,85 +1095,16 @@ CREATE TABLE IF NOT EXISTS hrmss.open_request_decline (
     PRIMARY KEY (request_id, technician_id)
 );
 
--- Điểm uy tín hiện tại (techPolicy.js): 0..100, khóa nhận việc tới locked_until. Trigger từ sự kiện cập nhật.
-CREATE TABLE IF NOT EXISTS hrmss.technician_reputation (
-    technician_id BIGINT PRIMARY KEY CHECK (technician_id >= 0) REFERENCES hrmss.user_account(user_id) ON DELETE CASCADE,
-    reputation_score SMALLINT NOT NULL DEFAULT 100 CHECK (reputation_score BETWEEN 0 AND 100),
-    locked_until TIMESTAMP(6) WITHOUT TIME ZONE,
-    cancel_after_accept_count INTEGER NOT NULL DEFAULT 0 CHECK (cancel_after_accept_count >= 0),
-    late_arrival_count INTEGER NOT NULL DEFAULT 0 CHECK (late_arrival_count >= 0),
-    is_online BOOLEAN NOT NULL DEFAULT FALSE,
-    created_at TIMESTAMP(6) WITHOUT TIME ZONE NOT NULL DEFAULT (statement_timestamp() AT TIME ZONE 'UTC'),
-    updated_at TIMESTAMP(6) WITHOUT TIME ZONE NOT NULL DEFAULT (statement_timestamp() AT TIME ZONE 'UTC')
-);
-INSERT INTO hrmss.technician_reputation (technician_id)
-SELECT a.user_id FROM hrmss.user_account a JOIN hrmss.role r ON r.role_id = a.role_id
-WHERE r.role_code = 'TECHNICIAN'
-ON CONFLICT (technician_id) DO NOTHING;
-
--- Nhật ký cộng/trừ uy tín: vi phạm (trễ, trả việc) và thưởng (đúng giờ, quét QR khách).
-CREATE TABLE IF NOT EXISTS hrmss.technician_reputation_event (
-    event_id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY CHECK (event_id >= 0),
-    technician_id BIGINT NOT NULL CHECK (technician_id >= 0) REFERENCES hrmss.user_account(user_id) ON DELETE CASCADE,
-    request_id BIGINT CHECK (request_id >= 0) REFERENCES hrmss.service_request(request_id) ON DELETE SET NULL,
-    assignment_id BIGINT CHECK (assignment_id >= 0) REFERENCES hrmss.technician_assignment(assignment_id) ON DELETE SET NULL,
-    event_type VARCHAR(30) NOT NULL CHECK (event_type IN
-      ('LATE_ARRIVAL', 'CANCEL_AFTER_ACCEPT', 'ON_TIME_COMPLETION', 'CUSTOMER_QR_VERIFIED', 'MANUAL_ADJUSTMENT')),
-    severity VARCHAR(20) CHECK (severity IN ('FREE', 'EARLY', 'NEAR', 'ONWAY', 'OK', 'SOFT', 'MID', 'SEVERE')),
-    score_delta SMALLINT NOT NULL CHECK (score_delta BETWEEN -100 AND 100),
-    minutes_late INTEGER CHECK (minutes_late IS NULL OR minutes_late >= 0),
-    lock_until TIMESTAMP(6) WITHOUT TIME ZONE,
-    reason TEXT,
-    recorded_by BIGINT CHECK (recorded_by >= 0) REFERENCES hrmss.user_account(user_id),
-    occurred_at TIMESTAMP(6) WITHOUT TIME ZONE NOT NULL DEFAULT (statement_timestamp() AT TIME ZONE 'UTC'),
-    CONSTRAINT chk_rep_event_sign CHECK (
-      (event_type IN ('LATE_ARRIVAL', 'CANCEL_AFTER_ACCEPT') AND score_delta <= 0)
-      OR (event_type IN ('ON_TIME_COMPLETION', 'CUSTOMER_QR_VERIFIED') AND score_delta > 0)
-      OR event_type = 'MANUAL_ADJUSTMENT'),
-    CONSTRAINT chk_rep_event_late CHECK ((event_type = 'LATE_ARRIVAL') = (minutes_late IS NOT NULL))
-);
-CREATE INDEX IF NOT EXISTS ix_rep_event_technician ON hrmss.technician_reputation_event (technician_id, occurred_at DESC);
-
-CREATE OR REPLACE FUNCTION hrmss.trg_apply_reputation_event()
-RETURNS trigger LANGUAGE plpgsql AS $$
-DECLARE strike_lock TIMESTAMP(6);
-BEGIN
-  INSERT INTO hrmss.technician_reputation (technician_id) VALUES (NEW.technician_id)
-  ON CONFLICT (technician_id) DO NOTHING;
-
-  -- Tái phạm: >= 3 lần trả việc sau nhận trong 30 ngày -> khóa 3 ngày (TECH_POLICY.cancelStrikeLockMs).
-  IF NEW.event_type = 'CANCEL_AFTER_ACCEPT' AND (
-       SELECT count(*) FROM hrmss.technician_reputation_event
-       WHERE technician_id = NEW.technician_id AND event_type = 'CANCEL_AFTER_ACCEPT'
-         AND occurred_at >= NEW.occurred_at - INTERVAL '30 days') >= 3 THEN
-    strike_lock := NEW.occurred_at + INTERVAL '3 days';
-  END IF;
-
-  UPDATE hrmss.technician_reputation
-     SET reputation_score = LEAST(100, GREATEST(0, reputation_score + NEW.score_delta)),
-         locked_until = NULLIF(GREATEST(COALESCE(locked_until, '-infinity'), COALESCE(NEW.lock_until, '-infinity'),
-                                        COALESCE(strike_lock, '-infinity')), '-infinity'),
-         cancel_after_accept_count = cancel_after_accept_count + (NEW.event_type = 'CANCEL_AFTER_ACCEPT')::int,
-         late_arrival_count = late_arrival_count + (NEW.event_type = 'LATE_ARRIVAL')::int
-   WHERE technician_id = NEW.technician_id;
-  RETURN NEW;
-END;
-$$;
-DROP TRIGGER IF EXISTS trg_rep_event_apply ON hrmss.technician_reputation_event;
-CREATE TRIGGER trg_rep_event_apply AFTER INSERT ON hrmss.technician_reputation_event
-  FOR EACH ROW EXECUTE FUNCTION hrmss.trg_apply_reputation_event();
-
 -- ==============================================================================
 -- D. LIÊN LẠC & HÀNH TRÌNH
 -- ==============================================================================
 
--- Mốc hành trình từng thợ: xuất phát -> đến nơi (check-in GPS) -> quét QR khách.
+-- Mốc hành trình từng thợ: xuất phát -> đến nơi (check-in GPS).
 ALTER TABLE hrmss.technician_assignment ADD COLUMN IF NOT EXISTS travel_started_at TIMESTAMP(6) WITHOUT TIME ZONE;
 ALTER TABLE hrmss.technician_assignment ADD COLUMN IF NOT EXISTS arrived_at TIMESTAMP(6) WITHOUT TIME ZONE;
 ALTER TABLE hrmss.technician_assignment ADD COLUMN IF NOT EXISTS check_in_latitude NUMERIC(10,7);
 ALTER TABLE hrmss.technician_assignment ADD COLUMN IF NOT EXISTS check_in_longitude NUMERIC(10,7);
 ALTER TABLE hrmss.technician_assignment ADD COLUMN IF NOT EXISTS check_in_accuracy NUMERIC(10,2);
-ALTER TABLE hrmss.technician_assignment ADD COLUMN IF NOT EXISTS customer_qr_verified_at TIMESTAMP(6) WITHOUT TIME ZONE;
 ALTER TABLE hrmss.technician_assignment DROP CONSTRAINT IF EXISTS chk_assignment_travel;
 ALTER TABLE hrmss.technician_assignment ADD CONSTRAINT chk_assignment_travel CHECK (
   (arrived_at IS NULL OR travel_started_at IS NULL OR arrived_at >= travel_started_at)
@@ -1164,19 +1129,6 @@ CREATE TABLE IF NOT EXISTS hrmss.repair_progress_update (
 );
 CREATE INDEX IF NOT EXISTS ix_progress_visit ON hrmss.repair_progress_update (visit_id, recorded_at);
 
--- Chat khách ↔ thợ trong đơn (sendOrderChat: tối đa 400 ký tự).
-CREATE TABLE IF NOT EXISTS hrmss.request_message (
-    message_id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY CHECK (message_id >= 0),
-    request_id BIGINT NOT NULL CHECK (request_id >= 0) REFERENCES hrmss.service_request(request_id) ON DELETE CASCADE,
-    sender_id BIGINT NOT NULL CHECK (sender_id >= 0) REFERENCES hrmss.user_account(user_id),
-    sender_role VARCHAR(20) NOT NULL CHECK (sender_role IN ('CUSTOMER', 'TECHNICIAN', 'OFFICE_STAFF')),
-    message_text VARCHAR(400) NOT NULL CHECK (length(btrim(message_text)) > 0),
-    sent_at TIMESTAMP(6) WITHOUT TIME ZONE NOT NULL DEFAULT (statement_timestamp() AT TIME ZONE 'UTC'),
-    read_at TIMESTAMP(6) WITHOUT TIME ZONE,
-    CONSTRAINT chk_message_read CHECK (read_at IS NULL OR read_at >= sent_at)
-);
-CREATE INDEX IF NOT EXISTS ix_message_request ON hrmss.request_message (request_id, sent_at);
-
 -- Thông báo trong app cho từng tài khoản (pushNotif / pushTech).
 CREATE TABLE IF NOT EXISTS hrmss.notification (
     notification_id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY CHECK (notification_id >= 0),
@@ -1193,19 +1145,12 @@ CREATE TABLE IF NOT EXISTS hrmss.notification (
 );
 CREATE INDEX IF NOT EXISTS ix_notification_inbox ON hrmss.notification (recipient_id, is_read, created_at DESC);
 
--- ==============================================================================
--- Trigger updated_at cho bảng mới có cột updated_at
--- ==============================================================================
-DROP TRIGGER IF EXISTS trg_set_updated_at ON hrmss.technician_reputation;
-CREATE TRIGGER trg_set_updated_at BEFORE UPDATE ON hrmss.technician_reputation
-  FOR EACH ROW EXECUTE FUNCTION hrmss.hrmss_set_updated_at();
-
 COMMIT;
 
 
 
 -- ==============================================================================
--- KHỐI 6/12: database/migrations/20261109_backend_columns_for_v2_baseline.sql
+-- KHỐI 6/20: database/migrations/20261109_backend_columns_for_v2_baseline.sql
 -- Migration
 -- ==============================================================================
 
@@ -1273,7 +1218,7 @@ COMMIT;
 
 
 -- ==============================================================================
--- KHỐI 7/12: database/migrations/20261109_merge_user_identity_columns.sql
+-- KHỐI 7/20: database/migrations/20261109_merge_user_identity_columns.sql
 -- Migration
 -- ==============================================================================
 
@@ -1334,7 +1279,7 @@ COMMIT;
 
 
 -- ==============================================================================
--- KHỐI 8/12: database/migrations/20261110_appmobile_loyalty_voucher_device.sql
+-- KHỐI 8/20: database/migrations/20261110_appmobile_loyalty_voucher_device.sql
 -- Migration
 -- ==============================================================================
 
@@ -1347,18 +1292,22 @@ COMMIT;
 --
 --   E. Đặt lịch     : khung giờ, loại nhà, thợ chỉ định, phương thức thanh toán, số lượng dịch vụ,
 --                     tiền hàng / giảm giá / combo / voucher chụp tại lúc đặt
---   F. Hạng & điểm  : loyalty_tier, loyalty_point_transaction, customer.points / lifetime_points
+--   F. Hạng & điểm  : loyalty_point_transaction, customer.points / lifetime_points
+--                     (4 hạng là hằng số backend/src/shared/constants/loyalty.js, không lưu bảng)
 --   G. Voucher      : voucher (mã công khai + mẫu đổi điểm / bồi thường), customer_voucher (ví voucher)
---   H. Thiết bị     : customer_device, service_request.device_id
 --   I. Bảo hành     : số ngày bảo hành theo hạng chụp vào đơn (đơn bảo hành vẫn là WARRANTY + original_request_id)
 --   J. Đến muộn     : mức trễ & % bồi thường chụp vào đơn
---   K. Thợ          : trực tuyến, khu vực, chính sách thu nhập (commission_policy)
---   L. Khác         : dịch vụ yêu thích, push token, báo giá "yêu cầu sửa", phương thức thanh toán của app
+--   K. Thợ          : khu vực (tỷ lệ thu nhập 70% / 15% là hằng số trong cùng file loyalty.js)
+--   L. Khác         : báo giá "yêu cầu sửa", phương thức thanh toán của app
 --
 -- Ghi chú AIAS (AGENTS.md mục 6): file này CHỈ tạo chỗ lưu số liệu. Công thức tính tiền giảm, điểm,
 -- voucher, hoa hồng thợ thuộc Mức 1 (No AI) -> thành viên nhóm tự viết ở tầng Service.
 --
 -- Chạy SAU 20261109_backend_columns_for_v2_baseline.sql. Idempotent, không DROP TABLE.
+-- Cập nhật 09/11/2026 (48 -> 43 bảng): bỏ loyalty_tier, customer_favorite_service, commission_policy,
+-- user_device_token vì app không dùng / để cứng trong code. DB cũ đã có các bảng này: 20261114 xóa.
+-- Cập nhật 09/11/2026 (43 -> 40 bảng): bỏ customer_device + service_request.device_id (app không còn màn thiết bị)
+-- và user_location_state.is_online / online_changed_at (app bỏ nút trực tuyến). DB cũ: 20261115 xóa.
 -- ==============================================================================
 
 BEGIN;
@@ -1382,24 +1331,6 @@ END $$;
 -- ==============================================================================
 -- F. HẠNG THÀNH VIÊN & ĐIỂM (data.js TIERS, store.js points/lifetimePoints/pointHistory)
 -- ==============================================================================
-CREATE TABLE IF NOT EXISTS hrmss.loyalty_tier (
-    tier_code VARCHAR(20) PRIMARY KEY CHECK (tier_code ~ '^[a-z_]+$'),
-    tier_name VARCHAR(100) NOT NULL,
-    min_lifetime_points INTEGER NOT NULL UNIQUE CHECK (min_lifetime_points >= 0),
-    warranty_days INTEGER NOT NULL CHECK (warranty_days > 0),
-    part_discount_percent DECIMAL(5,2) NOT NULL DEFAULT 0 CHECK (part_discount_percent BETWEEN 0 AND 100),
-    summary TEXT,
-    is_active BOOLEAN NOT NULL DEFAULT TRUE,
-    created_at TIMESTAMP(6) WITHOUT TIME ZONE NOT NULL DEFAULT (statement_timestamp() AT TIME ZONE 'UTC'),
-    updated_at TIMESTAMP(6) WITHOUT TIME ZONE NOT NULL DEFAULT (statement_timestamp() AT TIME ZONE 'UTC')
-);
-INSERT INTO hrmss.loyalty_tier (tier_code, tier_name, min_lifetime_points, warranty_days, part_discount_percent) VALUES
-  ('member',  'Thành viên', 0,    60,  0),
-  ('silver',  'Bạc',        200,  75,  0),
-  ('gold',    'Vàng',       500,  90,  5),
-  ('diamond', 'Kim cương',  1000, 120, 10)
-ON CONFLICT (tier_code) DO NOTHING;
-
 ALTER TABLE hrmss.customer ADD COLUMN IF NOT EXISTS points INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE hrmss.customer ADD COLUMN IF NOT EXISTS lifetime_points INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE hrmss.customer DROP CONSTRAINT IF EXISTS chk_customer_points;
@@ -1488,7 +1419,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS ux_point_txn_once_per_request
   ON hrmss.loyalty_point_transaction (request_id, reason_type)
   WHERE reason_type IN ('ORDER_COMPLETED', 'REVIEW') AND request_id IS NOT NULL;
 
--- Ghi sổ là cập nhật số dư (giống trg_apply_reputation_event). Điểm cộng tăng cả điểm xếp hạng;
+-- Ghi sổ là cập nhật số dư. Điểm cộng tăng cả điểm xếp hạng;
 -- điểm trừ chỉ giảm điểm dùng được. Số dư âm -> chk_customer_points chặn cả giao dịch.
 CREATE OR REPLACE FUNCTION hrmss.trg_apply_point_transaction()
 RETURNS trigger LANGUAGE plpgsql AS $$
@@ -1504,43 +1435,10 @@ CREATE TRIGGER trg_point_txn_apply AFTER INSERT ON hrmss.loyalty_point_transacti
   FOR EACH ROW EXECUTE FUNCTION hrmss.trg_apply_point_transaction();
 
 -- ==============================================================================
--- H. THIẾT BỊ CỦA KHÁCH (store.js devices, addDevice/updateDevice/removeDevice)
--- ==============================================================================
-CREATE TABLE IF NOT EXISTS hrmss.customer_device (
-    device_id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY CHECK (device_id >= 0),
-    customer_id BIGINT NOT NULL CHECK (customer_id >= 0) REFERENCES hrmss.customer(customer_id) ON DELETE CASCADE,
-    category_id BIGINT NOT NULL CHECK (category_id >= 0) REFERENCES hrmss.service_category(category_id),
-    brand VARCHAR(200),
-    room VARCHAR(100),
-    serial_number VARCHAR(100),
-    hrmss_invoice_code VARCHAR(50),
-    is_hrmss_purchased BOOLEAN NOT NULL DEFAULT FALSE,
-    purchased_at DATE,
-    warranty_until DATE,
-    last_service_at TIMESTAMP(6) WITHOUT TIME ZONE,
-    is_active BOOLEAN NOT NULL DEFAULT TRUE,
-    created_at TIMESTAMP(6) WITHOUT TIME ZONE NOT NULL DEFAULT (statement_timestamp() AT TIME ZONE 'UTC'),
-    updated_at TIMESTAMP(6) WITHOUT TIME ZONE NOT NULL DEFAULT (statement_timestamp() AT TIME ZONE 'UTC'),
-    CONSTRAINT chk_device_warranty CHECK (warranty_until IS NULL OR purchased_at IS NULL OR warranty_until >= purchased_at)
-);
-CREATE INDEX IF NOT EXISTS ix_customer_device_owner ON hrmss.customer_device (customer_id) WHERE is_active;
-CREATE UNIQUE INDEX IF NOT EXISTS ux_customer_device_serial
-  ON hrmss.customer_device (customer_id, serial_number) WHERE serial_number IS NOT NULL;
-
--- Dịch vụ yêu thích (store.js favorites / toggleFav).
-CREATE TABLE IF NOT EXISTS hrmss.customer_favorite_service (
-    customer_id BIGINT NOT NULL CHECK (customer_id >= 0) REFERENCES hrmss.customer(customer_id) ON DELETE CASCADE,
-    service_id BIGINT NOT NULL CHECK (service_id >= 0) REFERENCES hrmss.service(service_id) ON DELETE CASCADE,
-    created_at TIMESTAMP(6) WITHOUT TIME ZONE NOT NULL DEFAULT (statement_timestamp() AT TIME ZONE 'UTC'),
-    PRIMARY KEY (customer_id, service_id)
-);
-
--- ==============================================================================
 -- E + I + J. ĐƠN HÀNG: dữ liệu màn "Xác nhận đặt lịch" (Booking.js placeOrder)
 -- ==============================================================================
 ALTER TABLE hrmss.service_request ADD COLUMN IF NOT EXISTS preferred_time_end TIMESTAMP(0) WITHOUT TIME ZONE;
 ALTER TABLE hrmss.service_request ADD COLUMN IF NOT EXISTS site_condition VARCHAR(30);
-ALTER TABLE hrmss.service_request ADD COLUMN IF NOT EXISTS device_id BIGINT;
 ALTER TABLE hrmss.service_request ADD COLUMN IF NOT EXISTS preferred_technician_code VARCHAR(50);
 ALTER TABLE hrmss.service_request ADD COLUMN IF NOT EXISTS preferred_payment_method VARCHAR(40);
 -- Tiền tại lúc đặt (app: goods, productDiscount, comboDiscount, voucherDiscount, total).
@@ -1565,10 +1463,6 @@ ALTER TABLE hrmss.service_request ADD COLUMN IF NOT EXISTS late_compensation_max
 
 DO $$
 BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_request_device') THEN
-    ALTER TABLE hrmss.service_request ADD CONSTRAINT fk_request_device
-      FOREIGN KEY (device_id) REFERENCES hrmss.customer_device(device_id) ON DELETE SET NULL;
-  END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_request_voucher') THEN
     ALTER TABLE hrmss.service_request ADD CONSTRAINT fk_request_voucher
       FOREIGN KEY (voucher_id) REFERENCES hrmss.voucher(voucher_id);
@@ -1576,10 +1470,6 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_request_customer_voucher') THEN
     ALTER TABLE hrmss.service_request ADD CONSTRAINT fk_request_customer_voucher
       FOREIGN KEY (customer_voucher_id) REFERENCES hrmss.customer_voucher(customer_voucher_id) ON DELETE SET NULL;
-  END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_request_tier') THEN
-    ALTER TABLE hrmss.service_request ADD CONSTRAINT fk_request_tier
-      FOREIGN KEY (customer_tier_code) REFERENCES hrmss.loyalty_tier(tier_code);
   END IF;
 END $$;
 
@@ -1612,42 +1502,13 @@ ALTER TABLE hrmss.service_request_service ADD CONSTRAINT chk_request_service_qty
   quantity BETWEEN 1 AND 20 AND (list_price_snapshot IS NULL OR list_price_snapshot >= selected_price));
 
 -- ==============================================================================
--- K. THỢ: trực tuyến, khu vực, chính sách thu nhập (Tech.js setTechOnline, techIncomeBreakdown)
+-- K. THỢ: khu vực làm việc
 -- ==============================================================================
-ALTER TABLE hrmss.user_location_state ADD COLUMN IF NOT EXISTS is_online BOOLEAN NOT NULL DEFAULT FALSE;
-ALTER TABLE hrmss.user_location_state ADD COLUMN IF NOT EXISTS online_changed_at TIMESTAMP(6) WITHOUT TIME ZONE;
 ALTER TABLE hrmss.user_information ADD COLUMN IF NOT EXISTS work_area VARCHAR(200);
-
--- Tỷ lệ chia thu nhập thợ (app hiện để cứng 70% nhân công, 15% hoa hồng vật tư).
--- Lưu theo hiệu lực để đổi tỷ lệ không làm sai thu nhập các tháng cũ.
-CREATE TABLE IF NOT EXISTS hrmss.commission_policy (
-    policy_id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY CHECK (policy_id >= 0),
-    labor_share_percent DECIMAL(5,2) NOT NULL CHECK (labor_share_percent BETWEEN 0 AND 100),
-    material_commission_percent DECIMAL(5,2) NOT NULL CHECK (material_commission_percent BETWEEN 0 AND 100),
-    effective_from DATE NOT NULL UNIQUE,
-    notes TEXT,
-    created_by BIGINT CHECK (created_by >= 0) REFERENCES hrmss.user_account(user_id) ON DELETE SET NULL,
-    created_at TIMESTAMP(6) WITHOUT TIME ZONE NOT NULL DEFAULT (statement_timestamp() AT TIME ZONE 'UTC')
-);
-INSERT INTO hrmss.commission_policy (labor_share_percent, material_commission_percent, effective_from, notes)
-VALUES (70, 15, DATE '2026-01-01', 'Theo appmobile Tech.js: 70% phí nhân công + 15% hoa hồng vật tư')
-ON CONFLICT (effective_from) DO NOTHING;
 
 -- ==============================================================================
 -- L. KHÁC
 -- ==============================================================================
--- Push notification (FCM/Expo): một tài khoản có thể đăng nhập nhiều máy.
-CREATE TABLE IF NOT EXISTS hrmss.user_device_token (
-    device_token_id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY CHECK (device_token_id >= 0),
-    user_id BIGINT NOT NULL CHECK (user_id >= 0) REFERENCES hrmss.user_account(user_id) ON DELETE CASCADE,
-    push_token VARCHAR(255) NOT NULL UNIQUE,
-    platform VARCHAR(10) NOT NULL CHECK (platform IN ('ios', 'android', 'web')),
-    is_active BOOLEAN NOT NULL DEFAULT TRUE,
-    created_at TIMESTAMP(6) WITHOUT TIME ZONE NOT NULL DEFAULT (statement_timestamp() AT TIME ZONE 'UTC'),
-    last_seen_at TIMESTAMP(6) WITHOUT TIME ZONE NOT NULL DEFAULT (statement_timestamp() AT TIME ZONE 'UTC')
-);
-CREATE INDEX IF NOT EXISTS ix_device_token_user ON hrmss.user_device_token (user_id) WHERE is_active;
-
 -- Khách "Yêu cầu báo giá lại" (store.js respondQuote 'revise').
 ALTER TABLE hrmss.quotation ADD COLUMN IF NOT EXISTS revision_note TEXT;
 SELECT pg_temp.drop_column_checks('quotation', 'quotation_status', 'chk_quotation_status');
@@ -1665,7 +1526,7 @@ ALTER TABLE hrmss.payment ADD CONSTRAINT chk_payment_method CHECK (payment_metho
 DO $$
 DECLARE t text;
 BEGIN
-  FOREACH t IN ARRAY ARRAY['loyalty_tier', 'voucher', 'customer_device'] LOOP
+  FOREACH t IN ARRAY ARRAY['voucher'] LOOP
     EXECUTE format('DROP TRIGGER IF EXISTS trg_set_updated_at ON hrmss.%I;', t);
     EXECUTE format('CREATE TRIGGER trg_set_updated_at BEFORE UPDATE ON hrmss.%I FOR EACH ROW EXECUTE FUNCTION hrmss.hrmss_set_updated_at();', t);
   END LOOP;
@@ -1676,19 +1537,19 @@ COMMIT;
 
 
 -- ==============================================================================
--- KHỐI 9/12: database/migrations/20261111_append_only_logs.sql
+-- KHỐI 9/20: database/migrations/20261111_append_only_logs.sql
 -- Migration
 -- ==============================================================================
 
 -- ==============================================================================
 -- HRMSS - Chặn sửa/xoá trực tiếp trên bảng nhật ký (chỉ được thêm mới)
---   technician_reputation_event : trigger cộng dồn điểm uy tín chỉ chạy khi INSERT, sửa/xoá làm lệch điểm
 --   repair_progress_update      : lịch sử tiến độ cho khách xem, cần giữ nguyên
 --   loyalty_point_transaction   : sổ điểm khách (tạo ở 20261110, nên file này chạy sau 20261110)
+-- (Bảng technician_reputation_event trước đây cũng ở danh sách này; đã bỏ ở 20261115.)
 --
 -- Vẫn cho phép thay đổi do FK ON DELETE CASCADE / SET NULL (ví dụ xoá đơn, xoá thợ):
 -- các thao tác này chạy bên trong trigger RI nên pg_trigger_depth() > 1.
--- Điều chỉnh điểm thì thêm dòng mới (MANUAL_ADJUSTMENT / ADJUSTMENT), không sửa dòng cũ.
+-- Điều chỉnh điểm thì thêm dòng mới (ADJUSTMENT), không sửa dòng cũ.
 --
 -- Rollback: DROP TRIGGER trg_append_only ON <bảng>; DROP FUNCTION hrmss.trg_block_log_mutation();
 -- ==============================================================================
@@ -1708,7 +1569,7 @@ $$;
 DO $$
 DECLARE t TEXT;
 BEGIN
-  FOREACH t IN ARRAY ARRAY['technician_reputation_event', 'repair_progress_update', 'loyalty_point_transaction'] LOOP
+  FOREACH t IN ARRAY ARRAY['repair_progress_update', 'loyalty_point_transaction'] LOOP
     IF to_regclass('hrmss.' || t) IS NOT NULL THEN
       EXECUTE format('DROP TRIGGER IF EXISTS trg_append_only ON hrmss.%I', t);
       EXECUTE format('CREATE TRIGGER trg_append_only BEFORE UPDATE OR DELETE ON hrmss.%I
@@ -1722,7 +1583,7 @@ COMMIT;
 
 
 -- ==============================================================================
--- KHỐI 10/12: database/migrations/20261112_service_category_lucide_icon.sql
+-- KHỐI 10/20: database/migrations/20261112_service_category_lucide_icon.sql
 -- Migration
 -- ==============================================================================
 
@@ -1757,7 +1618,7 @@ COMMIT;
 
 
 -- ==============================================================================
--- KHỐI 11/12: database/migrations/20261113_backfill_category_icon.sql
+-- KHỐI 11/20: database/migrations/20261113_backfill_category_icon.sql
 -- Migration
 -- ==============================================================================
 
@@ -1802,7 +1663,334 @@ COMMIT;
 
 
 -- ==============================================================================
--- KHỐI 12/12: database/seed_master_data_final.sql
+-- KHỐI 12/20: database/migrations/20261114_drop_unused_app_tables.sql
+-- Migration
+-- ==============================================================================
+
+-- Tối ưu theo appmobile mới nhất (48 -> 43 bảng): bỏ 5 bảng app không dùng.
+--   request_message           : app đã bỏ chat khách - thợ (appmobile/src/components/order/OrderLive.js: ChatCard = () => null).
+--   customer_favorite_service : app không có màn hình "yêu thích".
+--   user_device_token         : app chưa có push notification (không cài expo-notifications).
+--   loyalty_tier              : 4 hạng cố định -> hằng số backend/src/shared/constants/loyalty.js (khớp TIERS của app).
+--   commission_policy         : 70% công / 15% hoa hồng vật tư -> hằng số cùng file trên (khớp techIncomeBreakdown của app).
+-- service_request.customer_tier_code vẫn giữ (chụp hạng lúc đặt đơn); thay khóa ngoại bằng CHECK danh sách mã hạng.
+--
+-- CẢNH BÁO: lệnh xóa bảng không hoàn tác được. Backup trước khi chạy trên VPS:
+--   docker exec hrmss-postgres pg_dump -U postgres -d hrmss -n hrmss > hrmss_backup_truoc_20261114.sql
+-- Không dùng CASCADE: nếu còn đối tượng nào phụ thuộc ngoài dự kiến, lệnh sẽ báo lỗi và rollback toàn bộ.
+-- Chạy lại nhiều lần không lỗi (IF EXISTS / IF NOT EXISTS).
+BEGIN;
+
+ALTER TABLE hrmss.service_request DROP CONSTRAINT IF EXISTS fk_request_tier;
+
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'chk_request_customer_tier_code'
+                   AND conrelid = 'hrmss.service_request'::regclass) THEN
+    ALTER TABLE hrmss.service_request ADD CONSTRAINT chk_request_customer_tier_code
+      CHECK (customer_tier_code IS NULL OR customer_tier_code IN ('member', 'silver', 'gold', 'diamond'));
+  END IF;
+END $$;
+
+DROP TABLE IF EXISTS hrmss.request_message;
+DROP TABLE IF EXISTS hrmss.customer_favorite_service;
+DROP TABLE IF EXISTS hrmss.user_device_token;
+DROP TABLE IF EXISTS hrmss.commission_policy;
+DROP TABLE IF EXISTS hrmss.loyalty_tier;
+
+COMMIT;
+
+
+
+-- ==============================================================================
+-- KHỐI 13/20: database/migrations/20261114_rbac_dynamic_menu.sql
+-- Migration
+-- ==============================================================================
+
+-- RBAC theo quyền (permission) + menu động cho sidebar web.
+-- Nguồn dữ liệu: bản xuất DB VPS ngày 09/11/2026 (database/_permission__202611092237.sql,
+-- role_permission_202611092237.sql, menu_202611092235.sql) và ma trận DEFAULT_GRANTS /
+-- NEW_PERMISSION_DESCRIPTIONS trong backend/src/shared/constants/permissions.js (test/permissions-catalog.test.js
+-- bắt hai bên phải khớp). Quyền được gắn theo MÃ (permission_code, role_code), không theo số id, vì id mỗi DB khác nhau.
+-- Chạy lại nhiều lần không lỗi; chỉ thêm, không xóa/ghi đè (VPS đã có thì mọi lệnh bỏ qua).
+-- Full setup chạy file này 2 lần: theo thứ tự migration, và lại sau seed_master_data_final.sql để gắn đủ
+-- quyền gốc (user.read.all, role.read...) mà seed mới chèn.
+BEGIN;
+
+-- 1. Bảng menu (khớp model Menu trong backend/src/db/sequelize.models.js)
+CREATE TABLE IF NOT EXISTS hrmss.menu (
+    menu_id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY CHECK (menu_id >= 0),
+    menu_key VARCHAR(50) NOT NULL UNIQUE,
+    parent_id BIGINT REFERENCES hrmss.menu(menu_id) ON DELETE CASCADE,
+    type VARCHAR(20) NOT NULL DEFAULT 'item' CHECK (type IN ('item', 'heading', 'separator')),
+    title VARCHAR(100),
+    path VARCHAR(255),
+    icon VARCHAR(100),
+    badge VARCHAR(30),
+    badge_variant VARCHAR(20) NOT NULL DEFAULT 'primary',
+    permission_id BIGINT REFERENCES hrmss.permission(permission_id) ON DELETE SET NULL,
+    sort_order SMALLINT NOT NULL DEFAULT 0,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    is_external BOOLEAN NOT NULL DEFAULT FALSE,
+    is_collapse BOOLEAN NOT NULL DEFAULT FALSE,
+    collapse_title VARCHAR(50),
+    expand_title VARCHAR(50),
+    created_by BIGINT REFERENCES hrmss.user_account(user_id) ON DELETE SET NULL,
+    updated_by BIGINT REFERENCES hrmss.user_account(user_id) ON DELETE SET NULL,
+    created_at TIMESTAMP(6) WITHOUT TIME ZONE NOT NULL DEFAULT (statement_timestamp() AT TIME ZONE 'UTC'),
+    updated_at TIMESTAMP(6) WITHOUT TIME ZONE NOT NULL DEFAULT (statement_timestamp() AT TIME ZONE 'UTC')
+);
+DROP TRIGGER IF EXISTS trg_menu_updated_at ON hrmss.menu;
+CREATE TRIGGER trg_menu_updated_at BEFORE UPDATE ON hrmss.menu
+    FOR EACH ROW EXECUTE FUNCTION hrmss.hrmss_set_updated_at();
+
+-- 2. Mã quyền mới mà route đang dùng. permission_id = đúng id trên DB VPS (21..31) để khớp dữ liệu đã có;
+--    visit.update.assigned (VPS id 18, nhưng 18 đã là quyền khác trong seed repo) -> 32. Trùng mã hoặc id -> bỏ qua.
+INSERT INTO hrmss.permission (permission_code, description, permission_id) VALUES
+('account.read', 'Read internal account list and detail (/admin/accounts)', 21),
+('account.delete', 'Hard delete accounts', 22),
+('user.manage', 'Edit accounts, change status, reset passwords (/users)', 23),
+('position.manage', 'Manage job positions', 24),
+('role.manage', 'Create, rename and delete roles', 25),
+('menu.manage', 'Manage the dynamic sidebar menu', 26),
+('service.manage', 'Manage services', 27),
+('category.manage', 'Manage service categories', 28),
+('specialty.read', 'List technicians matching a service', 29),
+('address.manage.own', 'Manage own service addresses', 30),
+('attachment.upload', 'Upload and view own request/job photos', 31),
+('visit.update.assigned', 'Update own assigned work', 32)
+ON CONFLICT DO NOTHING;
+
+-- 3. Vai trò gốc (DB mới: migration chạy trước seed). Trùng với seed_master_data_final.sql -> bỏ qua.
+INSERT INTO hrmss.role (role_id, role_code, role_name, description, is_internal) VALUES
+(1, 'CUSTOMER',     'Khách hàng',          'Khách hàng sử dụng ứng dụng di động để đặt và theo dõi dịch vụ sửa chữa', FALSE),
+(2, 'TECHNICIAN',   'Kỹ thuật viên',       'Thợ sửa chữa tiếp nhận và thực hiện công việc tại nhà khách hàng', TRUE),
+(3, 'OFFICE_STAFF', 'Nhân viên văn phòng', 'Nhân viên tiếp nhận hotline, điều phối đơn, báo giá và quản lý thanh toán', TRUE),
+(4, 'MANAGER',      'Quản lý vận hành',    'Giám sát điều phối, theo dõi tiến độ công việc, công nợ và báo cáo', TRUE),
+(5, 'ADMIN',        'Quản trị viên',       'Quản trị hệ thống, danh mục, tài khoản nhân viên và cấu hình', TRUE)
+ON CONFLICT DO NOTHING;
+
+-- 4. Ma trận mặc định role -> quyền (= DEFAULT_GRANTS). Chỉ thêm; quyền ADMIN đã chỉnh trên web được giữ.
+INSERT INTO hrmss.role_permission (role_id, permission_id)
+SELECT r.role_id, p.permission_id
+FROM (VALUES
+  ('ADMIN', 'account.read'),
+  ('ADMIN', 'account.delete'),
+  ('ADMIN', 'user.read.all'),
+  ('MANAGER', 'user.read.all'),
+  ('ADMIN', 'user.create'),
+  ('MANAGER', 'user.create'),
+  ('ADMIN', 'user.update'),
+  ('MANAGER', 'user.update'),
+  ('ADMIN', 'user.manage'),
+  ('ADMIN', 'user.role.assign'),
+  ('MANAGER', 'user.role.assign'),
+  ('ADMIN', 'position.manage'),
+  ('ADMIN', 'role.read'),
+  ('MANAGER', 'role.read'),
+  ('OFFICE_STAFF', 'role.read'),
+  ('TECHNICIAN', 'role.read'),
+  ('ADMIN', 'permission.read'),
+  ('MANAGER', 'permission.read'),
+  ('OFFICE_STAFF', 'permission.read'),
+  ('TECHNICIAN', 'permission.read'),
+  ('ADMIN', 'role.manage'),
+  ('ADMIN', 'role.permission.manage'),
+  ('ADMIN', 'menu.manage'),
+  ('ADMIN', 'service.manage'),
+  ('MANAGER', 'service.manage'),
+  ('ADMIN', 'category.manage'),
+  ('MANAGER', 'category.manage'),
+  ('ADMIN', 'specialty.read'),
+  ('MANAGER', 'specialty.read'),
+  ('OFFICE_STAFF', 'specialty.read'),
+  ('ADMIN', 'specialty.manage'),
+  ('CUSTOMER', 'request.read.own'),
+  ('ADMIN', 'request.read.own'),
+  ('CUSTOMER', 'request.create.own'),
+  ('ADMIN', 'request.create.own'),
+  ('CUSTOMER', 'address.manage.own'),
+  ('TECHNICIAN', 'request.read.assigned'),
+  ('TECHNICIAN', 'visit.update.assigned'),
+  ('TECHNICIAN', 'location.update.own'),
+  ('CUSTOMER', 'attachment.upload'),
+  ('TECHNICIAN', 'attachment.upload'),
+  ('ADMIN', 'request.manage'),
+  ('MANAGER', 'request.manage'),
+  ('OFFICE_STAFF', 'request.manage')
+) AS g(role_code, permission_code)
+JOIN hrmss.role r ON r.role_code = g.role_code
+JOIN hrmss.permission p ON p.permission_code = g.permission_code
+ON CONFLICT DO NOTHING;
+
+-- 5. Menu sidebar mặc định (đúng 8 dòng đang chạy trên VPS)
+INSERT INTO hrmss.menu (menu_key, type, title, path, icon, permission_id, sort_order, is_active)
+SELECT m.menu_key, m.type, m.title, m.path, m.icon, p.permission_id, m.sort_order, m.is_active
+FROM (VALUES
+  ('management', 'heading', 'Quản lý', NULL, NULL, NULL, 10, true),
+  ('employees', 'item', 'Quản lý nhân viên', '/admin/employees', 'briefcase-business', 'user.read.all', 20, true),
+  ('customers', 'item', 'Quản lý khách hàng', '/admin/customers', 'contact', 'account.read', 30, true),
+  ('services', 'item', 'Quản lý dịch vụ', '/admin/services', 'wrench', 'service.manage', 40, true),
+  ('service-categories', 'item', 'Quản lý loại dịch vụ', '/admin/service-categories', 'folder-tree', 'category.manage', 50, true),
+  ('system', 'heading', 'Hệ thống', NULL, NULL, NULL, 60, true),
+  ('roles', 'item', 'Vai trò & quyền', '/admin/roles', 'shield-check', 'role.read', 70, false),
+  ('menus', 'item', 'Quản lý menu', '/admin/menus', 'list-tree', 'menu.manage', 80, false)
+) AS m(menu_key, type, title, path, icon, permission_code, sort_order, is_active)
+LEFT JOIN hrmss.permission p ON p.permission_code = m.permission_code
+-- Đã có dòng menu: chỉ điền quyền khi còn trống (DB mới: lần chạy trước seed chưa có quyền gốc), không ghi đè chỉnh sửa trên web.
+ON CONFLICT (menu_key) DO UPDATE SET permission_id = COALESCE(hrmss.menu.permission_id, EXCLUDED.permission_id);
+
+COMMIT;
+
+
+
+-- ==============================================================================
+-- KHỐI 14/20: database/migrations/20261115_drop_reputation_device.sql
+-- Migration
+-- ==============================================================================
+
+-- Theo appmobile mới nhất (43 -> 40 bảng): bỏ uy tín thợ và thiết bị của khách.
+--   technician_reputation       : app bỏ điểm uy tín, khóa nhận việc và nút trực tuyến (commit b7c6060, bc43401).
+--                                 Mức hài lòng của thợ tính từ customer_review (số sao).
+--   technician_reputation_event : trễ giờ đã lưu ở service_request.late_minutes / late_tier,
+--                                 trả việc đã lưu ở technician_assignment.end_reason / ended_at.
+--   customer_device             : app không còn màn quản lý thiết bị.
+-- Cột đi kèm:
+--   technician_assignment.customer_qr_verified_at : app bỏ bước quét QR khách (commit f032e75).
+--   service_request.device_id (+ fk_request_device) : trỏ tới customer_device.
+--   user_location_state.is_online / online_changed_at : app bỏ nút bật/tắt trực tuyến.
+--
+-- CẢNH BÁO: lệnh xóa bảng / cột không hoàn tác được. Backup trước khi chạy trên VPS:
+--   docker exec hrmss-postgres pg_dump -U postgres -d hrmss -n hrmss > hrmss_backup_truoc_20261115.sql
+-- Không dùng CASCADE: nếu còn đối tượng nào phụ thuộc ngoài dự kiến, lệnh sẽ báo lỗi và rollback toàn bộ.
+-- Chạy lại nhiều lần không lỗi (IF EXISTS).
+BEGIN;
+
+ALTER TABLE hrmss.service_request DROP CONSTRAINT IF EXISTS fk_request_device;
+ALTER TABLE hrmss.service_request DROP COLUMN IF EXISTS device_id;
+ALTER TABLE hrmss.technician_assignment DROP COLUMN IF EXISTS customer_qr_verified_at;
+ALTER TABLE hrmss.user_location_state DROP COLUMN IF EXISTS is_online;
+ALTER TABLE hrmss.user_location_state DROP COLUMN IF EXISTS online_changed_at;
+
+DROP TABLE IF EXISTS hrmss.technician_reputation_event;
+DROP TABLE IF EXISTS hrmss.technician_reputation;
+DROP TABLE IF EXISTS hrmss.customer_device;
+DROP FUNCTION IF EXISTS hrmss.trg_apply_reputation_event();
+
+COMMIT;
+
+
+
+-- ==============================================================================
+-- KHỐI 15/20: database/migrations/20261115_service_image.sql
+-- Migration
+-- ==============================================================================
+
+-- Ảnh dịch vụ (gallery cho màn chi tiết dịch vụ).
+--   storage_key = đường dẫn tương đối trong thư mục UPLOAD_DIR trên VPS, vd "services/12/<uuid>.webp".
+--                 API trả URL xem ảnh dạng /api/v1/media/<storage_key>.
+--   Ảnh đã được nén về WebP ở tầng API trước khi lưu; mime_type/file_size/width/height là của file sau nén.
+--   is_primary  = ảnh đại diện; mỗi dịch vụ tối đa 1 ảnh đại diện (unique index một phần).
+--   sort_order  = thứ tự hiển thị trong gallery (nhỏ hiển thị trước).
+-- Dịch vụ không bị xóa cứng (chỉ đổi is_active) nên khóa ngoại để mặc định RESTRICT.
+-- Chỉ tạo mới, không đụng bảng có sẵn. Chạy lại nhiều lần không lỗi.
+BEGIN;
+
+CREATE TABLE IF NOT EXISTS hrmss.service_image (
+    image_id bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+    service_id bigint NOT NULL REFERENCES hrmss.service (service_id),
+    storage_key character varying(255) NOT NULL,
+    original_file_name character varying(255),
+    mime_type character varying(50) NOT NULL,
+    file_size integer NOT NULL,
+    width integer,
+    height integer,
+    sort_order integer DEFAULT 0 NOT NULL,
+    is_primary boolean DEFAULT false NOT NULL,
+    uploaded_by bigint REFERENCES hrmss.user_account (user_id),
+    created_at timestamp(6) without time zone DEFAULT (statement_timestamp() AT TIME ZONE 'UTC'::text) NOT NULL,
+    CONSTRAINT service_image_storage_key_key UNIQUE (storage_key),
+    CONSTRAINT service_image_file_size_check CHECK (file_size > 0),
+    CONSTRAINT service_image_size_check CHECK ((width IS NULL OR width > 0) AND (height IS NULL OR height > 0)),
+    CONSTRAINT service_image_sort_order_check CHECK (sort_order >= 0)
+);
+
+CREATE INDEX IF NOT EXISTS idx_service_image_service ON hrmss.service_image (service_id, sort_order, image_id);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_service_image_primary ON hrmss.service_image (service_id) WHERE is_primary;
+
+COMMIT;
+
+
+
+-- ==============================================================================
+-- KHỐI 16/20: database/migrations/20261116_apology_voucher_20k.sql
+-- Migration
+-- ==============================================================================
+
+-- Mẫu voucher xin lỗi 20.000đ khi thợ trả việc sát giờ hẹn (app: techPolicy.js assessCancelAfterAccept,
+-- mức "near" -> XINLOI 20.000đ; mức "onway" vẫn dùng mẫu XINLOI 30.000đ có sẵn ở 20261110).
+-- Backend phát mã vào ví khách: technician-jobs.service.js releaseJob (RELEASE_VOUCHER_PREFIX).
+-- Chỉ thêm 1 dòng, không đổi dòng cũ. Chạy lại nhiều lần không lỗi (ON CONFLICT DO NOTHING trên code_prefix UNIQUE).
+BEGIN;
+
+INSERT INTO hrmss.voucher (voucher_source, voucher_code, code_prefix, label, discount_amount, min_order_amount)
+VALUES ('APOLOGY', NULL, 'XINLOI20', 'Xin lỗi đổi thợ · giảm 20.000đ', 20000, 0)
+ON CONFLICT DO NOTHING;
+
+COMMIT;
+
+
+
+-- ==============================================================================
+-- KHỐI 17/20: database/migrations/20261117_warranty_review_acceptance.sql
+-- Migration
+-- ==============================================================================
+
+-- Theo app mobile mới (appmobile 1b7ae52): văn phòng thẩm định bảo hành (WF4) và thợ báo "ngoài bảo hành".
+--   WARRANTY_PENDING : khách vừa gửi yêu cầu bảo hành, văn phòng đang thẩm định (chưa mở cho thợ).
+--   OUT_OF_WARRANTY  : thợ xác định hỏng do ngoại lực/người dùng -> chờ thợ lập báo giá có phí.
+-- Tên trạng thái khớp appmobile/src/services/syncService.js (mapBackendStatusToAppStatus).
+-- Nghiệm thu (WF2) dùng trạng thái sẵn có PENDING_REVIEW -> COMPLETED, ghi kết quả vào repair_result_review.
+-- Chạy lại nhiều lần không lỗi; chỉ thêm, không xóa dữ liệu.
+BEGIN;
+
+-- 1. Danh sách trạng thái đơn: CHECK cũ không có tên (tự sinh) -> tìm theo cột rồi thay bằng ràng buộc có tên.
+DO $$
+DECLARE c record;
+BEGIN
+  FOR c IN
+    SELECT con.conname FROM pg_constraint con
+    WHERE con.conrelid = 'hrmss.service_request'::regclass AND con.contype = 'c'
+      AND pg_get_constraintdef(con.oid) LIKE '%request_status%'
+      AND pg_get_constraintdef(con.oid) LIKE '%RECEIVED%'
+  LOOP
+    EXECUTE format('ALTER TABLE hrmss.service_request DROP CONSTRAINT %I', c.conname);
+  END LOOP;
+END $$;
+ALTER TABLE hrmss.service_request ADD CONSTRAINT chk_request_status CHECK (request_status IN (
+  'RECEIVED', 'ASSIGNED', 'IN_PROGRESS',
+  'DIAGNOSED_PENDING_QUOTATION', 'READY_FOR_REPAIR',
+  'PENDING_REVIEW', 'READY_FOR_ACCEPTANCE',
+  'PENDING_PAYMENT', 'PARTIALLY_PAID_RECEIVABLE',
+  'COMPLETED', 'CANCELLED_BY_CUSTOMER', 'CANCELLED_BY_STAFF',
+  'WARRANTY_PENDING', 'OUT_OF_WARRANTY'
+));
+
+-- 2. Đơn bảo hành bị xác định ngoài bảo hành: giữ request_type WARRANTY (vẫn trỏ đơn gốc) nhưng tính tiền như đơn thường.
+ALTER TABLE hrmss.service_request ADD COLUMN IF NOT EXISTS out_of_warranty_at TIMESTAMP(6) WITHOUT TIME ZONE;
+ALTER TABLE hrmss.service_request ADD COLUMN IF NOT EXISTS out_of_warranty_reason TEXT;
+ALTER TABLE hrmss.service_request DROP CONSTRAINT IF EXISTS chk_request_out_of_warranty;
+ALTER TABLE hrmss.service_request ADD CONSTRAINT chk_request_out_of_warranty CHECK (
+  (out_of_warranty_at IS NULL AND out_of_warranty_reason IS NULL)
+  OR (request_type = 'WARRANTY' AND out_of_warranty_at IS NOT NULL AND length(btrim(out_of_warranty_reason)) > 0)
+);
+
+COMMIT;
+
+
+
+-- ==============================================================================
+-- KHỐI 18/20: database/seed_master_data_final.sql
 -- Dữ liệu mặc định (vai trò, quyền, chức danh, danh mục, dịch vụ, vật tư)
 -- ==============================================================================
 
@@ -1811,13 +1999,13 @@ COMMIT;
 --
 -- Chỉ nạp dữ liệu danh mục hệ thống cần có sẵn để app/web chạy được:
 --   role, permission, role_permission, position, service_category, service, material.
---   (loyalty_tier, voucher, commission_policy được nạp trong migration 20261110.)
+--   (voucher được nạp trong migration 20261110; hạng thành viên và tỷ lệ thu nhập thợ là hằng số trong backend/src/shared/constants/loyalty.js.)
 -- KHÔNG nạp dữ liệu nghiệp vụ: user_account, customer, service_address, service_request,
 --   báo giá, thanh toán... Các bảng này sinh ra khi người dùng thao tác chức năng
 --   (đăng ký / ADMIN tạo nhân viên / đặt đơn...). ADMIN đầu tiên: npm run bootstrap:admin --workspace backend
 --
 -- An toàn với DB đang có dữ liệu: mọi INSERT dùng ON CONFLICT DO NOTHING (trùng khóa -> bỏ qua,
--- không ghi đè, không xóa). Danh mục/dịch vụ/vật tư khớp appmobile/src/data.js (dbId 1..28, vật tư 1..18).
+-- không ghi đè, không xóa). Danh mục/dịch vụ/vật tư khớp appmobile/src/constants/data.js (dịch vụ dbId 79..122, vật tư 1..18).
 -- Chạy SAU toàn bộ database/migrations/*.sql.
 -- ==============================================================================
 
@@ -1900,42 +2088,32 @@ INSERT INTO hrmss.service_category (category_id, category_name, description, typ
 (4, 'Máy nước nóng/Bồn nước', 'Vệ sinh bình nước nóng, bình năng lượng mặt trời và bồn nước sinh hoạt', 'nuoc-nong', 'heater', TRUE),
 (5, 'Máy hút mùi/khói',       'Vệ sinh lưới lọc mỡ và bảo dưỡng máy hút mùi nhà bếp', 'hut-mui', 'cooking-pot', TRUE),
 (6, 'Quạt điều hòa/nước',     'Vệ sinh quạt điều hòa hơi nước, quạt đứng và quạt treo tường', 'quat', 'fan', TRUE),
-(7, 'Máy lọc không khí',      'Vệ sinh màng lọc và bảo dưỡng máy lọc không khí gia đình', 'loc-khong-khi', 'wind', TRUE)
+(7, 'Máy lọc không khí',      'Vệ sinh màng lọc và bảo dưỡng máy lọc không khí gia đình', 'loc-khong-khi', 'wind', TRUE),
+-- App xếp "Kiểm tra sự cố điện" và "Sửa tivi" vào nhóm chung ("all"); DB bắt buộc dịch vụ có danh mục.
+(8, 'Điện & thiết bị khác',   'Kiểm tra, xử lý sự cố điện trong nhà và sửa chữa tivi', 'all', 'zap', TRUE)
 ON CONFLICT DO NOTHING;
 
--- 6. Dịch vụ (appmobile SERVICES + REPAIR_SERVICES + LIFETIME_SERVICES, dbId 1..28).
--- Chỉ chèn khi danh mục tương ứng tồn tại (DB cũ có thể khác danh mục).
+-- 6. Dịch vụ: đúng mã service_id mà app dùng (dbId trong appmobile/src/constants/data.js, 79..122).
+-- App gom nhiều thẻ dịch vụ về chung một mã DB (vd. 3 loại sạc gas -> 81), nên DB có 15 dịch vụ.
+-- Giá = giá thấp nhất app hiển thị cho nhóm đó. Chỉ chèn khi danh mục tương ứng tồn tại.
 INSERT INTO hrmss.service (service_id, category_id, service_name, description, base_price, is_active)
 SELECT v.service_id, v.category_id, v.service_name, v.description, v.base_price, TRUE
 FROM (VALUES
-  (1,  1, 'Vệ sinh máy lạnh từ 1-2.5 HP',                    'Mã App: vs-ml-1 | Giá cũ: 200.000đ | BH 60 ngày',            180000.00),
-  (2,  1, 'Vệ sinh Máy lạnh Âm Trần',                        'Mã App: vs-ml-am-tran | Giá cũ: 600.000đ | BH 60 ngày',      480000.00),
-  (3,  1, 'Sạc gas R410 - R32 (Inverter) máy lạnh 1HP...',   'Mã App: gas-410-1hp | BH 60 ngày',                           850000.00),
-  (4,  1, 'Vệ sinh Máy lạnh Tủ Đứng',                        'Mã App: vs-ml-tu-dung | Giá cũ: 600.000đ | BH 60 ngày',      480000.00),
-  (5,  1, 'Sạc gas R410 - R32 (Inverter) máy lạnh 2H...',    'Mã App: gas-410-2hp | BH 60 ngày',                           1150000.00),
-  (6,  1, 'Sạc gas R22 (Mono) máy lạnh 1-1.5 HP',            'Mã App: gas-r22-1hp | BH 60 ngày',                           700000.00),
-  (7,  1, 'Vệ sinh chuyên sâu máy lạnh treo tường 1-2,5 HP', 'Mã App: vs-ml-chuyen-sau | Giá cũ: 750.000đ | BH 60 ngày',   600000.00),
-  (8,  1, 'Sạc gas R22 (Mono) máy lạnh 2HP-2.5HP',           'Mã App: gas-r22-2hp | BH 60 ngày',                           850000.00),
-  (9,  2, 'Dịch Vụ Vệ Sinh Máy Giặt Cửa Trên',               'Mã App: vs-mg-tren | Giá cũ: 420.000đ | BH 60 ngày',         357000.00),
-  (10, 2, 'Dịch Vụ Vệ Sinh Máy Giặt Cửa Trước',              'Mã App: vs-mg-truoc | Giá cũ: 650.000đ | BH 60 ngày',        552500.00),
-  (11, 2, 'Dịch Vụ Vệ Sinh Máy Giặt Quần Áo',                'Mã App: vs-mg-quan-ao | Giá cũ: 420.000đ | BH 60 ngày',      357000.00),
-  (12, 3, 'Vệ sinh Tủ lạnh ≤ 300 lít',                       'Mã App: vs-tl-300 | Giá cũ: 275.000đ | BH 60 ngày',          247500.00),
-  (13, 3, 'Vệ sinh Tủ lạnh side-by-side',                    'Mã App: vs-tl-side | Giá cũ: 500.000đ | BH 60 ngày',         450000.00),
-  (14, 3, 'Vệ sinh Tủ lạnh > 300 lít',                       'Mã App: vs-tl-tren300 | Giá cũ: 350.000đ | BH 60 ngày',      315000.00),
-  (15, 4, 'Vệ sinh Bình nước nóng',                          'Mã App: vs-bnn | BH 60 ngày',                                250000.00),
-  (16, 4, 'Vệ sinh Bình năng lượng mặt trời ≤ 300 lít',      'Mã App: vs-nlmt-300 | BH 60 ngày',                           700000.00),
-  (17, 4, 'Vệ sinh Bình năng lượng mặt trời > 300 lít',      'Mã App: vs-nlmt-tren300 | BH 60 ngày',                       900000.00),
-  (18, 4, 'Vệ sinh bồn nước từ 2500 đến 5000 lít',           'Mã App: vs-bon-2500 | Giá cũ: 750.000đ | BH 60 ngày',        525000.00),
-  (19, 4, 'Vệ sinh bồn nước dưới 2500 lít',                  'Mã App: vs-bon-duoi | Giá cũ: 550.000đ | BH 60 ngày',        385000.00),
-  (20, 5, 'Vệ sinh Máy hút mùi',                             'Mã App: vs-hut-mui | BH 60 ngày',                            350000.00),
-  (21, 6, 'Vệ sinh Quạt điều hòa',                           'Mã App: vs-quat-dh | Giá cũ: 200.000đ | BH 60 ngày',         180000.00),
-  (22, 6, 'Vệ sinh Quạt đứng/treo tường',                    'Mã App: vs-quat-dung | BH 60 ngày',                          150000.00),
-  (23, 7, 'Vệ sinh Máy lọc không khí',                       'Mã App: vs-loc-kk | BH 60 ngày',                             250000.00),
-  (24, 1, 'Kiểm tra / sửa máy lạnh không lạnh',              'Mã App: sc-ml | Phí kiểm tra & chẩn đoán tại nhà | BH 60 ngày', 200000.00),
-  (25, 2, 'Kiểm tra / sửa máy giặt không vắt',               'Mã App: sc-mg | Phí kiểm tra & chẩn đoán tại nhà | BH 60 ngày', 200000.00),
-  (26, 3, 'Kiểm tra / sửa tủ lạnh kém lạnh',                 'Mã App: sc-tl | Phí kiểm tra & chẩn đoán tại nhà | BH 60 ngày', 200000.00),
-  (27, 1, 'Gói bảo dưỡng trọn đời máy lạnh treo tường',      'Mã App: td-ml | Gói bảo dưỡng định kỳ | BH 60 ngày',         1200000.00),
-  (28, 2, 'Gói bảo dưỡng trọn đời máy giặt',                 'Mã App: td-mg | Gói bảo dưỡng định kỳ | BH 60 ngày',         900000.00)
+  (79,  1, 'Sửa chữa điều hòa / máy lạnh',          'Mã App: sc-ml | Kiểm tra, chẩn đoán tại nhà | BH 60 ngày',                                250000.00),
+  (80,  1, 'Vệ sinh máy lạnh từ 1-2.5 HP',          'Mã App: vs-ml-1, vs-ml-chuyen-sau, td-ml | BH 60 ngày',                                   180000.00),
+  (81,  1, 'Sạc gas máy lạnh (R32 / R410A / R22)',  'Mã App: gas-410-1hp, gas-410-2hp, gas-r22-1hp, gas-r22-2hp | BH 60 ngày',                 400000.00),
+  (82,  1, 'Vệ sinh máy lạnh âm trần / tủ đứng',    'Mã App: vs-ml-am-tran, vs-ml-tu-dung | Giá cũ: 600.000đ | BH 60 ngày',                    480000.00),
+  (84,  3, 'Sửa chữa tủ lạnh',                      'Mã App: sc-tl | Kiểm tra, chẩn đoán tại nhà | BH 60 ngày',                                250000.00),
+  (86,  3, 'Vệ sinh tủ lạnh',                       'Mã App: vs-tl-300, vs-tl-side, vs-tl-tren300 | Giá cũ: 250.000đ | BH 60 ngày',            200000.00),
+  (89,  2, 'Sửa chữa máy giặt',                     'Mã App: sc-mg | Kiểm tra, chẩn đoán tại nhà | BH 60 ngày',                                250000.00),
+  (91,  2, 'Vệ sinh máy giặt',                      'Mã App: vs-mg-tren, vs-mg-truoc, vs-mg-quan-ao, td-mg | Giá cũ: 350.000đ | BH 60 ngày',   300000.00),
+  (98,  5, 'Vệ sinh máy hút mùi',                   'Mã App: vs-hut-mui | BH 60 ngày',                                                          200000.00),
+  (103, 6, 'Vệ sinh quạt điều hòa / quạt đứng',     'Mã App: vs-quat-dh, vs-quat-dung | BH 60 ngày',                                           100000.00),
+  (109, 7, 'Vệ sinh máy lọc không khí',             'Mã App: vs-loc-kk | BH 60 ngày',                                                           120000.00),
+  (111, 4, 'Sửa chữa bình nóng lạnh',               'Mã App: sc-bnn | Kiểm tra, chẩn đoán tại nhà | BH 60 ngày',                               250000.00),
+  (112, 4, 'Vệ sinh bình nước nóng / bồn nước',     'Mã App: vs-bnn, vs-nlmt-300, vs-nlmt-tren300, vs-bon-2500, vs-bon-duoi | BH 60 ngày',     200000.00),
+  (116, 8, 'Kiểm tra, xử lý sự cố điện',            'Mã App: sc-dien | BH 60 ngày',                                                             150000.00),
+  (122, 8, 'Sửa chữa tivi',                         'Mã App: sc-tv | BH 60 ngày',                                                               300000.00)
 ) AS v(service_id, category_id, service_name, description, base_price)
 WHERE EXISTS (SELECT 1 FROM hrmss.service_category c WHERE c.category_id = v.category_id)
 ON CONFLICT DO NOTHING;
@@ -1969,7 +2147,7 @@ BEGIN
   FOR t IN SELECT * FROM (VALUES
     ('role', 'role_id'), ('permission', 'permission_id'), ('position', 'position_id'),
     ('service_category', 'category_id'), ('service', 'service_id'), ('material', 'material_id'),
-    ('voucher', 'voucher_id'), ('commission_policy', 'policy_id')) AS x(tbl, col)
+    ('voucher', 'voucher_id')) AS x(tbl, col)
   LOOP
     seq := pg_get_serial_sequence(format('hrmss.%I', t.tbl), t.col);
     CONTINUE WHEN seq IS NULL;
@@ -1983,7 +2161,448 @@ END $$;
 COMMIT;
 
 
+
 -- ==============================================================================
--- KIỂM TRA SAU KHI CHẠY (mong đợi 48 bảng)
+-- KHỐI 19/20: database/migrations/20261114_rbac_dynamic_menu.sql
+-- Chạy lại sau seed: gắn đủ quyền mặc định và quyền của menu (idempotent)
+-- ==============================================================================
+
+-- RBAC theo quyền (permission) + menu động cho sidebar web.
+-- Nguồn dữ liệu: bản xuất DB VPS ngày 09/11/2026 (database/_permission__202611092237.sql,
+-- role_permission_202611092237.sql, menu_202611092235.sql) và ma trận DEFAULT_GRANTS /
+-- NEW_PERMISSION_DESCRIPTIONS trong backend/src/shared/constants/permissions.js (test/permissions-catalog.test.js
+-- bắt hai bên phải khớp). Quyền được gắn theo MÃ (permission_code, role_code), không theo số id, vì id mỗi DB khác nhau.
+-- Chạy lại nhiều lần không lỗi; chỉ thêm, không xóa/ghi đè (VPS đã có thì mọi lệnh bỏ qua).
+-- Full setup chạy file này 2 lần: theo thứ tự migration, và lại sau seed_master_data_final.sql để gắn đủ
+-- quyền gốc (user.read.all, role.read...) mà seed mới chèn.
+BEGIN;
+
+-- 1. Bảng menu (khớp model Menu trong backend/src/db/sequelize.models.js)
+CREATE TABLE IF NOT EXISTS hrmss.menu (
+    menu_id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY CHECK (menu_id >= 0),
+    menu_key VARCHAR(50) NOT NULL UNIQUE,
+    parent_id BIGINT REFERENCES hrmss.menu(menu_id) ON DELETE CASCADE,
+    type VARCHAR(20) NOT NULL DEFAULT 'item' CHECK (type IN ('item', 'heading', 'separator')),
+    title VARCHAR(100),
+    path VARCHAR(255),
+    icon VARCHAR(100),
+    badge VARCHAR(30),
+    badge_variant VARCHAR(20) NOT NULL DEFAULT 'primary',
+    permission_id BIGINT REFERENCES hrmss.permission(permission_id) ON DELETE SET NULL,
+    sort_order SMALLINT NOT NULL DEFAULT 0,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    is_external BOOLEAN NOT NULL DEFAULT FALSE,
+    is_collapse BOOLEAN NOT NULL DEFAULT FALSE,
+    collapse_title VARCHAR(50),
+    expand_title VARCHAR(50),
+    created_by BIGINT REFERENCES hrmss.user_account(user_id) ON DELETE SET NULL,
+    updated_by BIGINT REFERENCES hrmss.user_account(user_id) ON DELETE SET NULL,
+    created_at TIMESTAMP(6) WITHOUT TIME ZONE NOT NULL DEFAULT (statement_timestamp() AT TIME ZONE 'UTC'),
+    updated_at TIMESTAMP(6) WITHOUT TIME ZONE NOT NULL DEFAULT (statement_timestamp() AT TIME ZONE 'UTC')
+);
+DROP TRIGGER IF EXISTS trg_menu_updated_at ON hrmss.menu;
+CREATE TRIGGER trg_menu_updated_at BEFORE UPDATE ON hrmss.menu
+    FOR EACH ROW EXECUTE FUNCTION hrmss.hrmss_set_updated_at();
+
+-- 2. Mã quyền mới mà route đang dùng. permission_id = đúng id trên DB VPS (21..31) để khớp dữ liệu đã có;
+--    visit.update.assigned (VPS id 18, nhưng 18 đã là quyền khác trong seed repo) -> 32. Trùng mã hoặc id -> bỏ qua.
+INSERT INTO hrmss.permission (permission_code, description, permission_id) VALUES
+('account.read', 'Read internal account list and detail (/admin/accounts)', 21),
+('account.delete', 'Hard delete accounts', 22),
+('user.manage', 'Edit accounts, change status, reset passwords (/users)', 23),
+('position.manage', 'Manage job positions', 24),
+('role.manage', 'Create, rename and delete roles', 25),
+('menu.manage', 'Manage the dynamic sidebar menu', 26),
+('service.manage', 'Manage services', 27),
+('category.manage', 'Manage service categories', 28),
+('specialty.read', 'List technicians matching a service', 29),
+('address.manage.own', 'Manage own service addresses', 30),
+('attachment.upload', 'Upload and view own request/job photos', 31),
+('visit.update.assigned', 'Update own assigned work', 32)
+ON CONFLICT DO NOTHING;
+
+-- 3. Vai trò gốc (DB mới: migration chạy trước seed). Trùng với seed_master_data_final.sql -> bỏ qua.
+INSERT INTO hrmss.role (role_id, role_code, role_name, description, is_internal) VALUES
+(1, 'CUSTOMER',     'Khách hàng',          'Khách hàng sử dụng ứng dụng di động để đặt và theo dõi dịch vụ sửa chữa', FALSE),
+(2, 'TECHNICIAN',   'Kỹ thuật viên',       'Thợ sửa chữa tiếp nhận và thực hiện công việc tại nhà khách hàng', TRUE),
+(3, 'OFFICE_STAFF', 'Nhân viên văn phòng', 'Nhân viên tiếp nhận hotline, điều phối đơn, báo giá và quản lý thanh toán', TRUE),
+(4, 'MANAGER',      'Quản lý vận hành',    'Giám sát điều phối, theo dõi tiến độ công việc, công nợ và báo cáo', TRUE),
+(5, 'ADMIN',        'Quản trị viên',       'Quản trị hệ thống, danh mục, tài khoản nhân viên và cấu hình', TRUE)
+ON CONFLICT DO NOTHING;
+
+-- 4. Ma trận mặc định role -> quyền (= DEFAULT_GRANTS). Chỉ thêm; quyền ADMIN đã chỉnh trên web được giữ.
+INSERT INTO hrmss.role_permission (role_id, permission_id)
+SELECT r.role_id, p.permission_id
+FROM (VALUES
+  ('ADMIN', 'account.read'),
+  ('ADMIN', 'account.delete'),
+  ('ADMIN', 'user.read.all'),
+  ('MANAGER', 'user.read.all'),
+  ('ADMIN', 'user.create'),
+  ('MANAGER', 'user.create'),
+  ('ADMIN', 'user.update'),
+  ('MANAGER', 'user.update'),
+  ('ADMIN', 'user.manage'),
+  ('ADMIN', 'user.role.assign'),
+  ('MANAGER', 'user.role.assign'),
+  ('ADMIN', 'position.manage'),
+  ('ADMIN', 'role.read'),
+  ('MANAGER', 'role.read'),
+  ('OFFICE_STAFF', 'role.read'),
+  ('TECHNICIAN', 'role.read'),
+  ('ADMIN', 'permission.read'),
+  ('MANAGER', 'permission.read'),
+  ('OFFICE_STAFF', 'permission.read'),
+  ('TECHNICIAN', 'permission.read'),
+  ('ADMIN', 'role.manage'),
+  ('ADMIN', 'role.permission.manage'),
+  ('ADMIN', 'menu.manage'),
+  ('ADMIN', 'service.manage'),
+  ('MANAGER', 'service.manage'),
+  ('ADMIN', 'category.manage'),
+  ('MANAGER', 'category.manage'),
+  ('ADMIN', 'specialty.read'),
+  ('MANAGER', 'specialty.read'),
+  ('OFFICE_STAFF', 'specialty.read'),
+  ('ADMIN', 'specialty.manage'),
+  ('CUSTOMER', 'request.read.own'),
+  ('ADMIN', 'request.read.own'),
+  ('CUSTOMER', 'request.create.own'),
+  ('ADMIN', 'request.create.own'),
+  ('CUSTOMER', 'address.manage.own'),
+  ('TECHNICIAN', 'request.read.assigned'),
+  ('TECHNICIAN', 'visit.update.assigned'),
+  ('TECHNICIAN', 'location.update.own'),
+  ('CUSTOMER', 'attachment.upload'),
+  ('TECHNICIAN', 'attachment.upload'),
+  ('ADMIN', 'request.manage'),
+  ('MANAGER', 'request.manage'),
+  ('OFFICE_STAFF', 'request.manage')
+) AS g(role_code, permission_code)
+JOIN hrmss.role r ON r.role_code = g.role_code
+JOIN hrmss.permission p ON p.permission_code = g.permission_code
+ON CONFLICT DO NOTHING;
+
+-- 5. Menu sidebar mặc định (đúng 8 dòng đang chạy trên VPS)
+INSERT INTO hrmss.menu (menu_key, type, title, path, icon, permission_id, sort_order, is_active)
+SELECT m.menu_key, m.type, m.title, m.path, m.icon, p.permission_id, m.sort_order, m.is_active
+FROM (VALUES
+  ('management', 'heading', 'Quản lý', NULL, NULL, NULL, 10, true),
+  ('employees', 'item', 'Quản lý nhân viên', '/admin/employees', 'briefcase-business', 'user.read.all', 20, true),
+  ('customers', 'item', 'Quản lý khách hàng', '/admin/customers', 'contact', 'account.read', 30, true),
+  ('services', 'item', 'Quản lý dịch vụ', '/admin/services', 'wrench', 'service.manage', 40, true),
+  ('service-categories', 'item', 'Quản lý loại dịch vụ', '/admin/service-categories', 'folder-tree', 'category.manage', 50, true),
+  ('system', 'heading', 'Hệ thống', NULL, NULL, NULL, 60, true),
+  ('roles', 'item', 'Vai trò & quyền', '/admin/roles', 'shield-check', 'role.read', 70, false),
+  ('menus', 'item', 'Quản lý menu', '/admin/menus', 'list-tree', 'menu.manage', 80, false)
+) AS m(menu_key, type, title, path, icon, permission_code, sort_order, is_active)
+LEFT JOIN hrmss.permission p ON p.permission_code = m.permission_code
+-- Đã có dòng menu: chỉ điền quyền khi còn trống (DB mới: lần chạy trước seed chưa có quyền gốc), không ghi đè chỉnh sửa trên web.
+ON CONFLICT (menu_key) DO UPDATE SET permission_id = COALESCE(hrmss.menu.permission_id, EXCLUDED.permission_id);
+
+COMMIT;
+
+
+
+-- ==============================================================================
+-- KHỐI 20/20: database/seed_demo_data.sql
+-- Dữ liệu MẪU giả lập (tài khoản 5 role, khách, 6 đơn); tự dừng nếu DB đã có tài khoản thật
+-- ==============================================================================
+
+-- ==============================================================================
+-- HRMSS (SEP490_G81) - DỮ LIỆU MẪU ĐỂ CHẠY THỬ (DEMO DATA, chỉ dùng cho DB local / DB test)
+--
+-- 100% dữ liệu giả (tên, SĐT 0900..., email @example.test). KHÔNG chạy trên DB VPS/production:
+-- file tự dừng (ROLLBACK) nếu DB đã có tài khoản không thuộc bộ mẫu này.
+-- Chạy SAU seed_master_data_final.sql (cần role, quyền, danh mục, dịch vụ 79..122, vật tư, voucher).
+-- Chạy lại nhiều lần không lỗi, không nhân đôi dữ liệu (khóa cố định + ON CONFLICT DO NOTHING).
+--
+-- Tài khoản mẫu (mật khẩu chung: Hrmss@2026):
+--   admin       ADMIN          NV001      | tech01  TECHNICIAN  HRMSS1024 (máy lạnh, tủ lạnh, điện)
+--   manager01   MANAGER        NV002      | tech02  TECHNICIAN  HRMSS2071 (máy giặt, nước nóng, hút mùi)
+--   staff01     OFFICE_STAFF   NV003      | tech03  TECHNICIAN  HRMSS3318 (quạt, lọc không khí, máy lạnh)
+--   customer01  CUSTOMER  (Nguyễn Văn An)   | customer02  CUSTOMER  (Trần Thị Bình)
+--   + 1 khách vãng lai không có tài khoản (gọi hotline).
+--
+-- 6 đơn mẫu, mỗi đơn một trạng thái app hiển thị:
+--   REQ-DEMO-0001  RECEIVED                      chờ thợ nhận (thợ máy lạnh thấy ở "Đơn mở")
+--   REQ-DEMO-0002  ASSIGNED                      tech02 đã nhận, đang trên đường đến
+--   REQ-DEMO-0003  DIAGNOSED_PENDING_QUOTATION   tech01 đã chẩn đoán, báo giá chờ khách duyệt
+--   REQ-DEMO-0004  READY_FOR_REPAIR              khách đã duyệt báo giá, tech01 đang sửa (60%)
+--   REQ-DEMO-0005  COMPLETED                     tech03 làm xong, khách đánh giá 5 sao, còn bảo hành
+--   REQ-DEMO-0006  CANCELLED_BY_CUSTOMER         khách vãng lai hủy
+-- Mốc thời gian tính theo lúc chạy file (giờ UTC như backend), nên dữ liệu luôn "mới".
+-- ==============================================================================
+
+BEGIN;
+SET LOCAL search_path = hrmss, public;
+
+-- 0. Chặn chạy nhầm lên DB có dữ liệu thật.
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM hrmss.user_account WHERE username NOT IN
+      ('admin', 'manager01', 'staff01', 'tech01', 'tech02', 'tech03', 'customer01', 'customer02')) THEN
+    RAISE EXCEPTION 'DB đã có tài khoản thật: không nạp dữ liệu mẫu (seed_demo_data.sql chỉ dành cho DB local/test).';
+  END IF;
+END $$;
+
+-- 1. Tài khoản (user_id cố định 1..8)
+INSERT INTO hrmss.user_account (user_id, role_id, username, email, password_hash, account_status, employee_code, email_verified)
+SELECT v.user_id, r.role_id, v.username, v.email, 'scrypt$v1$32768$8$3$ec87b126da1c0572d62fc79baa2e30f7$cc319de8bdba33837a55c176811b468ca601ce979e298501789861978188840a50281533f1e021885a1e47cea26a9511af827489ed588ec618604c283574f1da', 'ACTIVE', v.employee_code, TRUE
+FROM (VALUES
+  (1, 'ADMIN',        'admin',      'admin@example.test',      'NV001'),
+  (2, 'MANAGER',      'manager01',  'manager01@example.test',  'NV002'),
+  (3, 'OFFICE_STAFF', 'staff01',    'staff01@example.test',    'NV003'),
+  (4, 'TECHNICIAN',   'tech01',     'tech01@example.test',     'HRMSS1024'),
+  (5, 'TECHNICIAN',   'tech02',     'tech02@example.test',     'HRMSS2071'),
+  (6, 'TECHNICIAN',   'tech03',     'tech03@example.test',     'HRMSS3318'),
+  (7, 'CUSTOMER',     'customer01', 'customer01@example.test', NULL),
+  (8, 'CUSTOMER',     'customer02', 'customer02@example.test', NULL)
+) AS v(user_id, role_code, username, email, employee_code)
+JOIN hrmss.role r ON r.role_code = v.role_code
+ON CONFLICT DO NOTHING;
+
+INSERT INTO hrmss.user_information (user_id, full_name, phone, address, position_id, department, hire_date, employment_status, work_area) VALUES
+(1, 'Quản trị Hệ thống',  '0900000001', 'Hà Nội',             8,    'Kỹ thuật hệ thống', DATE '2026-01-05', 'active', NULL),
+(2, 'Phạm Minh Quân',     '0900000002', 'Hà Nội',             7,    'Vận hành',          DATE '2026-01-05', 'active', NULL),
+(3, 'Vũ Thu Hà',          '0900000003', 'Hà Nội',             5,    'Điều phối',         DATE '2026-02-01', 'active', NULL),
+(4, 'Hoàng Văn Thọ',      '0900000004', 'Cầu Giấy, Hà Nội',   1,    'Kỹ thuật',          DATE '2026-02-10', 'active', 'Cầu Giấy, Đống Đa, Ba Đình'),
+(5, 'Đặng Quang Minh',    '0900000005', 'Thanh Xuân, Hà Nội', 2,    'Kỹ thuật',          DATE '2026-03-01', 'active', 'Thanh Xuân, Hoàng Mai, Hai Bà Trưng'),
+(6, 'Lê Quốc Cường',      '0900000006', 'Nam Từ Liêm, Hà Nội',1,    'Kỹ thuật',          DATE '2026-03-15', 'active', 'Nam Từ Liêm, Bắc Từ Liêm, Cầu Giấy'),
+(7, 'Nguyễn Văn An',      '0900000007', NULL,                 NULL, NULL,                NULL,              'active', NULL),
+(8, 'Trần Thị Bình',      '0900000008', NULL,                 NULL, NULL,                NULL,              'active', NULL)
+ON CONFLICT DO NOTHING;
+
+-- 2. Khách hàng + sổ địa chỉ (khách 3 = vãng lai, không có tài khoản)
+INSERT INTO hrmss.customer (customer_id, user_id, customer_name, phone, email) VALUES
+(1, 7,    'Nguyễn Văn An', '0900000007', 'customer01@example.test'),
+(2, 8,    'Trần Thị Bình', '0900000008', 'customer02@example.test'),
+(3, NULL, 'Lý Thị Cúc',    '0900000009', NULL)
+ON CONFLICT DO NOTHING;
+
+INSERT INTO hrmss.service_address (address_id, customer_id, address_text, contact_name, contact_phone, is_default) VALUES
+(1, 1, 'Số 12 ngõ 45 Trần Duy Hưng, Trung Hòa, Cầu Giấy, Hà Nội',  'Nguyễn Văn An', '0900000007', TRUE),
+(2, 1, 'Tầng 8, tòa A, 99 Láng Hạ, Đống Đa, Hà Nội',               'Nguyễn Văn An', '0900000007', FALSE),
+(3, 2, 'Số 3 Nguyễn Trãi, Thượng Đình, Thanh Xuân, Hà Nội',        'Trần Thị Bình', '0900000008', TRUE),
+(4, 3, 'Số 20 Phạm Hùng, Mỹ Đình, Nam Từ Liêm, Hà Nội',            'Lý Thị Cúc',    '0900000009', TRUE)
+ON CONFLICT DO NOTHING;
+
+-- 3. Chuyên môn thợ (MANAGER gán) + vị trí GPS của thợ đang đi đơn
+INSERT INTO hrmss.technician_specialty (technician_id, category_id, maintained_by) VALUES
+(4, 1, 2), (4, 3, 2), (4, 8, 2),
+(5, 2, 2), (5, 4, 2), (5, 5, 2),
+(6, 6, 2), (6, 7, 2), (6, 1, 2)
+ON CONFLICT DO NOTHING;
+
+INSERT INTO hrmss.user_location_state (user_id, location_sharing_enabled, latitude, longitude, location_accuracy,
+  location_recorded_at, location_received_at, location_session_expires_at)
+VALUES (5, TRUE, 21.0012000, 105.8155000, 12.50,
+  (statement_timestamp() AT TIME ZONE 'UTC') - interval '1 minute',
+  (statement_timestamp() AT TIME ZONE 'UTC') - interval '1 minute',
+  (statement_timestamp() AT TIME ZONE 'UTC') + interval '2 hours')
+ON CONFLICT DO NOTHING;
+
+-- 4. Đơn hàng (giờ hẹn làm tròn theo giờ; cột timestamp lưu giờ UTC như backend)
+INSERT INTO hrmss.service_request (request_id, request_code, customer_id, created_by, problem_description,
+  service_address_snapshot, contact_name_snapshot, contact_phone_snapshot,
+  preferred_time, preferred_time_end, request_status, site_condition, preferred_payment_method,
+  goods_amount, combo_discount_amount, combo_label, estimated_total, customer_tier_code, warranty_days, opened_to_technicians_at,
+  warranty_start_date, warranty_end_date, created_at)
+SELECT v.request_id, v.request_code, v.customer_id, v.created_by, v.problem,
+  a.address_text, a.contact_name, a.contact_phone,
+  date_trunc('hour', now_utc) + v.start_in, date_trunc('hour', now_utc) + v.start_in + interval '2 hours',
+  v.status, v.site, v.payment, v.goods, c.amount, c.label, v.goods - c.amount, 'member', 60, o.opened,
+  v.w_start, v.w_end, now_utc + v.created_in
+FROM (SELECT statement_timestamp() AT TIME ZONE 'UTC' AS now_utc) n
+CROSS JOIN (VALUES
+  (1, 'REQ-DEMO-0001', 1, 7, 1, 'Máy lạnh phòng khách chảy nước, kém lạnh',   interval '1 day',    'RECEIVED',                    'chung-cu',  'CASH',          360000.00, TRUE,  interval '-30 minutes', NULL::date, NULL::date),
+  (2, 'REQ-DEMO-0002', 2, 8, 3, 'Máy giặt cửa trước có mùi hôi',              interval '1 hour',   'ASSIGNED',                    'nha-pho',   'BANK_TRANSFER', 300000.00, TRUE,  interval '-3 hours',    NULL, NULL),
+  (3, 'REQ-DEMO-0003', 1, 7, 1, 'Điều hòa phòng ngủ không lạnh, có tiếng kêu', interval '-2 hours', 'DIAGNOSED_PENDING_QUOTATION', 'chung-cu',  'CASH',          250000.00, TRUE,  interval '-1 day',      NULL, NULL),
+  (4, 'REQ-DEMO-0004', 2, 8, 3, 'Tủ lạnh ngăn mát không lạnh',                interval '-3 hours', 'READY_FOR_REPAIR',            'nha-pho',   'VNPAY',         250000.00, TRUE,  interval '-1 day',      NULL, NULL),
+  (5, 'REQ-DEMO-0005', 1, 7, 2, 'Vệ sinh 2 quạt điều hòa',                    interval '-5 days',  'COMPLETED',                   'van-phong', 'CASH',          200000.00, TRUE,  interval '-6 days',
+     (now() AT TIME ZONE 'UTC')::date - 5, (now() AT TIME ZONE 'UTC')::date + 55),
+  (6, 'REQ-DEMO-0006', 3, 3, 4, 'Khách gọi hotline: vệ sinh máy hút mùi',     interval '2 days',   'CANCELLED_BY_CUSTOMER',       'nha-pho',   'CASH',          200000.00, FALSE, interval '-2 days',     NULL, NULL)
+) AS v(request_id, request_code, customer_id, created_by, address_id, problem, start_in, status, site, payment, goods, is_open, created_in, w_start, w_end)
+JOIN hrmss.service_address a ON a.address_id = v.address_id
+CROSS JOIN LATERAL (SELECT CASE WHEN v.is_open THEN n.now_utc + v.created_in ELSE NULL END AS opened) o
+-- Combo theo công thức app (2 máy: -5% tối đa 50k): đơn 1 = 2 × 180k, đơn 5 = 2 × 100k.
+CROSS JOIN LATERAL (SELECT CASE v.request_id WHEN 1 THEN 18000 WHEN 5 THEN 10000 ELSE 0 END AS amount,
+  CASE WHEN v.request_id IN (1, 5) THEN 'Combo 2 thiết bị (-5%)' END AS label) c
+ON CONFLICT DO NOTHING;
+
+INSERT INTO hrmss.service_request_service (request_service_id, request_id, service_id, service_name_snapshot, selected_price, list_price_snapshot, quantity, notes)
+SELECT v.id, v.request_id, s.service_id, s.service_name, s.base_price, s.base_price, v.qty, v.notes
+FROM (VALUES
+  (1, 1, 80,  2, 'Phòng khách và phòng ngủ'),
+  (2, 2, 91,  1, NULL),
+  (3, 3, 79,  1, NULL),
+  (4, 4, 84,  1, NULL),
+  (5, 5, 103, 2, NULL),
+  (6, 6, 98,  1, NULL)
+) AS v(id, request_id, service_id, qty, notes)
+JOIN hrmss.service s ON s.service_id = v.service_id
+ON CONFLICT DO NOTHING;
+
+-- Lịch sử trạng thái (mỗi đơn đi qua các bước app hiển thị)
+INSERT INTO hrmss.request_status_history (history_id, request_id, changed_by, previous_status, new_status, reason, changed_at)
+SELECT v.id, v.request_id, v.changed_by, v.prev, v.next, v.reason, (statement_timestamp() AT TIME ZONE 'UTC') + v.at
+FROM (VALUES
+  (1,  1, 7, NULL,                          'RECEIVED',                    'Khách đặt đơn trên app',        interval '-30 minutes'),
+  (2,  2, 8, NULL,                          'RECEIVED',                    'Khách đặt đơn trên app',        interval '-3 hours'),
+  (3,  2, 5, 'RECEIVED',                    'ASSIGNED',                    'Thợ nhận đơn',                  interval '-2 hours'),
+  (4,  3, 7, NULL,                          'RECEIVED',                    'Khách đặt đơn trên app',        interval '-1 day'),
+  (5,  3, 3, 'RECEIVED',                    'ASSIGNED',                    'Điều phối giao thợ',            interval '-20 hours'),
+  (6,  3, 4, 'ASSIGNED',                    'IN_PROGRESS',                 'Thợ bắt đầu kiểm tra',          interval '-2 hours'),
+  (7,  3, 4, 'IN_PROGRESS',                 'DIAGNOSED_PENDING_QUOTATION', 'Thợ gửi báo giá',               interval '-90 minutes'),
+  (8,  4, 8, NULL,                          'RECEIVED',                    'Khách đặt đơn trên app',        interval '-1 day'),
+  (9,  4, 4, 'RECEIVED',                    'ASSIGNED',                    'Thợ nhận đơn',                  interval '-20 hours'),
+  (10, 4, 4, 'ASSIGNED',                    'IN_PROGRESS',                 'Thợ bắt đầu kiểm tra',          interval '-3 hours'),
+  (11, 4, 4, 'IN_PROGRESS',                 'DIAGNOSED_PENDING_QUOTATION', 'Thợ gửi báo giá',               interval '-160 minutes'),
+  (12, 4, 8, 'DIAGNOSED_PENDING_QUOTATION', 'READY_FOR_REPAIR',            'Khách duyệt báo giá trên app',  interval '-150 minutes'),
+  (13, 5, 7, NULL,                          'RECEIVED',                    'Khách đặt đơn trên app',        interval '-6 days'),
+  (14, 5, 6, 'RECEIVED',                    'ASSIGNED',                    'Thợ nhận đơn',                  interval '-6 days'),
+  (15, 5, 6, 'ASSIGNED',                    'IN_PROGRESS',                 'Thợ bắt đầu làm',               interval '-5 days'),
+  (16, 5, 3, 'IN_PROGRESS',                 'COMPLETED',                   'Văn phòng xác nhận hoàn thành', interval '-5 days'),
+  (17, 6, 3, NULL,                          'RECEIVED',                    'Nhân viên tạo đơn từ hotline',  interval '-2 days'),
+  (18, 6, 3, 'RECEIVED',                    'CANCELLED_BY_CUSTOMER',       'Khách báo đổi lịch, hủy đơn',   interval '-1 day')
+) AS v(id, request_id, changed_by, prev, next, reason, at)
+ON CONFLICT DO NOTHING;
+
+-- 5. Lượt đến nhà + phân công thợ
+INSERT INTO hrmss.repair_visit (visit_id, request_id, visit_number, scheduled_start, scheduled_end, visit_status,
+  work_performed, testing_result, handover_result, technical_completed_at, safety_checklist)
+SELECT v.visit_id, v.request_id, 1, r.preferred_time, r.preferred_time_end, v.status,
+  v.work, v.testing, v.handover, CASE WHEN v.status = 'WORK_COMPLETED' THEN r.preferred_time_end END, v.checklist::jsonb
+FROM (VALUES
+  (1, 2, 'SCHEDULED',      NULL, NULL, NULL, '[]'),
+  (2, 3, 'IN_PROGRESS',    NULL, NULL, NULL, '[]'),
+  (3, 4, 'IN_PROGRESS',    NULL, NULL, NULL, '[]'),
+  (4, 5, 'WORK_COMPLETED', 'Tháo, rửa lưới lọc và bơm nước 2 quạt điều hòa', 'Chạy thử 15 phút, gió mát đều', 'Khách kiểm tra và nhận bàn giao',
+     '["Ngắt điện trước khi tháo máy","Kiểm tra rò điện sau khi lắp","Dọn sạch khu vực làm việc"]')
+) AS v(visit_id, request_id, status, work, testing, handover, checklist)
+JOIN hrmss.service_request r ON r.request_id = v.request_id
+ON CONFLICT DO NOTHING;
+
+INSERT INTO hrmss.technician_assignment (assignment_id, visit_id, technician_id, assigned_by, assignment_source,
+  assigned_at, assignment_status, ended_at, started_at, completed_at, travel_started_at, arrived_at,
+  check_in_latitude, check_in_longitude, check_in_accuracy, completion_note)
+SELECT v.id, v.visit_id, v.tech, v.by_user, v.source,
+  n + v.assigned, v.status, n + v.ended, n + v.started, n + v.completed, n + v.travel, n + v.arrived,
+  v.lat, v.lng, v.acc, v.note
+FROM (SELECT statement_timestamp() AT TIME ZONE 'UTC' AS n) t
+CROSS JOIN (VALUES
+  (1, 1, 5, 5, 'SELF_ACCEPT', interval '-2 hours',  'ACTIVE', NULL::interval,    NULL::interval,      NULL::interval,      interval '-10 minutes', NULL::interval,      NULL::numeric, NULL::numeric, NULL::numeric, NULL),
+  (2, 2, 4, 3, 'MANAGER',     interval '-20 hours', 'ACTIVE', NULL,              interval '-2 hours', NULL,                interval '-150 minutes', interval '-2 hours', 21.0090000, 105.8000000, 8.00, NULL),
+  (3, 3, 4, 4, 'SELF_ACCEPT', interval '-20 hours', 'ACTIVE', NULL,              interval '-3 hours', NULL,                interval '-210 minutes', interval '-3 hours', 21.0005000, 105.8150000, 10.00, NULL),
+  (4, 4, 6, 6, 'SELF_ACCEPT', interval '-6 days',   'ENDED',  interval '-5 days', interval '-122 hours', interval '-5 days', interval '-123 hours', interval '-122 hours', 21.0180000, 105.8070000, 9.00, 'Hoàn thành, khách hài lòng')
+) AS v(id, visit_id, tech, by_user, source, assigned, status, ended, started, completed, travel, arrived, lat, lng, acc, note)
+ON CONFLICT DO NOTHING;
+
+-- 6. Chẩn đoán, báo giá, vật tư, tiến độ
+INSERT INTO hrmss.diagnosis (diagnosis_id, visit_id, recorded_by, symptoms, findings, repair_recommendation, recorded_at)
+VALUES
+(1, 2, 4, 'Không lạnh, cục nóng kêu to', 'Thiếu gas R32, tụ block yếu', 'Nạp gas R32 và thay tụ block',
+   (statement_timestamp() AT TIME ZONE 'UTC') - interval '100 minutes'),
+(2, 3, 4, 'Ngăn mát không lạnh', 'Rơ-le khởi động hỏng', 'Thay rơ-le khởi động',
+   (statement_timestamp() AT TIME ZONE 'UTC') - interval '170 minutes')
+ON CONFLICT DO NOTHING;
+
+INSERT INTO hrmss.quotation (quotation_id, quotation_code, request_id, created_by, quotation_type, quotation_status, total_amount,
+  sent_at, customer_decision, decided_at, decision_method, decision_recorded_by)
+VALUES
+(1, 'QT-DEMO-0001', 3, 4, 'INITIAL', 'SENT', 1100000.00,
+   (statement_timestamp() AT TIME ZONE 'UTC') - interval '90 minutes', NULL, NULL, NULL, NULL),
+(2, 'QT-DEMO-0002', 4, 4, 'INITIAL', 'APPROVED', 370000.00,
+   (statement_timestamp() AT TIME ZONE 'UTC') - interval '160 minutes', 'APPROVED',
+   (statement_timestamp() AT TIME ZONE 'UTC') - interval '150 minutes', 'APP', 8)
+ON CONFLICT DO NOTHING;
+
+INSERT INTO hrmss.quotation_item (quotation_item_id, quotation_id, request_service_id, material_id, item_type, description_snapshot, quantity, unit_price) VALUES
+(1, 1, 3,    NULL, 'SERVICE',  'Sửa chữa điều hòa / máy lạnh', 1, 250000.00),
+(2, 1, NULL, 1,    'MATERIAL', 'Gas R32',                      1, 250000.00),
+(3, 1, NULL, 4,    'MATERIAL', 'Tụ điện block máy lạnh',       1, 350000.00),
+(4, 1, NULL, NULL, 'LABOR',    'Công thay tụ block',           1, 250000.00),
+(5, 2, 4,    NULL, 'SERVICE',  'Sửa chữa tủ lạnh',             1, 250000.00),
+(6, 2, NULL, 11,   'MATERIAL', 'Rơ-le khởi động tủ lạnh',      1, 120000.00)
+ON CONFLICT DO NOTHING;
+
+INSERT INTO hrmss.material_usage (usage_id, visit_id, material_id, recorded_by, used_quantity, notes, recorded_at) VALUES
+(1, 3, 11, 4, 1, 'Thay rơ-le mới', (statement_timestamp() AT TIME ZONE 'UTC') - interval '1 hour'),
+(2, 4, 17, 6, 1, NULL,             (statement_timestamp() AT TIME ZONE 'UTC') - interval '5 days 1 hour')
+ON CONFLICT DO NOTHING;
+
+INSERT INTO hrmss.repair_progress_update (progress_id, visit_id, assignment_id, recorded_by, progress_percent, note, recorded_at) VALUES
+(1, 3, 3, 4, 30, 'Đã tháo rơ-le cũ',                 (statement_timestamp() AT TIME ZONE 'UTC') - interval '2 hours'),
+(2, 3, 3, 4, 60, 'Đã lắp rơ-le mới, đang chạy thử', (statement_timestamp() AT TIME ZONE 'UTC') - interval '1 hour'),
+(3, 4, 4, 6, 100, 'Hoàn thành vệ sinh 2 quạt',     (statement_timestamp() AT TIME ZONE 'UTC') - interval '5 days')
+ON CONFLICT DO NOTHING;
+
+-- 7. Đánh giá + điểm + voucher
+INSERT INTO hrmss.customer_review (review_id, request_id, customer_id, technician_id, rating, review_text,
+  punctuality_rating, attitude_rating, expertise_rating)
+VALUES (1, 5, 1, 6, 5, 'Thợ đúng giờ, làm sạch sẽ, nhiệt tình', 5, 5, 5)
+ON CONFLICT DO NOTHING;
+
+-- Sổ điểm chỉ được thêm; trigger trg_point_txn_apply tự cộng/trừ customer.points.
+INSERT INTO hrmss.customer_voucher (customer_voucher_id, customer_id, voucher_id, voucher_code, voucher_status, issued_at, expires_at)
+SELECT 1, 1, v.voucher_id, 'DIEM20KDEMO01', 'AVAILABLE',
+  (statement_timestamp() AT TIME ZONE 'UTC') - interval '4 days',
+  (statement_timestamp() AT TIME ZONE 'UTC') + interval '26 days'
+FROM hrmss.voucher v WHERE v.code_prefix = 'DIEM20K'
+ON CONFLICT DO NOTHING;
+
+INSERT INTO hrmss.customer_voucher (customer_voucher_id, customer_id, voucher_id, voucher_code, voucher_status, source_request_id, issued_at, expires_at)
+SELECT 2, 2, v.voucher_id, 'TRE20DEMO02', 'AVAILABLE', 2,
+  (statement_timestamp() AT TIME ZONE 'UTC') - interval '1 hour',
+  (statement_timestamp() AT TIME ZONE 'UTC') + interval '30 days'
+FROM hrmss.voucher v WHERE v.code_prefix = 'TRE20'
+ON CONFLICT DO NOTHING;
+
+INSERT INTO hrmss.loyalty_point_transaction (point_transaction_id, customer_id, reason_type, points_delta, title, request_id, customer_voucher_id, created_by, created_at)
+SELECT v.id, v.customer_id, v.reason, v.delta, v.title, v.request_id, v.cv,  v.by_user, (statement_timestamp() AT TIME ZONE 'UTC') + v.at
+FROM (VALUES
+  (1, 1, 'ADJUSTMENT', 150,  'Điểm chào mừng thành viên mới (dữ liệu mẫu)', NULL::bigint, NULL::bigint, 2, interval '-10 days'),
+  (2, 1, 'REVIEW',     20,   'Đánh giá đơn REQ-DEMO-0005',                   5,            NULL,         7, interval '-5 days'),
+  (3, 1, 'REDEEM',     -100, 'Đổi voucher giảm 20.000đ',                     NULL,         1,            7, interval '-4 days'),
+  (4, 2, 'ADJUSTMENT', 50,   'Điểm chào mừng thành viên mới (dữ liệu mẫu)', NULL,         NULL,         2, interval '-3 days')
+) AS v(id, customer_id, reason, delta, title, request_id, cv, by_user, at)
+WHERE NOT EXISTS (SELECT 1 FROM hrmss.loyalty_point_transaction p WHERE p.point_transaction_id = v.id);
+
+-- 8. Thông báo trong app
+INSERT INTO hrmss.notification (notification_id, recipient_id, notification_type, title, body, icon, request_id, is_read, read_at, created_at)
+SELECT v.id, v.recipient, v.type, v.title, v.body, v.icon, v.request_id, v.read_at IS NOT NULL,
+  n + v.read_at, n + v.at
+FROM (SELECT statement_timestamp() AT TIME ZONE 'UTC' AS n) t
+CROSS JOIN (VALUES
+  (1, 7, 'QUOTATION_SENT',   'Có báo giá mới',               'Đơn REQ-DEMO-0003: báo giá 1.100.000đ đang chờ bạn duyệt.', 'file-text',  3::bigint, NULL::interval,        interval '-90 minutes'),
+  (2, 7, 'REQUEST_COMPLETED','Đơn đã hoàn thành',            'Đơn REQ-DEMO-0005 đã hoàn thành. Đánh giá để nhận 20 điểm.', 'check',      5,         interval '-4 days',   interval '-5 days'),
+  (3, 8, 'TECHNICIAN_ON_WAY','Thợ đang đến',                 'Thợ Đặng Quang Minh đang trên đường đến.',                 'truck',      2,         NULL,                 interval '-10 minutes'),
+  (4, 8, 'VOUCHER_ISSUED',   'Bạn nhận được voucher',        'Voucher TRE20DEMO02 bồi thường thợ đến muộn.',             'ticket',     2,         NULL,                 interval '-1 hour'),
+  (5, 4, 'QUOTATION_APPROVED','Khách đã duyệt báo giá',      'Đơn REQ-DEMO-0004 đã được duyệt, bắt đầu sửa chữa.',       'check',      4,         interval '-140 minutes', interval '-150 minutes'),
+  (6, 4, 'NEW_OPEN_REQUEST', 'Có đơn mới gần bạn',           'Đơn REQ-DEMO-0001: vệ sinh máy lạnh tại Cầu Giấy.',        'bell',       1,         NULL,                 interval '-30 minutes')
+) AS v(id, recipient, type, title, body, icon, request_id, read_at, at)
+ON CONFLICT DO NOTHING;
+
+-- 9. Bộ đếm id: đẩy lên ít nhất bằng id lớn nhất để bản ghi tạo từ app/web không trùng khóa.
+DO $$
+DECLARE c record; seq text; mx bigint;
+BEGIN
+  FOR c IN SELECT table_name, column_name FROM information_schema.columns
+           WHERE table_schema = 'hrmss' AND is_identity = 'YES'
+  LOOP
+    seq := pg_get_serial_sequence(format('hrmss.%I', c.table_name), c.column_name);
+    CONTINUE WHEN seq IS NULL;
+    EXECUTE format('SELECT max(%I) FROM hrmss.%I', c.column_name, c.table_name) INTO mx;
+    IF mx IS NOT NULL THEN
+      EXECUTE format('SELECT setval(%L, GREATEST(%s, (SELECT last_value FROM %s)))', seq, mx, seq);
+    END IF;
+  END LOOP;
+END $$;
+
+COMMIT;
+
+
+-- ==============================================================================
+-- KIỂM TRA SAU KHI CHẠY (mong đợi 42 bảng)
 -- ==============================================================================
 SELECT count(*) AS so_bang FROM information_schema.tables WHERE table_schema = 'hrmss' AND table_type = 'BASE TABLE';

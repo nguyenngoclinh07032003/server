@@ -3,13 +3,13 @@
 --
 -- Chỉ nạp dữ liệu danh mục hệ thống cần có sẵn để app/web chạy được:
 --   role, permission, role_permission, position, service_category, service, material.
---   (loyalty_tier, voucher, commission_policy được nạp trong migration 20261110.)
+--   (voucher được nạp trong migration 20261110; hạng thành viên và tỷ lệ thu nhập thợ là hằng số trong backend/src/shared/constants/loyalty.js.)
 -- KHÔNG nạp dữ liệu nghiệp vụ: user_account, customer, service_address, service_request,
 --   báo giá, thanh toán... Các bảng này sinh ra khi người dùng thao tác chức năng
 --   (đăng ký / ADMIN tạo nhân viên / đặt đơn...). ADMIN đầu tiên: npm run bootstrap:admin --workspace backend
 --
 -- An toàn với DB đang có dữ liệu: mọi INSERT dùng ON CONFLICT DO NOTHING (trùng khóa -> bỏ qua,
--- không ghi đè, không xóa). Danh mục/dịch vụ/vật tư khớp appmobile/src/data.js (dbId 1..28, vật tư 1..18).
+-- không ghi đè, không xóa). Danh mục/dịch vụ/vật tư khớp appmobile/src/constants/data.js (dịch vụ dbId 79..122, vật tư 1..18).
 -- Chạy SAU toàn bộ database/migrations/*.sql.
 -- ==============================================================================
 
@@ -92,42 +92,32 @@ INSERT INTO hrmss.service_category (category_id, category_name, description, typ
 (4, 'Máy nước nóng/Bồn nước', 'Vệ sinh bình nước nóng, bình năng lượng mặt trời và bồn nước sinh hoạt', 'nuoc-nong', 'heater', TRUE),
 (5, 'Máy hút mùi/khói',       'Vệ sinh lưới lọc mỡ và bảo dưỡng máy hút mùi nhà bếp', 'hut-mui', 'cooking-pot', TRUE),
 (6, 'Quạt điều hòa/nước',     'Vệ sinh quạt điều hòa hơi nước, quạt đứng và quạt treo tường', 'quat', 'fan', TRUE),
-(7, 'Máy lọc không khí',      'Vệ sinh màng lọc và bảo dưỡng máy lọc không khí gia đình', 'loc-khong-khi', 'wind', TRUE)
+(7, 'Máy lọc không khí',      'Vệ sinh màng lọc và bảo dưỡng máy lọc không khí gia đình', 'loc-khong-khi', 'wind', TRUE),
+-- App xếp "Kiểm tra sự cố điện" và "Sửa tivi" vào nhóm chung ("all"); DB bắt buộc dịch vụ có danh mục.
+(8, 'Điện & thiết bị khác',   'Kiểm tra, xử lý sự cố điện trong nhà và sửa chữa tivi', 'all', 'zap', TRUE)
 ON CONFLICT DO NOTHING;
 
--- 6. Dịch vụ (appmobile SERVICES + REPAIR_SERVICES + LIFETIME_SERVICES, dbId 1..28).
--- Chỉ chèn khi danh mục tương ứng tồn tại (DB cũ có thể khác danh mục).
+-- 6. Dịch vụ: đúng mã service_id mà app dùng (dbId trong appmobile/src/constants/data.js, 79..122).
+-- App gom nhiều thẻ dịch vụ về chung một mã DB (vd. 3 loại sạc gas -> 81), nên DB có 15 dịch vụ.
+-- Giá = giá thấp nhất app hiển thị cho nhóm đó. Chỉ chèn khi danh mục tương ứng tồn tại.
 INSERT INTO hrmss.service (service_id, category_id, service_name, description, base_price, is_active)
 SELECT v.service_id, v.category_id, v.service_name, v.description, v.base_price, TRUE
 FROM (VALUES
-  (1,  1, 'Vệ sinh máy lạnh từ 1-2.5 HP',                    'Mã App: vs-ml-1 | Giá cũ: 200.000đ | BH 60 ngày',            180000.00),
-  (2,  1, 'Vệ sinh Máy lạnh Âm Trần',                        'Mã App: vs-ml-am-tran | Giá cũ: 600.000đ | BH 60 ngày',      480000.00),
-  (3,  1, 'Sạc gas R410 - R32 (Inverter) máy lạnh 1HP...',   'Mã App: gas-410-1hp | BH 60 ngày',                           850000.00),
-  (4,  1, 'Vệ sinh Máy lạnh Tủ Đứng',                        'Mã App: vs-ml-tu-dung | Giá cũ: 600.000đ | BH 60 ngày',      480000.00),
-  (5,  1, 'Sạc gas R410 - R32 (Inverter) máy lạnh 2H...',    'Mã App: gas-410-2hp | BH 60 ngày',                           1150000.00),
-  (6,  1, 'Sạc gas R22 (Mono) máy lạnh 1-1.5 HP',            'Mã App: gas-r22-1hp | BH 60 ngày',                           700000.00),
-  (7,  1, 'Vệ sinh chuyên sâu máy lạnh treo tường 1-2,5 HP', 'Mã App: vs-ml-chuyen-sau | Giá cũ: 750.000đ | BH 60 ngày',   600000.00),
-  (8,  1, 'Sạc gas R22 (Mono) máy lạnh 2HP-2.5HP',           'Mã App: gas-r22-2hp | BH 60 ngày',                           850000.00),
-  (9,  2, 'Dịch Vụ Vệ Sinh Máy Giặt Cửa Trên',               'Mã App: vs-mg-tren | Giá cũ: 420.000đ | BH 60 ngày',         357000.00),
-  (10, 2, 'Dịch Vụ Vệ Sinh Máy Giặt Cửa Trước',              'Mã App: vs-mg-truoc | Giá cũ: 650.000đ | BH 60 ngày',        552500.00),
-  (11, 2, 'Dịch Vụ Vệ Sinh Máy Giặt Quần Áo',                'Mã App: vs-mg-quan-ao | Giá cũ: 420.000đ | BH 60 ngày',      357000.00),
-  (12, 3, 'Vệ sinh Tủ lạnh ≤ 300 lít',                       'Mã App: vs-tl-300 | Giá cũ: 275.000đ | BH 60 ngày',          247500.00),
-  (13, 3, 'Vệ sinh Tủ lạnh side-by-side',                    'Mã App: vs-tl-side | Giá cũ: 500.000đ | BH 60 ngày',         450000.00),
-  (14, 3, 'Vệ sinh Tủ lạnh > 300 lít',                       'Mã App: vs-tl-tren300 | Giá cũ: 350.000đ | BH 60 ngày',      315000.00),
-  (15, 4, 'Vệ sinh Bình nước nóng',                          'Mã App: vs-bnn | BH 60 ngày',                                250000.00),
-  (16, 4, 'Vệ sinh Bình năng lượng mặt trời ≤ 300 lít',      'Mã App: vs-nlmt-300 | BH 60 ngày',                           700000.00),
-  (17, 4, 'Vệ sinh Bình năng lượng mặt trời > 300 lít',      'Mã App: vs-nlmt-tren300 | BH 60 ngày',                       900000.00),
-  (18, 4, 'Vệ sinh bồn nước từ 2500 đến 5000 lít',           'Mã App: vs-bon-2500 | Giá cũ: 750.000đ | BH 60 ngày',        525000.00),
-  (19, 4, 'Vệ sinh bồn nước dưới 2500 lít',                  'Mã App: vs-bon-duoi | Giá cũ: 550.000đ | BH 60 ngày',        385000.00),
-  (20, 5, 'Vệ sinh Máy hút mùi',                             'Mã App: vs-hut-mui | BH 60 ngày',                            350000.00),
-  (21, 6, 'Vệ sinh Quạt điều hòa',                           'Mã App: vs-quat-dh | Giá cũ: 200.000đ | BH 60 ngày',         180000.00),
-  (22, 6, 'Vệ sinh Quạt đứng/treo tường',                    'Mã App: vs-quat-dung | BH 60 ngày',                          150000.00),
-  (23, 7, 'Vệ sinh Máy lọc không khí',                       'Mã App: vs-loc-kk | BH 60 ngày',                             250000.00),
-  (24, 1, 'Kiểm tra / sửa máy lạnh không lạnh',              'Mã App: sc-ml | Phí kiểm tra & chẩn đoán tại nhà | BH 60 ngày', 200000.00),
-  (25, 2, 'Kiểm tra / sửa máy giặt không vắt',               'Mã App: sc-mg | Phí kiểm tra & chẩn đoán tại nhà | BH 60 ngày', 200000.00),
-  (26, 3, 'Kiểm tra / sửa tủ lạnh kém lạnh',                 'Mã App: sc-tl | Phí kiểm tra & chẩn đoán tại nhà | BH 60 ngày', 200000.00),
-  (27, 1, 'Gói bảo dưỡng trọn đời máy lạnh treo tường',      'Mã App: td-ml | Gói bảo dưỡng định kỳ | BH 60 ngày',         1200000.00),
-  (28, 2, 'Gói bảo dưỡng trọn đời máy giặt',                 'Mã App: td-mg | Gói bảo dưỡng định kỳ | BH 60 ngày',         900000.00)
+  (79,  1, 'Sửa chữa điều hòa / máy lạnh',          'Mã App: sc-ml | Kiểm tra, chẩn đoán tại nhà | BH 60 ngày',                                250000.00),
+  (80,  1, 'Vệ sinh máy lạnh từ 1-2.5 HP',          'Mã App: vs-ml-1, vs-ml-chuyen-sau, td-ml | BH 60 ngày',                                   180000.00),
+  (81,  1, 'Sạc gas máy lạnh (R32 / R410A / R22)',  'Mã App: gas-410-1hp, gas-410-2hp, gas-r22-1hp, gas-r22-2hp | BH 60 ngày',                 400000.00),
+  (82,  1, 'Vệ sinh máy lạnh âm trần / tủ đứng',    'Mã App: vs-ml-am-tran, vs-ml-tu-dung | Giá cũ: 600.000đ | BH 60 ngày',                    480000.00),
+  (84,  3, 'Sửa chữa tủ lạnh',                      'Mã App: sc-tl | Kiểm tra, chẩn đoán tại nhà | BH 60 ngày',                                250000.00),
+  (86,  3, 'Vệ sinh tủ lạnh',                       'Mã App: vs-tl-300, vs-tl-side, vs-tl-tren300 | Giá cũ: 250.000đ | BH 60 ngày',            200000.00),
+  (89,  2, 'Sửa chữa máy giặt',                     'Mã App: sc-mg | Kiểm tra, chẩn đoán tại nhà | BH 60 ngày',                                250000.00),
+  (91,  2, 'Vệ sinh máy giặt',                      'Mã App: vs-mg-tren, vs-mg-truoc, vs-mg-quan-ao, td-mg | Giá cũ: 350.000đ | BH 60 ngày',   300000.00),
+  (98,  5, 'Vệ sinh máy hút mùi',                   'Mã App: vs-hut-mui | BH 60 ngày',                                                          200000.00),
+  (103, 6, 'Vệ sinh quạt điều hòa / quạt đứng',     'Mã App: vs-quat-dh, vs-quat-dung | BH 60 ngày',                                           100000.00),
+  (109, 7, 'Vệ sinh máy lọc không khí',             'Mã App: vs-loc-kk | BH 60 ngày',                                                           120000.00),
+  (111, 4, 'Sửa chữa bình nóng lạnh',               'Mã App: sc-bnn | Kiểm tra, chẩn đoán tại nhà | BH 60 ngày',                               250000.00),
+  (112, 4, 'Vệ sinh bình nước nóng / bồn nước',     'Mã App: vs-bnn, vs-nlmt-300, vs-nlmt-tren300, vs-bon-2500, vs-bon-duoi | BH 60 ngày',     200000.00),
+  (116, 8, 'Kiểm tra, xử lý sự cố điện',            'Mã App: sc-dien | BH 60 ngày',                                                             150000.00),
+  (122, 8, 'Sửa chữa tivi',                         'Mã App: sc-tv | BH 60 ngày',                                                               300000.00)
 ) AS v(service_id, category_id, service_name, description, base_price)
 WHERE EXISTS (SELECT 1 FROM hrmss.service_category c WHERE c.category_id = v.category_id)
 ON CONFLICT DO NOTHING;
@@ -161,7 +151,7 @@ BEGIN
   FOR t IN SELECT * FROM (VALUES
     ('role', 'role_id'), ('permission', 'permission_id'), ('position', 'position_id'),
     ('service_category', 'category_id'), ('service', 'service_id'), ('material', 'material_id'),
-    ('voucher', 'voucher_id'), ('commission_policy', 'policy_id')) AS x(tbl, col)
+    ('voucher', 'voucher_id')) AS x(tbl, col)
   LOOP
     seq := pg_get_serial_sequence(format('hrmss.%I', t.tbl), t.col);
     CONTINUE WHEN seq IS NULL;

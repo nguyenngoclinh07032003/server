@@ -88,12 +88,14 @@ export const createCustomerRequestSchema = z.object({
   preferred_time_end: isoDateTimeSchema.optional().nullable(),
   problem_description: z.string().trim().max(1000, 'Problem description must be at most 1000 characters.').optional().nullable(),
   site_condition: z.enum(SITE_CONDITIONS, { message: 'Invalid house type.' }).optional().nullable(),
-  device_id: positiveBigIntSchema.optional().nullable(),
   preferred_payment_method: z.enum(PAYMENT_METHODS, { message: 'Invalid payment method.' }).optional().nullable(),
   // Mã thợ khách muốn chỉ định (app: workerCode), chỉ là mong muốn, Manager quyết định.
   preferred_technician_code: z.string().trim().max(50, 'Technician code must be at most 50 characters.')
     .regex(/^[A-Za-z0-9_-]*$/, 'Technician code may only contain letters, digits, "-" and "_".').optional().nullable(),
   items: z.array(requestItemSchema).min(1, 'A request must include at least 1 service.').max(10, 'At most 10 services per request.'),
+  // Mã voucher: mã trong ví của khách (vd. DIEM20K7QX2M9) hoặc mã công khai (vd. THO20).
+  voucher_code: z.string().trim().min(3, 'Invalid voucher code.').max(50, 'Invalid voucher code.')
+    .regex(/^[A-Za-z0-9]+$/, 'Voucher code may only contain letters and digits.').optional().nullable(),
 }).refine(
   (data) => Boolean(data.service_address_id || data.new_address),
   { message: 'Please select a saved address or enter a new address.', path: ['service_address_id'] }
@@ -138,6 +140,11 @@ export const updatePendingRequestSchema = z.object({
   preferred_payment_method: z.enum(PAYMENT_METHODS, { message: 'Invalid payment method.' }).optional().nullable(),
   preferred_technician_code: z.string().trim().max(50).regex(/^[A-Za-z0-9_-]*$/, 'Technician code may only contain letters, digits, "-" and "_".').optional().nullable(),
 }).strict().refine((d) => Object.keys(d).length > 0, { message: 'No information to update.' });
+
+// Khách yêu cầu bảo hành cho đơn đã hoàn thành (app: requestWarranty).
+export const warrantyRequestSchema = z.object({
+  note: z.string().trim().max(1000, 'Problem description must be at most 1000 characters.').optional().nullable(),
+}).strict();
 
 export const customerReviewSchema = z.object({
   rating: z.coerce.number().int().min(1, 'Rating must be between 1 and 5 stars.').max(5, 'Rating must be at most 5 stars.'),

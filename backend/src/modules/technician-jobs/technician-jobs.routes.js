@@ -24,12 +24,9 @@ export function createTechnicianJobsRoutes(service, sessionService) {
     success(res, { code: 'OPEN_REQUEST_DECLINED', message: 'Job skipped.', data: await service.declineOpenRequest(me(req), req.params.id, req.body) })));
   router.put('/location', requirePermission(PERMISSIONS.LOCATION_UPDATE_OWN), asyncHandler(async (req, res) =>
     success(res, { code: 'LOCATION_UPDATED', message: 'GPS location updated.', data: await service.updateLocation(me(req), req.body) })));
-  // Đường dẫn cố định phải đứng trước '/:id'.
-  router.patch('/online', canWrite, asyncHandler(async (req, res) =>
-    success(res, { code: 'ONLINE_STATUS_UPDATED', message: 'Online status updated.', data: await service.setOnline(me(req), req.body) })));
-  router.get('/reputation', asyncHandler(async (req, res) =>
-    success(res, { code: 'REPUTATION_RETRIEVED', message: 'Reputation score retrieved.', data: await service.getReputation(me(req)) })));
-
+  router.get('/reviews', asyncHandler(async (req, res) =>
+    success(res, { code: 'REVIEWS_RETRIEVED', message: 'Customer reviews retrieved.', data: await service.listMyReviews(me(req), req.query) })));
+  // Đường dẫn cố định ở trên phải đứng trước '/:id'.
   router.get('/', asyncHandler(async (req, res) =>
     success(res, { code: 'JOBS_RETRIEVED', message: 'Jobs retrieved.', data: await service.listJobs(me(req), req.query) })));
   router.get('/:id', asyncHandler(async (req, res) =>
@@ -46,8 +43,8 @@ export function createTechnicianJobsRoutes(service, sessionService) {
     success(res, { code: 'TRAVEL_STARTED', message: 'Travel to the customer started.', data: await service.startTravel(me(req), req.params.id) })));
   router.patch('/:id/arrive', canWrite, asyncHandler(async (req, res) =>
     success(res, { code: 'ARRIVED', message: 'Checked in at the customer location.', data: await service.arrive(me(req), req.params.id, req.body) })));
-  router.post('/:id/verify-qr', canWrite, asyncHandler(async (req, res) =>
-    success(res, { code: 'CUSTOMER_QR_VERIFIED', message: 'Customer QR verified.', data: await service.verifyCustomerQr(me(req), req.params.id, req.body) })));
+  router.post('/:id/remind-quote', canWrite, asyncHandler(async (req, res) =>
+    success(res, { code: 'QUOTE_REMINDER_SENT', message: 'Reminder sent to the customer.', data: await service.remindQuotation(me(req), req.params.id) })));
   router.post('/:id/release', canWrite, asyncHandler(async (req, res) =>
     success(res, { code: 'JOB_RELEASED', message: 'Job released.', data: await service.releaseJob(me(req), req.params.id, req.body) })));
   router.post('/:id/progress', canWrite, asyncHandler(async (req, res) =>
@@ -57,6 +54,23 @@ export function createTechnicianJobsRoutes(service, sessionService) {
   router.delete('/:id/materials/:usageId', canWrite, asyncHandler(async (req, res) =>
     success(res, { code: 'MATERIAL_USAGE_REMOVED', message: 'Material usage removed.', data: await service.removeMaterialUsage(me(req), req.params.id, req.params.usageId) })));
   router.patch('/:id/complete', canWrite, asyncHandler(async (req, res) =>
-    success(res, { code: 'JOB_COMPLETED', message: 'Job marked as completed.', data: await service.completeJob(me(req), req.params.id, req.body) })));
+    success(res, { code: 'JOB_COMPLETED', message: 'Report submitted; awaiting office acceptance.', data: await service.completeJob(me(req), req.params.id, req.body) })));
+  router.post('/:id/out-of-warranty', canWrite, asyncHandler(async (req, res) =>
+    success(res, { code: 'OUT_OF_WARRANTY', message: 'Switched to a paid repair.', data: await service.markOutOfWarranty(me(req), req.params.id, req.body) })));
+  router.post('/:id/follow-up', canWrite, asyncHandler(async (req, res) =>
+    success(res, { code: 'FOLLOW_UP_REQUESTED', message: 'Follow-up visit recorded.', data: await service.requestFollowUp(me(req), req.params.id, req.body) })));
+  return router;
+}
+
+// GET/PATCH /technician/profile: khu vực làm việc của chính thợ (quyền chỉ vai trò thợ có).
+export function createTechnicianProfileRoutes(service, sessionService) {
+  const router = Router();
+  router.use(authenticate(sessionService));
+  router.use(requirePermission(PERMISSIONS.REQUEST_READ_ASSIGNED));
+  const me = (req) => req.auth.account.user_id;
+  router.get('/', asyncHandler(async (req, res) =>
+    success(res, { code: 'TECHNICIAN_PROFILE_RETRIEVED', message: 'Technician profile retrieved.', data: await service.getWorkArea(me(req)) })));
+  router.patch('/', requirePermission(PERMISSIONS.VISIT_UPDATE_ASSIGNED), asyncHandler(async (req, res) =>
+    success(res, { code: 'TECHNICIAN_PROFILE_UPDATED', message: 'Work area updated.', data: await service.updateWorkArea(me(req), req.body) })));
   return router;
 }
