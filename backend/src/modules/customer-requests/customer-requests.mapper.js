@@ -24,6 +24,8 @@ const safeId = (val) => {
 };
 
 const toIso = (date) => (date ? new Date(date).toISOString() : null);
+// DECIMAL từ DB (chuỗi) -> số đồng; thiếu cột -> 0.
+const money = (v) => (v == null ? 0 : Number(v));
 
 const maskPhone = (phone) => {
   const s = String(phone || '').trim();
@@ -66,6 +68,14 @@ export function toCustomerRequestSummary(row) {
     item_count: items.reduce((sum, it) => sum + qtyOf(it), 0),
     services_summary: items.map((it) => it.service_name_snapshot),
     total_estimated_price: totalEstimatedPrice.toFixed(2),
+    // Tiền chốt lúc đặt (server tính theo shared/pricing/formulas.js). Số phải trả cuối cùng: GET /:id/bill.
+    goods_amount: money(row.goods_amount),
+    product_discount_amount: money(row.product_discount_amount),
+    combo_discount_amount: money(row.combo_discount_amount),
+    combo_label: row.combo_label ?? null,
+    voucher_code: row.voucher_code_snapshot ?? null,
+    voucher_discount_amount: money(row.voucher_discount_amount),
+    estimated_total: money(row.estimated_total),
     created_at: toIso(row.created_at),
     updated_at: toIso(row.updated_at),
     items: items.map((it) => ({
