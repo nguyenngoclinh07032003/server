@@ -262,9 +262,11 @@ export function createBillingService({
           payment_id: Number(payment.payment_id), amount: money(payment.amount),
           bank_bin: vietqr.bin, account_no: vietqr.accountNo, account_name: vietqr.accountName || null,
           transfer_content: content,
-          // Ảnh QR chuẩn VietQR (napas247) do img.vietqr.io sinh từ các trường trên; app có thể tự vẽ QR từ dữ liệu này.
+          // Ảnh QR chuẩn VietQR (napas247) do img.vietqr.io sinh từ các trường trên.
+          // img.vietqr.io luôn trả SVG (kể cả đuôi .png) -> app hiển thị bằng SvgUri của react-native-svg, không dùng <Image>.
           qr_image_url: `https://img.vietqr.io/image/${vietqr.bin}-${vietqr.accountNo}-compact2.png?amount=${money(payment.amount)}&addInfo=${encodeURIComponent(content)}`
             + (vietqr.accountName ? `&accountName=${encodeURIComponent(vietqr.accountName)}` : ''),
+          qr_image_format: 'svg',
         };
       });
       log.operation('CREATE', 'online_payment_transaction', { serviceRequestId: Number(rawId), paymentId: result.payment_id });
