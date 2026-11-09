@@ -4,7 +4,7 @@ import { sanitizeRichText } from '../../shared/utils/security.js';
 import { createCloudinaryStorage, toStorageReference } from '../../shared/utils/cloudinary.js';
 import { env } from '../../config/env.js';
 import { createUploadsRepository } from './uploads.repository.js';
-import { uploadFieldsSchema, attachmentIdParamSchema, detectImageMime, cleanFileName } from './uploads.validator.js';
+import { uploadFieldsSchema, attachmentIdParamSchema, updateAttachmentSchema, detectImageMime, cleanFileName } from './uploads.validator.js';
 
 // Số ảnh tối đa cho một đơn hoặc một lần sửa.
 export const MAX_ATTACHMENTS_PER_OWNER = 20;
@@ -82,7 +82,49 @@ export function createUploadsService({
     return false;
   }
 
+  // Chỉ người tải ảnh lên được sửa/xóa. Thợ: việc còn ACTIVE. Khách: đơn chưa hủy / chưa xong.
+  // Không có quyền trả 404 như khi xem, để không lộ ảnh có tồn tại.
+  async function findOwnEditable(repo, account, rawId) {
+    const { id } = parseOrThrow(attachmentIdParamSchema, { id: String(rawId ?? '') }, 'Mã ảnh không hợp lệ.');
+    const row = await repo.findAttachmentById(id);
+    if (!row || String(row.uploaded_by) !== String(account.user_id)) {
+      throw new AppError(404, 'ATTACHMENT_NOT_FOUND', 'Không tìm thấy ảnh.');
+    }
+    const role = account.role?.role_code;
+    if (role === 'TECHNICIAN') {
+      if (!row.visit_id || !await repo.technicianActiveOnVisit(account.user_id, row.visit_id)) {
+        throw new AppError(409, 'JOB_NOT_ACTIVE', 'Chỉ sửa ảnh khi công việc đang được thực hiện.');
+      }
+    } else if (role === 'CUSTOMER') {
+      const request = row.request_id ? await repo.findCustomerRequest(row.request_id, account.user_id) : null;
+      if (!request) throw new AppError(404, 'ATTACHMENT_NOT_FOUND', 'Không tìm thấy ảnh.');
+      if (String(request.request_status).startsWith('CANCELLED') || request.request_status === 'COMPLETED') {
+        throw new AppError(409, 'REQUEST_CLOSED', 'Đơn đã đóng, không thể sửa ảnh.');
+      }
+    } else {
+      throw new AppError(403, 'FORBIDDEN', 'Bạn không có quyền sửa ảnh.');
+    }
+    return { id, row };
+  }
+
   return loggedService({
+    async updateAttachment(account, rawId, input) {
+      const data = parseOrThrow(updateAttachmentSchema, input ?? {}, 'Dữ liệu không hợp lệ.');
+      const repo = repository();
+      const { id, row } = await findOwnEditable(repo, account, rawId);
+      const description = data.description ? sanitizeRichText(data.description) : null;
+      await repo.updateDescription(id, description);
+      return { attachment: toDto({ ...row, description }) };
+    },
+
+    // Xóa bản ghi ảnh. File trên Cloudinary (chế độ riêng tư) chưa xóa: cần thêm hàm destroy ở storage nếu muốn dọn.
+    async deleteAttachment(account, rawId) {
+      const repo = repository();
+      const { id } = await findOwnEditable(repo, account, rawId);
+      await repo.deleteAttachment(id);
+      return { attachment_id: safeId(id), deleted: true };
+    },
+
     async upload(account, fields, file) {
       const data = parseOrThrow(uploadFieldsSchema, fields || {}, 'Dữ liệu tải ảnh không hợp lệ.');
       if (!file?.buffer?.length) {

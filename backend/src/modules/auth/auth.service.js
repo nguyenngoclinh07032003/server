@@ -1,7 +1,7 @@
 import { createHmac, randomInt } from 'node:crypto';
 import { env } from '../../config/env.js';
 import { loggedService } from '../../shared/utils/logger.js';
-import { signupSchema, updateProfileSchema, changePasswordSchema, verifyEmailOtpSchema } from './auth.validator.js';
+import { signupSchema, updateProfileSchema, changePasswordSchema, verifyEmailOtpSchema, deleteOwnAccountSchema } from './auth.validator.js';
 import { hashPassword, verifyPassword } from '../../shared/utils/password.js';
 import { AppError } from '../../shared/utils/app-error.js';
 import { withTransaction } from '../../db/transaction.js';
@@ -48,6 +48,27 @@ export function createAuthService({ transaction = withTransaction, repository = 
           await users.updatePassword(userId, passwordHash);
           await sessionService.logoutAll(userId);
         });
+      },
+      // (App) Khách tự xóa tài khoản: xóa mềm (INACTIVE) + thu hồi mọi phiên. Lịch sử đơn vẫn giữ cho văn phòng.
+      // Chỉ CUSTOMER; nhân viên/thợ do ADMIN/MANAGER xử lý ở web. Còn đơn đang xử lý thì chặn.
+      async deleteOwnAccount(userId, input, sessionService) {
+        const data = parseInput(deleteOwnAccountSchema, input);
+        await transaction(async (client) => {
+          const users = repository(client);
+          const account = await users.findCredentialsByUserId(userId);
+          if (!account || account.account_status !== 'ACTIVE' || !(await verifyPassword(data.password, account.password_hash))) {
+            throw new AppError(401, 'UNAUTHENTICATED', 'Mật khẩu không đúng.');
+          }
+          if (account.role_code !== 'CUSTOMER') {
+            throw new AppError(403, 'FORBIDDEN', 'Chỉ tài khoản khách hàng được tự xóa. Nhân viên liên hệ quản trị viên.');
+          }
+          if (await users.countOpenCustomerRequests(userId) > 0) {
+            throw new AppError(409, 'HAS_OPEN_REQUESTS', 'Bạn còn đơn đang xử lý. Hãy hoàn tất hoặc hủy đơn trước khi xóa tài khoản.');
+          }
+          await users.updateAccountStatus(userId, 'INACTIVE');
+          await sessionService.logoutAll(userId);
+        });
+        return { deleted: true };
       },
       // Kiểm tra dữ liệu, băm mật khẩu rồi tạo account/profile trong cùng transaction.
       async signup(input) {

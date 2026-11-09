@@ -18,6 +18,11 @@ export const uploadFieldsSchema = z.object({
 
 export const attachmentIdParamSchema = z.object({ id: positiveId });
 
+// Sửa ghi chú của ảnh (app: updateEvidenceNote). Chuỗi rỗng = xóa ghi chú.
+export const updateAttachmentSchema = z.object({
+  description: z.string().trim().max(500, 'Mô tả tối đa 500 ký tự.').nullable(),
+}).strict();
+
 // Nhận dạng ảnh theo byte đầu file (không tin đuôi file hay Content-Type do client gửi).
 export function detectImageMime(buffer) {
   if (!buffer || buffer.length < 12) return null;

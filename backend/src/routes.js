@@ -15,12 +15,14 @@ import { createTechnicianSpecialtyRoutes, createServiceTechnicianRoutes } from "
 import { createTechnicianSpecialtyService } from "./modules/technician-specialties/technician-specialty.service.js";
 import { createCustomerRequestsRoutes, createCustomerAddressRoutes } from "./modules/customer-requests/customer-requests.routes.js";
 import { createCustomerRequestsService } from "./modules/customer-requests/customer-requests.service.js";
-import { createTechnicianJobsRoutes } from "./modules/technician-jobs/technician-jobs.routes.js";
+import { createTechnicianJobsRoutes, createTechnicianProfileRoutes } from "./modules/technician-jobs/technician-jobs.routes.js";
 import { createTechnicianJobsService } from "./modules/technician-jobs/technician-jobs.service.js";
 import { createUploadsRoutes } from "./modules/uploads/uploads.routes.js";
 import { createUploadsService } from "./modules/uploads/uploads.service.js";
 import { createNotificationsRoutes } from "./modules/notifications/notifications.routes.js";
 import { createNotificationsService } from "./modules/notifications/notifications.service.js";
+import { createLoyaltyRoutes, createVoucherRoutes } from "./modules/loyalty/loyalty.routes.js";
+import { createLoyaltyService } from "./modules/loyalty/loyalty.service.js";
 import { Router } from "express";
 
 // Gắn các tuyến xác thực và quản trị vào router API v1.
@@ -35,6 +37,7 @@ export function createRoutes(
   technicianJobsService = createTechnicianJobsService(),
   uploadsService = createUploadsService(),
   notificationsService = createNotificationsService(),
+  loyaltyService = createLoyaltyService(),
 ) {
   const router = Router();
   const serviceCatalogController = createServiceCatalogController(serviceCatalogService);
@@ -70,12 +73,20 @@ export function createRoutes(
     "/technician/jobs",
     createTechnicianJobsRoutes(technicianJobsService, sessionService),
   );
+  router.use(
+    "/technician/profile",
+    createTechnicianProfileRoutes(technicianJobsService, sessionService),
+  );
 
   // #4 Ảnh đính kèm (Khách & Thợ - Mobile App), lưu Cloudinary chế độ riêng tư
   router.use("/uploads", createUploadsRoutes(uploadsService, sessionService));
 
   // #5 Thông báo trong app & chat khách ↔ thợ theo đơn (Mobile App)
   router.use("/notifications", createNotificationsRoutes(notificationsService, sessionService));
+
+  // #6 Điểm thưởng, hạng thành viên, ví voucher & đổi điểm (Khách - Mobile App)
+  router.use("/customer/loyalty", createLoyaltyRoutes(loyaltyService, sessionService));
+  router.use("/customer/vouchers", createVoucherRoutes(loyaltyService, sessionService));
 
   // Tuyến Roles & Permissions (Cài đặt vai trò và quyền hạn RBAC)
   router.use("/roles", createRoleRoutes(undefined, sessionService));

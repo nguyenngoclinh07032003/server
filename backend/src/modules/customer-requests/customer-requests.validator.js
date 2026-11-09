@@ -88,7 +88,6 @@ export const createCustomerRequestSchema = z.object({
   preferred_time_end: isoDateTimeSchema.optional().nullable(),
   problem_description: z.string().trim().max(1000, 'Mô tả vấn đề tối đa 1000 ký tự.').optional().nullable(),
   site_condition: z.enum(SITE_CONDITIONS, { message: 'Loại nhà không hợp lệ.' }).optional().nullable(),
-  device_id: positiveBigIntSchema.optional().nullable(),
   preferred_payment_method: z.enum(PAYMENT_METHODS, { message: 'Phương thức thanh toán không hợp lệ.' }).optional().nullable(),
   // Mã thợ khách muốn chỉ định (app: workerCode), chỉ là mong muốn, Manager quyết định.
   preferred_technician_code: z.string().trim().max(50, 'Mã thợ tối đa 50 ký tự.')
@@ -138,6 +137,11 @@ export const updatePendingRequestSchema = z.object({
   preferred_payment_method: z.enum(PAYMENT_METHODS, { message: 'Phương thức thanh toán không hợp lệ.' }).optional().nullable(),
   preferred_technician_code: z.string().trim().max(50).regex(/^[A-Za-z0-9_-]*$/, 'Mã thợ chỉ gồm chữ, số, "-" và "_".').optional().nullable(),
 }).strict().refine((d) => Object.keys(d).length > 0, { message: 'Không có thông tin nào để cập nhật.' });
+
+// Khách yêu cầu bảo hành cho đơn đã hoàn thành (app: requestWarranty).
+export const warrantyRequestSchema = z.object({
+  note: z.string().trim().max(1000, 'Mô tả lỗi tối đa 1000 ký tự.').optional().nullable(),
+}).strict();
 
 export const customerReviewSchema = z.object({
   rating: z.coerce.number().int().min(1, 'Điểm đánh giá từ 1 đến 5 sao.').max(5, 'Điểm đánh giá tối đa 5 sao.'),

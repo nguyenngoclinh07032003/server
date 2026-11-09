@@ -22,6 +22,8 @@ export function createCustomerRequestsRoutes(service, sessionService) {
   router.patch('/:id/cancel', controller.cancel);
   router.post('/:id/quotation-decision', controller.decideQuotation);
   router.post('/:id/review', controller.submitReview);
+  router.post('/:id/warranty', asyncHandler(async (req, res) =>
+    success(res, { status: 201, code: 'WARRANTY_REQUESTED', message: 'Đã gửi yêu cầu bảo hành.', data: await service.requestWarranty(req.auth.account.user_id, req.params.id, req.body) })));
 
   return router;
 }

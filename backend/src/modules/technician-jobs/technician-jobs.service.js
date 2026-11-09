@@ -12,47 +12,20 @@ import {
   materialUsageSchema,
   submitQuotationSchema,
   locationUpdateSchema,
-  onlineSchema,
   reasonSchema,
   releaseSchema,
   arriveSchema,
-  verifyQrSchema,
   progressSchema,
+  reviewListQuerySchema,
+  workAreaSchema,
   materialUsageParamsSchema,
   materialQuantitySchema,
 } from './technician-jobs.validator.js';
-import { TECH_POLICY, assessLateness, assessRelease, lockStatus, qrMatches } from './technician-jobs.policy.js';
+import { TECH_POLICY, assessLateness, assessRelease, LATE_VOUCHER_PREFIX, RELEASE_VOUCHER_PREFIX } from './technician-jobs.policy.js';
+import { generateWalletCode } from '../../shared/utils/voucher-code.js';
 import { notifier as defaultNotifier } from '../notifications/notifications.notifier.js';
 
-const iso = (d) => (d ? new Date(d).toISOString() : null);
-const toNum = (v) => (v == null ? null : Number(v));
-
-// Uy tín hiện tại; chưa có dòng = mặc định 100 điểm, không khóa, ngoại tuyến.
-function toReputation(rep) {
-  const lock = lockStatus(rep);
-  return {
-    reputation_score: rep?.reputation_score ?? 100,
-    is_online: Boolean(rep?.is_online),
-    locked: lock.locked,
-    lock_reason: lock.reason,
-    locked_until: iso(rep?.locked_until),
-    cancel_after_accept_count: rep?.cancel_after_accept_count ?? 0,
-    late_arrival_count: rep?.late_arrival_count ?? 0,
-  };
-}
-
-const toReputationEvent = (e) => ({
-  event_id: toNum(e.event_id),
-  request_id: toNum(e.request_id),
-  assignment_id: toNum(e.assignment_id),
-  event_type: e.event_type,
-  severity: e.severity ?? null,
-  score_delta: Number(e.score_delta),
-  minutes_late: toNum(e.minutes_late),
-  lock_until: iso(e.lock_until),
-  reason: e.reason ?? null,
-  occurred_at: iso(e.occurred_at),
-});
+const REMIND_INTERVAL_MS = 10 * 60 * 1000;
 
 function parseOrThrow(schema, input, message) {
   const parsed = schema.safeParse(input ?? {});
@@ -64,6 +37,44 @@ function parseOrThrow(schema, input, message) {
 }
 
 const clean = (v) => (v ? sanitizeRichText(v) : null);
+
+// Bộ lọc chuyên môn (đặc tả điều phối: "Chuyên môn — O.category ∈ t.skills"):
+// đơn hợp với thợ khi MỌI dịch vụ trong đơn thuộc danh mục thợ có chuyên môn.
+// Thợ chưa được gán chuyên môn nào (skills rỗng) -> không lọc, giữ hành vi cũ.
+// Trả về hàm lọc nhận danh sách đơn (mỗi đơn là mảng service_id); chỉ 2 truy vấn cho cả danh sách.
+async function specialtyFilter(repo, technicianId) {
+  if (typeof repo.technicianCategoryIds !== 'function') return null;
+  const skills = new Set(await repo.technicianCategoryIds(technicianId));
+  if (!skills.size) return null;
+  return async (serviceIdLists) => {
+    const all = [...new Set(serviceIdLists.flat().map(String))];
+    const categories = await repo.serviceCategoryMap(all);
+    return serviceIdLists.map((ids) => ids.length > 0 && ids.every((id) => skills.has(categories.get(String(id)))));
+  };
+}
+const OPEN_REQUEST_LIMIT = 50;
+
+// Phát 1 mã voucher (mẫu code_prefix) vào ví khách của đơn. Mỗi đơn mỗi mẫu tối đa 1 lần.
+// Mẫu không có / đã tắt -> bỏ qua (không chặn nghiệp vụ chính). Trả về { code, template } hoặc null.
+async function issueRequestVoucher(repo, requestId, codePrefix, now = new Date()) {
+  if (!codePrefix || typeof repo.findActiveVoucherTemplate !== 'function') return null;
+  const template = await repo.findActiveVoucherTemplate(codePrefix);
+  if (!template) return null;
+  if (await repo.hasIssuedVoucher(requestId, template.voucher_id)) return null;
+  const customerId = await repo.customerIdOfRequest(requestId);
+  if (!customerId) return null;
+  const code = await generateWalletCode(template.code_prefix, (c) => repo.walletCodeExists(c));
+  if (!code) return null;
+  await repo.insertWalletVoucher({
+    customer_id: customerId,
+    voucher_id: template.voucher_id,
+    voucher_code: code,
+    voucher_status: 'AVAILABLE',
+    source_request_id: requestId,
+    expires_at: template.valid_days ? new Date(now.getTime() + Number(template.valid_days) * 86400000) : null,
+  });
+  return { code, template };
+}
 
 // Nghiệp vụ hiện trường của Thợ: xem việc, bắt đầu, chẩn đoán, lập báo giá, ghi vật tư, cập nhật GPS, báo hoàn thành.
 export function createTechnicianJobsService({
@@ -141,27 +152,7 @@ export function createTechnicianJobsService({
       });
     },
 
-    // ---------------- Hành trình & uy tín ----------------
-
-    // Bật/tắt trực tuyến. Đang bị khóa (điểm < 60 hoặc trong thời gian khóa) thì không bật được.
-    async setOnline(technicianId, input) {
-      const { is_online: isOnline } = parseOrThrow(onlineSchema, input, 'Dữ liệu không hợp lệ.');
-      return transaction(async (client) => {
-        const repo = repository(client);
-        if (isOnline) {
-          const lock = lockStatus(await repo.findReputation(technicianId));
-          if (lock.locked) throw new AppError(409, 'TECHNICIAN_LOCKED', lock.reason);
-        }
-        await repo.setOnline(technicianId, isOnline);
-        return { reputation: toReputation(await repo.findReputation(technicianId)) };
-      });
-    },
-
-    async getReputation(technicianId) {
-      const repo = repository();
-      const [rep, events] = await Promise.all([repo.findReputation(technicianId), repo.listReputationEvents(technicianId)]);
-      return { reputation: toReputation(rep), events: events.map(toReputationEvent) };
-    },
+    // ---------------- Hành trình ----------------
 
     // Từ chối đơn đang mở (trước khi nhận): đơn không hiện lại cho thợ này.
     async declineOpenRequest(technicianId, rawRequestId, input) {
@@ -196,7 +187,7 @@ export function createTechnicianJobsService({
       });
     },
 
-    // Đến nơi: lưu tọa độ check-in, ghi trễ giờ (trừ uy tín theo mức), rồi bắt đầu công việc như /start.
+    // Đến nơi: lưu tọa độ check-in, ghi mức trễ giờ vào đơn, rồi bắt đầu công việc như /start.
     async arrive(technicianId, rawId, input) {
       const data = parseOrThrow(arriveSchema, input, 'Toạ độ check-in không hợp lệ.');
       return transaction(async (client) => {
@@ -220,11 +211,17 @@ export function createTechnicianJobsService({
         if (late.tier !== 'ok') {
           // Chỉ ghi mức trễ; % bồi thường tiền cho khách do nhóm tự viết (AIAS Mức 1).
           await repo.updateRequest(job.visit.request_id, { late_minutes: late.minutesLate, late_tier: late.tier });
-          await repo.insertReputationEvent({
-            technician_id: technicianId, request_id: job.visit.request_id, assignment_id: job.assignment_id,
-            event_type: 'LATE_ARRIVAL', severity: late.severity, score_delta: -late.points, minutes_late: late.minutesLate,
-            lock_until: late.lockMs ? new Date(now.getTime() + late.lockMs) : null,
-            reason: `Check-in trễ ${late.minutesLate} phút`, recorded_by: technicianId,
+        }
+        // Trễ vừa / nặng: phát voucher bồi thường vào ví khách và chụp mức bồi thường của mẫu vào đơn.
+        const compensation = await issueRequestVoucher(repo, job.visit.request_id, LATE_VOUCHER_PREFIX[late.tier], now);
+        if (compensation) {
+          await repo.updateRequest(job.visit.request_id, {
+            late_compensation_percent: compensation.template.discount_percent ?? 0,
+            late_compensation_max: compensation.template.max_discount_amount ?? null,
+          });
+          await notifier(client).requestCustomer(job.visit.request_id, {
+            type: 'LATE_COMPENSATION', icon: '🎁', title: `Voucher bồi thường · ${job.visit.request.request_code}`,
+            body: `Thợ đến muộn ${late.minutesLate} phút. Mã ${compensation.code} (${compensation.template.label}) đã vào ví voucher của bạn.`,
           });
         }
         if (job.visit.visit_status === 'SCHEDULED') await startVisit(repo, { ...job, started_at: job.started_at }, technicianId);
@@ -235,34 +232,12 @@ export function createTechnicianJobsService({
         });
         return {
           job: toTechnicianJob(await repo.findJob(job.assignment_id)),
-          lateness: { minutes_late: late.minutesLate, tier: late.tier, reputation_delta: -late.points },
+          lateness: { minutes_late: late.minutesLate, tier: late.tier, compensation_voucher_issued: Boolean(compensation) },
         };
       });
     },
 
-    // Quét QR khách sau khi đến nơi: +1 uy tín lần đầu.
-    async verifyCustomerQr(technicianId, rawId, input) {
-      const { qr_code: qrCode } = parseOrThrow(verifyQrSchema, input, 'Mã QR không hợp lệ.');
-      return transaction(async (client) => {
-        const repo = repository(client);
-        const job = await lockOwnActiveJob(repo, technicianId, rawId);
-        if (!job.arrived_at) throw new AppError(409, 'NOT_ARRIVED', 'Cần check-in tại nhà khách trước khi quét QR.');
-        if (!qrMatches(qrCode, job.visit.request.contact_phone_snapshot))
-          throw new AppError(400, 'QR_MISMATCH', 'Mã QR không khớp với khách hàng của đơn này.');
-        const first = !job.customer_qr_verified_at;
-        if (first) {
-          await repo.updateAssignment(job.assignment_id, { customer_qr_verified_at: new Date() });
-          await repo.insertReputationEvent({
-            technician_id: technicianId, request_id: job.visit.request_id, assignment_id: job.assignment_id,
-            event_type: 'CUSTOMER_QR_VERIFIED', severity: 'OK', score_delta: TECH_POLICY.qrBonus,
-            reason: 'Quét QR xác nhận phục vụ tại nhà khách', recorded_by: technicianId,
-          });
-        }
-        return { job: toTechnicianJob(await repo.findJob(job.assignment_id)), reputation_delta: first ? TECH_POLICY.qrBonus : 0 };
-      });
-    },
-
-    // Trả việc sau khi đã nhận: trừ uy tín theo mức, kết thúc phân công, mở lại đơn cho thợ khác.
+    // Trả việc sau khi đã nhận: kết thúc phân công (ghi mức + lý do vào end_reason), mở lại đơn cho thợ khác.
     async releaseJob(technicianId, rawId, input) {
       const { reason } = parseOrThrow(releaseSchema, input, 'Dữ liệu trả việc không hợp lệ.');
       return transaction(async (client) => {
@@ -283,7 +258,7 @@ export function createTechnicianJobsService({
           body: 'Thợ không thể tiếp tục đơn của bạn. Hệ thống đang tìm thợ khác.',
         });
         await repo.updateAssignment(job.assignment_id, {
-          assignment_status: 'CANCELLED', ended_at: now, end_reason: cleanReason,
+          assignment_status: 'CANCELLED', ended_at: now, end_reason: `${assess.label}: ${cleanReason}`,
         });
         if (job.visit.visit_status === 'IN_PROGRESS') await repo.updateVisit(job.visit_id, { visit_status: 'SCHEDULED' });
         const reqStatus = job.visit.request.request_status;
@@ -294,16 +269,77 @@ export function createTechnicianJobsService({
           });
         }
         await repo.insertDecline({ requestId: job.visit.request_id, technicianId, reason: cleanReason });
-        await repo.insertReputationEvent({
-          technician_id: technicianId, request_id: job.visit.request_id, assignment_id: job.assignment_id,
-          event_type: 'CANCEL_AFTER_ACCEPT', severity: assess.severity, score_delta: -assess.points,
-          lock_until: assess.lockMs ? new Date(now.getTime() + assess.lockMs) : null,
-          reason: `${assess.label}: ${cleanReason}`, recorded_by: technicianId,
+        // Trả việc khi đã đi / sát giờ hẹn: phát voucher xin lỗi cho khách như app.
+        const apology = await issueRequestVoucher(repo, job.visit.request_id, RELEASE_VOUCHER_PREFIX[assess.severity], now);
+        if (apology) {
+          await notifier(client).requestCustomer(job.visit.request_id, {
+            type: 'APOLOGY_VOUCHER', icon: '🎁', title: `Voucher xin lỗi · ${job.visit.request.request_code}`,
+            body: `Mã ${apology.code} (${apology.template.label}) đã vào ví voucher của bạn.`,
+          });
+        }
+        return { release: { severity: assess.severity, label: assess.label, apology_voucher_issued: Boolean(apology) } };
+      });
+    },
+
+    async getWorkArea(technicianId) {
+      const row = await repository().findWorkArea(technicianId);
+      return { work_area: row?.work_area ?? null };
+    },
+
+    async updateWorkArea(technicianId, input) {
+      const { work_area: workArea } = parseOrThrow(workAreaSchema, input, 'Dữ liệu không hợp lệ.');
+      const value = clean(workArea);
+      if (!await repository().updateWorkArea(technicianId, value))
+        throw new AppError(404, 'PROFILE_NOT_FOUND', 'Không tìm thấy hồ sơ thợ.');
+      return { work_area: value };
+    },
+
+    // Đánh giá khách dành cho chính thợ: số sao trung bình, % hài lòng (5 sao / tổng), danh sách nhận xét.
+    async listMyReviews(technicianId, query) {
+      const f = parseOrThrow(reviewListQuerySchema, query, 'Tham số không hợp lệ.');
+      const repo = repository();
+      const [stats, { rows, count }] = await Promise.all([repo.reviewStats(technicianId), repo.listReviews(technicianId, f)]);
+      const total = Number(stats?.count || 0);
+      const five = Number(stats?.five_star || 0);
+      const n = (v) => (v == null ? null : Number(v));
+      return {
+        summary: {
+          rating_average: stats?.avg != null ? Math.round(Number(stats.avg) * 10) / 10 : null,
+          rating_count: total,
+          five_star_count: five,
+          satisfaction_percent: total ? Math.round((five / total) * 100) : null,
+        },
+        items: rows.map((r) => ({
+          review_id: n(r.review_id),
+          request_id: n(r.request_id),
+          request_code: r.request?.request_code ?? null,
+          rating: n(r.rating),
+          review_text: r.review_text ?? null,
+          punctuality_rating: n(r.punctuality_rating),
+          attitude_rating: n(r.attitude_rating),
+          expertise_rating: n(r.expertise_rating),
+          created_at: r.created_at ? new Date(r.created_at).toISOString() : null,
+        })),
+        pagination: { page: f.page, limit: f.limit, total: Number(count), totalPages: Math.ceil(Number(count) / f.limit) || 1 },
+      };
+    },
+
+    // Nhắc khách duyệt báo giá đang chờ (app: remindQuote). Tối đa 1 lần / 10 phút mỗi đơn.
+    async remindQuotation(technicianId, rawId) {
+      return transaction(async (client) => {
+        const repo = repository(client);
+        const job = await lockOwnActiveJob(repo, technicianId, rawId);
+        const pending = (job.visit.request.quotations || []).find((q) => q.quotation_status === 'SENT');
+        if (!pending) throw new AppError(409, 'NO_PENDING_QUOTATION', 'Chỉ nhắc được khi đơn đang chờ khách duyệt báo giá.');
+        const last = await repo.lastQuoteReminderAt(job.visit.request_id);
+        if (last && Date.now() - new Date(last).getTime() < REMIND_INTERVAL_MS) {
+          throw new AppError(429, 'REMIND_TOO_SOON', 'Bạn vừa nhắc khách, vui lòng chờ 10 phút rồi nhắc lại.');
+        }
+        await notifier(client).requestCustomer(job.visit.request_id, {
+          type: 'QUOTE_REMINDER', icon: '⏰', title: `Nhắc duyệt báo giá · ${job.visit.request.request_code}`,
+          body: 'Thợ đang chờ bạn duyệt báo giá để tiếp tục công việc.',
         });
-        return {
-          release: { severity: assess.severity, reputation_delta: -assess.points, label: assess.label },
-          reputation: toReputation(await repo.findReputation(technicianId)),
-        };
+        return { reminded: true };
       });
     },
 
@@ -315,10 +351,18 @@ export function createTechnicianJobsService({
         const job = await lockOwnActiveJob(repo, technicianId, rawId);
         if (job.visit.visit_status !== 'IN_PROGRESS')
           throw new AppError(409, 'INVALID_VISIT_STATE', 'Cần check-in trước khi cập nhật tiến độ.');
+        const percent = data.progress_percent ?? await repo.lastProgressPercent(job.visit_id);
         await repo.insertProgress({
           visitId: job.visit_id, assignmentId: job.assignment_id, recordedBy: technicianId,
-          percent: data.progress_percent, note: clean(data.note),
+          percent, note: clean(data.note),
         });
+        // Ghi chú sửa chữa: báo khách như app (addRepairNote).
+        if (data.progress_percent === undefined) {
+          await notifier(client).requestCustomer(job.visit.request_id, {
+            type: 'REPAIR_NOTE', icon: '📝', title: `Thợ cập nhật ghi chú · ${job.visit.request.request_code}`,
+            body: clean(data.note).slice(0, 200),
+          });
+        }
         return { job: toTechnicianJob(await repo.findJob(job.assignment_id)) };
       });
     },
@@ -481,7 +525,13 @@ export function createTechnicianJobsService({
     async listOpenRequests(technicianId = null) {
       const repo = repository();
       if (typeof repo.listOpenRequests !== 'function') return { items: [] };
-      const rows = await repo.listOpenRequests(technicianId);
+      let rows = await repo.listOpenRequests(technicianId);
+      const filter = technicianId ? await specialtyFilter(repo, technicianId) : null;
+      if (filter) {
+        const ok = await filter(rows.map((r) => (r.items || []).map((it) => it.service_id)));
+        rows = rows.filter((_r, i) => ok[i]);
+      }
+      rows = rows.slice(0, OPEN_REQUEST_LIMIT);
       return {
         items: rows.map((r) => ({
           request_id: Number.isSafeInteger(Number(r.request_id)) ? Number(r.request_id) : String(r.request_id),
@@ -508,13 +558,14 @@ export function createTechnicianJobsService({
       const { id: requestId } = parseOrThrow(assignmentIdSchema, { id: rawRequestId }, 'ID đơn hàng không hợp lệ.');
       return transaction(async (client) => {
         const repo = repository(client);
-        // Như app: đang bị khóa uy tín hoặc đã giữ đủ việc thì không nhận thêm.
-        if (repo.findReputation) {
-          const lock = lockStatus(await repo.findReputation(technicianId));
-          if (lock.locked) throw new AppError(409, 'TECHNICIAN_LOCKED', lock.reason);
-        }
+        // Đã giữ đủ việc thì không nhận thêm.
         if (repo.countActiveJobs && await repo.countActiveJobs(technicianId) >= TECH_POLICY.maxActiveJobs) {
           throw new AppError(409, 'TOO_MANY_ACTIVE_JOBS', `Bạn đang giữ tối đa ${TECH_POLICY.maxActiveJobs} việc. Hoàn thành hoặc trả việc trước khi nhận thêm.`);
+        }
+        // Không cho nhận đơn ngoài chuyên môn bằng cách gọi thẳng API (danh sách đã ẩn đơn này).
+        const filter = await specialtyFilter(repo, technicianId);
+        if (filter && !(await filter([await repo.findRequestServiceIds(requestId)]))[0]) {
+          throw new AppError(403, 'SPECIALTY_MISMATCH', 'Đơn này không thuộc chuyên môn của bạn.');
         }
         const assignmentId = await repo.acceptOpenRequest({ technicianId, requestId });
         if (!assignmentId) {
@@ -559,6 +610,7 @@ export function createTechnicianJobsService({
         await repo.updateVisit(job.visit_id, {
           visit_status: 'WORK_COMPLETED', work_performed: clean(data.work_performed),
           testing_result: clean(data.testing_result), handover_result: clean(data.handover_result),
+          ...(data.safety_checklist ? { safety_checklist: data.safety_checklist.map(clean) } : {}),
         });
         // Thợ tự xác nhận xong: ghi completed_at lần đầu; ended_at chỉ dành cho kết thúc hành chính (RP3).
         await repo.updateAssignment(job.assignment_id, {

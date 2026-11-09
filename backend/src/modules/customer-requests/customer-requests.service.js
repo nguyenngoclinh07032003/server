@@ -4,7 +4,7 @@ import { withTransaction } from '../../db/transaction.js';
 import { sanitizeRichText, isSafeHttpUrl } from '../../shared/utils/security.js';
 import { env } from '../../config/env.js';
 import { createCustomerRequestsRepository } from './customer-requests.repository.js';
-import { tierForPoints } from '../../shared/constants/loyalty.js';
+import { tierForPoints, REVIEW_BONUS_POINTS } from '../../shared/constants/loyalty.js';
 import { notifier as defaultNotifier } from '../notifications/notifications.notifier.js';
 import {
   toCustomerRequestSummary,
@@ -18,6 +18,7 @@ import {
   newAddressSchema,
   quotationDecisionSchema,
   customerReviewSchema,
+  warrantyRequestSchema,
   MAX_SERVICE_QUANTITY,
   updateAddressSchema,
   addressIdParamSchema,
@@ -31,6 +32,9 @@ const toAddressDto = (a) => ({
   contact_phone: a.contact_phone,
   is_default: Boolean(a.is_default),
 });
+
+// Khách không tự hủy đơn khi còn ≤ 1 giờ tới giờ hẹn (khớp app).
+const CANCEL_CUTOFF_MS = 60 * 60 * 1000;
 
 function parseOrThrow(schema, input, message, fallbackField) {
   const parsed = schema.safeParse(input);
@@ -136,23 +140,15 @@ export function createCustomerRequestsService({
             };
           });
 
-          // 4. Thiết bị phải thuộc chính khách này (chống IDOR).
-          if (data.device_id) {
-            const device = await repo.findDeviceById(data.device_id, customer.customer_id);
-            if (!device) {
-              throw new AppError(404, 'DEVICE_NOT_FOUND', 'Không tìm thấy thiết bị đã chọn.');
-            }
-          }
-
-          // 5. Chụp hạng thành viên lúc đặt: số ngày bảo hành & % giảm vật tư theo hạng.
+          // 4. Chụp hạng thành viên lúc đặt: số ngày bảo hành & % giảm vật tư theo hạng.
           const tier = tierForPoints(customer.lifetime_points ?? 0);
 
-          // 6. Sinh mã yêu cầu độc nhất
+          // 5. Sinh mã yêu cầu độc nhất
           const requestCode = `REQ-${Date.now().toString().slice(-6)}${Math.floor(1000 + Math.random() * 9000)}`;
           const preferredTime = data.preferred_time ? new Date(data.preferred_time) : null;
           const preferredTimeEnd = data.preferred_time_end ? new Date(data.preferred_time_end) : null;
 
-          // 7. Lưu Service Request, Visit #1 và Lịch sử trạng thái.
+          // 6. Lưu Service Request, Visit #1 và Lịch sử trạng thái.
           // Tiền giảm (giá cũ, combo, voucher) và estimated_total CHƯA ghi ở đây:
           // công thức tính tiền thuộc AIAS Mức 1 (AGENTS.md) — thành viên nhóm tự viết, DB để mặc định 0.
           const requestId = await repo.insertServiceRequest({
@@ -168,7 +164,6 @@ export function createCustomerRequestsService({
               preferred_time: preferredTime,
               preferred_time_end: preferredTimeEnd,
               site_condition: data.site_condition ?? null,
-              device_id: data.device_id ?? null,
               preferred_payment_method: data.preferred_payment_method ?? null,
               preferred_technician_code: data.preferred_technician_code || null,
               customer_tier_code: tier?.tier_code ?? null,
@@ -193,6 +188,82 @@ export function createCustomerRequestsService({
 
           const created = await repo.findRequestById(requestId, { customerId: customer.customer_id });
           return { request: toCustomerRequestDetail(created) };
+        });
+      },
+
+      // Yêu cầu bảo hành (app: requestWarranty / warrantyInfo). Điều kiện giống app:
+      // đơn thường của chính khách, đã COMPLETED, còn trong số ngày bảo hành chụp lúc đặt, chưa có đơn bảo hành đang mở.
+      // Tạo đơn WARRANTY trỏ về đơn gốc, giữ địa chỉ và dịch vụ của đơn gốc, giá 0đ.
+      async requestWarranty(userId, rawRequestId, input) {
+        const { id: originalId } = parseOrThrow(requestIdParamSchema, { id: rawRequestId }, 'ID yêu cầu không hợp lệ.', 'params');
+        const data = parseOrThrow(warrantyRequestSchema, input ?? {}, 'Dữ liệu bảo hành không hợp lệ.', 'body');
+
+        return transaction(async (client) => {
+          const repo = repository(client);
+          const customer = await repo.findOrCreateCustomer(userId);
+          const original = await repo.findRequestById(originalId, { customerId: customer.customer_id });
+          if (!original) throw new AppError(404, 'REQUEST_NOT_FOUND', 'Không tìm thấy yêu cầu sửa chữa.');
+          if (original.request_type === 'WARRANTY')
+            throw new AppError(409, 'NOT_WARRANTABLE', 'Đây là đơn bảo hành, hãy yêu cầu bảo hành trên đơn gốc.');
+          if (original.request_status !== 'COMPLETED')
+            throw new AppError(409, 'WARRANTY_NOT_STARTED', 'Bảo hành chỉ bắt đầu khi đơn đã hoàn thành.');
+
+          const open = await repo.findOpenWarrantyOf(original.request_id);
+          if (open) {
+            throw new AppError(409, 'WARRANTY_ALREADY_OPEN', `Đã có yêu cầu bảo hành ${open.request_code} đang xử lý.`,
+              [{ field: 'request_id', message: String(open.request_id) }]);
+          }
+
+          // Ngày bắt đầu: warranty_start_date (văn phòng ghi khi nghiệm thu) hoặc lúc đơn chuyển COMPLETED.
+          const completedAt = [...(original.status_history || [])].reverse().find((h) => h.new_status === 'COMPLETED')?.changed_at;
+          const start = original.warranty_start_date ? new Date(`${original.warranty_start_date}T00:00:00Z`) : (completedAt ? new Date(completedAt) : null);
+          if (!start) throw new AppError(409, 'WARRANTY_NOT_STARTED', 'Chưa xác định được ngày bắt đầu bảo hành của đơn.');
+          const days = original.warranty_days ?? tierForPoints(customer.lifetime_points ?? 0).warranty_days;
+          const until = original.warranty_end_date
+            ? new Date(`${original.warranty_end_date}T23:59:59Z`)
+            : new Date(start.getTime() + days * 86400000);
+          if (until <= new Date())
+            throw new AppError(409, 'WARRANTY_EXPIRED', `Đơn đã hết thời hạn bảo hành ${days} ngày.`);
+
+          const requestCode = `BH-${Date.now().toString().slice(-6)}${Math.floor(1000 + Math.random() * 9000)}`;
+          const note = data.note ? sanitizeRichText(data.note) : null;
+          const requestId = await repo.insertServiceRequest({
+            request: {
+              request_code: requestCode,
+              customer_id: customer.customer_id,
+              created_by: userId,
+              request_type: 'WARRANTY',
+              original_request_id: original.request_id,
+              problem_description: note || `Yêu cầu bảo hành cho đơn ${original.request_code}`,
+              service_address_snapshot: original.service_address_snapshot,
+              contact_name_snapshot: original.contact_name_snapshot,
+              contact_phone_snapshot: original.contact_phone_snapshot,
+              site_condition: original.site_condition ?? null,
+              request_status: 'RECEIVED',
+            },
+            // Bảo hành miễn phí: chỉ giữ tên dịch vụ để thợ biết làm gì.
+            items: (original.items || []).map((it) => ({
+              service_id: it.service_id,
+              service_name_snapshot: it.service_name_snapshot,
+              selected_price: 0,
+              quantity: it.quantity || 1,
+              notes: 'Bảo hành',
+            })),
+            visit: { visit_number: 1, scheduled_start: null, scheduled_end: null, visit_status: 'SCHEDULED' },
+            history: {
+              changed_by: userId,
+              previous_status: null,
+              new_status: 'RECEIVED',
+              reason: `Khách yêu cầu bảo hành đơn ${original.request_code}`,
+            },
+          });
+          await notifier(client).users([userId], {
+            type: 'WARRANTY_REQUESTED', icon: '🛡️', title: `Đã gửi yêu cầu bảo hành ${requestCode}`,
+            body: `Cho đơn ${original.request_code}. Thợ sẽ liên hệ trong 24 giờ.`,
+          }, requestId);
+
+          const created = await repo.findRequestById(requestId, { customerId: customer.customer_id });
+          return { request: toCustomerRequestDetail(created), warranty_until: until.toISOString() };
         });
       },
 
@@ -318,6 +389,18 @@ export function createCustomerRequestsService({
               'CANNOT_CANCEL',
               'Chỉ có thể hủy đơn khi đơn đang ở trạng thái chờ tiếp nhận.'
             );
+          }
+
+          // Như app (techPolicy.getCancellationWindowStatus): còn ≤ 1 giờ tới giờ hẹn (hoặc đã qua giờ hẹn)
+          // thì khách không tự hủy được, phải gọi hotline.
+          if (request.preferred_time) {
+            const msLeft = new Date(request.preferred_time).getTime() - Date.now();
+            if (msLeft <= CANCEL_CUTOFF_MS) {
+              const minsLeft = Math.max(0, Math.floor(msLeft / 60000));
+              throw new AppError(409, 'CANCEL_TOO_LATE', msLeft <= 0
+                ? 'Đã qua giờ hẹn với kỹ thuật viên, không thể tự hủy đơn. Vui lòng liên hệ hotline.'
+                : `Chỉ còn ${minsLeft} phút đến giờ hẹn. Không thể tự hủy đơn trong vòng 1 giờ trước giờ hẹn, vui lòng liên hệ hotline.`);
+            }
           }
 
           await notifier(client).requestTechnicians(requestId, {
@@ -491,24 +574,32 @@ export function createCustomerRequestsService({
             attitudeRating: data.attitude_rating ?? null,
             expertiseRating: data.expertise_rating ?? null,
           });
+          // +20 điểm như app; mỗi đơn chỉ 1 lần (đã chặn đánh giá trùng ở trên + unique index trong DB).
+          if (repo.insertPointTransaction) {
+            await repo.insertPointTransaction({
+              customer_id: customer.customer_id,
+              reason_type: 'REVIEW',
+              points_delta: REVIEW_BONUS_POINTS,
+              title: `Đánh giá đơn ${request.request_code}`,
+              request_id: requestId,
+              created_by: userId,
+            });
+          }
 
           const updated = await repo.findRequestById(requestId, { customerId: customer.customer_id });
           return { request: toCustomerRequestDetail(updated) };
         });
       },
 
-      // Theo dõi thợ của đơn: thông tin thợ, mốc hành trình, vị trí (chỉ khi đang đến), tiến độ, mã QR của khách.
+      // Theo dõi thợ của đơn: thông tin thợ, mốc hành trình, vị trí (chỉ khi đang đến), tiến độ.
       async getTracking(userId, rawRequestId) {
         const { id: requestId } = parseOrThrow(requestIdParamSchema, { id: rawRequestId }, 'ID yêu cầu không hợp lệ.', 'params');
         const repo = repository();
         const request = await ownRequest(repo, userId, requestId);
         const t = await repo.findTracking(requestId);
-        const isOpen = !['COMPLETED', 'CANCELLED_BY_CUSTOMER', 'CANCELLED_BY_STAFF'].includes(request.request_status);
         const base = {
           request_id: safeIdOut(request.request_id),
           request_status: request.request_status,
-          // Mã khách đưa thợ quét khi đến nhà (POST /technician/jobs/:id/verify-qr).
-          customer_qr_code: isOpen ? `HRMSS:${String(request.contact_phone_snapshot || '').replace(/\D/g, '')}` : null,
         };
         if (!t) return { ...base, technician: null, journey: null, location: null, progress: [] };
 
@@ -520,6 +611,7 @@ export function createCustomerRequestsService({
           && (!loc.location_session_expires_at || new Date(loc.location_session_expires_at) > new Date());
         const avatar = t.profile?.ava_storage_reference && isSafeHttpUrl(t.profile.ava_storage_reference)
           ? t.profile.ava_storage_reference : null;
+        const ratingCount = Number(t.rating?.count || 0);
         return {
           ...base,
           technician: {
@@ -528,9 +620,10 @@ export function createCustomerRequestsService({
             // Chỉ lộ SĐT thợ khi thợ còn đang phục vụ đơn này.
             phone: active ? (t.profile?.phone ?? null) : null,
             avatar_url: avatar,
-            reputation_score: t.reputation?.reputation_score ?? 100,
             rating_average: t.rating?.avg != null ? Math.round(Number(t.rating.avg) * 10) / 10 : null,
-            rating_count: Number(t.rating?.count || 0),
+            rating_count: ratingCount,
+            // "% Hài lòng" như app: số đánh giá 5 sao / tổng đánh giá; chưa có đánh giá = null.
+            satisfaction_percent: ratingCount ? Math.round((Number(t.rating?.five_star || 0) / ratingCount) * 100) : null,
           },
           journey: {
             assignment_status: a.assignment_status,
@@ -539,7 +632,6 @@ export function createCustomerRequestsService({
             arrived_at: toIsoOut(a.arrived_at),
             started_at: toIsoOut(a.started_at),
             completed_at: toIsoOut(a.completed_at),
-            customer_qr_verified_at: toIsoOut(a.customer_qr_verified_at),
             on_the_way: onTheWay,
           },
           // Vị trí trực tiếp chỉ trả khi thợ đang trên đường tới nhà khách.

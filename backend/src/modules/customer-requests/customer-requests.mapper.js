@@ -55,7 +55,6 @@ export function toCustomerRequestSummary(row) {
     preferred_time: toIso(row.preferred_time),
     preferred_time_end: toIso(row.preferred_time_end),
     site_condition: row.site_condition ?? null,
-    device_id: safeId(row.device_id),
     preferred_payment_method: row.preferred_payment_method ?? null,
     preferred_technician_code: row.preferred_technician_code ?? null,
     customer_tier_code: row.customer_tier_code ?? null,

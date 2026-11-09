@@ -28,22 +28,16 @@ function createFakeRepository() {
     ['3', { service_id: '3', category_id: '2', service_name: 'Sửa tủ lạnh', base_price: '350000.00', is_active: true }],
   ]);
 
-  const devices = new Map([
-    ['7', { device_id: '7', customer_id: '1', category_id: '1', is_active: true }],
-    ['8', { device_id: '8', customer_id: '2', category_id: '1', is_active: true }],
-  ]);
-
   const requests = new Map();
   let nextReqId = 1;
   let nextAddrId = 301;
 
+  const pointTxns = [];
   return {
     requests,
     customers,
-    async findDeviceById(deviceId, customerId) {
-      const d = devices.get(String(deviceId));
-      return d && d.is_active && d.customer_id === String(customerId) ? d : null;
-    },
+    pointTxns,
+    async insertPointTransaction(t) { pointTxns.push(t); },
     async findCustomerByUserId(userId) { return customers.get(String(userId)) || null; },
     async requestQuotationRevision({ quotationId, requestId, note }) {
       const q = requests.get(String(requestId)).quotations.find((x) => String(x.quotation_id) === String(quotationId));
@@ -320,6 +314,7 @@ test('Customer requests: Gộp dòng trùng dịch vụ thành số lượng, l�
         preferred_time: '2026-11-10T01:00:00.000Z',
         preferred_time_end: '2026-11-10T03:00:00.000Z',
         site_condition: 'chung-cu',
+        // App bản cũ còn gửi device_id: bỏ qua, không lưu (đã bỏ bảng customer_device).
         device_id: '7',
         preferred_payment_method: 'VNPAY',
         preferred_technician_code: 'TECH-01',
@@ -337,7 +332,7 @@ test('Customer requests: Gộp dòng trùng dịch vụ thành số lượng, l�
     assert.equal(data.preferred_time_end, '2026-11-10T03:00:00.000Z');
     assert.equal(data.visits[0].scheduled_end, '2026-11-10T03:00:00.000Z');
     assert.equal(data.site_condition, 'chung-cu');
-    assert.equal(data.device_id, 7);
+    assert.equal('device_id' in data, false);
     assert.equal(data.preferred_payment_method, 'VNPAY');
     assert.equal(data.preferred_technician_code, 'TECH-01');
     // Khách 0 điểm -> hạng member, bảo hành 60 ngày.
@@ -362,15 +357,11 @@ test('Customer requests: Hạng thành viên theo điểm trọn đời quyết 
   }
 });
 
-test('Customer requests: Chặn thiết bị của khách khác, khung giờ sai, số lượng vượt mức và giá trị lạ', async () => {
+test('Customer requests: Chặn khung giờ sai, số lượng vượt mức và giá trị lạ', async () => {
   const { service } = setup();
   const { server, request } = await startServer(service);
   const base = { service_address_id: '101', items: [{ service_id: '1' }] };
   try {
-    const foreignDevice = await request('', { method: 'POST', body: { ...base, device_id: '8' } });
-    assert.equal(foreignDevice.status, 404);
-    assert.equal(foreignDevice.body.code, 'DEVICE_NOT_FOUND');
-
     const endBeforeStart = await request('', {
       method: 'POST',
       body: { ...base, preferred_time: '2026-11-10T03:00:00.000Z', preferred_time_end: '2026-11-10T01:00:00.000Z' },
@@ -556,6 +547,12 @@ test('Customer requests: Khách hàng duyệt báo giá & gửi đánh giá dị
     assert.equal(reviewRes.body.code, 'REVIEW_SUBMITTED');
     assert.equal(reviewRes.body.data.request.review.rating, 5);
     assert.ok(!reviewRes.body.data.request.review.review_text.includes('<script>'));
+    // Đánh giá được +20 điểm, ghi vào sổ điểm đúng đơn.
+    assert.equal(fakeRepo.pointTxns.length, 1);
+    assert.deepEqual(
+      [fakeRepo.pointTxns[0].reason_type, fakeRepo.pointTxns[0].points_delta, String(fakeRepo.pointTxns[0].request_id)],
+      ['REVIEW', 20, '1'],
+    );
   } finally {
     server.close();
   }
@@ -604,7 +601,7 @@ test('Customer requests: Sửa đơn khi còn chờ (giữ độ dài khung gi�
   } finally { server.close(); }
 });
 
-test('Customer requests: Theo dõi thợ: chỉ lộ vị trí khi đang đến, SĐT thợ khi còn phục vụ, có mã QR của khách', async () => {
+test('Customer requests: Theo dõi thợ: chỉ lộ vị trí khi đang đến, SĐT thợ khi còn phục vụ, % hài lòng từ đánh giá', async () => {
   const { fakeRepo, service } = setup();
   const { server, request } = await startServer(service);
   try {
@@ -612,16 +609,15 @@ test('Customer requests: Theo dõi thợ: chỉ lộ vị trí khi đang đến,
     const none = await request('/1/tracking');
     assert.equal(none.status, 200);
     assert.equal(none.body.data.technician, null);
-    assert.equal(none.body.data.customer_qr_code, 'HRMSS:0901234567');
+    assert.equal('customer_qr_code' in none.body.data, false);
 
     const now = new Date();
     fakeRepo.tracking = {
       assignment: { technician_id: '30', assignment_status: 'ACTIVE', assigned_at: now, travel_started_at: now, arrived_at: null },
       profile: { full_name: 'Thợ Mẫu', phone: '0912000000', ava_storage_reference: 'javascript:alert(1)' },
-      reputation: { reputation_score: 91 },
       location: { location_sharing_enabled: true, latitude: '21.0300000', longitude: '105.7800000', location_accuracy: '12.00', location_recorded_at: now, location_session_expires_at: new Date(Date.now() + 3600e3) },
       progress: [{ progress_percent: 40, note: 'Đang làm', recorded_at: now }],
-      rating: { avg: '4.666', count: '3' },
+      rating: { avg: '4.666', count: '3', five_star: '2' },
     };
     const onway = (await request('/1/tracking')).body.data;
     assert.equal(onway.journey.on_the_way, true);
@@ -630,6 +626,11 @@ test('Customer requests: Theo dõi thợ: chỉ lộ vị trí khi đang đến,
     assert.equal(onway.technician.avatar_url, null, 'không trả URL avatar không an toàn');
     assert.equal(onway.technician.rating_average, 4.7);
     assert.equal(onway.technician.rating_count, 3);
+    assert.equal(onway.technician.satisfaction_percent, 67, '2/3 đánh giá 5 sao');
+    assert.equal('reputation_score' in onway.technician, false);
+    fakeRepo.tracking.rating = { avg: null, count: '0', five_star: '0' };
+    assert.equal((await request('/1/tracking')).body.data.technician.satisfaction_percent, null, 'chưa có đánh giá');
+    fakeRepo.tracking.rating = { avg: '4.666', count: '3', five_star: '2' };
 
     fakeRepo.tracking.assignment.arrived_at = now;
     assert.equal((await request('/1/tracking')).body.data.location, null, 'đến nơi rồi thì không trả vị trí');

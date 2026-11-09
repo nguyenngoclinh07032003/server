@@ -18,5 +18,14 @@ export function tierForPoints(lifetimePoints) {
   return current;
 }
 
+// Hạng kế tiếp (null nếu đã ở hạng cao nhất).
+export function nextTierForPoints(lifetimePoints) {
+  const points = Math.max(0, Number(lifetimePoints) || 0);
+  return LOYALTY_TIERS.find((tier) => tier.min_lifetime_points > points) ?? null;
+}
+
+// Điểm thưởng khi khách đánh giá đơn (app: rate() cộng 20 điểm). Mỗi đơn chỉ cộng 1 lần (ux_point_txn_once_per_request).
+export const REVIEW_BONUS_POINTS = 20;
+
 // Tỷ lệ thu nhập thợ (%): 70% phí nhân công, 15% hoa hồng vật tư kho.
 export const TECHNICIAN_COMMISSION = Object.freeze({ labor_share_percent: 70, material_commission_percent: 15 });

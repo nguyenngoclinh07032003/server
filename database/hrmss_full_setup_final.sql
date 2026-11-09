@@ -1,9 +1,15 @@
 -- ==============================================================================
--- HRMSS (SEP490_G81) - SCRIPT DATABASE HOÀN CHỈNH 43 BẢNG (PostgreSQL >= 15)
+-- HRMSS (SEP490_G81) - SCRIPT DATABASE HOÀN CHỈNH 40 BẢNG (PostgreSQL >= 15)
 --
 -- Chạy được trên DB TRỐNG lẫn DB ĐANG CÓ DỮ LIỆU (VPS):
 --   * Bảng/cột/ràng buộc đã có -> bỏ qua (IF NOT EXISTS); chạy lại nhiều lần vẫn an toàn.
---   * Dữ liệu mặc định trùng khóa -> bỏ qua (ON CONFLICT DO NOTHING), không ghi đè, không xóa dòng nào.
+--   * Dữ liệu mặc định trùng khóa -> bỏ qua (ON CONFLICT DO NOTHING), không ghi đè.
+--   * CÓ XÓA 8 bảng + 4 cột app không còn dùng (KHỐI 20261114, 20261115; DB trống thì không có gì để xóa):
+--       request_message, customer_favorite_service, user_device_token, commission_policy, loyalty_tier,
+--       technician_reputation, technician_reputation_event, customer_device;
+--       service_request.device_id, technician_assignment.customer_qr_verified_at,
+--       user_location_state.is_online, user_location_state.online_changed_at.
+--     Dữ liệu trong các bảng/cột này MẤT HẲN -> bắt buộc sao lưu trước khi chạy trên VPS.
 --   * KHÔNG nạp dữ liệu nghiệp vụ (tài khoản, khách hàng, đơn hàng, báo giá, thanh toán...):
 --     các bảng này sinh ra khi người dùng thao tác chức năng trên app/web.
 --
@@ -14,6 +20,20 @@
 --             (VPS) docker exec -i hrmss-postgres psql -U postgres -d hrmss -v ON_ERROR_STOP=1 < database/hrmss_full_setup_final.sql
 --             hoặc DBeaver: mở file -> Execute SQL Script (Alt + X).
 -- DB mới: tạo ADMIN đầu tiên bằng  npm run bootstrap:admin --workspace backend
+--
+-- 40 BẢNG SAU KHI CHẠY  ([APP] = app mobile Khách/Thợ dùng -> backend phải có API; [WEB] = chỉ web văn phòng)
+--   Tài khoản  [APP] role, user_account, user_information        [WEB] permission, role_permission, position
+--   Khách hàng [APP] customer, service_address, voucher, customer_voucher, loyalty_point_transaction
+--   Danh mục   [APP] service_category, service, material, technician_specialty
+--   Đơn hàng   [APP] service_request, service_request_service, request_status_history, repair_visit,
+--                    technician_assignment, diagnosis, material_usage, repair_progress_update, attachment,
+--                    customer_review, open_request_decline
+--   Thợ        [APP] user_location_state                         [WEB] technician_shift, schedule_change_history
+--   Tiền       [APP] quotation, quotation_item, payment, online_payment_transaction (VietQR)
+--              [WEB] repair_result_review, acceptance_record, invoice_record,
+--                    collection_handover, collection_handover_item, receivable_follow_up
+--   Thông báo  [APP] notification
+--   => App: 29 bảng, chỉ web: 11 bảng.
 --
 -- File GHÉP TỰ ĐỘNG bằng `node database/build_full_setup.mjs`. Sửa file nguồn rồi chạy lại script,
 -- KHÔNG sửa trực tiếp file này. Nguồn:
@@ -29,12 +49,14 @@
 --   10. database/migrations/20261112_service_category_lucide_icon.sql  -- Migration
 --   11. database/migrations/20261113_backfill_category_icon.sql  -- Migration
 --   12. database/migrations/20261114_drop_unused_app_tables.sql  -- Migration
---   13. database/seed_master_data_final.sql  -- Dữ liệu mặc định (vai trò, quyền, chức danh, danh mục, dịch vụ, vật tư)
+--   13. database/migrations/20261115_drop_reputation_device.sql  -- Migration
+--   14. database/migrations/20261116_apology_voucher_20k.sql  -- Migration
+--   15. database/seed_master_data_final.sql  -- Dữ liệu mặc định (vai trò, quyền, chức danh, danh mục, dịch vụ, vật tư)
 -- ==============================================================================
 
 
 -- ==============================================================================
--- KHỐI 1/13: database/hrmss_v2.sql
+-- KHỐI 1/15: database/hrmss_v2.sql
 -- Cấu trúc baseline v2 (chỉ phần CREATE, không dữ liệu mẫu)
 -- ==============================================================================
 
@@ -621,7 +643,7 @@ $$;
 
 
 -- ==============================================================================
--- KHỐI 2/13: database/migrations/20261106_manager_account_permissions.sql
+-- KHỐI 2/15: database/migrations/20261106_manager_account_permissions.sql
 -- Migration
 -- ==============================================================================
 
@@ -644,7 +666,7 @@ COMMIT;
 
 
 -- ==============================================================================
--- KHỐI 3/13: database/migrations/20261106_service_category_type_icon.sql
+-- KHỐI 3/15: database/migrations/20261106_service_category_type_icon.sql
 -- Migration
 -- ==============================================================================
 
@@ -660,7 +682,7 @@ COMMIT;
 
 
 -- ==============================================================================
--- KHỐI 4/13: database/migrations/20261107_align_schema_with_rp3.sql
+-- KHỐI 4/15: database/migrations/20261107_align_schema_with_rp3.sql
 -- Migration
 -- ==============================================================================
 
@@ -1007,7 +1029,7 @@ COMMIT;
 
 
 -- ==============================================================================
--- KHỐI 5/13: database/migrations/20261108_appmobile_customer_technician.sql
+-- KHỐI 5/15: database/migrations/20261108_appmobile_customer_technician.sql
 -- Migration
 -- ==============================================================================
 
@@ -1021,7 +1043,7 @@ COMMIT;
 --   * KHÔNG đưa vào DB: ưu đãi & phí (hạng, điểm, voucher, combo, phí kiểm tra) và thiết bị của khách.
 -- Các nhóm dưới đây NẰM NGOÀI RP3 bản hiện tại -> phải cập nhật RP1/RP3/WBS tương ứng.
 --
---   C. Uy tín thợ   : technician_reputation, technician_reputation_event, open_request_decline,
+--   C. Giao việc    : open_request_decline,
 --                     technician_assignment.assignment_source / end_reason,
 --                     service_request.opened_to_technicians_at
 --   D. Liên lạc     : notification, repair_progress_update,
@@ -1029,6 +1051,8 @@ COMMIT;
 --
 -- Chạy SAU 20261107_align_schema_with_rp3.sql. Idempotent, không DROP TABLE.
 -- Cập nhật 09/11/2026: bỏ bảng chat request_message (app đã bỏ chat). DB cũ đã có bảng này: 20261114 xóa.
+-- Cập nhật 09/11/2026 (43 -> 40 bảng): bỏ technician_reputation, technician_reputation_event và cột
+-- technician_assignment.customer_qr_verified_at (app đã bỏ điểm uy tín, khóa thợ, quét QR). DB cũ: 20261115 xóa.
 -- Không lưu lịch sử di chuyển: vị trí trực tiếp vẫn chỉ là bản ghi mới nhất trong user_location_state.
 -- ==============================================================================
 
@@ -1036,7 +1060,7 @@ BEGIN;
 SET LOCAL search_path = hrmss, public;
 
 -- ==============================================================================
--- C. UY TÍN THỢ & GIAO VIỆC 2 CHẾ ĐỘ
+-- C. GIAO VIỆC 2 CHẾ ĐỘ
 -- ==============================================================================
 
 -- Manager phân công là chính; đơn được mở (opened_to_technicians_at) thì thợ có thể tự nhận.
@@ -1063,85 +1087,16 @@ CREATE TABLE IF NOT EXISTS hrmss.open_request_decline (
     PRIMARY KEY (request_id, technician_id)
 );
 
--- Điểm uy tín hiện tại (techPolicy.js): 0..100, khóa nhận việc tới locked_until. Trigger từ sự kiện cập nhật.
-CREATE TABLE IF NOT EXISTS hrmss.technician_reputation (
-    technician_id BIGINT PRIMARY KEY CHECK (technician_id >= 0) REFERENCES hrmss.user_account(user_id) ON DELETE CASCADE,
-    reputation_score SMALLINT NOT NULL DEFAULT 100 CHECK (reputation_score BETWEEN 0 AND 100),
-    locked_until TIMESTAMP(6) WITHOUT TIME ZONE,
-    cancel_after_accept_count INTEGER NOT NULL DEFAULT 0 CHECK (cancel_after_accept_count >= 0),
-    late_arrival_count INTEGER NOT NULL DEFAULT 0 CHECK (late_arrival_count >= 0),
-    is_online BOOLEAN NOT NULL DEFAULT FALSE,
-    created_at TIMESTAMP(6) WITHOUT TIME ZONE NOT NULL DEFAULT (statement_timestamp() AT TIME ZONE 'UTC'),
-    updated_at TIMESTAMP(6) WITHOUT TIME ZONE NOT NULL DEFAULT (statement_timestamp() AT TIME ZONE 'UTC')
-);
-INSERT INTO hrmss.technician_reputation (technician_id)
-SELECT a.user_id FROM hrmss.user_account a JOIN hrmss.role r ON r.role_id = a.role_id
-WHERE r.role_code = 'TECHNICIAN'
-ON CONFLICT (technician_id) DO NOTHING;
-
--- Nhật ký cộng/trừ uy tín: vi phạm (trễ, trả việc) và thưởng (đúng giờ, quét QR khách).
-CREATE TABLE IF NOT EXISTS hrmss.technician_reputation_event (
-    event_id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY CHECK (event_id >= 0),
-    technician_id BIGINT NOT NULL CHECK (technician_id >= 0) REFERENCES hrmss.user_account(user_id) ON DELETE CASCADE,
-    request_id BIGINT CHECK (request_id >= 0) REFERENCES hrmss.service_request(request_id) ON DELETE SET NULL,
-    assignment_id BIGINT CHECK (assignment_id >= 0) REFERENCES hrmss.technician_assignment(assignment_id) ON DELETE SET NULL,
-    event_type VARCHAR(30) NOT NULL CHECK (event_type IN
-      ('LATE_ARRIVAL', 'CANCEL_AFTER_ACCEPT', 'ON_TIME_COMPLETION', 'CUSTOMER_QR_VERIFIED', 'MANUAL_ADJUSTMENT')),
-    severity VARCHAR(20) CHECK (severity IN ('FREE', 'EARLY', 'NEAR', 'ONWAY', 'OK', 'SOFT', 'MID', 'SEVERE')),
-    score_delta SMALLINT NOT NULL CHECK (score_delta BETWEEN -100 AND 100),
-    minutes_late INTEGER CHECK (minutes_late IS NULL OR minutes_late >= 0),
-    lock_until TIMESTAMP(6) WITHOUT TIME ZONE,
-    reason TEXT,
-    recorded_by BIGINT CHECK (recorded_by >= 0) REFERENCES hrmss.user_account(user_id),
-    occurred_at TIMESTAMP(6) WITHOUT TIME ZONE NOT NULL DEFAULT (statement_timestamp() AT TIME ZONE 'UTC'),
-    CONSTRAINT chk_rep_event_sign CHECK (
-      (event_type IN ('LATE_ARRIVAL', 'CANCEL_AFTER_ACCEPT') AND score_delta <= 0)
-      OR (event_type IN ('ON_TIME_COMPLETION', 'CUSTOMER_QR_VERIFIED') AND score_delta > 0)
-      OR event_type = 'MANUAL_ADJUSTMENT'),
-    CONSTRAINT chk_rep_event_late CHECK ((event_type = 'LATE_ARRIVAL') = (minutes_late IS NOT NULL))
-);
-CREATE INDEX IF NOT EXISTS ix_rep_event_technician ON hrmss.technician_reputation_event (technician_id, occurred_at DESC);
-
-CREATE OR REPLACE FUNCTION hrmss.trg_apply_reputation_event()
-RETURNS trigger LANGUAGE plpgsql AS $$
-DECLARE strike_lock TIMESTAMP(6);
-BEGIN
-  INSERT INTO hrmss.technician_reputation (technician_id) VALUES (NEW.technician_id)
-  ON CONFLICT (technician_id) DO NOTHING;
-
-  -- Tái phạm: >= 3 lần trả việc sau nhận trong 30 ngày -> khóa 3 ngày (TECH_POLICY.cancelStrikeLockMs).
-  IF NEW.event_type = 'CANCEL_AFTER_ACCEPT' AND (
-       SELECT count(*) FROM hrmss.technician_reputation_event
-       WHERE technician_id = NEW.technician_id AND event_type = 'CANCEL_AFTER_ACCEPT'
-         AND occurred_at >= NEW.occurred_at - INTERVAL '30 days') >= 3 THEN
-    strike_lock := NEW.occurred_at + INTERVAL '3 days';
-  END IF;
-
-  UPDATE hrmss.technician_reputation
-     SET reputation_score = LEAST(100, GREATEST(0, reputation_score + NEW.score_delta)),
-         locked_until = NULLIF(GREATEST(COALESCE(locked_until, '-infinity'), COALESCE(NEW.lock_until, '-infinity'),
-                                        COALESCE(strike_lock, '-infinity')), '-infinity'),
-         cancel_after_accept_count = cancel_after_accept_count + (NEW.event_type = 'CANCEL_AFTER_ACCEPT')::int,
-         late_arrival_count = late_arrival_count + (NEW.event_type = 'LATE_ARRIVAL')::int
-   WHERE technician_id = NEW.technician_id;
-  RETURN NEW;
-END;
-$$;
-DROP TRIGGER IF EXISTS trg_rep_event_apply ON hrmss.technician_reputation_event;
-CREATE TRIGGER trg_rep_event_apply AFTER INSERT ON hrmss.technician_reputation_event
-  FOR EACH ROW EXECUTE FUNCTION hrmss.trg_apply_reputation_event();
-
 -- ==============================================================================
 -- D. LIÊN LẠC & HÀNH TRÌNH
 -- ==============================================================================
 
--- Mốc hành trình từng thợ: xuất phát -> đến nơi (check-in GPS) -> quét QR khách.
+-- Mốc hành trình từng thợ: xuất phát -> đến nơi (check-in GPS).
 ALTER TABLE hrmss.technician_assignment ADD COLUMN IF NOT EXISTS travel_started_at TIMESTAMP(6) WITHOUT TIME ZONE;
 ALTER TABLE hrmss.technician_assignment ADD COLUMN IF NOT EXISTS arrived_at TIMESTAMP(6) WITHOUT TIME ZONE;
 ALTER TABLE hrmss.technician_assignment ADD COLUMN IF NOT EXISTS check_in_latitude NUMERIC(10,7);
 ALTER TABLE hrmss.technician_assignment ADD COLUMN IF NOT EXISTS check_in_longitude NUMERIC(10,7);
 ALTER TABLE hrmss.technician_assignment ADD COLUMN IF NOT EXISTS check_in_accuracy NUMERIC(10,2);
-ALTER TABLE hrmss.technician_assignment ADD COLUMN IF NOT EXISTS customer_qr_verified_at TIMESTAMP(6) WITHOUT TIME ZONE;
 ALTER TABLE hrmss.technician_assignment DROP CONSTRAINT IF EXISTS chk_assignment_travel;
 ALTER TABLE hrmss.technician_assignment ADD CONSTRAINT chk_assignment_travel CHECK (
   (arrived_at IS NULL OR travel_started_at IS NULL OR arrived_at >= travel_started_at)
@@ -1182,19 +1137,12 @@ CREATE TABLE IF NOT EXISTS hrmss.notification (
 );
 CREATE INDEX IF NOT EXISTS ix_notification_inbox ON hrmss.notification (recipient_id, is_read, created_at DESC);
 
--- ==============================================================================
--- Trigger updated_at cho bảng mới có cột updated_at
--- ==============================================================================
-DROP TRIGGER IF EXISTS trg_set_updated_at ON hrmss.technician_reputation;
-CREATE TRIGGER trg_set_updated_at BEFORE UPDATE ON hrmss.technician_reputation
-  FOR EACH ROW EXECUTE FUNCTION hrmss.hrmss_set_updated_at();
-
 COMMIT;
 
 
 
 -- ==============================================================================
--- KHỐI 6/13: database/migrations/20261109_backend_columns_for_v2_baseline.sql
+-- KHỐI 6/15: database/migrations/20261109_backend_columns_for_v2_baseline.sql
 -- Migration
 -- ==============================================================================
 
@@ -1262,7 +1210,7 @@ COMMIT;
 
 
 -- ==============================================================================
--- KHỐI 7/13: database/migrations/20261109_merge_user_identity_columns.sql
+-- KHỐI 7/15: database/migrations/20261109_merge_user_identity_columns.sql
 -- Migration
 -- ==============================================================================
 
@@ -1323,7 +1271,7 @@ COMMIT;
 
 
 -- ==============================================================================
--- KHỐI 8/13: database/migrations/20261110_appmobile_loyalty_voucher_device.sql
+-- KHỐI 8/15: database/migrations/20261110_appmobile_loyalty_voucher_device.sql
 -- Migration
 -- ==============================================================================
 
@@ -1339,10 +1287,9 @@ COMMIT;
 --   F. Hạng & điểm  : loyalty_point_transaction, customer.points / lifetime_points
 --                     (4 hạng là hằng số backend/src/shared/constants/loyalty.js, không lưu bảng)
 --   G. Voucher      : voucher (mã công khai + mẫu đổi điểm / bồi thường), customer_voucher (ví voucher)
---   H. Thiết bị     : customer_device, service_request.device_id
 --   I. Bảo hành     : số ngày bảo hành theo hạng chụp vào đơn (đơn bảo hành vẫn là WARRANTY + original_request_id)
 --   J. Đến muộn     : mức trễ & % bồi thường chụp vào đơn
---   K. Thợ          : trực tuyến, khu vực (tỷ lệ thu nhập 70% / 15% là hằng số trong cùng file loyalty.js)
+--   K. Thợ          : khu vực (tỷ lệ thu nhập 70% / 15% là hằng số trong cùng file loyalty.js)
 --   L. Khác         : báo giá "yêu cầu sửa", phương thức thanh toán của app
 --
 -- Ghi chú AIAS (AGENTS.md mục 6): file này CHỈ tạo chỗ lưu số liệu. Công thức tính tiền giảm, điểm,
@@ -1351,6 +1298,8 @@ COMMIT;
 -- Chạy SAU 20261109_backend_columns_for_v2_baseline.sql. Idempotent, không DROP TABLE.
 -- Cập nhật 09/11/2026 (48 -> 43 bảng): bỏ loyalty_tier, customer_favorite_service, commission_policy,
 -- user_device_token vì app không dùng / để cứng trong code. DB cũ đã có các bảng này: 20261114 xóa.
+-- Cập nhật 09/11/2026 (43 -> 40 bảng): bỏ customer_device + service_request.device_id (app không còn màn thiết bị)
+-- và user_location_state.is_online / online_changed_at (app bỏ nút trực tuyến). DB cũ: 20261115 xóa.
 -- ==============================================================================
 
 BEGIN;
@@ -1462,7 +1411,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS ux_point_txn_once_per_request
   ON hrmss.loyalty_point_transaction (request_id, reason_type)
   WHERE reason_type IN ('ORDER_COMPLETED', 'REVIEW') AND request_id IS NOT NULL;
 
--- Ghi sổ là cập nhật số dư (giống trg_apply_reputation_event). Điểm cộng tăng cả điểm xếp hạng;
+-- Ghi sổ là cập nhật số dư. Điểm cộng tăng cả điểm xếp hạng;
 -- điểm trừ chỉ giảm điểm dùng được. Số dư âm -> chk_customer_points chặn cả giao dịch.
 CREATE OR REPLACE FUNCTION hrmss.trg_apply_point_transaction()
 RETURNS trigger LANGUAGE plpgsql AS $$
@@ -1478,35 +1427,10 @@ CREATE TRIGGER trg_point_txn_apply AFTER INSERT ON hrmss.loyalty_point_transacti
   FOR EACH ROW EXECUTE FUNCTION hrmss.trg_apply_point_transaction();
 
 -- ==============================================================================
--- H. THIẾT BỊ CỦA KHÁCH (store.js devices, addDevice/updateDevice/removeDevice)
--- ==============================================================================
-CREATE TABLE IF NOT EXISTS hrmss.customer_device (
-    device_id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY CHECK (device_id >= 0),
-    customer_id BIGINT NOT NULL CHECK (customer_id >= 0) REFERENCES hrmss.customer(customer_id) ON DELETE CASCADE,
-    category_id BIGINT NOT NULL CHECK (category_id >= 0) REFERENCES hrmss.service_category(category_id),
-    brand VARCHAR(200),
-    room VARCHAR(100),
-    serial_number VARCHAR(100),
-    hrmss_invoice_code VARCHAR(50),
-    is_hrmss_purchased BOOLEAN NOT NULL DEFAULT FALSE,
-    purchased_at DATE,
-    warranty_until DATE,
-    last_service_at TIMESTAMP(6) WITHOUT TIME ZONE,
-    is_active BOOLEAN NOT NULL DEFAULT TRUE,
-    created_at TIMESTAMP(6) WITHOUT TIME ZONE NOT NULL DEFAULT (statement_timestamp() AT TIME ZONE 'UTC'),
-    updated_at TIMESTAMP(6) WITHOUT TIME ZONE NOT NULL DEFAULT (statement_timestamp() AT TIME ZONE 'UTC'),
-    CONSTRAINT chk_device_warranty CHECK (warranty_until IS NULL OR purchased_at IS NULL OR warranty_until >= purchased_at)
-);
-CREATE INDEX IF NOT EXISTS ix_customer_device_owner ON hrmss.customer_device (customer_id) WHERE is_active;
-CREATE UNIQUE INDEX IF NOT EXISTS ux_customer_device_serial
-  ON hrmss.customer_device (customer_id, serial_number) WHERE serial_number IS NOT NULL;
-
--- ==============================================================================
 -- E + I + J. ĐƠN HÀNG: dữ liệu màn "Xác nhận đặt lịch" (Booking.js placeOrder)
 -- ==============================================================================
 ALTER TABLE hrmss.service_request ADD COLUMN IF NOT EXISTS preferred_time_end TIMESTAMP(0) WITHOUT TIME ZONE;
 ALTER TABLE hrmss.service_request ADD COLUMN IF NOT EXISTS site_condition VARCHAR(30);
-ALTER TABLE hrmss.service_request ADD COLUMN IF NOT EXISTS device_id BIGINT;
 ALTER TABLE hrmss.service_request ADD COLUMN IF NOT EXISTS preferred_technician_code VARCHAR(50);
 ALTER TABLE hrmss.service_request ADD COLUMN IF NOT EXISTS preferred_payment_method VARCHAR(40);
 -- Tiền tại lúc đặt (app: goods, productDiscount, comboDiscount, voucherDiscount, total).
@@ -1531,10 +1455,6 @@ ALTER TABLE hrmss.service_request ADD COLUMN IF NOT EXISTS late_compensation_max
 
 DO $$
 BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_request_device') THEN
-    ALTER TABLE hrmss.service_request ADD CONSTRAINT fk_request_device
-      FOREIGN KEY (device_id) REFERENCES hrmss.customer_device(device_id) ON DELETE SET NULL;
-  END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_request_voucher') THEN
     ALTER TABLE hrmss.service_request ADD CONSTRAINT fk_request_voucher
       FOREIGN KEY (voucher_id) REFERENCES hrmss.voucher(voucher_id);
@@ -1574,10 +1494,8 @@ ALTER TABLE hrmss.service_request_service ADD CONSTRAINT chk_request_service_qty
   quantity BETWEEN 1 AND 20 AND (list_price_snapshot IS NULL OR list_price_snapshot >= selected_price));
 
 -- ==============================================================================
--- K. THỢ: trực tuyến, khu vực, chính sách thu nhập (Tech.js setTechOnline, techIncomeBreakdown)
+-- K. THỢ: khu vực làm việc
 -- ==============================================================================
-ALTER TABLE hrmss.user_location_state ADD COLUMN IF NOT EXISTS is_online BOOLEAN NOT NULL DEFAULT FALSE;
-ALTER TABLE hrmss.user_location_state ADD COLUMN IF NOT EXISTS online_changed_at TIMESTAMP(6) WITHOUT TIME ZONE;
 ALTER TABLE hrmss.user_information ADD COLUMN IF NOT EXISTS work_area VARCHAR(200);
 
 -- ==============================================================================
@@ -1600,7 +1518,7 @@ ALTER TABLE hrmss.payment ADD CONSTRAINT chk_payment_method CHECK (payment_metho
 DO $$
 DECLARE t text;
 BEGIN
-  FOREACH t IN ARRAY ARRAY['voucher', 'customer_device'] LOOP
+  FOREACH t IN ARRAY ARRAY['voucher'] LOOP
     EXECUTE format('DROP TRIGGER IF EXISTS trg_set_updated_at ON hrmss.%I;', t);
     EXECUTE format('CREATE TRIGGER trg_set_updated_at BEFORE UPDATE ON hrmss.%I FOR EACH ROW EXECUTE FUNCTION hrmss.hrmss_set_updated_at();', t);
   END LOOP;
@@ -1611,19 +1529,19 @@ COMMIT;
 
 
 -- ==============================================================================
--- KHỐI 9/13: database/migrations/20261111_append_only_logs.sql
+-- KHỐI 9/15: database/migrations/20261111_append_only_logs.sql
 -- Migration
 -- ==============================================================================
 
 -- ==============================================================================
 -- HRMSS - Chặn sửa/xoá trực tiếp trên bảng nhật ký (chỉ được thêm mới)
---   technician_reputation_event : trigger cộng dồn điểm uy tín chỉ chạy khi INSERT, sửa/xoá làm lệch điểm
 --   repair_progress_update      : lịch sử tiến độ cho khách xem, cần giữ nguyên
 --   loyalty_point_transaction   : sổ điểm khách (tạo ở 20261110, nên file này chạy sau 20261110)
+-- (Bảng technician_reputation_event trước đây cũng ở danh sách này; đã bỏ ở 20261115.)
 --
 -- Vẫn cho phép thay đổi do FK ON DELETE CASCADE / SET NULL (ví dụ xoá đơn, xoá thợ):
 -- các thao tác này chạy bên trong trigger RI nên pg_trigger_depth() > 1.
--- Điều chỉnh điểm thì thêm dòng mới (MANUAL_ADJUSTMENT / ADJUSTMENT), không sửa dòng cũ.
+-- Điều chỉnh điểm thì thêm dòng mới (ADJUSTMENT), không sửa dòng cũ.
 --
 -- Rollback: DROP TRIGGER trg_append_only ON <bảng>; DROP FUNCTION hrmss.trg_block_log_mutation();
 -- ==============================================================================
@@ -1643,7 +1561,7 @@ $$;
 DO $$
 DECLARE t TEXT;
 BEGIN
-  FOREACH t IN ARRAY ARRAY['technician_reputation_event', 'repair_progress_update', 'loyalty_point_transaction'] LOOP
+  FOREACH t IN ARRAY ARRAY['repair_progress_update', 'loyalty_point_transaction'] LOOP
     IF to_regclass('hrmss.' || t) IS NOT NULL THEN
       EXECUTE format('DROP TRIGGER IF EXISTS trg_append_only ON hrmss.%I', t);
       EXECUTE format('CREATE TRIGGER trg_append_only BEFORE UPDATE OR DELETE ON hrmss.%I
@@ -1657,7 +1575,7 @@ COMMIT;
 
 
 -- ==============================================================================
--- KHỐI 10/13: database/migrations/20261112_service_category_lucide_icon.sql
+-- KHỐI 10/15: database/migrations/20261112_service_category_lucide_icon.sql
 -- Migration
 -- ==============================================================================
 
@@ -1692,7 +1610,7 @@ COMMIT;
 
 
 -- ==============================================================================
--- KHỐI 11/13: database/migrations/20261113_backfill_category_icon.sql
+-- KHỐI 11/15: database/migrations/20261113_backfill_category_icon.sql
 -- Migration
 -- ==============================================================================
 
@@ -1737,7 +1655,7 @@ COMMIT;
 
 
 -- ==============================================================================
--- KHỐI 12/13: database/migrations/20261114_drop_unused_app_tables.sql
+-- KHỐI 12/15: database/migrations/20261114_drop_unused_app_tables.sql
 -- Migration
 -- ==============================================================================
 
@@ -1777,7 +1695,63 @@ COMMIT;
 
 
 -- ==============================================================================
--- KHỐI 13/13: database/seed_master_data_final.sql
+-- KHỐI 13/15: database/migrations/20261115_drop_reputation_device.sql
+-- Migration
+-- ==============================================================================
+
+-- Theo appmobile mới nhất (43 -> 40 bảng): bỏ uy tín thợ và thiết bị của khách.
+--   technician_reputation       : app bỏ điểm uy tín, khóa nhận việc và nút trực tuyến (commit b7c6060, bc43401).
+--                                 Mức hài lòng của thợ tính từ customer_review (số sao).
+--   technician_reputation_event : trễ giờ đã lưu ở service_request.late_minutes / late_tier,
+--                                 trả việc đã lưu ở technician_assignment.end_reason / ended_at.
+--   customer_device             : app không còn màn quản lý thiết bị.
+-- Cột đi kèm:
+--   technician_assignment.customer_qr_verified_at : app bỏ bước quét QR khách (commit f032e75).
+--   service_request.device_id (+ fk_request_device) : trỏ tới customer_device.
+--   user_location_state.is_online / online_changed_at : app bỏ nút bật/tắt trực tuyến.
+--
+-- CẢNH BÁO: lệnh xóa bảng / cột không hoàn tác được. Backup trước khi chạy trên VPS:
+--   docker exec hrmss-postgres pg_dump -U postgres -d hrmss -n hrmss > hrmss_backup_truoc_20261115.sql
+-- Không dùng CASCADE: nếu còn đối tượng nào phụ thuộc ngoài dự kiến, lệnh sẽ báo lỗi và rollback toàn bộ.
+-- Chạy lại nhiều lần không lỗi (IF EXISTS).
+BEGIN;
+
+ALTER TABLE hrmss.service_request DROP CONSTRAINT IF EXISTS fk_request_device;
+ALTER TABLE hrmss.service_request DROP COLUMN IF EXISTS device_id;
+ALTER TABLE hrmss.technician_assignment DROP COLUMN IF EXISTS customer_qr_verified_at;
+ALTER TABLE hrmss.user_location_state DROP COLUMN IF EXISTS is_online;
+ALTER TABLE hrmss.user_location_state DROP COLUMN IF EXISTS online_changed_at;
+
+DROP TABLE IF EXISTS hrmss.technician_reputation_event;
+DROP TABLE IF EXISTS hrmss.technician_reputation;
+DROP TABLE IF EXISTS hrmss.customer_device;
+DROP FUNCTION IF EXISTS hrmss.trg_apply_reputation_event();
+
+COMMIT;
+
+
+
+-- ==============================================================================
+-- KHỐI 14/15: database/migrations/20261116_apology_voucher_20k.sql
+-- Migration
+-- ==============================================================================
+
+-- Mẫu voucher xin lỗi 20.000đ khi thợ trả việc sát giờ hẹn (app: techPolicy.js assessCancelAfterAccept,
+-- mức "near" -> XINLOI 20.000đ; mức "onway" vẫn dùng mẫu XINLOI 30.000đ có sẵn ở 20261110).
+-- Backend phát mã vào ví khách: technician-jobs.service.js releaseJob (RELEASE_VOUCHER_PREFIX).
+-- Chỉ thêm 1 dòng, không đổi dòng cũ. Chạy lại nhiều lần không lỗi (ON CONFLICT DO NOTHING trên code_prefix UNIQUE).
+BEGIN;
+
+INSERT INTO hrmss.voucher (voucher_source, voucher_code, code_prefix, label, discount_amount, min_order_amount)
+VALUES ('APOLOGY', NULL, 'XINLOI20', 'Xin lỗi đổi thợ · giảm 20.000đ', 20000, 0)
+ON CONFLICT DO NOTHING;
+
+COMMIT;
+
+
+
+-- ==============================================================================
+-- KHỐI 15/15: database/seed_master_data_final.sql
 -- Dữ liệu mặc định (vai trò, quyền, chức danh, danh mục, dịch vụ, vật tư)
 -- ==============================================================================
 
@@ -1959,6 +1933,6 @@ COMMIT;
 
 
 -- ==============================================================================
--- KIỂM TRA SAU KHI CHẠY (mong đợi 43 bảng)
+-- KIỂM TRA SAU KHI CHẠY (mong đợi 40 bảng)
 -- ==============================================================================
 SELECT count(*) AS so_bang FROM information_schema.tables WHERE table_schema = 'hrmss' AND table_type = 'BASE TABLE';

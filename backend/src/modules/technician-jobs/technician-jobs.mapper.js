@@ -33,7 +33,6 @@ export function toTechnicianJob(row) {
     check_in: row.arrived_at && row.check_in_latitude != null
       ? { latitude: Number(row.check_in_latitude), longitude: Number(row.check_in_longitude), accuracy: row.check_in_accuracy == null ? null : Number(row.check_in_accuracy) }
       : null,
-    customer_qr_verified_at: iso(row.customer_qr_verified_at),
     ended_at: iso(row.ended_at),
     end_reason: row.end_reason ?? null,
     visit: {
@@ -44,6 +43,7 @@ export function toTechnicianJob(row) {
       work_performed: visit.work_performed ?? null,
       testing_result: visit.testing_result ?? null,
       handover_result: visit.handover_result ?? null,
+      safety_checklist: Array.isArray(visit.safety_checklist) ? visit.safety_checklist : [],
     },
     request: {
       request_id: safeId(req.request_id),

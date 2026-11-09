@@ -19,6 +19,14 @@ const digest = (value) => createHash('sha256').update(value).digest('hex');
 const unauthorized = () =>
   new AppError(401, 'UNAUTHENTICATED', 'Thông tin đăng nhập hoặc phiên không hợp lệ.');
 // Access token sống 15 phút; nhóm refresh hết hạn tuyệt đối sau 7 ngày từ login.
+// Giới hạn theo tài khoản cho thao tác nhạy cảm (app):
+//   delete-account / change-password: mỗi lần tốn scrypt + có thể bị dò mật khẩu -> 5 lần / 15 phút.
+//   redeem-points: đổi điểm lấy voucher -> 20 lần / 10 phút.
+const USER_ACTION_LIMITS = Object.freeze({
+  'delete-account': { limit: 5, windowSeconds: 900 },
+  'change-password': { limit: 5, windowSeconds: 900 },
+  'redeem-points': { limit: 20, windowSeconds: 600 },
+});
 const accessSeconds = 900;
 const refreshSeconds = 7 * 24 * 60 * 60;
 // Refresh token: chỉ nhận dạng 32 byte ngẫu nhiên được biểu diễn bằng 64 ký tự hex.
@@ -119,6 +127,15 @@ export function createSessionService({
         await sessionOperation(async () => {
           if (!(await sessions.allowSignup(digest(ip))))
             throw new AppError(429, 'SIGNUP_RATE_LIMIT', 'Đăng ký quá nhiều lần, vui lòng thử lại sau.');
+        });
+      },
+      // Giới hạn thao tác nhạy cảm theo tài khoản (AGENTS.md 12.5): chống dò mật khẩu và spam.
+      async allowUserAction(action, userId) {
+        const rule = USER_ACTION_LIMITS[action];
+        if (!rule) throw new TypeError(`Unknown rate-limited action: ${action}`);
+        await sessionOperation(async () => {
+          if (!(await sessions.allowUserAction(action, String(userId), rule.limit, rule.windowSeconds)))
+            throw new AppError(429, 'TOO_MANY_REQUESTS', 'Thao tác quá nhiều lần, vui lòng thử lại sau.');
         });
       },
       // Quên mật khẩu: luôn trả cùng kết quả dù tài khoản có tồn tại hay không.

@@ -44,6 +44,11 @@ export const updateProfileSchema = z
     "Phải cung cấp ít nhất một trường để cập nhật.",
   );
 
+// (App) Khách tự xóa tài khoản: nhập lại mật khẩu để xác nhận.
+export const deleteOwnAccountSchema = z
+  .object({ password: z.string().min(1, 'Vui lòng nhập mật khẩu.').max(64) })
+  .strict();
+
 // Đổi mật khẩu tài khoản hiện tại.
 export const changePasswordSchema = z
   .object({

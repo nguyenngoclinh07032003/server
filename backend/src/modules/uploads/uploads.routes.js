@@ -47,5 +47,9 @@ export function createUploadsRoutes(service, sessionService, { maxBytes = env.UP
     success(res, { code: 'ATTACHMENTS_RETRIEVED', message: 'Đã tải danh sách ảnh.', data: await service.listAttachments(req.auth.account, req.query) })));
   router.get('/:id', asyncHandler(async (req, res) =>
     success(res, { code: 'ATTACHMENT_RETRIEVED', message: 'Đã tải ảnh.', data: await service.getAttachment(req.auth.account, req.params.id) })));
+  router.patch('/:id', asyncHandler(async (req, res) =>
+    success(res, { code: 'ATTACHMENT_UPDATED', message: 'Đã cập nhật ghi chú ảnh.', data: await service.updateAttachment(req.auth.account, req.params.id, req.body) })));
+  router.delete('/:id', asyncHandler(async (req, res) =>
+    success(res, { code: 'ATTACHMENT_DELETED', message: 'Đã xóa ảnh.', data: await service.deleteAttachment(req.auth.account, req.params.id) })));
   return router;
 }

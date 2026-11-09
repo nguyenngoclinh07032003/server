@@ -29,11 +29,17 @@ const parts = [
 const bar = '-- ' + '='.repeat(78);
 const out = [
   bar,
-  '-- HRMSS (SEP490_G81) - SCRIPT DATABASE HOÀN CHỈNH 43 BẢNG (PostgreSQL >= 15)',
+  '-- HRMSS (SEP490_G81) - SCRIPT DATABASE HOÀN CHỈNH 40 BẢNG (PostgreSQL >= 15)',
   '--',
   '-- Chạy được trên DB TRỐNG lẫn DB ĐANG CÓ DỮ LIỆU (VPS):',
   '--   * Bảng/cột/ràng buộc đã có -> bỏ qua (IF NOT EXISTS); chạy lại nhiều lần vẫn an toàn.',
-  '--   * Dữ liệu mặc định trùng khóa -> bỏ qua (ON CONFLICT DO NOTHING), không ghi đè, không xóa dòng nào.',
+  '--   * Dữ liệu mặc định trùng khóa -> bỏ qua (ON CONFLICT DO NOTHING), không ghi đè.',
+  '--   * CÓ XÓA 8 bảng + 4 cột app không còn dùng (KHỐI 20261114, 20261115; DB trống thì không có gì để xóa):',
+  '--       request_message, customer_favorite_service, user_device_token, commission_policy, loyalty_tier,',
+  '--       technician_reputation, technician_reputation_event, customer_device;',
+  '--       service_request.device_id, technician_assignment.customer_qr_verified_at,',
+  '--       user_location_state.is_online, user_location_state.online_changed_at.',
+  '--     Dữ liệu trong các bảng/cột này MẤT HẲN -> bắt buộc sao lưu trước khi chạy trên VPS.',
   '--   * KHÔNG nạp dữ liệu nghiệp vụ (tài khoản, khách hàng, đơn hàng, báo giá, thanh toán...):',
   '--     các bảng này sinh ra khi người dùng thao tác chức năng trên app/web.',
   '--',
@@ -45,6 +51,20 @@ const out = [
   '--             hoặc DBeaver: mở file -> Execute SQL Script (Alt + X).',
   '-- DB mới: tạo ADMIN đầu tiên bằng  npm run bootstrap:admin --workspace backend',
   '--',
+  '-- 40 BẢNG SAU KHI CHẠY  ([APP] = app mobile Khách/Thợ dùng -> backend phải có API; [WEB] = chỉ web văn phòng)',
+  '--   Tài khoản  [APP] role, user_account, user_information        [WEB] permission, role_permission, position',
+  '--   Khách hàng [APP] customer, service_address, voucher, customer_voucher, loyalty_point_transaction',
+  '--   Danh mục   [APP] service_category, service, material, technician_specialty',
+  '--   Đơn hàng   [APP] service_request, service_request_service, request_status_history, repair_visit,',
+  '--                    technician_assignment, diagnosis, material_usage, repair_progress_update, attachment,',
+  '--                    customer_review, open_request_decline',
+  '--   Thợ        [APP] user_location_state                         [WEB] technician_shift, schedule_change_history',
+  '--   Tiền       [APP] quotation, quotation_item, payment, online_payment_transaction (VietQR)',
+  '--              [WEB] repair_result_review, acceptance_record, invoice_record,',
+  '--                    collection_handover, collection_handover_item, receivable_follow_up',
+  '--   Thông báo  [APP] notification',
+  '--   => App: 29 bảng, chỉ web: 11 bảng.',
+  '--',
   '-- File GHÉP TỰ ĐỘNG bằng `node database/build_full_setup.mjs`. Sửa file nguồn rồi chạy lại script,',
   '-- KHÔNG sửa trực tiếp file này. Nguồn:',
   ...parts.map(([f, d], i) => `--   ${i + 1}. database/${f}  -- ${d}`),
@@ -53,7 +73,7 @@ const out = [
 parts.forEach(([f, d, sql], i) => {
   out.push('', '', bar, `-- KHỐI ${i + 1}/${parts.length}: database/${f}`, `-- ${d}`, bar, '', sql.trimEnd(), '');
 });
-out.push('', bar, '-- KIỂM TRA SAU KHI CHẠY (mong đợi 43 bảng)', bar,
+out.push('', bar, '-- KIỂM TRA SAU KHI CHẠY (mong đợi 40 bảng)', bar,
   "SELECT count(*) AS so_bang FROM information_schema.tables WHERE table_schema = 'hrmss' AND table_type = 'BASE TABLE';");
 fs.writeFileSync(path.join(dir, 'hrmss_full_setup_final.sql'), out.join('\n') + '\n');
 console.log(`Đã ghép ${parts.length} phần -> database/hrmss_full_setup_final.sql`);

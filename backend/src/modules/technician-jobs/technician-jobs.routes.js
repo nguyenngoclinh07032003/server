@@ -21,12 +21,9 @@ export function createTechnicianJobsRoutes(service, sessionService) {
     success(res, { code: 'OPEN_REQUEST_DECLINED', message: 'Đã bỏ qua việc này.', data: await service.declineOpenRequest(me(req), req.params.id, req.body) })));
   router.put('/location', asyncHandler(async (req, res) =>
     success(res, { code: 'LOCATION_UPDATED', message: 'Đã cập nhật vị trí GPS.', data: await service.updateLocation(me(req), req.body) })));
-  // Đường dẫn cố định phải đứng trước '/:id'.
-  router.patch('/online', asyncHandler(async (req, res) =>
-    success(res, { code: 'ONLINE_STATUS_UPDATED', message: 'Đã cập nhật trạng thái trực tuyến.', data: await service.setOnline(me(req), req.body) })));
-  router.get('/reputation', asyncHandler(async (req, res) =>
-    success(res, { code: 'REPUTATION_RETRIEVED', message: 'Đã tải điểm uy tín.', data: await service.getReputation(me(req)) })));
-
+  router.get('/reviews', asyncHandler(async (req, res) =>
+    success(res, { code: 'REVIEWS_RETRIEVED', message: 'Đã tải đánh giá của khách.', data: await service.listMyReviews(me(req), req.query) })));
+  // Đường dẫn cố định ở trên phải đứng trước '/:id'.
   router.get('/', asyncHandler(async (req, res) =>
     success(res, { code: 'JOBS_RETRIEVED', message: 'Đã tải danh sách công việc.', data: await service.listJobs(me(req), req.query) })));
   router.get('/:id', asyncHandler(async (req, res) =>
@@ -43,8 +40,8 @@ export function createTechnicianJobsRoutes(service, sessionService) {
     success(res, { code: 'TRAVEL_STARTED', message: 'Đã bắt đầu di chuyển đến nhà khách.', data: await service.startTravel(me(req), req.params.id) })));
   router.patch('/:id/arrive', asyncHandler(async (req, res) =>
     success(res, { code: 'ARRIVED', message: 'Đã check-in tại nhà khách.', data: await service.arrive(me(req), req.params.id, req.body) })));
-  router.post('/:id/verify-qr', asyncHandler(async (req, res) =>
-    success(res, { code: 'CUSTOMER_QR_VERIFIED', message: 'Đã xác thực QR khách hàng.', data: await service.verifyCustomerQr(me(req), req.params.id, req.body) })));
+  router.post('/:id/remind-quote', asyncHandler(async (req, res) =>
+    success(res, { code: 'QUOTE_REMINDER_SENT', message: 'Đã gửi nhắc cho khách.', data: await service.remindQuotation(me(req), req.params.id) })));
   router.post('/:id/release', asyncHandler(async (req, res) =>
     success(res, { code: 'JOB_RELEASED', message: 'Đã trả việc.', data: await service.releaseJob(me(req), req.params.id, req.body) })));
   router.post('/:id/progress', asyncHandler(async (req, res) =>
@@ -55,5 +52,18 @@ export function createTechnicianJobsRoutes(service, sessionService) {
     success(res, { code: 'MATERIAL_USAGE_REMOVED', message: 'Đã xóa vật tư.', data: await service.removeMaterialUsage(me(req), req.params.id, req.params.usageId) })));
   router.patch('/:id/complete', asyncHandler(async (req, res) =>
     success(res, { code: 'JOB_COMPLETED', message: 'Đã báo hoàn thành công việc.', data: await service.completeJob(me(req), req.params.id, req.body) })));
+  return router;
+}
+
+// GET/PATCH /technician/profile: khu vực làm việc của chính thợ.
+export function createTechnicianProfileRoutes(service, sessionService) {
+  const router = Router();
+  router.use(authenticate(sessionService));
+  router.use(requireAnyRole('TECHNICIAN'));
+  const me = (req) => req.auth.account.user_id;
+  router.get('/', asyncHandler(async (req, res) =>
+    success(res, { code: 'TECHNICIAN_PROFILE_RETRIEVED', message: 'Đã tải hồ sơ thợ.', data: await service.getWorkArea(me(req)) })));
+  router.patch('/', asyncHandler(async (req, res) =>
+    success(res, { code: 'TECHNICIAN_PROFILE_UPDATED', message: 'Đã cập nhật khu vực làm việc.', data: await service.updateWorkArea(me(req), req.body) })));
   return router;
 }

@@ -26,6 +26,8 @@ export const completeVisitSchema = z.object({
   work_performed: text(2000, 'Công việc đã làm').min(5, 'Mô tả công việc tối thiểu 5 ký tự.'),
   testing_result: text(1000, 'Kết quả chạy thử').optional().nullable(),
   handover_result: text(1000, 'Kết quả bàn giao').optional().nullable(),
+  // Các mục an toàn thợ đã xác nhận (app: SAFETY_CHECKLIST_ITEMS), lưu vào repair_visit.safety_checklist.
+  safety_checklist: z.array(text(200, 'Mục kiểm tra an toàn').min(1)).max(20, 'Tối đa 20 mục kiểm tra.').optional(),
 }).strict();
 
 export const materialUsageSchema = z.object({
@@ -51,11 +53,7 @@ export const submitQuotationSchema = z.object({
   items: z.array(quotationItemInputSchema).min(1, 'Báo giá phải có ít nhất 1 hạng mục.').max(20),
 }).strict();
 
-// ---- Hành trình & uy tín (appmobile store.js / techPolicy.js) ----
-export const onlineSchema = z.object({
-  is_online: z.boolean({ message: 'is_online phải là true hoặc false.' }),
-}).strict();
-
+// ---- Hành trình, từ chối / trả việc ----
 export const reasonSchema = z.object({
   reason: text(500, 'Lý do').optional().nullable(),
 }).strict();
@@ -70,13 +68,23 @@ export const arriveSchema = z.object({
   location_accuracy: z.coerce.number().min(0).max(10000).default(15),
 }).strict();
 
-export const verifyQrSchema = z.object({
-  qr_code: z.string().trim().min(4, 'Mã QR không hợp lệ.').max(100, 'Mã QR không hợp lệ.'),
+// Cập nhật tiến độ (addProgress) hoặc chỉ ghi chú sửa chữa (addRepairNote): cần ít nhất % hoặc ghi chú.
+// Không gửi % thì giữ % gần nhất của lần sửa.
+export const progressSchema = z.object({
+  progress_percent: z.coerce.number().int().min(0, 'Tiến độ từ 0 đến 100.').max(100, 'Tiến độ từ 0 đến 100.').optional(),
+  note: text(1000, 'Ghi chú tiến độ').optional().nullable(),
+}).strict().refine((d) => d.progress_percent !== undefined || (d.note && d.note.length > 0), {
+  message: 'Cần nhập % tiến độ hoặc ghi chú.', path: ['note'],
+});
+
+// Khu vực nhận việc của thợ (app: techProfile.area). Tên/SĐT sửa qua /auth/me/profile.
+export const workAreaSchema = z.object({
+  work_area: text(200, 'Khu vực làm việc').min(2, 'Khu vực làm việc tối thiểu 2 ký tự.'),
 }).strict();
 
-export const progressSchema = z.object({
-  progress_percent: z.coerce.number().int().min(0, 'Tiến độ từ 0 đến 100.').max(100, 'Tiến độ từ 0 đến 100.'),
-  note: text(1000, 'Ghi chú tiến độ').optional().nullable(),
+export const reviewListQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(50).default(20),
 }).strict();
 
 export const materialUsageParamsSchema = z.object({ id: idSchema, usageId: idSchema });
