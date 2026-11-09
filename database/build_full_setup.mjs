@@ -25,6 +25,7 @@ const parts = [
   ['hrmss_v2.sql', 'Cấu trúc baseline v2 (chỉ phần CREATE, không dữ liệu mẫu)', v2Schema],
   ...migrations,
   ['seed_master_data_final.sql', 'Dữ liệu mặc định (vai trò, quyền, chức danh, danh mục, dịch vụ, vật tư)', read('seed_master_data_final.sql')],
+  ['seed_demo_data.sql', 'Dữ liệu MẪU giả lập (tài khoản 5 role, khách, 6 đơn); tự dừng nếu DB đã có tài khoản thật', read('seed_demo_data.sql')],
 ];
 const bar = '-- ' + '='.repeat(78);
 const out = [
@@ -40,8 +41,11 @@ const out = [
   '--       service_request.device_id, technician_assignment.customer_qr_verified_at,',
   '--       user_location_state.is_online, user_location_state.online_changed_at.',
   '--     Dữ liệu trong các bảng/cột này MẤT HẲN -> bắt buộc sao lưu trước khi chạy trên VPS.',
-  '--   * KHÔNG nạp dữ liệu nghiệp vụ (tài khoản, khách hàng, đơn hàng, báo giá, thanh toán...):',
-  '--     các bảng này sinh ra khi người dùng thao tác chức năng trên app/web.',
+  '--   * Khối cuối (seed_demo_data.sql) nạp DỮ LIỆU MẪU GIẢ để chạy thử trên DB local:',
+  '--     tài khoản admin / manager01 / staff01 / tech01..03 / customer01..02, mật khẩu chung Hrmss@2026,',
+  '--     3 khách, 4 địa chỉ, 6 đơn ở 6 trạng thái, báo giá, đánh giá, điểm, voucher, thông báo.',
+  '--     DB đã có tài khoản thật (VPS) -> khối này tự báo lỗi và ROLLBACK, các khối trước vẫn giữ nguyên.',
+  '--     Trên VPS: chạy từng file migration thay vì file này.',
   '--',
   '-- DB đang có dữ liệu: SAO LƯU trước khi chạy',
   '--   docker exec hrmss-postgres pg_dump -U postgres -d hrmss -n hrmss -F c -f /tmp/hrmss_backup.dump',
