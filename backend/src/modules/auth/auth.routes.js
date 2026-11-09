@@ -44,5 +44,12 @@ export function createAuthRoutes(service, sessionService) {
   router.post('/logout', checkAuthOrigin, authenticateIfBearer(sessionService), session.logout);
   router.post('/logout-all', checkAuthOrigin, authenticate(sessionService), session.logoutAll);
 
+  // (App mobile) Ứng dụng native không gửi cookie/Origin: refresh token đi trong body, không đặt cookie.
+  // Phiên Redis, xoay vòng refresh token, phát hiện dùng lại token và giới hạn đăng nhập dùng chung với web.
+  // Có Origin thì vẫn phải nằm trong CORS_ORIGIN (checkAuthOrigin).
+  router.post('/mobile/login', checkAuthOrigin, session.mobileLogin);
+  router.post('/mobile/refresh', checkAuthOrigin, session.mobileRefresh);
+  router.post('/mobile/logout', checkAuthOrigin, session.mobileLogout);
+
   return router;
 }

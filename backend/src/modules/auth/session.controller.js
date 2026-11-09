@@ -9,6 +9,18 @@ function sendTokens(res, code, result) {
   return success(res, { code, data: { access_token, expires_in, account } });
 }
 
+// (App mobile) Ứng dụng native không có cookie/Origin nên nhận refresh token trong body.
+// App phải lưu refresh_token trong kho an toàn của máy (expo-secure-store), không lưu AsyncStorage.
+function sendMobileTokens(res, code, result) {
+  const { refreshToken, refreshExpiresIn, access_token, expires_in, account } = result;
+  return success(res, {
+    code,
+    data: { access_token, expires_in, refresh_token: refreshToken, refresh_expires_in: refreshExpiresIn, account },
+  });
+}
+// Chỉ lấy đúng trường refresh_token (chuỗi); định dạng (64 hex) do service kiểm tra.
+const bodyRefreshToken = (req) => (typeof req.body?.refresh_token === 'string' ? req.body.refresh_token : undefined);
+
 // Điều phối các thao tác đăng nhập, làm mới và đăng xuất từ HTTP sang service.
 export function createSessionController(service) {
   return {
@@ -27,6 +39,25 @@ export function createSessionController(service) {
         if (error.status ===  401) clearRefreshCookie(res);
         throw error;
       }
+    }),
+
+    // (App mobile) Đăng nhập: cùng luồng xác thực, giới hạn và phiên Redis như web; token trả trong body.
+    mobileLogin: asyncHandler(async (req, res) => {
+      const result = await service.login(req.body, req.ip);
+      return sendMobileTokens(res, 'LOGIN_SUCCESS', result);
+    }),
+
+    // (App mobile) Đổi cặp token bằng refresh token trong body; token cũ hết hiệu lực (xoay vòng,
+    // dùng lại token cũ -> thu hồi cả nhóm phiên, xử lý trong session.service).
+    mobileRefresh: asyncHandler(async (req, res) => {
+      const result = await service.refresh(bodyRefreshToken(req));
+      return sendMobileTokens(res, 'REFRESH_SUCCESS', result);
+    }),
+
+    // (App mobile) Thu hồi nhóm phiên bằng refresh token trong body (dùng được khi access token đã hết hạn).
+    mobileLogout: asyncHandler(async (req, res) => {
+      await service.logoutRefresh(bodyRefreshToken(req));
+      return success(res, { code: 'LOGOUT_SUCCESS', message: 'Đã đăng xuất.' });
     }),
 
     // Trả account, profile và permissions của người đang đăng nhập.
