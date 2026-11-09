@@ -93,6 +93,9 @@ export const createCustomerRequestSchema = z.object({
   preferred_technician_code: z.string().trim().max(50, 'Mã thợ tối đa 50 ký tự.')
     .regex(/^[A-Za-z0-9_-]*$/, 'Mã thợ chỉ gồm chữ, số, "-" và "_".').optional().nullable(),
   items: z.array(requestItemSchema).min(1, 'Đơn hàng phải chọn ít nhất 1 dịch vụ.').max(10, 'Tối đa 10 dịch vụ mỗi đơn.'),
+  // Mã voucher: mã trong ví của khách (vd. DIEM20K7QX2M9) hoặc mã công khai (vd. THO20).
+  voucher_code: z.string().trim().min(3, 'Mã voucher không hợp lệ.').max(50, 'Mã voucher không hợp lệ.')
+    .regex(/^[A-Za-z0-9]+$/, 'Mã voucher chỉ gồm chữ và số.').optional().nullable(),
 }).refine(
   (data) => Boolean(data.service_address_id || data.new_address),
   { message: 'Vui lòng chọn địa chỉ có sẵn hoặc nhập địa chỉ mới.', path: ['service_address_id'] }

@@ -72,7 +72,7 @@ function warrantyRepo() {
 
 test('Bảo hành: tạo đơn WARRANTY 0đ trỏ đơn gốc; chặn đơn chưa xong, hết hạn, đã có bảo hành đang mở, đơn người khác', async () => {
   const repo = warrantyRepo();
-  const customerRequestsService = createCustomerRequestsService({ transaction: noTx, repository: () => repo, notifier: noopNotifier });
+  const customerRequestsService = createCustomerRequestsService({ transaction: noTx, repository: () => repo, notifier: noopNotifier, billing: () => ({ async bookingPricing() { return { amounts: null, voucher: null, pricing_pending: true }; }, async consumeWalletVoucher() {}, async releaseWalletVoucher() { return false; } }) });
   const { server, call } = await start({ customerRequestsService });
   const warranty = (id, body = {}, token = T.C1) => call('POST', `/customer/requests/${id}/warranty`, body, token);
   try {
@@ -135,7 +135,7 @@ test('Thợ: đánh giá của mình, nhắc duyệt báo giá (chống spam), g
   const repo = techRepo();
   const sent = [];
   const notifier = () => ({ async users() {}, async requestTechnicians() {}, async requestCustomer(_r, n) { sent.push(n); if (n.type === 'QUOTE_REMINDER') repo.state.reminders.push(new Date()); } });
-  const technicianJobsService = createTechnicianJobsService({ transaction: noTx, repository: () => repo, notifier });
+  const technicianJobsService = createTechnicianJobsService({ transaction: noTx, repository: () => repo, notifier, billing: () => ({ async onCompleted() { return { warranty_start_date: '2026-11-09', warranty_end_date: '2027-01-08', points_awarded: 0, points_pending_formula: false }; }, async recordCashByTechnician() { return { amount: 0 }; } }) });
   const { server, call } = await start({ technicianJobsService });
   const tech = (method, path, body, token = T.TECH) => call(method, path, body, token);
   try {
@@ -170,7 +170,7 @@ test('Thợ: đánh giá của mình, nhắc duyệt báo giá (chống spam), g
     assert.equal(done.status, 200);
     assert.equal(repo.state.visitFields.safety_checklist.length, 2);
     assert.ok(!repo.state.visitFields.safety_checklist[1].includes('<script>'));
-    assert.equal(repo.state.job.visit.request.request_status, 'PENDING_REVIEW');
+    assert.equal(repo.state.job.visit.request.request_status, 'COMPLETED');
 
     // #9 khu vực làm việc
     assert.equal((await tech('GET', '/technician/profile')).body.data.work_area, 'Cầu Giấy');

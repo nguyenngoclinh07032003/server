@@ -248,6 +248,7 @@ function setup() {
     transaction: async (work) => work({}),
     repository: () => fakeRepo,
     notifier: noopNotifier,
+    billing: () => ({ async bookingPricing() { return { amounts: null, voucher: null, pricing_pending: true }; }, async consumeWalletVoucher() {}, async releaseWalletVoucher() { return false; } }),
   });
   return { fakeRepo, service };
 }

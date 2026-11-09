@@ -28,6 +28,8 @@ export const completeVisitSchema = z.object({
   handover_result: text(1000, 'Kết quả bàn giao').optional().nullable(),
   // Các mục an toàn thợ đã xác nhận (app: SAFETY_CHECKLIST_ITEMS), lưu vào repair_visit.safety_checklist.
   safety_checklist: z.array(text(200, 'Mục kiểm tra an toàn').min(1)).max(20, 'Tối đa 20 mục kiểm tra.').optional(),
+  // Thợ đã thu tiền mặt khi bàn giao (app: completeJob(paid)); bị từ chối nếu khách đã chọn VietQR.
+  cash_collected: z.boolean().optional(),
 }).strict();
 
 export const materialUsageSchema = z.object({

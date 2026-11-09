@@ -24,6 +24,11 @@ import {
 import { TECH_POLICY, assessLateness, assessRelease, LATE_VOUCHER_PREFIX, RELEASE_VOUCHER_PREFIX } from './technician-jobs.policy.js';
 import { generateWalletCode } from '../../shared/utils/voucher-code.js';
 import { notifier as defaultNotifier } from '../notifications/notifications.notifier.js';
+import { createBillingOps } from '../billing/billing.service.js';
+import { createBillingRepository } from '../billing/billing.repository.js';
+
+// Nghiệp vụ hóa đơn dùng trong transaction của thợ (hoàn thành đơn, thu tiền mặt).
+const defaultBilling = (client) => createBillingOps(createBillingRepository(client));
 
 const REMIND_INTERVAL_MS = 10 * 60 * 1000;
 const log = logger.child('TechnicianJobs');
@@ -82,6 +87,7 @@ export function createTechnicianJobsService({
   transaction = withTransaction,
   repository = createTechnicianJobsRepository,
   notifier = defaultNotifier,
+  billing = defaultBilling,
 } = {}) {
   // Khóa phân công và chặn IDOR: thợ chỉ thao tác trên việc ACTIVE của chính mình.
   async function lockOwnActiveJob(repo, technicianId, rawId) {
@@ -622,7 +628,8 @@ export function createTechnicianJobsService({
       return result;
     },
 
-    // Báo hoàn thành: visit WORK_COMPLETED, kết thúc phân công, đơn chuyển chờ văn phòng phúc tra.
+    // Báo hoàn thành (theo app: completeJob): visit WORK_COMPLETED, kết thúc phân công, đơn COMPLETED ngay
+    // (app không có bước văn phòng duyệt), bắt đầu bảo hành, cộng điểm hoàn thành; cash_collected -> ghi tiền mặt.
     async completeJob(technicianId, rawId, input) {
       const data = parseOrThrow(completeVisitSchema, input, 'Dữ liệu hoàn thành không hợp lệ.');
       const result = await transaction(async (client) => {
@@ -643,14 +650,22 @@ export function createTechnicianJobsService({
           assignment_status: 'ENDED', completed_at: job.completed_at || new Date(),
         });
         await repo.changeRequestStatus({
-          requestId: job.visit.request_id, from: reqStatus, to: 'PENDING_REVIEW',
+          requestId: job.visit.request_id, from: reqStatus, to: 'COMPLETED',
           changedBy: technicianId, reason: 'Thợ báo hoàn thành công việc',
         });
+        const ops = billing(client);
+        const cash = data.cash_collected ? await ops.recordCashByTechnician(job.visit.request_id, technicianId) : null;
+        const completion = await ops.onCompleted(job.visit.request_id, technicianId);
         await notifier(client).requestCustomer(job.visit.request_id, {
           type: 'JOB_COMPLETED', icon: '✅', title: `Đơn ${job.visit.request.request_code} đã hoàn thành`,
-          body: 'Thợ đã báo hoàn thành. Hãy kiểm tra và đánh giá dịch vụ.',
+          body: completion.points_awarded > 0
+            ? `Thợ đã hoàn thành. Bạn được cộng ${completion.points_awarded} điểm. Hãy đánh giá để nhận thêm điểm.`
+            : 'Thợ đã hoàn thành. Hãy kiểm tra, thanh toán và đánh giá dịch vụ.',
         });
-        return { job: toTechnicianJob(await repo.findJob(job.assignment_id)) };
+        return {
+          job: toTechnicianJob(await repo.findJob(job.assignment_id)),
+          completion: { ...completion, cash_recorded_amount: cash ? cash.amount : null },
+        };
       });
       log.operation('UPDATE', 'repair_visit', { action: 'complete', assignmentId: Number(rawId) });
       return result;

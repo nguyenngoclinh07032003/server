@@ -97,7 +97,7 @@ async function start(repo) {
       throw Object.assign(new Error('x'), { status: 401, code: 'UNAUTHENTICATED' });
     },
   };
-  const technicianJobsService = createTechnicianJobsService({ transaction: (w) => w({}), repository: () => repo, notifier: noopNotifier });
+  const technicianJobsService = createTechnicianJobsService({ transaction: (w) => w({}), repository: () => repo, notifier: noopNotifier, billing: () => ({ async onCompleted() { return { warranty_start_date: '2026-11-09', warranty_end_date: '2027-01-08', points_awarded: 0, points_pending_formula: false }; }, async recordCashByTechnician() { return { amount: 0 }; } }) });
   const server = createApp({ sessionService, technicianJobsService }).listen(0, '127.0.0.1');
   await once(server, 'listening');
   const base = `http://127.0.0.1:${server.address().port}/api/v1/technician/jobs`;
@@ -159,7 +159,8 @@ test('Technician jobs: luồng check-in -> chẩn đoán -> ghi vật tư -> ho�
     assert.equal(done.body.data.job.visit.visit_status, 'WORK_COMPLETED');
     // Kiểm chứng Zero-Leakage PII: Sau khi đóng việc (ENDED), SĐT khách hàng phải được che tự động
     assert.equal(done.body.data.job.request.contact_phone, '090****001');
-    assert.deepEqual(repo.history, [['ASSIGNED', 'IN_PROGRESS'], ['IN_PROGRESS', 'PENDING_REVIEW']]);
+    assert.deepEqual(repo.history, [['ASSIGNED', 'IN_PROGRESS'], ['IN_PROGRESS', 'COMPLETED']]);
+    assert.equal(done.body.data.completion.warranty_end_date, '2027-01-08');
     assert.equal((await call('/3/complete', { method: 'PATCH', body: { work_performed: 'Làm lại lần nữa' } })).status, 409);
   } finally { server.close(); }
 });

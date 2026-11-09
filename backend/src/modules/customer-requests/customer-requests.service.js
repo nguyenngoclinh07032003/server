@@ -6,6 +6,8 @@ import { env } from '../../config/env.js';
 import { createCustomerRequestsRepository } from './customer-requests.repository.js';
 import { tierForPoints, REVIEW_BONUS_POINTS } from '../../shared/constants/loyalty.js';
 import { notifier as defaultNotifier } from '../notifications/notifications.notifier.js';
+import { createBillingOps } from '../billing/billing.service.js';
+import { createBillingRepository } from '../billing/billing.repository.js';
 import {
   toCustomerRequestSummary,
   toCustomerRequestDetail,
@@ -59,6 +61,8 @@ export function createCustomerRequestsService({
   repository = createCustomerRequestsRepository,
   inspectionFee = env.INSPECTION_FEE_VND,
   notifier = defaultNotifier,
+  // Voucher, tiền lúc đặt, trả voucher về ví (module billing, cùng transaction).
+  billing = (client) => createBillingOps(createBillingRepository(client)),
 } = {}) {
   return {
       async createRequest(userId, input) {
@@ -144,14 +148,24 @@ export function createCustomerRequestsService({
           // 4. Chụp hạng thành viên lúc đặt: số ngày bảo hành & % giảm vật tư theo hạng.
           const tier = tierForPoints(customer.lifetime_points ?? 0);
 
+          // 4b. Tiền lúc đặt + voucher (công thức ở shared/pricing/formulas.js, nhóm tự viết - AIAS mức 1).
+          const ops = billing(client);
+          const pricing = await ops.bookingPricing(
+            snapshotItems.map((s) => ({ price: Number(s.selected_price), qty: s.quantity })),
+            data.voucher_code, customer.customer_id,
+          );
+          const voucherFields = pricing.voucher ? {
+            voucher_id: pricing.voucher.template.voucher_id,
+            customer_voucher_id: pricing.voucher.wallet?.customer_voucher_id ?? null,
+            voucher_code_snapshot: pricing.voucher.wallet?.voucher_code ?? pricing.voucher.template.voucher_code,
+          } : {};
+
           // 5. Sinh mã yêu cầu độc nhất
           const requestCode = `REQ-${Date.now().toString().slice(-6)}${Math.floor(1000 + Math.random() * 9000)}`;
           const preferredTime = data.preferred_time ? new Date(data.preferred_time) : null;
           const preferredTimeEnd = data.preferred_time_end ? new Date(data.preferred_time_end) : null;
 
-          // 6. Lưu Service Request, Visit #1 và Lịch sử trạng thái.
-          // Tiền giảm (giá cũ, combo, voucher) và estimated_total CHƯA ghi ở đây:
-          // công thức tính tiền thuộc AIAS Mức 1 (AGENTS.md) — thành viên nhóm tự viết, DB để mặc định 0.
+          // 6. Lưu Service Request, Visit #1 và Lịch sử trạng thái (kèm tiền lúc đặt nếu đã có công thức).
           const requestId = await repo.insertServiceRequest({
             request: {
               request_code: requestCode,
@@ -171,6 +185,8 @@ export function createCustomerRequestsService({
               warranty_days: tier?.warranty_days ?? null,
               tier_part_discount_percent: tier?.part_discount_percent ?? 0,
               request_status: 'RECEIVED',
+              ...(pricing.amounts ?? {}),
+              ...voucherFields,
             },
             items: snapshotItems,
             visit: {
@@ -187,8 +203,10 @@ export function createCustomerRequestsService({
             },
           });
 
+          if (pricing.voucher?.wallet) await ops.consumeWalletVoucher(pricing.voucher.wallet, requestId);
+
           const created = await repo.findRequestById(requestId, { customerId: customer.customer_id });
-          return { request: toCustomerRequestDetail(created) };
+          return { request: toCustomerRequestDetail(created), pricing_pending: pricing.pricing_pending };
         });
         log.operation('CREATE', 'service_request', { serviceRequestId: result.request?.request_id, status: result.request?.request_status });
         return result;
@@ -419,9 +437,11 @@ export function createCustomerRequestsService({
             reason: sanitizeRichText(reason),
             previousStatus: request.request_status,
           });
+          // App: hủy đơn thì voucher trong ví được trả lại.
+          const voucherReturned = await billing(client).releaseWalletVoucher(requestId);
 
           const updated = await repo.findRequestById(requestId, { customerId: customer.customer_id });
-          return { request: toCustomerRequestDetail(updated) };
+          return { request: toCustomerRequestDetail(updated), voucher_returned: voucherReturned };
         });
         log.operation('UPDATE', 'service_request', { action: 'cancel', serviceRequestId: requestId, status: result.request?.request_status });
         return result;
@@ -519,11 +539,14 @@ export function createCustomerRequestsService({
             historyReason,
             cancelVisits: !isApproved,
           });
+          // App: từ chối báo giá (đơn hủy) thì voucher trong ví được trả lại.
+          const voucherReturned = isApproved ? false : await billing(client).releaseWalletVoucher(requestId);
 
           const updated = await repo.findRequestById(requestId, { customerId: customer.customer_id });
           return {
             request: toCustomerRequestDetail(updated),
             inspection_fee: fee.toFixed(2),
+            voucher_returned: voucherReturned,
           };
         });
         log.operation('UPDATE', 'quotation', { action: decision.toLowerCase(), serviceRequestId: requestId, status: result.request?.request_status, inspectionFee: result.inspection_fee });

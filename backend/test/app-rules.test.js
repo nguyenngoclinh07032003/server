@@ -81,7 +81,7 @@ test('Hủy đơn: còn ≤ 1 giờ tới giờ hẹn hoặc đã qua giờ hẹ
     },
     async cancelRequest({ requestId }) { cancelled.push(String(requestId)); },
   };
-  const customerRequestsService = createCustomerRequestsService({ transaction: noTx, repository: () => repo, notifier: noopNotifier });
+  const customerRequestsService = createCustomerRequestsService({ transaction: noTx, repository: () => repo, notifier: noopNotifier, billing: () => ({ async bookingPricing() { return { amounts: null, voucher: null, pricing_pending: true }; }, async consumeWalletVoucher() {}, async releaseWalletVoucher() { return false; } }) });
   const { server, call } = await start({ customerRequestsService });
   const cancel = (id) => call('PATCH', `/customer/requests/${id}/cancel`, { reason: 'Bận việc đột xuất' }, T.C1);
   try {

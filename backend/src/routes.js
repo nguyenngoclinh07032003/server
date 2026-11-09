@@ -24,6 +24,8 @@ import { createNotificationsService } from "./modules/notifications/notification
 import { createLoyaltyRoutes, createVoucherRoutes } from "./modules/loyalty/loyalty.routes.js";
 import { createLoyaltyService } from "./modules/loyalty/loyalty.service.js";
 import { createMenuRoutes } from "./modules/menus/menu.routes.js";
+import { createCustomerBillingRoutes } from "./modules/billing/billing.routes.js";
+import { createBillingService } from "./modules/billing/billing.service.js";
 import { Router } from "express";
 
 // Gắn các tuyến xác thực và quản trị vào router API v1.
@@ -39,6 +41,7 @@ export function createRoutes(
   uploadsService = createUploadsService(),
   notificationsService = createNotificationsService(),
   loyaltyService = createLoyaltyService(),
+  billingService = createBillingService(),
 ) {
   const router = Router();
   const serviceCatalogController = createServiceCatalogController(serviceCatalogService);
@@ -56,6 +59,8 @@ export function createRoutes(
   router.use("/services", createServiceTechnicianRoutes(technicianSpecialtyService, sessionService));
 
   // #2 Phân hệ Khách hàng tạo & quản lý đơn sửa chữa (Customer Requests - Mobile App)
+  // Hóa đơn & thanh toán của đơn: /customer/requests/:id/bill, /payment-method, /payments/vietqr, /payments/confirm.
+  router.use("/customer/requests", createCustomerBillingRoutes(billingService, sessionService));
   router.use(
     "/customer/requests",
     createCustomerRequestsRoutes(customerRequestsService, sessionService),
