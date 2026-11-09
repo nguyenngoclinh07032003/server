@@ -34,29 +34,29 @@ export const MOBILE_SERVICE_SLUG_MAP = {
 
 const positiveBigIntSchema = z.union([
   z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
-  z.string().regex(/^[1-9]\d{0,18}$/, 'ID phải là số nguyên dương hợp lệ.'),
+  z.string().regex(/^[1-9]\d{0,18}$/, 'ID must be a valid positive integer.'),
 ]).transform((v) => String(v));
 
 const serviceIdOrSlugSchema = z.union([
   z.number().int().positive().max(Number.MAX_SAFE_INTEGER).transform(String),
   z.string().trim().transform((v) => MOBILE_SERVICE_SLUG_MAP[v] || v)
-    .refine((v) => /^[1-9]\d{0,18}$/.test(v), 'service_id phải là ID hợp lệ hoặc mã dịch vụ chuẩn.'),
+    .refine((v) => /^[1-9]\d{0,18}$/.test(v), 'service_id must be a valid ID or a standard service code.'),
 ]);
 
 const safeString = (max, label) =>
   z.string()
     .trim()
-    .max(max, `${label} tối đa ${max} ký tự.`)
-    .regex(/^[^<>]*$/, `${label} không được chứa ký tự HTML nguy hiểm.`);
+    .max(max, `${label} must be at most ${max} characters.`)
+    .regex(/^[^<>]*$/, `${label} must not contain unsafe HTML characters.`);
 
 export const requestIdParamSchema = z.object({
   id: positiveBigIntSchema,
 });
 
 export const newAddressSchema = z.object({
-  address_text: z.string().trim().min(5, 'Địa chỉ tối thiểu 5 ký tự.').max(500, 'Địa chỉ tối đa 500 ký tự.'),
-  contact_name: safeString(200, 'Tên liên hệ').min(2, 'Tên liên hệ tối thiểu 2 ký tự.'),
-  contact_phone: z.string().trim().regex(/^(0|\+84)[3|5|7|8|9][0-9]{8}$/, 'Số điện thoại liên hệ không hợp lệ.'),
+  address_text: z.string().trim().min(5, 'Address must be at least 5 characters.').max(500, 'Address must be at most 500 characters.'),
+  contact_name: safeString(200, 'Contact name').min(2, 'Contact name must be at least 2 characters.'),
+  contact_phone: z.string().trim().regex(/^(0|\+84)[3|5|7|8|9][0-9]{8}$/, 'Invalid contact phone number.'),
   is_default: z.boolean().optional().default(false),
 });
 
@@ -66,9 +66,9 @@ export const MAX_SERVICE_QUANTITY = 20;
 export const requestItemSchema = z.object({
   service_id: serviceIdOrSlugSchema,
   // App gửi { id, qty }; mặc định 1. Dòng trùng service_id được cộng dồn ở Service.
-  quantity: z.coerce.number().int().min(1, 'Số lượng tối thiểu 1.').max(MAX_SERVICE_QUANTITY, `Số lượng tối đa ${MAX_SERVICE_QUANTITY}.`).optional(),
-  qty: z.coerce.number().int().min(1, 'Số lượng tối thiểu 1.').max(MAX_SERVICE_QUANTITY, `Số lượng tối đa ${MAX_SERVICE_QUANTITY}.`).optional(),
-  notes: safeString(500, 'Ghi chú dịch vụ').optional().nullable(),
+  quantity: z.coerce.number().int().min(1, 'Quantity must be at least 1.').max(MAX_SERVICE_QUANTITY, `Quantity must be at most ${MAX_SERVICE_QUANTITY}.`).optional(),
+  qty: z.coerce.number().int().min(1, 'Quantity must be at least 1.').max(MAX_SERVICE_QUANTITY, `Quantity must be at most ${MAX_SERVICE_QUANTITY}.`).optional(),
+  notes: safeString(500, 'Service notes').optional().nullable(),
 }).transform(({ qty, quantity, ...rest }) => ({ ...rest, quantity: quantity ?? qty ?? 1 }));
 
 const isoDateTimeSchema = z.string().datetime({ offset: true }).or(z.string().datetime());
@@ -86,19 +86,19 @@ export const createCustomerRequestSchema = z.object({
   preferred_time: isoDateTimeSchema.optional().nullable(),
   // Cuối khung giờ hẹn (vd 08:00 -> 10:00).
   preferred_time_end: isoDateTimeSchema.optional().nullable(),
-  problem_description: z.string().trim().max(1000, 'Mô tả vấn đề tối đa 1000 ký tự.').optional().nullable(),
-  site_condition: z.enum(SITE_CONDITIONS, { message: 'Loại nhà không hợp lệ.' }).optional().nullable(),
-  preferred_payment_method: z.enum(PAYMENT_METHODS, { message: 'Phương thức thanh toán không hợp lệ.' }).optional().nullable(),
+  problem_description: z.string().trim().max(1000, 'Problem description must be at most 1000 characters.').optional().nullable(),
+  site_condition: z.enum(SITE_CONDITIONS, { message: 'Invalid house type.' }).optional().nullable(),
+  preferred_payment_method: z.enum(PAYMENT_METHODS, { message: 'Invalid payment method.' }).optional().nullable(),
   // Mã thợ khách muốn chỉ định (app: workerCode), chỉ là mong muốn, Manager quyết định.
-  preferred_technician_code: z.string().trim().max(50, 'Mã thợ tối đa 50 ký tự.')
-    .regex(/^[A-Za-z0-9_-]*$/, 'Mã thợ chỉ gồm chữ, số, "-" và "_".').optional().nullable(),
-  items: z.array(requestItemSchema).min(1, 'Đơn hàng phải chọn ít nhất 1 dịch vụ.').max(10, 'Tối đa 10 dịch vụ mỗi đơn.'),
+  preferred_technician_code: z.string().trim().max(50, 'Technician code must be at most 50 characters.')
+    .regex(/^[A-Za-z0-9_-]*$/, 'Technician code may only contain letters, digits, "-" and "_".').optional().nullable(),
+  items: z.array(requestItemSchema).min(1, 'A request must include at least 1 service.').max(10, 'At most 10 services per request.'),
   // Mã voucher: mã trong ví của khách (vd. DIEM20K7QX2M9) hoặc mã công khai (vd. THO20).
-  voucher_code: z.string().trim().min(3, 'Mã voucher không hợp lệ.').max(50, 'Mã voucher không hợp lệ.')
-    .regex(/^[A-Za-z0-9]+$/, 'Mã voucher chỉ gồm chữ và số.').optional().nullable(),
+  voucher_code: z.string().trim().min(3, 'Invalid voucher code.').max(50, 'Invalid voucher code.')
+    .regex(/^[A-Za-z0-9]+$/, 'Voucher code may only contain letters and digits.').optional().nullable(),
 }).refine(
   (data) => Boolean(data.service_address_id || data.new_address),
-  { message: 'Vui lòng chọn địa chỉ có sẵn hoặc nhập địa chỉ mới.', path: ['service_address_id'] }
+  { message: 'Please select a saved address or enter a new address.', path: ['service_address_id'] }
 ).refine(
   (data) => {
     if (!data.preferred_time_end) return true;
@@ -106,28 +106,28 @@ export const createCustomerRequestSchema = z.object({
     const span = new Date(data.preferred_time_end) - new Date(data.preferred_time);
     return span > 0 && span <= MAX_SLOT_MS;
   },
-  { message: 'Giờ kết thúc phải sau giờ bắt đầu (khung tối đa 12 giờ) và cần có preferred_time.', path: ['preferred_time_end'] }
+  { message: 'End time must be after start time (window of at most 12 hours) and preferred_time is required.', path: ['preferred_time_end'] }
 );
 
 export const cancelCustomerRequestSchema = z.object({
-  reason: z.string().trim().min(3, 'Lý do hủy tối thiểu 3 ký tự.').max(500, 'Lý do hủy tối đa 500 ký tự.'),
+  reason: z.string().trim().min(3, 'Cancellation reason must be at least 3 characters.').max(500, 'Cancellation reason must be at most 500 characters.'),
 });
 
 export const quotationDecisionSchema = z.object({
   // REVISE = khách yêu cầu thợ báo giá lại (app: respondQuote 'revise').
   decision: z.enum(['APPROVED', 'REJECTED', 'REVISE'], {
-    message: 'Quyết định báo giá phải là APPROVED, REJECTED hoặc REVISE.',
+    message: 'Quotation decision must be APPROVED, REJECTED or REVISE.',
   }),
-  rejection_reason: z.string().trim().max(500, 'Lý do từ chối tối đa 500 ký tự.').optional().nullable(),
+  rejection_reason: z.string().trim().max(500, 'Rejection reason must be at most 500 characters.').optional().nullable(),
 });
 
 // Sửa địa chỉ: gửi trường nào sửa trường đó.
 export const updateAddressSchema = z.object({
-  address_text: z.string().trim().min(5, 'Địa chỉ tối thiểu 5 ký tự.').max(500, 'Địa chỉ tối đa 500 ký tự.').optional(),
-  contact_name: safeString(200, 'Tên liên hệ').min(2, 'Tên liên hệ tối thiểu 2 ký tự.').optional(),
-  contact_phone: z.string().trim().regex(/^(0|\+84)[3|5|7|8|9][0-9]{8}$/, 'Số điện thoại liên hệ không hợp lệ.').optional(),
+  address_text: z.string().trim().min(5, 'Address must be at least 5 characters.').max(500, 'Address must be at most 500 characters.').optional(),
+  contact_name: safeString(200, 'Contact name').min(2, 'Contact name must be at least 2 characters.').optional(),
+  contact_phone: z.string().trim().regex(/^(0|\+84)[3|5|7|8|9][0-9]{8}$/, 'Invalid contact phone number.').optional(),
   is_default: z.boolean().optional(),
-}).strict().refine((d) => Object.keys(d).length > 0, { message: 'Không có thông tin nào để cập nhật.' });
+}).strict().refine((d) => Object.keys(d).length > 0, { message: 'No information to update.' });
 
 export const addressIdParamSchema = z.object({ id: positiveBigIntSchema });
 
@@ -135,20 +135,20 @@ export const addressIdParamSchema = z.object({ id: positiveBigIntSchema });
 export const updatePendingRequestSchema = z.object({
   preferred_time: isoDateTimeSchema.optional(),
   preferred_time_end: isoDateTimeSchema.optional().nullable(),
-  problem_description: z.string().trim().max(1000, 'Mô tả vấn đề tối đa 1000 ký tự.').optional().nullable(),
-  site_condition: z.enum(SITE_CONDITIONS, { message: 'Loại nhà không hợp lệ.' }).optional().nullable(),
-  preferred_payment_method: z.enum(PAYMENT_METHODS, { message: 'Phương thức thanh toán không hợp lệ.' }).optional().nullable(),
-  preferred_technician_code: z.string().trim().max(50).regex(/^[A-Za-z0-9_-]*$/, 'Mã thợ chỉ gồm chữ, số, "-" và "_".').optional().nullable(),
-}).strict().refine((d) => Object.keys(d).length > 0, { message: 'Không có thông tin nào để cập nhật.' });
+  problem_description: z.string().trim().max(1000, 'Problem description must be at most 1000 characters.').optional().nullable(),
+  site_condition: z.enum(SITE_CONDITIONS, { message: 'Invalid house type.' }).optional().nullable(),
+  preferred_payment_method: z.enum(PAYMENT_METHODS, { message: 'Invalid payment method.' }).optional().nullable(),
+  preferred_technician_code: z.string().trim().max(50).regex(/^[A-Za-z0-9_-]*$/, 'Technician code may only contain letters, digits, "-" and "_".').optional().nullable(),
+}).strict().refine((d) => Object.keys(d).length > 0, { message: 'No information to update.' });
 
 // Khách yêu cầu bảo hành cho đơn đã hoàn thành (app: requestWarranty).
 export const warrantyRequestSchema = z.object({
-  note: z.string().trim().max(1000, 'Mô tả lỗi tối đa 1000 ký tự.').optional().nullable(),
+  note: z.string().trim().max(1000, 'Problem description must be at most 1000 characters.').optional().nullable(),
 }).strict();
 
 export const customerReviewSchema = z.object({
-  rating: z.coerce.number().int().min(1, 'Điểm đánh giá từ 1 đến 5 sao.').max(5, 'Điểm đánh giá tối đa 5 sao.'),
-  review_text: z.string().trim().max(1000, 'Nhận xét tối đa 1000 ký tự.').optional().nullable(),
+  rating: z.coerce.number().int().min(1, 'Rating must be between 1 and 5 stars.').max(5, 'Rating must be at most 5 stars.'),
+  review_text: z.string().trim().max(1000, 'Review text must be at most 1000 characters.').optional().nullable(),
   punctuality_rating: z.coerce.number().int().min(1).max(5).optional().nullable(),
   attitude_rating: z.coerce.number().int().min(1).max(5).optional().nullable(),
   expertise_rating: z.coerce.number().int().min(1).max(5).optional().nullable(),
@@ -160,6 +160,6 @@ export const customerRequestListQuerySchema = z.object({
     'RECEIVED', 'ASSIGNED', 'IN_PROGRESS',
     'DIAGNOSED_PENDING_QUOTATION', 'READY_FOR_REPAIR',
   ]).default('ALL'),
-  page: z.coerce.number().int().min(1, 'Số trang bắt đầu từ 1.').default(1),
-  limit: z.coerce.number().int().min(1).max(50, 'Giới hạn tối đa 50 bản ghi mỗi trang.').default(10),
+  page: z.coerce.number().int().min(1, 'Page must start from 1.').default(1),
+  limit: z.coerce.number().int().min(1).max(50, 'Limit must be at most 50 records per page.').default(10),
 });

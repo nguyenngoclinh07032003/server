@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-const positiveId = z.string().trim().regex(/^[1-9]\d{0,18}$/, 'ID phải là số nguyên dương.');
+const positiveId = z.string().trim().regex(/^[1-9]\d{0,18}$/, 'ID must be a positive integer.');
 
 // Trường text đi kèm file trong multipart (luôn là chuỗi).
 // Khách: gắn ảnh vào đơn của mình (request_id). Thợ: gắn ảnh vào việc của mình (job_id = assignment_id).
@@ -9,18 +9,18 @@ export const uploadFieldsSchema = z.object({
   job_id: positiveId.optional(),
   // Chỉ dùng cho ảnh của thợ (gắn vào lần sửa): chk_attachment_evidence_owner trong DB.
   evidence_type: z.enum(['BEFORE_REPAIR', 'AFTER_REPAIR', 'PROBLEM_PHOTO', 'DOCUMENT'], {
-    message: 'evidence_type phải là BEFORE_REPAIR, AFTER_REPAIR, PROBLEM_PHOTO hoặc DOCUMENT.',
+    message: 'evidence_type must be BEFORE_REPAIR, AFTER_REPAIR, PROBLEM_PHOTO or DOCUMENT.',
   }).optional(),
-  description: z.string().trim().max(500, 'Mô tả tối đa 500 ký tự.').optional(),
+  description: z.string().trim().max(500, 'Description must be at most 500 characters.').optional(),
 }).strict().refine((d) => Boolean(d.request_id) !== Boolean(d.job_id), {
-  message: 'Gửi đúng một trong request_id (khách) hoặc job_id (thợ).', path: ['request_id'],
+  message: 'Send exactly one of request_id (customer) or job_id (technician).', path: ['request_id'],
 });
 
 export const attachmentIdParamSchema = z.object({ id: positiveId });
 
 // Sửa ghi chú của ảnh (app: updateEvidenceNote). Chuỗi rỗng = xóa ghi chú.
 export const updateAttachmentSchema = z.object({
-  description: z.string().trim().max(500, 'Mô tả tối đa 500 ký tự.').nullable(),
+  description: z.string().trim().max(500, 'Description must be at most 500 characters.').nullable(),
 }).strict();
 
 // Nhận dạng ảnh theo byte đầu file (không tin đuôi file hay Content-Type do client gửi).

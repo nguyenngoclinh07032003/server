@@ -10,7 +10,7 @@ const listSchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(50).default(20),
 }).strict();
-const idSchema = z.object({ id: z.string().regex(/^[1-9]\d{0,18}$/, 'ID không hợp lệ.') });
+const idSchema = z.object({ id: z.string().regex(/^[1-9]\d{0,18}$/, 'Invalid ID.') });
 
 function parseOrThrow(schema, input, message) {
   const parsed = schema.safeParse(input ?? {});
@@ -39,7 +39,7 @@ const toDto = (r) => ({
 export function createNotificationsService({ repository = createNotificationsRepository } = {}) {
   return {
     async list(userId, query) {
-      const f = parseOrThrow(listSchema, query, 'Tham số không hợp lệ.');
+      const f = parseOrThrow(listSchema, query, 'Invalid parameters.');
       const repo = repository();
       const [{ rows, count }, unread] = await Promise.all([
         repo.list({ recipientId: userId, unreadOnly: f.unread_only, page: f.page, limit: f.limit }),
@@ -53,9 +53,9 @@ export function createNotificationsService({ repository = createNotificationsRep
     },
 
     async markRead(userId, rawId) {
-      const { id } = parseOrThrow(idSchema, { id: String(rawId ?? '') }, 'ID thông báo không hợp lệ.');
+      const { id } = parseOrThrow(idSchema, { id: String(rawId ?? '') }, 'Invalid notification ID.');
       const repo = repository();
-      if (!await repo.markRead(id, userId)) throw new AppError(404, 'NOTIFICATION_NOT_FOUND', 'Không tìm thấy thông báo.');
+      if (!await repo.markRead(id, userId)) throw new AppError(404, 'NOTIFICATION_NOT_FOUND', 'Notification not found.');
       return { notification_id: toNum(id), is_read: true, unread_count: Number(await repo.countUnread(userId)) };
     },
 

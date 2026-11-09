@@ -18,7 +18,7 @@ import { accessControl as defaultAccessControl } from '../roles/access-control.j
 const digest = (value) => createHash('sha256').update(value).digest('hex');
 // Dùng chung thông báo lỗi để không tiết lộ tài khoản hay bước xác thực bị sai.
 const unauthorized = () =>
-  new AppError(401, 'UNAUTHENTICATED', 'Thông tin đăng nhập hoặc phiên không hợp lệ.');
+  new AppError(401, 'UNAUTHENTICATED', 'Invalid credentials or session.');
 // Access token sống 15 phút; nhóm refresh hết hạn tuyệt đối sau 7 ngày từ login.
 // Giới hạn theo tài khoản cho thao tác nhạy cảm (app):
 //   delete-account / change-password: mỗi lần tốn scrypt + có thể bị dò mật khẩu -> 5 lần / 15 phút.
@@ -37,8 +37,8 @@ const resetCodeSeconds = 600;
 const resetCodeMaxAttempts = 5;
 // Một lỗi chung cho mọi trường hợp mã sai/hết hạn/tài khoản không hợp lệ để không lộ tài khoản tồn tại.
 const invalidResetCode = () =>
-  new AppError(400, 'RESET_CODE_INVALID', 'Mã đặt lại mật khẩu không đúng hoặc đã hết hạn.');
-const parseInput = (schema, input) => parseOrThrow(schema, input, 'Dữ liệu không hợp lệ.', '');
+  new AppError(400, 'RESET_CODE_INVALID', 'The password reset code is incorrect or has expired.');
+const parseInput = (schema, input) => parseOrThrow(schema, input, 'Invalid data.', '');
 const log = logger.child('SessionService');
 // Mã tham chiếu nhóm phiên: 16 ký tự đầu của SHA-256(familyId), không bao giờ ghi familyId thô.
 const sessionRef = (familyId) => digest(familyId).slice(0, 16);
@@ -79,7 +79,7 @@ export function createSessionService({
     } catch (error) {
       if (error instanceof AppError) throw error;
       log.auth('SESSION_STORAGE_FAILED', '-', 'redis_unavailable', { level: 'error', meta: { err: error } });
-      throw new AppError(503, 'SESSION_UNAVAILABLE', 'Dịch vụ phiên chưa sẵn sàng.');
+      throw new AppError(503, 'SESSION_UNAVAILABLE', 'Service temporarily unavailable. Please try again later.');
     }
   }
   return {
@@ -91,7 +91,7 @@ export function createSessionService({
         await sessionOperation(async () => {
           if (!(await sessions.allowLogin(digest(ip)))) {
             log.auth('LOGIN_RATE_LIMITED', '-', undefined, { level: 'warn' });
-            throw new AppError(429, 'LOGIN_RATE_LIMIT', 'Thử đăng nhập quá nhiều lần, vui lòng thử lại sau.');
+            throw new AppError(429, 'LOGIN_RATE_LIMIT', 'Too many login attempts. Please try again later.');
           }
         });
         // Không ghi identifier: người dùng gõ email/SĐT vào đó (PII, AGENTS.md §5).
@@ -135,7 +135,7 @@ export function createSessionService({
         await sessionOperation(async () => {
           if (!(await sessions.allowSignup(digest(ip)))) {
             log.auth('SIGNUP_RATE_LIMITED', '-', undefined, { level: 'warn' });
-            throw new AppError(429, 'SIGNUP_RATE_LIMIT', 'Đăng ký quá nhiều lần, vui lòng thử lại sau.');
+            throw new AppError(429, 'SIGNUP_RATE_LIMIT', 'Too many sign-up attempts. Please try again later.');
           }
         });
       },
@@ -145,7 +145,7 @@ export function createSessionService({
         if (!rule) throw new TypeError(`Unknown rate-limited action: ${action}`);
         await sessionOperation(async () => {
           if (!(await sessions.allowUserAction(action, String(userId), rule.limit, rule.windowSeconds)))
-            throw new AppError(429, 'TOO_MANY_REQUESTS', 'Thao tác quá nhiều lần, vui lòng thử lại sau.');
+            throw new AppError(429, 'TOO_MANY_REQUESTS', 'Too many attempts. Please try again later.');
         });
       },
       // Quên mật khẩu: luôn trả cùng kết quả dù tài khoản có tồn tại hay không.
@@ -154,7 +154,7 @@ export function createSessionService({
         const { identifier } = parseInput(forgotPasswordSchema, input);
         await sessionOperation(async () => {
           if (!(await sessions.allowPasswordResetRequest(digest(ip))))
-            throw new AppError(429, 'PASSWORD_RESET_RATE_LIMIT', 'Yêu cầu quá nhiều lần, vui lòng thử lại sau.');
+            throw new AppError(429, 'PASSWORD_RESET_RATE_LIMIT', 'Too many requests. Please try again later.');
         });
         const user = await users.findCredentialsByIdentifier(identifier);
         if (!user || user.account_status !== 'ACTIVE' || !user.email) {
@@ -190,7 +190,7 @@ export function createSessionService({
         const { identifier, otp, new_password } = parseInput(resetPasswordSchema, input);
         await sessionOperation(async () => {
           if (!(await sessions.allowPasswordResetVerify(digest(ip))))
-            throw new AppError(429, 'PASSWORD_RESET_RATE_LIMIT', 'Thử quá nhiều lần, vui lòng thử lại sau.');
+            throw new AppError(429, 'PASSWORD_RESET_RATE_LIMIT', 'Too many attempts. Please try again later.');
         });
         const user = await users.findCredentialsByIdentifier(identifier);
         if (!user || user.account_status !== 'ACTIVE') throw invalidResetCode();
@@ -199,7 +199,7 @@ export function createSessionService({
         );
         if (result === -1) {
           log.auth('PASSWORD_RESET_LOCKED', user.user_id, `${resetCodeMaxAttempts} wrong codes`, { level: 'warn' });
-          throw new AppError(429, 'RESET_CODE_LOCKED', 'Nhập sai mã quá nhiều lần, vui lòng yêu cầu mã mới.');
+          throw new AppError(429, 'RESET_CODE_LOCKED', 'Too many incorrect code attempts. Please request a new code.');
         }
         if (result !== 1) throw invalidResetCode();
         const passwordHash = await hashPassword(new_password);

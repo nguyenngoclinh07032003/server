@@ -13,10 +13,10 @@ export function createOfficeReviewsRoutes(service, sessionService) {
   const me = (req) => req.auth.account.user_id;
 
   router.get('/', asyncHandler(async (req, res) =>
-    success(res, { code: 'OFFICE_QUEUE_RETRIEVED', message: 'Đã tải hàng chờ văn phòng.', data: await service.listQueue(req.query) })));
+    success(res, { code: 'OFFICE_QUEUE_RETRIEVED', message: 'Office queue retrieved.', data: await service.listQueue(req.query) })));
   router.post('/:id/acceptance', asyncHandler(async (req, res) =>
-    success(res, { code: 'ACCEPTANCE_APPROVED', message: 'Đã nghiệm thu đơn.', data: await service.decideAcceptance(me(req), req.params.id, req.body) })));
+    success(res, { code: 'ACCEPTANCE_APPROVED', message: 'Request accepted.', data: await service.decideAcceptance(me(req), req.params.id, req.body) })));
   router.post('/:id/warranty-decision', asyncHandler(async (req, res) =>
-    success(res, { code: 'WARRANTY_DECIDED', message: 'Đã thẩm định bảo hành.', data: await service.decideWarranty(me(req), req.params.id, req.body) })));
+    success(res, { code: 'WARRANTY_DECIDED', message: 'Warranty decision recorded.', data: await service.decideWarranty(me(req), req.params.id, req.body) })));
   return router;
 }

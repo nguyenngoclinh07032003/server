@@ -32,7 +32,7 @@ const parts = [
 const bar = '-- ' + '='.repeat(78);
 const out = [
   bar,
-  '-- HRMSS (SEP490_G81) - SCRIPT DATABASE HOÀN CHỈNH 41 BẢNG (PostgreSQL >= 15)',
+  '-- HRMSS (SEP490_G81) - SCRIPT DATABASE HOÀN CHỈNH 42 BẢNG (PostgreSQL >= 15)',
   '--',
   '-- Chạy được trên DB TRỐNG lẫn DB ĐANG CÓ DỮ LIỆU (VPS):',
   '--   * Bảng/cột/ràng buộc đã có -> bỏ qua (IF NOT EXISTS); chạy lại nhiều lần vẫn an toàn.',
@@ -57,10 +57,10 @@ const out = [
   '--             hoặc DBeaver: mở file -> Execute SQL Script (Alt + X).',
   '-- DB mới: tạo ADMIN đầu tiên bằng  npm run bootstrap:admin --workspace backend',
   '--',
-  '-- 41 BẢNG SAU KHI CHẠY  ([APP] = app mobile Khách/Thợ dùng -> backend phải có API; [WEB] = chỉ web văn phòng)',
+  '-- 42 BẢNG SAU KHI CHẠY  ([APP] = app mobile Khách/Thợ dùng -> backend phải có API; [WEB] = chỉ web văn phòng)',
   '--   Tài khoản  [APP] role, user_account, user_information        [WEB] permission, role_permission, position',
   '--   Khách hàng [APP] customer, service_address, voucher, customer_voucher, loyalty_point_transaction',
-  '--   Danh mục   [APP] service_category, service, material, technician_specialty',
+  '--   Danh mục   [APP] service_category, service, service_image, material, technician_specialty',
   '--   Đơn hàng   [APP] service_request, service_request_service, request_status_history, repair_visit,',
   '--                    technician_assignment, diagnosis, material_usage, repair_progress_update, attachment,',
   '--                    customer_review, open_request_decline',
@@ -69,7 +69,7 @@ const out = [
   '--              [WEB] repair_result_review, acceptance_record, invoice_record,',
   '--                    collection_handover, collection_handover_item, receivable_follow_up',
   '--   Thông báo  [APP] notification                                [WEB] menu (sidebar động theo quyền)',
-  '--   => App: 29 bảng, chỉ web: 12 bảng.',
+  '--   => App: 30 bảng, chỉ web: 12 bảng.',
   '--',
   '-- File GHÉP TỰ ĐỘNG bằng `node database/build_full_setup.mjs`. Sửa file nguồn rồi chạy lại script,',
   '-- KHÔNG sửa trực tiếp file này. Nguồn:',
@@ -79,7 +79,7 @@ const out = [
 parts.forEach(([f, d, sql], i) => {
   out.push('', '', bar, `-- KHỐI ${i + 1}/${parts.length}: database/${f}`, `-- ${d}`, bar, '', sql.trimEnd(), '');
 });
-out.push('', bar, '-- KIỂM TRA SAU KHI CHẠY (mong đợi 41 bảng)', bar,
+out.push('', bar, '-- KIỂM TRA SAU KHI CHẠY (mong đợi 42 bảng)', bar,
   "SELECT count(*) AS so_bang FROM information_schema.tables WHERE table_schema = 'hrmss' AND table_type = 'BASE TABLE';");
 fs.writeFileSync(path.join(dir, 'hrmss_full_setup_final.sql'), out.join('\n') + '\n');
 console.log(`Đã ghép ${parts.length} phần -> database/hrmss_full_setup_final.sql`);

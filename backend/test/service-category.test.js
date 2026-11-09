@@ -218,3 +218,29 @@ test('Danh mục: lỗi UNIQUE ở DB khi hai request cùng tạo trả 409', as
   const service = createServiceCategoryService({ transaction: async (work) => work({}), repository: () => fake.repository });
   await assert.rejects(service.createCategory({ category_name: 'Mới' }), { status: 409, code: 'CATEGORY_NAME_CONFLICT' });
 });
+
+test('/service-categories: khách chỉ thấy danh mục đang bật; người có category.manage thấy cả danh mục đã ẩn', async () => {
+  const { server, request } = await startServer();
+  const get = (path, role) => request(path, { role, prefix: '/service-categories' });
+  try {
+    for (const role of [null, 'CUSTOMER', 'OFFICE_STAFF', 'TECHNICIAN']) {
+      const list = await get('', role);
+      assert.equal(list.status, 200, String(role));
+      assert.deepEqual(list.body.data.items.map((c) => c.category_id), [2, 1]);
+      // Không lách được bằng is_active=false.
+      assert.deepEqual((await get('?is_active=false', role)).body.data.items.map((c) => c.category_id), [2, 1]);
+      assert.equal((await get('/3', role)).status, 404, String(role));
+      assert.equal((await get('/1', role)).status, 200, String(role));
+    }
+    for (const role of ['ADMIN', 'MANAGER']) {
+      assert.deepEqual((await get('', role)).body.data.items.map((c) => c.category_id), [3, 2, 1]);
+      assert.equal((await get('/3', role)).body.data.category.is_active, false);
+    }
+    const body = { category_name: 'Điện nước' };
+    assert.equal((await request('', { method: 'POST', role: null, body, prefix: '/service-categories' })).status, 401);
+    assert.equal((await request('', { method: 'POST', role: 'OFFICE_STAFF', body, prefix: '/service-categories' })).status, 403);
+    assert.equal((await request('', { method: 'POST', role: 'MANAGER', body, prefix: '/service-categories' })).status, 201);
+  } finally {
+    server.close();
+  }
+});

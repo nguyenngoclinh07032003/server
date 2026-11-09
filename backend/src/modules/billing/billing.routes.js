@@ -10,7 +10,7 @@ export function createTechnicianBillingRoutes(service, sessionService) {
   const router = Router();
   router.use(authenticate(sessionService));
   router.get('/:id/bill', requirePermission(PERMISSIONS.REQUEST_READ_ASSIGNED), asyncHandler(async (req, res) =>
-    success(res, { code: 'BILL_RETRIEVED', message: 'Đã tải hóa đơn.', data: await service.getTechnicianBill(req.auth.account.user_id, req.params.id) })));
+    success(res, { code: 'BILL_RETRIEVED', message: 'Bill retrieved.', data: await service.getTechnicianBill(req.auth.account.user_id, req.params.id) })));
   return router;
 }
 
@@ -23,12 +23,12 @@ export function createCustomerBillingRoutes(service, sessionService) {
   const me = (req) => req.auth.account.user_id;
 
   router.get('/:id/bill', canRead, asyncHandler(async (req, res) =>
-    success(res, { code: 'BILL_RETRIEVED', message: 'Đã tải hóa đơn.', data: await service.getBill(me(req), req.params.id) })));
+    success(res, { code: 'BILL_RETRIEVED', message: 'Bill retrieved.', data: await service.getBill(me(req), req.params.id) })));
   router.patch('/:id/payment-method', canWrite, asyncHandler(async (req, res) =>
-    success(res, { code: 'PAYMENT_METHOD_UPDATED', message: 'Đã đổi phương thức thanh toán.', data: await service.choosePaymentMethod(me(req), req.params.id, req.body) })));
+    success(res, { code: 'PAYMENT_METHOD_UPDATED', message: 'Payment method updated.', data: await service.choosePaymentMethod(me(req), req.params.id, req.body) })));
   router.post('/:id/payments/vietqr', canWrite, asyncHandler(async (req, res) =>
-    success(res, { status: 201, code: 'VIETQR_CREATED', message: 'Đã tạo mã chuyển khoản.', data: await service.createVietQr(me(req), req.params.id) })));
+    success(res, { status: 201, code: 'VIETQR_CREATED', message: 'Bank transfer code created.', data: await service.createVietQr(me(req), req.params.id) })));
   router.post('/:id/payments/confirm', canWrite, asyncHandler(async (req, res) =>
-    success(res, { code: 'PAYMENT_CONFIRMED', message: 'Đã ghi nhận thanh toán.', data: await service.confirmPayment(me(req), req.params.id, req.body) })));
+    success(res, { code: 'PAYMENT_CONFIRMED', message: 'Payment recorded.', data: await service.confirmPayment(me(req), req.params.id, req.body) })));
   return router;
 }

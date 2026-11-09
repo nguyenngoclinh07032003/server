@@ -16,7 +16,7 @@ import { AppError } from '../utils/app-error.js';
 
 export function notImplemented(name) {
   throw new AppError(501, 'FORMULA_NOT_IMPLEMENTED',
-    `Chưa có công thức "${name}" (backend/src/shared/pricing/formulas.js). Nhóm cần viết trước khi dùng chức năng này.`);
+    `Formula "${name}" is not implemented yet (backend/src/shared/pricing/formulas.js).`);
 }
 
 // Đúng khi lỗi là do công thức chưa được viết (service dùng để bỏ qua bước phụ như cộng điểm).

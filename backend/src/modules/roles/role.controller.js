@@ -11,27 +11,27 @@ export const actorOf = (req) => ({
 export function createRoleController(service) {
   return {
     listRoles: asyncHandler(async (_req, res) =>
-      success(res, { code: 'ROLES_LIST', message: 'Đã tải danh sách vai trò.', data: await service.listRoles() })),
+      success(res, { code: 'ROLES_LIST', message: 'Role list retrieved.', data: await service.listRoles() })),
 
     getRoleDetail: asyncHandler(async (req, res) =>
-      success(res, { code: 'ROLE_DETAIL', message: 'Đã tải thông tin chi tiết vai trò.', data: await service.getRoleDetail(req.params.id) })),
+      success(res, { code: 'ROLE_DETAIL', message: 'Role details retrieved.', data: await service.getRoleDetail(req.params.id) })),
 
     listRolePermissions: asyncHandler(async (req, res) =>
-      success(res, { code: 'ROLE_PERMISSIONS_LIST', message: 'Đã tải danh sách quyền hạn vai trò.', data: await service.listRolePermissions(req.query) })),
+      success(res, { code: 'ROLE_PERMISSIONS_LIST', message: 'Role permission list retrieved.', data: await service.listRolePermissions(req.query) })),
 
     listPermissions: asyncHandler(async (_req, res) =>
-      success(res, { code: 'PERMISSIONS_LIST', message: 'Đã tải danh mục quyền hạn.', data: await service.listPermissions() })),
+      success(res, { code: 'PERMISSIONS_LIST', message: 'Permission catalog retrieved.', data: await service.listPermissions() })),
 
     createRole: asyncHandler(async (req, res) =>
-      success(res, { status: 201, code: 'ROLE_CREATED', message: 'Đã tạo vai trò.', data: await service.createRole(actorOf(req), req.body) })),
+      success(res, { status: 201, code: 'ROLE_CREATED', message: 'Role created.', data: await service.createRole(actorOf(req), req.body) })),
 
     updateRole: asyncHandler(async (req, res) =>
-      success(res, { code: 'ROLE_UPDATED', message: 'Đã cập nhật vai trò.', data: await service.updateRole(actorOf(req), req.params.id, req.body) })),
+      success(res, { code: 'ROLE_UPDATED', message: 'Role updated.', data: await service.updateRole(actorOf(req), req.params.id, req.body) })),
 
     setPermissions: asyncHandler(async (req, res) =>
-      success(res, { code: 'ROLE_PERMISSIONS_UPDATED', message: 'Đã cập nhật quyền của vai trò.', data: await service.setPermissions(actorOf(req), req.params.id, req.body) })),
+      success(res, { code: 'ROLE_PERMISSIONS_UPDATED', message: 'Role permissions updated.', data: await service.setPermissions(actorOf(req), req.params.id, req.body) })),
 
     deleteRole: asyncHandler(async (req, res) =>
-      success(res, { code: 'ROLE_DELETED', message: 'Đã xóa vai trò.', data: await service.deleteRole(actorOf(req), req.params.id) })),
+      success(res, { code: 'ROLE_DELETED', message: 'Role deleted.', data: await service.deleteRole(actorOf(req), req.params.id) })),
   };
 }

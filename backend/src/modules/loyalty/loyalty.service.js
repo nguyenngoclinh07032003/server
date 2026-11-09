@@ -17,7 +17,7 @@ const walletQuerySchema = z.object({
   status: z.enum(['AVAILABLE', 'USED', 'EXPIRED', 'ALL']).default('AVAILABLE'),
 }).strict();
 const redeemSchema = z.object({
-  voucher_id: z.union([z.string().regex(/^[1-9]\d{0,18}$/), z.number().int().positive()], { message: 'voucher_id không hợp lệ.' })
+  voucher_id: z.union([z.string().regex(/^[1-9]\d{0,18}$/), z.number().int().positive()], { message: 'Invalid voucher_id.' })
     .transform(String),
 }).strict();
 
@@ -80,7 +80,7 @@ export function createLoyaltyService({
   return {
     // Số dư điểm, hạng hiện tại / kế tiếp và sổ điểm (phân trang).
     async getSummary(userId, query) {
-      const f = parseOrThrow(historyQuerySchema, query, 'Tham số không hợp lệ.', 'query');
+      const f = parseOrThrow(historyQuerySchema, query, 'Invalid parameters.', 'query');
       const repo = repository();
       const customer = await repo.findCustomerByUserId(userId);
       const points = Number(customer?.points ?? 0);
@@ -116,7 +116,7 @@ export function createLoyaltyService({
     },
 
     async listWallet(userId, query) {
-      const f = parseOrThrow(walletQuerySchema, query, 'Tham số không hợp lệ.', 'query');
+      const f = parseOrThrow(walletQuerySchema, query, 'Invalid parameters.', 'query');
       const repo = repository();
       const customer = await repo.findCustomerByUserId(userId);
       if (!customer) return { items: [] };
@@ -130,21 +130,21 @@ export function createLoyaltyService({
 
     // Đổi điểm lấy voucher: trừ point_cost của mẫu REDEEM, phát mã riêng vào ví. Một transaction, khóa dòng khách.
     async redeem(userId, input) {
-      const { voucher_id: voucherId } = parseOrThrow(redeemSchema, input, 'Dữ liệu đổi điểm không hợp lệ.');
+      const { voucher_id: voucherId } = parseOrThrow(redeemSchema, input, 'Invalid redemption data.');
       const result = await transaction(async (client) => {
         const repo = repository(client);
         const at = now();
         const template = await repo.findActiveRedeemTemplate(voucherId, at);
-        if (!template) throw new AppError(404, 'VOUCHER_NOT_FOUND', 'Không tìm thấy ưu đãi đổi điểm hoặc ưu đãi đã hết hạn.');
+        if (!template) throw new AppError(404, 'VOUCHER_NOT_FOUND', 'Redemption offer not found or expired.');
         const customer = await repo.findCustomerByUserId(userId, { forUpdate: true });
         const cost = Number(template.point_cost);
         const balance = Number(customer?.points ?? 0);
         if (!customer || balance < cost) {
-          throw new AppError(409, 'INSUFFICIENT_POINTS', `Bạn cần ${cost} điểm, hiện có ${balance} điểm.`);
+          throw new AppError(409, 'INSUFFICIENT_POINTS', `You need ${cost} points; you have ${balance}.`);
         }
 
         const code = await generateWalletCode(template.code_prefix, (c) => repo.walletCodeExists(c));
-        if (!code) throw new AppError(503, 'VOUCHER_CODE_UNAVAILABLE', 'Chưa tạo được mã voucher, vui lòng thử lại.');
+        if (!code) throw new AppError(503, 'VOUCHER_CODE_UNAVAILABLE', 'Could not generate a voucher code. Please try again.');
 
         const wallet = await repo.insertWalletVoucher({
           customer_id: customer.customer_id,

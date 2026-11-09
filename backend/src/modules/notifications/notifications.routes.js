@@ -12,10 +12,10 @@ export function createNotificationsRoutes(service, sessionService) {
   const me = (req) => req.auth.account.user_id;
 
   router.get('/', asyncHandler(async (req, res) =>
-    success(res, { code: 'NOTIFICATIONS_RETRIEVED', message: 'Đã tải thông báo.', data: await service.list(me(req), req.query) })));
+    success(res, { code: 'NOTIFICATIONS_RETRIEVED', message: 'Notifications retrieved.', data: await service.list(me(req), req.query) })));
   router.patch('/read-all', asyncHandler(async (req, res) =>
-    success(res, { code: 'NOTIFICATIONS_READ', message: 'Đã đánh dấu tất cả là đã đọc.', data: await service.markAllRead(me(req)) })));
+    success(res, { code: 'NOTIFICATIONS_READ', message: 'All notifications marked as read.', data: await service.markAllRead(me(req)) })));
   router.patch('/:id/read', asyncHandler(async (req, res) =>
-    success(res, { code: 'NOTIFICATION_READ', message: 'Đã đánh dấu đã đọc.', data: await service.markRead(me(req), req.params.id) })));
+    success(res, { code: 'NOTIFICATION_READ', message: 'Notification marked as read.', data: await service.markRead(me(req), req.params.id) })));
   return router;
 }

@@ -9,13 +9,24 @@ import { userIdSchema } from './user-query.validator.js';
 import { storageReferenceSchema } from '../auth/auth.validator.js';
 import { PERMISSIONS } from '../../shared/constants/permissions.js';
 import { createAccountScope, assertPermission } from '../roles/account-scope.js';
+import { createImageStorage } from '../../shared/utils/image-storage.js';
+import { isMediaUrl, isStorageKey } from '../../shared/utils/media-url.js';
+import { detectImageMime } from '../uploads/uploads.validator.js';
+import { logger } from '../../shared/utils/logger.js';
+import { env } from '../../config/env.js';
+
+const log = logger.child('Users');
+// Avatar cắt vuông 512x512, lưu UPLOAD_DIR/avatars/<user_id>/<uuid>.webp, key ghi vào ava_storage_reference.
+const AVATAR_SIZE = 512;
 
 const id = z.union([userIdSchema, z.number().int().positive().safe()]).transform(String);
 const optionalText = max => z.string().trim().max(max).nullable().optional();
+// FE gửi lại nguyên URL xem ảnh (/api/v1/media/...) thì bỏ qua; đổi avatar bằng file ở trường "avatar".
+const ignoreMediaUrl = value => isMediaUrl(value) ? undefined : value;
 const ownProfileSchema = z.object({ profile: z.object({
-  phone: optionalText(30), avatarUrl: storageReferenceSchema.nullable().optional(), address: optionalText(500),
-  dateOfBirth: z.string().date().nullable().optional(),
-}).strict().refine(value => Object.keys(value).length > 0) }).strict();
+  phone: optionalText(30), avatarUrl: z.preprocess(ignoreMediaUrl, storageReferenceSchema.nullable().optional()),
+  address: optionalText(500), dateOfBirth: z.string().date().nullable().optional(),
+}).strict().optional() }).strict();
 const createSchema = z.object({
   username: z.string().trim().toLowerCase().min(1).max(100),
   email: z.string().trim().toLowerCase().email().max(254),
@@ -36,7 +47,9 @@ const updateSchema = z.object({
   fullName: optionalText(200), employeeCode: optionalText(50), department: optionalText(100),
   positionId: blankToNull(id.nullable().optional()), hireDate: optionalDate,
   profile: z.object({ phone: optionalText(30), address: optionalText(500), idCardNumber: optionalText(30),
-    dateOfBirth: optionalDate, bankAccount: optionalText(50), bankName: optionalText(100) }).optional(),
+    dateOfBirth: optionalDate, bankAccount: optionalText(50), bankName: optionalText(100),
+    // Chỉ null có tác dụng (xóa avatar); chuỗi FE gửi lại được bỏ qua, đổi ảnh bằng file "avatar".
+    avatarUrl: z.unknown().optional() }).optional(),
 });
 // NUMERIC(14,2) >= 0; nhận số hoặc chuỗi số như trước.
 const salary = blankToNull(z.union([z.number(), z.string().trim().regex(/^\d+(\.\d{1,2})?$/).transform(Number)])
@@ -54,17 +67,18 @@ const statusSchema = z.object({ isActive: z.boolean().optional(),
 }).strict().refine(value => Object.keys(value).length > 0);
 function parse(schema, input) {
   const result = schema.safeParse(input);
-  if (!result.success) throw new AppError(400, 'VALIDATION_ERROR', 'Dữ liệu không hợp lệ.',
+  if (!result.success) throw new AppError(400, 'VALIDATION_ERROR', 'Invalid data.',
     result.error.issues.map(issue => ({ field: issue.path.join('.'), message: issue.message })));
   return result.data;
 }
 
 // Nghiệp vụ quản trị nhân sự; mọi truy vấn đi qua repository, transaction và khóa ADMIN giữ tại service.
 export function createUsersService({ models = getModels(), database = sequelize, sessionService,
-  repository = createUsersRepository({ models }), accountScope = createAccountScope() } = {}) {
+  repository = createUsersRepository({ models }), accountScope = createAccountScope(),
+  storage = createImageStorage({ rootDir: env.UPLOAD_DIR }) } = {}) {
   async function read(userId, transaction) {
     const user = await repository.findUserById(userId, transaction);
-    if (!user) throw new AppError(404, 'ACCOUNT_NOT_FOUND', 'Không tìm thấy người dùng.');
+    if (!user) throw new AppError(404, 'ACCOUNT_NOT_FOUND', 'User not found.');
     return formatUser(user);
   }
   // Dùng cùng khóa role ADMIN với admin-account service để bảo vệ giữa cả hai nhóm API.
@@ -74,7 +88,7 @@ export function createUsersService({ models = getModels(), database = sequelize,
     return database.transaction(async transaction => {
       await repository.lockAdminRole(transaction);
       const account = await repository.findAccountForShare(parse(id, actorId), transaction);
-      if (!account || account.account_status !== 'ACTIVE') throw new AppError(401, 'UNAUTHENTICATED', 'Tài khoản không khả dụng.');
+      if (!account || account.account_status !== 'ACTIVE') throw new AppError(401, 'UNAUTHENTICATED', 'Account is not available.');
       const actor = { ...(await accountScope.actorOf(account)), account };
       assertPermission(actor, permission);
       return work(transaction, actor);
@@ -82,12 +96,12 @@ export function createUsersService({ models = getModels(), database = sequelize,
   }
   async function target(userId, transaction) {
     const user = await repository.findAccountForUpdate(parse(id, userId), transaction);
-    if (!user) throw new AppError(404, 'ACCOUNT_NOT_FOUND', 'Không tìm thấy người dùng.');
+    if (!user) throw new AppError(404, 'ACCOUNT_NOT_FOUND', 'User not found.');
     return user;
   }
   async function findPosition(positionId, transaction) {
     const position = await repository.findPositionById(parse(id, positionId), transaction);
-    if (!position) throw new AppError(404, 'POSITION_NOT_FOUND', 'Không tìm thấy chức vụ.');
+    if (!position) throw new AppError(404, 'POSITION_NOT_FOUND', 'Position not found.');
     return position;
   }
   // Chỉ thao tác trên tài khoản / role nằm dưới mình (xem roles/account-scope.js); ADMIN không bị giới hạn.
@@ -95,29 +109,75 @@ export function createUsersService({ models = getModels(), database = sequelize,
   // Không cho tự khóa/vô hiệu hóa chính mình (đồng nhất với /admin/accounts).
   function preventSelfLock(actor, user) {
     if (String(actor.account.user_id) === String(user.user_id))
-      throw new AppError(409, 'CANNOT_LOCK_SELF', 'Không thể tự khóa hoặc vô hiệu hóa tài khoản đang đăng nhập.');
+      throw new AppError(409, 'CANNOT_LOCK_SELF', 'You cannot lock or deactivate your own account.');
+  }
+  // Kiểm tra đúng là ảnh (theo byte đầu file), cắt vuông, nén WebP rồi ghi đĩa; trả storage_key.
+  async function saveAvatar(userId, file) {
+    if (!detectImageMime(file.buffer)) throw new AppError(415, 'UNSUPPORTED_FILE_TYPE', 'Only JPEG, PNG or WebP images are accepted.');
+    const { storage_key: key } = await storage.saveImage(file.buffer, `avatars/${userId}`, { square: AVATAR_SIZE });
+    return key;
+  }
+  // Chỉ xóa file avatar do server lưu trong thư mục của chính user đó (không đụng link ngoài/ảnh người khác).
+  async function removeAvatar(userId, key) {
+    if (!isStorageKey(key) || !key.startsWith(`avatars/${userId}/`)) return;
+    await storage.remove(key).catch(error => log.warn('Could not delete the avatar file', { storageKey: key, error: error.message }));
+  }
+  // run(setAvatar) chạy transaction. setAvatar(userId, transaction, file, value = null) trả giá trị mới cho
+  // ava_storage_reference: key của file vừa lưu, hoặc value khi không có file (null = xóa avatar).
+  // Transaction lỗi thì xóa file vừa ghi; thành công mới xóa avatar cũ để rollback không làm mất ảnh đang dùng.
+  async function avatarTransaction(run) {
+    const written = [];
+    const replaced = [];
+    const setAvatar = async (userId, transaction, file, value = null) => {
+      const previous = await currentAvatar(userId, transaction);
+      const next = file ? await saveAvatar(userId, file) : value;
+      if (file) written.push({ userId, key: next });
+      if (previous !== next) replaced.push({ userId, key: previous });
+      return next;
+    };
+    let result;
+    try {
+      result = await run(setAvatar);
+    } catch (error) {
+      await Promise.all(written.map(entry => removeAvatar(entry.userId, entry.key)));
+      throw error;
+    }
+    await Promise.all(replaced.map(entry => removeAvatar(entry.userId, entry.key)));
+    return result;
+  }
+  // Avatar hiện tại, đọc trong transaction đang khóa tài khoản.
+  async function currentAvatar(userId, transaction) {
+    return (await repository.findUserById(userId, transaction))?.profile?.ava_storage_reference ?? null;
   }
   async function protectLastAdmin(user, removingAdmin, transaction) {
     if (!removingAdmin || user.role?.role_code !== 'ADMIN' || user.account_status !== 'ACTIVE') return;
     const count = await repository.countActiveAdmins(transaction);
-    if (count <= 1) throw new AppError(409, 'LAST_ADMIN_PROTECTED', 'Không thể vô hiệu hóa ADMIN cuối cùng.');
+    if (count <= 1) throw new AppError(409, 'LAST_ADMIN_PROTECTED', 'The last ADMIN cannot be deactivated.');
   }
   return {
     getMe: userId => read(parse(id, userId)),
-    async updateMe(userId, input) {
-      const { profile } = parse(ownProfileSchema, input);
+    // avatar: file ảnh gửi kèm (multipart); có file thì bỏ qua profile.avatarUrl.
+    async updateMe(userId, input, avatar) {
+      const { profile = {} } = parse(ownProfileSchema, input);
+      if (!avatar && Object.keys(profile).length === 0) throw new AppError(400, 'VALIDATION_ERROR', 'Invalid data.',
+        [{ field: 'profile', message: 'At least one field must be provided to update.' }]);
       const fields = {};
       for (const [key, column] of Object.entries({ phone: 'phone', avatarUrl: 'ava_storage_reference',
         dateOfBirth: 'date_of_birth', address: 'address' })) {
         if (profile[key] !== undefined) fields[column] = profile[key];
       }
-      return database.transaction(async transaction => {
+      return avatarTransaction(setAvatar => database.transaction(async transaction => {
         const user = await target(userId, transaction);
-        if (user.account_status !== 'ACTIVE') throw new AppError(401, 'UNAUTHENTICATED', 'Tài khoản không khả dụng.');
-        const updated = await repository.updateProfile(user.user_id, fields, transaction);
-        if (!updated) throw new AppError(404, 'PROFILE_NOT_FOUND', 'Không tìm thấy hồ sơ.');
+        if (user.account_status !== 'ACTIVE') throw new AppError(401, 'UNAUTHENTICATED', 'Account is not available.');
+        if (avatar || fields.ava_storage_reference !== undefined) {
+          fields.ava_storage_reference = await setAvatar(user.user_id, transaction, avatar, fields.ava_storage_reference);
+        }
+        if (Object.keys(fields).length > 0) {
+          const updated = await repository.updateProfile(user.user_id, fields, transaction);
+          if (!updated) throw new AppError(404, 'PROFILE_NOT_FOUND', 'Profile not found.');
+        }
         return read(user.user_id, transaction);
-      });
+      }));
     },
     async listRoles() {
       return (await repository.listRoles()).map(formatRole);
@@ -170,7 +230,7 @@ export function createUsersService({ models = getModels(), database = sequelize,
       const meta = () => ({ page, limit, total: count, totalPages, hasNext: page < totalPages, hasPrev: page > 1 });
       // Giữ cả items/meta ở gốc và trong data như hợp đồng FE hiện tại.
       return { items, meta: meta(), success: true, code: 'USERS_RETRIEVED',
-        message: 'Đã tải danh sách nhân sự thành công.', data: { items, meta: meta() } };
+        message: 'Staff list retrieved successfully.', data: { items, meta: meta() } };
     },
     // Trả null khi không có người dùng; controller giữ phản hồi 404 cũ.
     async getUser(userId, viewerRole) {
@@ -178,14 +238,16 @@ export function createUsersService({ models = getModels(), database = sequelize,
       return user ? formatUser(user, viewerRole) : null;
     },
     // ADMIN sửa thông tin nhân sự; account và profile cập nhật trong cùng transaction.
-    async update(actorId, userId, input) {
+    // avatar: file ảnh mới (thay ảnh cũ); profile.avatarUrl = null để xóa avatar.
+    async update(actorId, userId, input, avatar) {
       const data = parse(updateSchema, input);
-      return adminTransaction(actorId, PERMISSIONS.USER_MANAGE, async (transaction, actor) => {
+      const removeAvatarRequested = data.profile?.avatarUrl === null;
+      return avatarTransaction(setAvatar => adminTransaction(actorId, PERMISSIONS.USER_MANAGE, async (transaction, actor) => {
         const user = await target(userId, transaction);
         await ensureScope(actor, [user.role?.role_code]);
         if (data.positionId) {
           const position = await repository.findPositionById(data.positionId, transaction);
-          if (!position || position.is_active === false) throw new AppError(400, 'POSITION_NOT_FOUND', 'Chức vụ không hợp lệ.');
+          if (!position || position.is_active === false) throw new AppError(400, 'POSITION_NOT_FOUND', 'Invalid position.');
         }
         const accountUpdates = {};
         if (data.email !== undefined) accountUpdates.email = data.email;
@@ -201,11 +263,14 @@ export function createUsersService({ models = getModels(), database = sequelize,
           dateOfBirth: 'date_of_birth', bankAccount: 'bank_account', bankName: 'bank_name' })) {
           if (profile[key] !== undefined) infoUpdates[column] = profile[key] || null;
         }
+        const changingAvatar = Boolean(avatar) || removeAvatarRequested;
+        if (changingAvatar) infoUpdates.ava_storage_reference = await setAvatar(user.user_id, transaction, avatar);
         if (Object.keys(infoUpdates).length > 0) {
-          await repository.updateProfile(user.user_id, infoUpdates, transaction);
+          const updated = await repository.updateProfile(user.user_id, infoUpdates, transaction);
+          if (!updated && changingAvatar) throw new AppError(404, 'PROFILE_NOT_FOUND', 'Profile not found.');
         }
         return read(user.user_id, transaction);
-      });
+      }));
     },
     async createPosition(actorId, input) {
       const data = parse(positionSchema, input);
@@ -230,30 +295,33 @@ export function createUsersService({ models = getModels(), database = sequelize,
       return adminTransaction(actorId, PERMISSIONS.POSITION_MANAGE, async transaction => {
         const position = await findPosition(positionId, transaction);
         const inUse = await repository.countProfilesByPosition(position.position_id, transaction);
-        if (inUse > 0) throw new AppError(422, 'POSITION_IN_USE', 'Chức vụ đang có nhân sự đảm nhiệm, không thể xóa.');
+        if (inUse > 0) throw new AppError(422, 'POSITION_IN_USE', 'The position is assigned to staff and cannot be deleted.');
         await repository.updateRecord(position, { is_active: false }, transaction);
       });
     },
-    async create(actorId, input) {
+    // avatar: file ảnh gửi kèm (multipart), lưu sau khi có user_id, trong cùng transaction tạo tài khoản.
+    async create(actorId, input, avatar) {
       const data = parse(createSchema, input);
       const passwordHash = await hashPassword(data.password);
-      return adminTransaction(actorId, PERMISSIONS.USER_CREATE, async (transaction, actor) => {
+      return avatarTransaction(setAvatar => adminTransaction(actorId, PERMISSIONS.USER_CREATE, async (transaction, actor) => {
         const role = data.roleIds?.length ? await repository.findRoleById(data.roleIds[0], transaction)
           : await repository.findRoleByCode('TECHNICIAN', transaction);
-        if (!role) throw new AppError(400, 'ROLE_NOT_FOUND', 'Vai trò không hợp lệ.');
-        await ensureScope(actor, [role.role_code], 'Bạn chỉ được tạo tài khoản thuộc vai trò thấp hơn vai trò của mình.');
+        if (!role) throw new AppError(400, 'ROLE_NOT_FOUND', 'Invalid role.');
+        await ensureScope(actor, [role.role_code], 'You can only create accounts with roles lower than your own.');
         const account = await repository.createAccount({ username: data.username, email: data.email,
           password_hash: passwordHash, role_id: role.role_id, account_status: 'ACTIVE',
           employee_code: data.employeeCode || null }, transaction);
         const profile = data.profile || {};
+        const avatarKey = avatar ? await setAvatar(account.user_id, transaction, avatar) : null;
         await repository.createProfile({ user_id: account.user_id, full_name: data.fullName || data.username,
           department: data.department || 'Kỹ thuật', position_id: data.positionId || null,
           hire_date: data.hireDate || null, employment_status: data.employmentStatus || 'active',
           phone: profile.phone || null, address: profile.address || null,
           id_card_number: profile.idCardNumber || null, date_of_birth: profile.dateOfBirth || null,
-          bank_account: profile.bankAccount || null, bank_name: profile.bankName || null }, transaction);
+          bank_account: profile.bankAccount || null, bank_name: profile.bankName || null,
+          ...(avatarKey && { ava_storage_reference: avatarKey }) }, transaction);
         return read(account.user_id, transaction);
-      });
+      }));
     },
     async updateStatus(actorId, userId, input) {
       const data = parse(statusSchema, input);
@@ -280,7 +348,7 @@ export function createUsersService({ models = getModels(), database = sequelize,
         await ensureScope(actor, [user.role?.role_code]);
         await repository.updateRecord(user, { password_hash: passwordHash }, transaction);
         const revokedSessions = await sessionService.logoutAll(String(user.user_id));
-        return { code: 'PASSWORD_RESET_SUCCESS', message: 'Đặt lại mật khẩu thành công.', revokedSessions };
+        return { code: 'PASSWORD_RESET_SUCCESS', message: 'Password reset successfully.', revokedSessions };
       });
     },
     async assignRole(actorId, userId, input) {
@@ -288,16 +356,16 @@ export function createUsersService({ models = getModels(), database = sequelize,
       return adminTransaction(actorId, PERMISSIONS.USER_ROLE_ASSIGN, async (transaction, actor) => {
         const user = await target(userId, transaction);
         const role = await repository.findRoleById(roleId, transaction);
-        if (!role) throw new AppError(400, 'ROLE_NOT_FOUND', 'Vai trò không hợp lệ.');
+        if (!role) throw new AppError(400, 'ROLE_NOT_FOUND', 'Invalid role.');
         // Cả role hiện tại lẫn role mới phải nằm dưới người thao tác: không tự nâng ai lên ngang/vượt mình.
         await ensureScope(actor, [user.role?.role_code, role.role_code],
-          'Bạn chỉ được gán vai trò thấp hơn vai trò của mình.');
+          'You can only assign roles lower than your own.');
         await protectLastAdmin(user, role.role_code !== 'ADMIN', transaction);
         if (String(user.role_id) !== String(role.role_id)) {
           await repository.updateRecord(user, { role_id: role.role_id }, transaction);
           await sessionService.logoutAll(String(user.user_id));
         }
-        return { success: true, message: 'Đã gán vai trò thành công.' };
+        return { success: true, message: 'Role assigned successfully.' };
       });
     },
     // Xóa mềm (LOCKED), chỉ trên tài khoản thuộc role thấp hơn người thao tác.
@@ -305,7 +373,7 @@ export function createUsersService({ models = getModels(), database = sequelize,
       return adminTransaction(actorId, PERMISSIONS.USER_UPDATE, async (transaction, actor) => {
         const user = await target(userId, transaction);
         preventSelfLock(actor, user);
-        await ensureScope(actor, [user.role?.role_code], 'Bạn chỉ được khóa tài khoản thuộc vai trò thấp hơn vai trò của mình.');
+        await ensureScope(actor, [user.role?.role_code], 'You can only lock accounts with roles lower than your own.');
         await protectLastAdmin(user, true, transaction);
         await repository.updateRecord(user, { account_status: 'LOCKED' }, transaction);
         await sessionService.logoutAll(String(user.user_id));

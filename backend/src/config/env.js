@@ -1,4 +1,5 @@
 import dotenv from 'dotenv';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
@@ -32,8 +33,8 @@ const schema = z.object({
   REDIS_URL: z.string().url().refine(v => /^rediss?:\/\//.test(v), 'Expected redis:// or rediss://').default('redis://127.0.0.1:6379'),
   INSPECTION_FEE_VND: z.coerce.number().int().min(0).default(0),
   // Tài khoản nhận chuyển khoản VietQR (app hiển thị QR). Để trống -> API tạo QR trả 503 VIETQR_NOT_CONFIGURED.
-  VIETQR_BANK_BIN: z.string().regex(/^\d{6}$/, 'Mã BIN ngân hàng gồm 6 chữ số').optional().or(z.literal('')).default(''),
-  VIETQR_ACCOUNT_NO: z.string().regex(/^\d{6,19}$/, 'Số tài khoản 6-19 chữ số').optional().or(z.literal('')).default(''),
+  VIETQR_BANK_BIN: z.string().regex(/^\d{6}$/, 'Bank BIN must be 6 digits').optional().or(z.literal('')).default(''),
+  VIETQR_ACCOUNT_NO: z.string().regex(/^\d{6,19}$/, 'Account number must be 6-19 digits').optional().or(z.literal('')).default(''),
   VIETQR_ACCOUNT_NAME: z.string().max(100).optional().default(''),
   SMTP_HOST: z.string().optional().default('smtp.gmail.com'),
   SMTP_PORT: z.coerce.number().int().default(587),
@@ -46,6 +47,8 @@ const schema = z.object({
   CLOUDINARY_API_KEY: z.string().trim().regex(/^\d*$/).optional().default(''),
   CLOUDINARY_API_SECRET: z.string().trim().optional().default(''),
   UPLOAD_MAX_BYTES: z.coerce.number().int().min(100 * 1024).max(10 * 1024 * 1024).default(5 * 1024 * 1024),
+  // Thư mục lưu ảnh dịch vụ trên VPS (đã nén WebP). Bỏ trống = backend/uploads; Docker gắn volume vào /app/uploads.
+  UPLOAD_DIR: z.string().trim().optional().default(''),
 });
 const result = schema.safeParse(process.env);
 if (!result.success) throw new Error('Invalid configuration fields: '+result.error.issues.map(i=>i.path.join('.')).join(', '));
@@ -70,6 +73,9 @@ if (result.data.REDIS_PASSWORD) {
   url.password = result.data.REDIS_PASSWORD;
   result.data.REDIS_URL = url.toString();
 }
+result.data.UPLOAD_DIR = result.data.UPLOAD_DIR
+  ? path.resolve(result.data.UPLOAD_DIR)
+  : fileURLToPath(new URL('../../uploads', import.meta.url));
 result.data.LOG_PRETTY = result.data.LOG_PRETTY === undefined
   ? result.data.NODE_ENV === 'development'
   : result.data.LOG_PRETTY === 'true';

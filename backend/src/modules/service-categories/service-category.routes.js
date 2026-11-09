@@ -1,21 +1,21 @@
 import { Router } from 'express';
-import { authenticate } from '../../shared/middlewares/authenticate.js';
+import { authenticate, authenticateOptional } from '../../shared/middlewares/authenticate.js';
 import { requirePermission } from '../../shared/middlewares/authorize.js';
 import { PERMISSIONS } from '../../shared/constants/permissions.js';
 import { createServiceCategoryController } from './service-category.controller.js';
 
-// Quản trị danh mục dịch vụ: ADMIN và MANAGER đã đăng nhập, cùng toàn quyền xem/tạo/sửa/bật tắt.
+// /service-categories: xem công khai (người có category.manage thấy cả danh mục đã ẩn); tạo/sửa/bật tắt cần category.manage.
 export function createServiceCategoryRoutes(service, sessionService) {
   const router = Router();
   const controller = createServiceCategoryController(service);
-  router.use(authenticate(sessionService));
-  router.use(requirePermission(PERMISSIONS.CATEGORY_MANAGE));
+  const viewer = authenticateOptional(sessionService);
+  const manage = [authenticate(sessionService), requirePermission(PERMISSIONS.CATEGORY_MANAGE)];
 
-  router.get('/', controller.list);
-  router.get('/:id', controller.detail);
-  router.post('/', controller.create);
-  router.patch('/:id', controller.update);
-  router.patch('/:id/status', controller.updateStatus);
+  router.get('/', viewer, controller.list);
+  router.get('/:id', viewer, controller.detail);
+  router.post('/', ...manage, controller.create);
+  router.patch('/:id', ...manage, controller.update);
+  router.patch('/:id/status', ...manage, controller.updateStatus);
 
   return router;
 }

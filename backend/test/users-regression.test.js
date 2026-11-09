@@ -11,8 +11,13 @@ import { defaultPermissionsForRole } from '../src/shared/constants/permissions.j
 const accountScope = createAccountScope({ permissionsForRole: async (code) => defaultPermissionsForRole(code) });
 import { errorHandler, notFound } from '../src/shared/middlewares/error-handler.js';
 import { verifyPassword } from '../src/shared/utils/password.js';
+import { createImageStorage } from '../src/shared/utils/image-storage.js';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import sharp from 'sharp';
 
-function fixture() {
+function fixture({ storage } = {}) {
   const roles = [{ role_id: '1', role_code: 'ADMIN' }, { role_id: '2', role_code: 'TECHNICIAN' }];
   let accounts = [{ user_id: '1', role_id: '1', account_status: 'ACTIVE', username: 'admin' },
     { user_id: '2', role_id: '2', account_status: 'ACTIVE', username: 'tech' }];
@@ -71,7 +76,7 @@ function fixture() {
     },
     logoutAll: async id => { if (failRedis) throw Error('Redis unavailable'); revocations.push(id); return 2; },
   };
-  const service = createUsersService({ models, database, sessionService, accountScope });
+  const service = createUsersService({ models, database, sessionService, accountScope, storage });
   return { models, service, sessionService, lockCalls, revocations, roles,
     accounts: () => accounts, profiles: () => profiles,
     failProfile: () => { failProfile = true; }, failRedis: () => { failRedis = true; },
@@ -323,4 +328,93 @@ test('ADMIN user and position edits validate input, use a transaction and keep r
     assert.equal((await send('DELETE', '/positions/7')).status, 204);
     assert.equal(positions[0].is_active, false);
   } finally { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
+});
+
+test('Avatar: tạo/sửa tài khoản và /me nhận ảnh multipart, cắt vuông 512, thay/xóa thì xóa file cũ, lỗi không để lại file', async () => {
+  const uploadDir = mkdtempSync(path.join(tmpdir(), 'hrmss-avatar-'));
+  const f = fixture({ storage: createImageStorage({ rootDir: uploadDir }) });
+  f.roles.push({ role_id: '3', role_code: 'MANAGER' });
+  f.accounts().push({ user_id: '9', role_id: '3', username: 'manager', account_status: 'ACTIVE' });
+  const app = express(); app.use(express.json());
+  app.use('/users', createUsersRoutes(f.sessionService, { models: f.models, service: f.service }));
+  app.use(notFound); app.use(errorHandler);
+  const server = app.listen(0, '127.0.0.1'); await once(server, 'listening');
+  const base = `http://127.0.0.1:${server.address().port}/users`;
+  const auth = userId => ({ Authorization: 'Bearer ' + userId.repeat(64) });
+  const send = async (urlPath, { method = 'POST', as = '1', data, avatar } = {}) => {
+    const form = new FormData();
+    if (data !== undefined) form.append('data', typeof data === 'string' ? data : JSON.stringify(data));
+    if (avatar) form.append('avatar', new Blob([avatar], { type: 'image/png' }), 'avatar.png');
+    const response = await fetch(base + urlPath, { method, headers: auth(as), body: form });
+    return { status: response.status, body: await response.json() };
+  };
+  const sendJson = async (urlPath, body, as = '1') => {
+    const response = await fetch(base + urlPath, { method: 'PATCH', headers: { ...auth(as), 'Content-Type': 'application/json' },
+      body: JSON.stringify(body) });
+    return { status: response.status, body: await response.json() };
+  };
+  const fileOf = url => path.join(uploadDir, ...url.replace('/api/v1/media/', '').split('/'));
+  const countFiles = () => existsSync(uploadDir) ? readdirSync(uploadDir, { recursive: true }).filter(name => name.endsWith('.webp')).length : 0;
+  const avatarUrl = /^\/api\/v1\/media\/avatars\/\d+\/[0-9a-f-]{36}\.webp$/;
+  const png = await sharp({ create: { width: 1200, height: 800, channels: 3, background: { r: 30, g: 120, b: 200 } } }).png().toBuffer();
+  try {
+    // Tạo tài khoản kèm avatar: ảnh cắt vuông 512x512, lưu theo user_id mới.
+    const created = await send('', { data: { username: 'newtech', email: 'newtech@example.test', password: 'Password123!' }, avatar: png });
+    assert.equal(created.status, 201);
+    assert.match(created.body.profile.avatarUrl, avatarUrl);
+    assert.ok(created.body.profile.avatarUrl.includes(`/avatars/${created.body.id}/`));
+    // Đọc vào buffer: sharp(path) giữ file mở trên Windows, làm rmSync cuối test lỗi EBUSY.
+    const meta = await sharp(readFileSync(fileOf(created.body.profile.avatarUrl))).metadata();
+    assert.deepEqual([meta.format, meta.width, meta.height], ['webp', 512, 512]);
+
+    // Ảnh giả / data sai: không tạo tài khoản, không để lại file.
+    const before = { files: countFiles(), accounts: f.accounts().length };
+    assert.equal((await send('', { data: { username: 'fake', email: 'fake@example.test', password: 'Password123!' },
+      avatar: Buffer.from('không phải ảnh') })).status, 415);
+    assert.equal((await send('', { data: '{bad', avatar: png })).status, 400);
+    assert.deepEqual({ files: countFiles(), accounts: f.accounts().length }, before);
+
+    // ADMIN đổi avatar: ảnh mới thay ảnh cũ, file cũ bị xóa sau khi lưu.
+    const first = await send('/2', { method: 'PATCH', avatar: png });
+    assert.equal(first.status, 200);
+    const firstUrl = first.body.profile.avatarUrl;
+    assert.match(firstUrl, avatarUrl);
+    const second = await send('/2', { method: 'PATCH', data: { profile: { address: 'Mới' } }, avatar: png });
+    assert.equal(second.status, 200);
+    assert.equal(second.body.profile.address, 'Mới');
+    assert.notEqual(second.body.profile.avatarUrl, firstUrl);
+    assert.equal(existsSync(fileOf(firstUrl)), false);
+    assert.equal(existsSync(fileOf(second.body.profile.avatarUrl)), true);
+    // FE gửi lại nguyên avatarUrl thì không đổi gì; null thì xóa avatar và file.
+    const echoed = await sendJson('/2', { profile: { avatarUrl: second.body.profile.avatarUrl, phone: '0911' } });
+    assert.equal(echoed.body.profile.avatarUrl, second.body.profile.avatarUrl);
+    const removed = await sendJson('/2', { profile: { avatarUrl: null } });
+    assert.equal(removed.status, 200);
+    assert.equal(removed.body.profile.avatarUrl, null);
+    assert.equal(existsSync(fileOf(second.body.profile.avatarUrl)), false);
+
+    // MANAGER không đổi được avatar của ADMIN; không để lại file.
+    const filesBefore = countFiles();
+    assert.equal((await send('/1', { method: 'PATCH', as: '9', avatar: png })).status, 403);
+    assert.equal(countFiles(), filesBefore);
+
+    // /me: chỉ gửi ảnh (không có "data") là đủ; gửi lại URL cũ kèm trường khác không làm mất ảnh.
+    const me = await send('/me', { method: 'PATCH', as: '2', avatar: png });
+    assert.equal(me.status, 200);
+    assert.match(me.body.profile.avatarUrl, avatarUrl);
+    const meEcho = await sendJson('/me', { profile: { avatarUrl: me.body.profile.avatarUrl, address: 'Nhà' } }, '2');
+    assert.equal(meEcho.status, 200);
+    assert.equal(meEcho.body.profile.avatarUrl, me.body.profile.avatarUrl);
+    assert.equal((await sendJson('/me', {}, '2')).status, 400);
+    assert.equal((await send('/me', { method: 'PATCH', as: '2', data: '[1]' })).status, 400);
+
+    // Tạo tài khoản lỗi sau khi đã ghi avatar (ghi hồ sơ thất bại): rollback và xóa file vừa ghi.
+    f.failProfile();
+    const filesBeforeFailure = countFiles();
+    assert.equal((await send('', { data: { username: 'broken', email: 'broken@example.test', password: 'Password123!' }, avatar: png })).status, 500);
+    assert.equal(countFiles(), filesBeforeFailure);
+  } finally {
+    server.closeAllConnections(); await new Promise(resolve => server.close(resolve));
+    rmSync(uploadDir, { recursive: true, force: true });
+  }
 });

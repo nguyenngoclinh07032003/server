@@ -5,7 +5,7 @@ const log = logger.child('ErrorHandler');
 
 // Trả lỗi 404 khi không có tuyến API khớp yêu cầu.
 export function notFound(_req, _res, next) {
-  next(new AppError(404, 'NOT_FOUND', 'Không tìm thấy API.'));
+  next(new AppError(404, 'NOT_FOUND', 'API not found.'));
 }
 
 /** SQLSTATE PostgreSQL của lỗi Sequelize/pg, nếu lấy được. */
@@ -21,23 +21,23 @@ function resolve(error) {
     return { safe: error, tag: 'HTTP', sourceCode: String(error.status) };
   }
   if (error.type === 'entity.parse.failed') {
-    return { safe: new AppError(400, 'INVALID_JSON', 'JSON không hợp lệ.'), tag: 'HTTP', sourceCode: '400' };
+    return { safe: new AppError(400, 'INVALID_JSON', 'Invalid JSON.'), tag: 'HTTP', sourceCode: '400' };
   }
   if (error.type === 'entity.too.large') {
-    return { safe: new AppError(413, 'PAYLOAD_TOO_LARGE', 'Dữ liệu vượt giới hạn.'), tag: 'HTTP', sourceCode: '413' };
+    return { safe: new AppError(413, 'PAYLOAD_TOO_LARGE', 'Payload too large.'), tag: 'HTTP', sourceCode: '413' };
   }
   if (error.name === 'SequelizeUniqueConstraintError' || sqlState(error) === '23505') {
-    return { safe: new AppError(409, 'RESOURCE_CONFLICT', 'Dữ liệu đã tồn tại.'), tag: 'DB', sourceCode: '23505', dbError: true };
+    return { safe: new AppError(409, 'RESOURCE_CONFLICT', 'Data already exists.'), tag: 'DB', sourceCode: '23505', dbError: true };
   }
   if (error.name === 'SequelizeForeignKeyConstraintError' || sqlState(error) === '23503') {
     return {
-      safe: new AppError(409, 'FOREIGN_KEY_VIOLATION', 'Dữ liệu liên kết khóa ngoại không hợp lệ hoặc đang được tham chiếu.'),
+      safe: new AppError(409, 'FOREIGN_KEY_VIOLATION', 'Foreign key reference is invalid or the data is still referenced.'),
       tag: 'DB', sourceCode: '23503', dbError: true,
     };
   }
   const state = sqlState(error);
   return {
-    safe: new AppError(500, 'INTERNAL_ERROR', 'Có lỗi hệ thống.'),
+    safe: new AppError(500, 'INTERNAL_ERROR', 'Internal server error.'),
     tag: state ? 'DB' : 'HTTP',
     sourceCode: state ?? '500',
     dbError: Boolean(state),

@@ -59,7 +59,7 @@ Tất cả các API của hệ thống đều tuân thủ chặt chẽ định d
    - Hiển thị danh sách dịch vụ sửa chữa (điện nước, điện lạnh, đồ gỗ...) cho khách xem trước khi đăng ký/đặt lịch.
    - Mỗi item danh sách: `{ service_id, category_id, category_name, category_type_icon, category_icon, category_color_icon, service_name, base_price }` (không có mô tả).
    - `category_icon`: tên icon Lucide của danh mục (kebab-case, vd `"air-vent"`), `category_color_icon`: màu hex `"#rrggbb"`; `category_type_icon`: mã icon riêng của app mobile (vd `"may-lanh"`). Có thể `null` → FE dùng icon mặc định.
-   - Chi tiết: `GET /services/:id` hoặc `GET /customer/services/:id` (Không cần token) → 200 `SERVICE_DETAIL_RETRIEVED`, `data: { service }` với `{ service_id, category_id, service_name, description, base_price, is_active, category_name, category_description, category_type_icon, category_icon, category_color_icon }`. ID sai → 400 `VALIDATION_ERROR`; dịch vụ không tồn tại, đang tắt hoặc thuộc danh mục đang tắt → 404 `SERVICE_NOT_FOUND`.
+   - Chi tiết: `GET /services/:id` hoặc `GET /customer/services/:id` (Không cần token) → 200 `SERVICE_DETAIL_RETRIEVED`, `data: { service }` với `{ service_id, category_id, service_name, description, base_price, is_active, category_name, category_description, category_type_icon, category_icon, category_color_icon, images, booking_count, rating }` (`images`, `booking_count`, `rating` giải thích ở mục 7). ID sai → 400 `VALIDATION_ERROR`; dịch vụ không tồn tại, đang tắt hoặc thuộc danh mục đang tắt → 404 `SERVICE_NOT_FOUND`.
 2. **Đăng nhập hệ thống (Màn hình #2 / Login chung cho Customer, Technician, Admin)**:
    - `POST /auth/login`
    - Body:
@@ -255,6 +255,28 @@ Tất cả các API của hệ thống đều tuân thủ chặt chẽ định d
   - `confirm_password` bắt buộc phải trùng khớp với `password`.
   - Nếu `username` hoặc `email` đã tồn tại, backend trả lỗi `409 ACCOUNT_ALREADY_EXISTS`.
 
+#### 4b. Avatar tài khoản (tải ảnh khi tạo/sửa)
+Ba API sau nhận avatar **cùng lúc** với dữ liệu tài khoản:
+
+| Method | Endpoint | Ai dùng |
+|---|---|---|
+| POST | `/users` | Tạo tài khoản (quyền `user.create`) |
+| PATCH | `/users/:id` | Sửa tài khoản (quyền `user.manage`, phạm vi như cũ: MANAGER không sửa ADMIN/MANAGER) |
+| PATCH | `/users/me` | Mọi user tự đổi avatar của mình (kể cả CUSTOMER, TECHNICIAN) |
+
+- Không đổi avatar: gửi JSON như cũ. Có avatar: gửi `multipart/form-data` gồm trường **`data`** = chuỗi JSON (đúng body JSON cũ) và **1 ảnh** ở trường **`avatar`** (JPEG/PNG/WebP, ≤ `UPLOAD_MAX_BYTES`, mặc định 5 MB). Chỉ đổi avatar thì có thể bỏ `data`.
+  ```js
+  const form = new FormData();
+  form.append('data', JSON.stringify({ fullName: 'Lê Hoàng Nam', profile: { phone: '0912345678' } }));
+  form.append('avatar', file);
+  await api.patch(`/users/${id}`, form);
+  ```
+- Server cắt giữa ảnh thành hình vuông **512×512**, đổi sang WebP, bỏ metadata; lưu `UPLOAD_DIR/avatars/<user_id>/` và ghi key vào `user_information.ava_storage_reference`. Ảnh mới thay ảnh cũ (file cũ bị xóa sau khi lưu thành công). Lỗi ở bất kỳ bước nào thì không ghi gì và không để lại file.
+- Response: `profile.avatarUrl` = `/api/v1/media/avatars/<user_id>/<uuid>.webp` (ghép domain API như ảnh dịch vụ, xem không cần token). Chưa có avatar → `null`: FE hiển thị chữ cái đầu của tên. Avatar cũ dạng link `http(s)` vẫn trả nguyên. API hồ sơ dạng snake_case (`/auth/me`, `/admin/accounts/:id`) có thêm `profile.avatar_url` theo cùng quy tắc.
+- Xóa avatar: gửi `"profile": { "avatarUrl": null }` (JSON hoặc trong `data`). Gửi lại nguyên `avatarUrl` đang có (`/api/v1/media/...`) thì được bỏ qua, nên FE gửi cả object profile vẫn an toàn.
+- Lỗi: `400 INVALID_UPLOAD` (`data` không phải JSON object, quá 1 ảnh, sai tên trường), `413 FILE_TOO_LARGE`, `415 UNSUPPORTED_FILE_TYPE` (không phải ảnh, kiểm tra theo nội dung file), `403 FORBIDDEN` (ngoài phạm vi).
+- `POST /admin/accounts` **không** nhận avatar; dùng `POST /users`.
+
 #### 5. Khóa / Mở khóa / Đổi trạng thái tài khoản (Màn hình #16 - UC 15)
 * **Endpoint**: `PATCH /admin/accounts/:id/status`
 * **Quyền**: ADMIN đặt được mọi trạng thái. MANAGER chỉ xóa mềm: đặt `LOCKED` hoặc `INACTIVE` cho tài khoản `OFFICE_STAFF`, `TECHNICIAN`, `CUSTOMER`; mở khóa (`ACTIVE`) hoặc tác động lên ADMIN/MANAGER (kể cả chính mình) → `403 FORBIDDEN`. Các API khác dưới `/admin/accounts` (danh sách, chi tiết, tạo, xóa cứng) chỉ ADMIN.
@@ -393,10 +415,12 @@ Frontend gọi 1 lần khi load trang Settings hoặc khi khởi tạo ứng d�
   ```
 
 #### 7. Quản trị dịch vụ (Service Management)
-Mọi endpoint dưới `/management/services` cần `Authorization: Bearer <token>` của **ADMIN** hoặc **MANAGER** (cùng toàn quyền). Không token → `401 UNAUTHENTICATED`; role khác → `403 FORBIDDEN`. Không có API xóa cứng; dùng bật/tắt.
-> Đường dẫn cũ `/admin/services` vẫn chạy tạm (deprecated, sẽ xóa); FE chuyển sang `/management/services`.
+Dùng chung đường dẫn `/services` cho khách và nội bộ:
+- `GET /services`, `GET /services/:id`: **không cần token**. Gửi kèm `Authorization: Bearer <token>` của người có quyền `service.manage` (mặc định **ADMIN**, **MANAGER**) thì nhận bản quản trị: có phân trang/lọc, **gồm cả dịch vụ đã ẩn** và dịch vụ thuộc danh mục đã tắt. Người khác (khách, CUSTOMER, OFFICE_STAFF, TECHNICIAN) nhận bản công khai như mục 1. Token hết hạn/sai ở 2 API này không lỗi 401 mà được xem như khách.
+- Mọi API ghi (`POST`, `PATCH`, `DELETE`, ảnh, import/export) cần `service.manage`: không token → `401 UNAUTHENTICATED`; thiếu quyền → `403 FORBIDDEN`. Không có API xóa cứng dịch vụ; dùng bật/tắt.
+> Đường dẫn cũ `/management/services` và `/admin/services` vẫn chạy tạm (deprecated, sẽ xóa), vẫn bắt buộc đăng nhập + `service.manage` cho mọi API; FE chuyển sang `/services`.
 
-**Item trong danh sách** `GET /management/services` (không có `description`, `created_at`):
+**Item trong danh sách** `GET /services` bản quản trị (không có `description`, `created_at`):
 ```json
 {
   "service_id": 12,
@@ -425,11 +449,52 @@ Mọi endpoint dưới `/management/services` cần `Authorization: Bearer <toke
 
 | Method | Endpoint | Body / Query | Thành công |
 |---|---|---|---|
-| GET | `/management/services` | Query: `page` (mặc định 1), `limit` (1–100, mặc định 20), `search` (tên/mô tả, không phân biệt hoa thường), `category_id`, `is_active` (`true`/`false`) | 200 `SERVICES_RETRIEVED`, `data: { items: [...], pagination: { page, limit, total, totalPages } }`, sắp xếp ID mới nhất trước |
-| GET | `/management/services/:id` | – | 200 `SERVICE_DETAIL_RETRIEVED`, `data: { service }` |
-| POST | `/management/services` | `{ "category_id": "1", "service_name": "...", "base_price": "180000", "description": "..." (tùy chọn), "is_active": true (tùy chọn, mặc định true) }` | 201 `SERVICE_CREATED`, `data: { service }` |
-| PATCH | `/management/services/:id` | Ít nhất một trong `category_id`, `service_name`, `description` (null để xóa), `base_price`, `is_active` | 200 `SERVICE_UPDATED`, `data: { service }` |
-| PATCH | `/management/services/:id/status` | `{ "is_active": false }` | 200 `SERVICE_STATUS_UPDATED`, `data: { service }` |
+| GET | `/services` | Query: `page` (mặc định 1), `limit` (1–100, mặc định 20), `search` (tên/mô tả, không phân biệt hoa thường), `category_id`, `is_active` (`true`/`false`) | 200 `SERVICES_RETRIEVED`, `data: { items: [...], pagination: { page, limit, total, totalPages } }`, sắp xếp ID mới nhất trước |
+| GET | `/services/:id` | – | 200 `SERVICE_DETAIL_RETRIEVED`, `data: { service }` (đối tượng đầy đủ + `images`, `booking_count`, `rating`) |
+| POST | `/services` | JSON `{ "category_id": "1", "service_name": "...", "base_price": "180000", "description": "..." (tùy chọn), "is_active": true (tùy chọn, mặc định true) }`, **hoặc** multipart kèm ảnh (xem dưới) | 201 `SERVICE_CREATED`, `data: { service }` (đối tượng đầy đủ + `images`) |
+| PATCH | `/services/:id` | Ít nhất một trong `category_id`, `service_name`, `description` (null để xóa), `base_price`, `is_active`; **hoặc** multipart kèm ảnh | 200 `SERVICE_UPDATED`, `data: { service }` (đối tượng đầy đủ + `images`) |
+| PATCH | `/services/:id/status` | `{ "is_active": false }` | 200 `SERVICE_STATUS_UPDATED`, `data: { service }` |
+| POST | `/services/:id/images` | `multipart/form-data`, 1–5 ảnh ở trường **`files`** (JPEG/PNG/WebP, mỗi ảnh ≤ `UPLOAD_MAX_BYTES`, mặc định 5 MB) | 201 `SERVICE_IMAGES_UPLOADED`, `data: { images: [ảnh vừa tải] }` |
+| PATCH | `/services/:id/images/:imageId` | `{ "is_primary": true }` và/hoặc `{ "sort_order": 0 }` | 200 `SERVICE_IMAGE_UPDATED`, `data: { images: [cả gallery] }` |
+| DELETE | `/services/:id/images/:imageId` | – | 200 `SERVICE_IMAGE_DELETED`, `data: { images: [cả gallery] }` |
+| GET | `/services/export` | – | 200, file `services-YYYYMMDD.xlsx` (tải về, không phải JSON) |
+| POST | `/services/import` | `multipart/form-data`, 1 file `.xlsx` ở trường **`file`** (≤ 10 MB, ≤ 500 dòng) | 200 `SERVICES_IMPORTED`, `data: { created, updated, images }` |
+
+**Màn chi tiết dịch vụ** (`GET /services/:id`, cả bản công khai và quản trị) có thêm:
+```json
+{
+  "images": [
+    { "image_id": 5, "image_url": "/api/v1/media/services/12/1b9d6bcd-....webp", "is_primary": true, "sort_order": 0, "width": 1600, "height": 900 }
+  ],
+  "booking_count": 37,
+  "rating": { "average": 4.6, "count": 21 }
+}
+```
+- `image_url` là đường dẫn trên server API: FE ghép với domain API (vd `https://server.hrmss.cyou` + `image_url`). Ảnh xem không cần token.
+- `booking_count`: số đơn có dịch vụ này, **không tính đơn đã hủy**. `rating`: điểm trung bình (1 chữ số thập phân, thang 1–5) và số đánh giá của các đơn đó; chưa có đánh giá thì `average = null`, `count = 0`. Đánh giá gắn với cả đơn nên đơn nhiều dịch vụ được tính cho từng dịch vụ.
+
+**Tạo/sửa dịch vụ kèm ảnh trong một lần lưu** (`POST /services`, `PATCH /services/:id`):
+- Gửi `multipart/form-data` gồm trường **`data`** = chuỗi JSON (đúng nội dung body JSON ở bảng trên) và 1–5 ảnh ở trường **`files`**. Không có ảnh thì gửi JSON như cũ.
+  ```js
+  const form = new FormData();
+  form.append('data', JSON.stringify({ category_id: 1, service_name: 'Lắp điều hòa', base_price: 350000 }));
+  for (const file of selectedFiles) form.append('files', file);
+  await api.post('/services', form); // không tự đặt Content-Type, trình duyệt tự thêm boundary
+  ```
+- Tạo dịch vụ và lưu ảnh trong **cùng transaction**: lỗi (dữ liệu sai, trùng tên, danh mục tắt, ảnh hỏng, quá 10 ảnh...) thì không tạo dịch vụ và không lưu ảnh nào.
+- Sửa: ảnh mới được **nối thêm** vào gallery (không thay ảnh cũ, không đổi ảnh đại diện). Chỉ gửi `files` mà không có `data` cũng được (chỉ thêm ảnh).
+- Lỗi riêng: `400 INVALID_UPLOAD` khi `data` không phải chuỗi JSON object hoặc gửi trường lạ ngoài `data`/`files`; các lỗi ảnh giống mục dưới.
+
+**Ảnh dịch vụ**:
+- Server tự nén: xoay theo EXIF, thu nhỏ trong khung 1600×1600 (không phóng to), đổi sang WebP, bỏ metadata (vị trí GPS...). `width`/`height` là kích thước sau nén.
+- Tối đa **10 ảnh** mỗi dịch vụ, tối đa 5 ảnh mỗi lần tải. Dịch vụ chưa có ảnh đại diện thì ảnh đầu tiên tải lên làm đại diện; xóa ảnh đại diện thì ảnh kế tiếp tự làm đại diện. Gallery sắp theo `sort_order` rồi `image_id`.
+- Lỗi: `400 VALIDATION_ERROR` (không gửi file), `400 INVALID_UPLOAD` (quá 5 file/sai tên trường), `413 FILE_TOO_LARGE`, `415 UNSUPPORTED_FILE_TYPE` (không phải ảnh; kiểm tra theo nội dung file, không theo đuôi), `415 UNSUPPORTED_MEDIA_TYPE` (không phải multipart), `404 SERVICE_NOT_FOUND`, `404 IMAGE_NOT_FOUND`, `409 IMAGE_LIMIT`.
+
+**Import/Export Excel**:
+- File export có sheet `services`, dòng 1 là tên cột: `service_id, category_id, category_name, service_name, description, base_price, is_active, image, image_urls, new_images`. Gồm cả dịch vụ đã ẩn. Cột `image` có ảnh đại diện thu nhỏ, `image_urls` là link đầy đủ của mọi ảnh.
+- Import: sửa trực tiếp file export rồi tải lên. Dòng **có** `service_id` → cập nhật dịch vụ đó (ô `description` trống = xóa mô tả); dòng **không có** → tạo mới. Bắt buộc có cột `category_id`, `service_name`, `base_price`. `is_active` nhận `true/false`, `1/0`, `có/không`.
+- Muốn thêm ảnh: **dán ảnh vào ô cột `new_images`** ở dòng của dịch vụ (Excel: Insert → Pictures → Place in cell/over cells). Ảnh ở cột `image` (ảnh thu nhỏ khi export) bị bỏ qua, nên export rồi import lại không bị nhân đôi ảnh. Không tải ảnh từ link trong file.
+- Tất cả hoặc không: một dòng lỗi thì không dòng nào được ghi. Lỗi dữ liệu → `400 VALIDATION_ERROR`, `errors[].field` dạng `"row 3.base_price"` (số dòng Excel). Lỗi nghiệp vụ (trùng tên, danh mục tắt...) giữ mã lỗi như API tạo/sửa, `message` bắt đầu bằng `"Dòng N: "`. File không phải `.xlsx` → `415 UNSUPPORTED_FILE_TYPE`.
 
 * **Kiểu dữ liệu body**: `category_id` nhận chuỗi số hoặc số nguyên dương; `base_price` nhận số hoặc chuỗi, `>= 0`, tối đa 13 chữ số phần nguyên và 2 chữ số thập phân; `service_name` 1–200 ký tự (tự trim); trường lạ bị từ chối.
 * **Mã lỗi**:
@@ -443,16 +508,18 @@ Mọi endpoint dưới `/management/services` cần `Authorization: Bearer <toke
   - Đổi `base_price` chỉ ảnh hưởng yêu cầu/báo giá tạo sau đó; giá đã lưu trong yêu cầu và báo giá cũ giữ nguyên.
 
 #### 8. Quản trị danh mục dịch vụ (Service Categories)
-Mọi endpoint dưới `/management/service-categories` dành cho **ADMIN** và **MANAGER** (cùng toàn quyền; 401 nếu chưa đăng nhập, 403 với role khác). Không có API xóa cứng; "xóa" = xóa mềm bằng `PATCH /:id/status` với `{ "is_active": false }`.
-> Đường dẫn cũ `/admin/service-categories` vẫn chạy tạm (deprecated, sẽ xóa); FE chuyển sang `/management/service-categories`.
+Đường dẫn `/service-categories`, cùng quy tắc với mục 7:
+- `GET /service-categories`, `GET /service-categories/:id`: **không cần token**; chỉ thấy danh mục đang bật (lọc `is_active=false` bị bỏ qua, danh mục đã tắt trả `404 CATEGORY_NOT_FOUND`). Người có quyền `category.manage` (mặc định **ADMIN**, **MANAGER**) gửi token thì thấy cả danh mục đã ẩn.
+- `POST`/`PATCH` cần `category.manage` (401 nếu chưa đăng nhập, 403 nếu thiếu quyền). Không có API xóa cứng; "xóa" = xóa mềm bằng `PATCH /:id/status` với `{ "is_active": false }`.
+> Đường dẫn cũ `/management/service-categories` và `/admin/service-categories` vẫn chạy tạm (deprecated, sẽ xóa), vẫn bắt buộc đăng nhập + `category.manage`; FE chuyển sang `/service-categories`.
 
 | Method | Endpoint | Body / Query | Thành công |
 |---|---|---|---|
-| GET | `/management/service-categories` | `page` (mặc định 1), `limit` (1–100, mặc định 20), `search` (tên/mô tả), `is_active` (`true`/`false`; bỏ trống = cả hai) | 200 `CATEGORIES_RETRIEVED`, `data: { items, pagination }`. Item: `{ category_id, category_name, type_icon, icon, color_icon, is_active, updated_at }` |
-| GET | `/management/service-categories/:id` | – | 200 `CATEGORY_DETAIL_RETRIEVED`, `data: { category }` |
-| POST | `/management/service-categories` | `{ "category_name": "Điều hòa", "description": "..." (tùy chọn), "type_icon": "may-lanh" (tùy chọn), "icon": "air-vent" (tùy chọn), "color_icon": "#1e88e5" (tùy chọn), "is_active": true (tùy chọn) }` | 201 `CATEGORY_CREATED`, `data: { category }` |
-| PATCH | `/management/service-categories/:id` | Ít nhất một trong `category_name`, `description` (null để xóa), `type_icon`, `icon`, `color_icon` (null hoặc `""` để xóa), `is_active` | 200 `CATEGORY_UPDATED`, `data: { category }` |
-| PATCH | `/management/service-categories/:id/status` | `{ "is_active": false }` | 200 `CATEGORY_STATUS_UPDATED`, `data: { category }` |
+| GET | `/service-categories` | `page` (mặc định 1), `limit` (1–100, mặc định 20), `search` (tên/mô tả), `is_active` (`true`/`false`; bỏ trống = cả hai) | 200 `CATEGORIES_RETRIEVED`, `data: { items, pagination }`. Item: `{ category_id, category_name, type_icon, icon, color_icon, is_active, updated_at }` |
+| GET | `/service-categories/:id` | – | 200 `CATEGORY_DETAIL_RETRIEVED`, `data: { category }` |
+| POST | `/service-categories` | `{ "category_name": "Điều hòa", "description": "..." (tùy chọn), "type_icon": "may-lanh" (tùy chọn), "icon": "air-vent" (tùy chọn), "color_icon": "#1e88e5" (tùy chọn), "is_active": true (tùy chọn) }` | 201 `CATEGORY_CREATED`, `data: { category }` |
+| PATCH | `/service-categories/:id` | Ít nhất một trong `category_name`, `description` (null để xóa), `type_icon`, `icon`, `color_icon` (null hoặc `""` để xóa), `is_active` | 200 `CATEGORY_UPDATED`, `data: { category }` |
+| PATCH | `/service-categories/:id/status` | `{ "is_active": false }` | 200 `CATEGORY_STATUS_UPDATED`, `data: { category }` |
 
 `category` đầy đủ: `{ category_id, category_name, description, type_icon, icon, color_icon, is_active, created_at, updated_at }`.
 `icon` là **tên icon Lucide dạng kebab-case** (đúng tên trên lucide.dev, vd `air-vent`, `washing-machine`); BE kiểm tra tên có trong thư viện `lucide`, tên PascalCase (`AirVent`) hoặc không tồn tại → `400 VALIDATION_ERROR`. FE React: `import { DynamicIcon } from "lucide-react/dynamic"; <DynamicIcon name={icon} color={color_icon} />`. `color_icon` là màu hex `#rrggbb` (BE lưu chữ thường). `null` hoặc `""` = chưa có, FE dùng icon/màu mặc định.

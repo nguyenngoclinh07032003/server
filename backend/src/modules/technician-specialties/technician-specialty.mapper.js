@@ -1,4 +1,5 @@
 import { toId, toIsoTimestamp } from '../../shared/utils/format.js';
+import { resolveImageUrl } from '../../shared/utils/media-url.js';
 
 // Một chuyên môn đã gán: liên kết technician_specialty kèm tên và trạng thái hiện tại của danh mục.
 export function toSpecialty(row) {
@@ -25,7 +26,7 @@ export function toServiceTechnicians(service, rows) {
       full_name: row.profile?.full_name ?? null,
       phone: row.profile?.phone ?? null,
       work_area: row.profile?.work_area ?? null,
-      avatar_url: row.profile?.ava_storage_reference ?? null,
+      avatar_url: resolveImageUrl(row.profile?.ava_storage_reference),
     })),
   };
 }

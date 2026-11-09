@@ -133,6 +133,21 @@ export function getModels(database = sequelize) {
     is_active: DataTypes.BOOLEAN,
     ...times,
   });
+  // Ảnh dịch vụ (migration 20261115_service_image.sql); file nằm trong UPLOAD_DIR trên VPS.
+  const ServiceImage = database.define("service_image", {
+    image_id: id(true),
+    service_id: DataTypes.BIGINT,
+    storage_key: DataTypes.STRING(255),
+    original_file_name: DataTypes.STRING(255),
+    mime_type: DataTypes.STRING(50),
+    file_size: DataTypes.INTEGER,
+    width: DataTypes.INTEGER,
+    height: DataTypes.INTEGER,
+    sort_order: DataTypes.INTEGER,
+    is_primary: DataTypes.BOOLEAN,
+    uploaded_by: DataTypes.BIGINT,
+    created_at: DataTypes.DATE,
+  });
   // Khóa chính kép (technician_id, category_id); maintained_by là ADMIN gán gần nhất.
   const TechnicianSpecialty = database.define("technician_specialty", {
     technician_id: id(),
@@ -630,6 +645,8 @@ export function getModels(database = sequelize) {
     as: "services",
     foreignKey: "category_id",
   });
+  Service.hasMany(ServiceImage, { as: "images", foreignKey: "service_id" });
+  ServiceImage.belongsTo(Service, { as: "service", foreignKey: "service_id" });
   UserAccount.hasMany(TechnicianSpecialty, {
     as: "specialties",
     foreignKey: "technician_id",
@@ -888,6 +905,7 @@ export function getModels(database = sequelize) {
     voucher: Voucher,
     customer_voucher: CustomerVoucher,
     loyalty_point_transaction: LoyaltyPointTransaction,
+    service_image: ServiceImage,
   };
   registry.set(database, models);
   return models;

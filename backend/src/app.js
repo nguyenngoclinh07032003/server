@@ -5,6 +5,8 @@ import { requestContext } from "./shared/middlewares/request-context.js";
 import { errorHandler, notFound } from "./shared/middlewares/error-handler.js";
 import { createRoutes } from "./routes.js";
 import { AppError } from "./shared/utils/app-error.js";
+import { env } from "./config/env.js";
+import { MEDIA_PATH } from "./shared/utils/media-url.js";
 
 // Tạo ứng dụng Express, gắn middleware và các tuyến API /api/v1.
 export function createApp({
@@ -21,6 +23,7 @@ export function createApp({
   loyaltyService,
   billingService,
   officeReviewsService,
+  mediaDir = env.UPLOAD_DIR,
 } = {}) {
   const app = express();
   app.set('trust proxy', 1);
@@ -45,7 +48,7 @@ export function createApp({
           return callback(null, true);
         }
         // Trả 403 theo hợp đồng lỗi chung thay vì để Error thường thành 500.
-        return callback(new AppError(403, 'ORIGIN_FORBIDDEN', 'Nguồn yêu cầu không hợp lệ.'));
+        return callback(new AppError(403, 'ORIGIN_FORBIDDEN', 'Invalid request origin.'));
       },
       credentials: true,
       // Cho FE đọc X-Request-Id để hiển thị/gửi kèm khi báo lỗi, tra đúng dòng log phía server.
@@ -53,9 +56,12 @@ export function createApp({
     }),
   );
 
+  // Ảnh dịch vụ đã nén lưu trên VPS (UPLOAD_DIR). Tên file là UUID ngẫu nhiên và không đổi nội dung -> cache lâu.
+  app.use(MEDIA_PATH, express.static(mediaDir, { index: false, dotfiles: "deny", immutable: true, maxAge: "30d" }));
+
   app.use(express.json({ limit: "32kb", strict: true }));
   app.get("/", (_req, res) => {
-    res.status(200).json({ message: "Đã kết nối đến server" });
+    res.status(200).json({ message: "Connected to the server." });
   });
   app.use(
     "/api/v1",

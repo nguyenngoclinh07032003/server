@@ -48,31 +48,31 @@ export function createUploadsService({
   async function resolveTarget(repo, account, data) {
     const role = account.role?.role_code;
     if (role === 'CUSTOMER') {
-      if (!data.request_id) throw new AppError(400, 'VALIDATION_ERROR', 'Khách hàng gắn ảnh vào đơn bằng request_id.');
+      if (!data.request_id) throw new AppError(400, 'VALIDATION_ERROR', 'Customers attach images to a request using request_id.');
       if (data.evidence_type) {
-        throw new AppError(400, 'VALIDATION_ERROR', 'Ảnh khách gửi kèm đơn không dùng evidence_type.',
-          [{ field: 'evidence_type', message: 'Chỉ ảnh của thợ tại lần sửa mới có loại trước/sau.' }]);
+        throw new AppError(400, 'VALIDATION_ERROR', 'Customer images attached to a request do not use evidence_type.',
+          [{ field: 'evidence_type', message: 'Only technician images from a repair visit have a before/after type.' }]);
       }
       const request = await repo.findCustomerRequest(data.request_id, account.user_id);
-      if (!request) throw new AppError(404, 'REQUEST_NOT_FOUND', 'Không tìm thấy đơn hàng.');
+      if (!request) throw new AppError(404, 'REQUEST_NOT_FOUND', 'Request not found.');
       if (String(request.request_status).startsWith('CANCELLED')) {
-        throw new AppError(409, 'REQUEST_CLOSED', 'Đơn đã hủy, không thể thêm ảnh.');
+        throw new AppError(409, 'REQUEST_CLOSED', 'The request has been cancelled. Images cannot be added.');
       }
       return { owner: { request_id: request.request_id }, folder: `hrmss/requests/${request.request_id}` };
     }
     if (role === 'TECHNICIAN') {
-      if (!data.job_id) throw new AppError(400, 'VALIDATION_ERROR', 'Thợ gắn ảnh vào công việc bằng job_id.');
+      if (!data.job_id) throw new AppError(400, 'VALIDATION_ERROR', 'Technicians attach images to a job using job_id.');
       const job = await repo.findTechnicianAssignment(data.job_id, account.user_id);
-      if (!job) throw new AppError(404, 'JOB_NOT_FOUND', 'Không tìm thấy công việc.');
+      if (!job) throw new AppError(404, 'JOB_NOT_FOUND', 'Job not found.');
       if (job.assignment_status !== 'ACTIVE') {
-        throw new AppError(409, 'JOB_NOT_ACTIVE', 'Chỉ thêm ảnh khi công việc đang được thực hiện.');
+        throw new AppError(409, 'JOB_NOT_ACTIVE', 'Images can only be added while the job is in progress.');
       }
       return {
         owner: { visit_id: job.visit_id, evidence_type: data.evidence_type ?? 'PROBLEM_PHOTO' },
         folder: `hrmss/visits/${job.visit_id}`,
       };
     }
-    throw new AppError(403, 'FORBIDDEN', 'Bạn không có quyền tải ảnh.');
+    throw new AppError(403, 'FORBIDDEN', 'You do not have permission to upload images.');
   }
 
   // Quyền xem: khách sở hữu đơn (trực tiếp hoặc qua lần sửa), hoặc thợ từng được phân công vào lần sửa.
@@ -87,31 +87,31 @@ export function createUploadsService({
   // Chỉ người tải ảnh lên được sửa/xóa. Thợ: việc còn ACTIVE. Khách: đơn chưa hủy / chưa xong.
   // Không có quyền trả 404 như khi xem, để không lộ ảnh có tồn tại.
   async function findOwnEditable(repo, account, rawId) {
-    const { id } = parseOrThrow(attachmentIdParamSchema, { id: String(rawId ?? '') }, 'Mã ảnh không hợp lệ.');
+    const { id } = parseOrThrow(attachmentIdParamSchema, { id: String(rawId ?? '') }, 'Invalid image ID.');
     const row = await repo.findAttachmentById(id);
     if (!row || String(row.uploaded_by) !== String(account.user_id)) {
-      throw new AppError(404, 'ATTACHMENT_NOT_FOUND', 'Không tìm thấy ảnh.');
+      throw new AppError(404, 'ATTACHMENT_NOT_FOUND', 'Image not found.');
     }
     const role = account.role?.role_code;
     if (role === 'TECHNICIAN') {
       if (!row.visit_id || !await repo.technicianActiveOnVisit(account.user_id, row.visit_id)) {
-        throw new AppError(409, 'JOB_NOT_ACTIVE', 'Chỉ sửa ảnh khi công việc đang được thực hiện.');
+        throw new AppError(409, 'JOB_NOT_ACTIVE', 'Images can only be edited while the job is in progress.');
       }
     } else if (role === 'CUSTOMER') {
       const request = row.request_id ? await repo.findCustomerRequest(row.request_id, account.user_id) : null;
-      if (!request) throw new AppError(404, 'ATTACHMENT_NOT_FOUND', 'Không tìm thấy ảnh.');
+      if (!request) throw new AppError(404, 'ATTACHMENT_NOT_FOUND', 'Image not found.');
       if (String(request.request_status).startsWith('CANCELLED') || request.request_status === 'COMPLETED') {
-        throw new AppError(409, 'REQUEST_CLOSED', 'Đơn đã đóng, không thể sửa ảnh.');
+        throw new AppError(409, 'REQUEST_CLOSED', 'The request is closed; images can no longer be edited.');
       }
     } else {
-      throw new AppError(403, 'FORBIDDEN', 'Bạn không có quyền sửa ảnh.');
+      throw new AppError(403, 'FORBIDDEN', 'You are not allowed to edit this image.');
     }
     return { id, row };
   }
 
   return {
     async updateAttachment(account, rawId, input) {
-      const data = parseOrThrow(updateAttachmentSchema, input ?? {}, 'Dữ liệu không hợp lệ.');
+      const data = parseOrThrow(updateAttachmentSchema, input ?? {}, 'Invalid data.');
       const repo = repository();
       const { id, row } = await findOwnEditable(repo, account, rawId);
       const description = data.description ? sanitizeRichText(data.description) : null;
@@ -130,21 +130,21 @@ export function createUploadsService({
     },
 
     async upload(account, fields, file) {
-      const data = parseOrThrow(uploadFieldsSchema, fields || {}, 'Dữ liệu tải ảnh không hợp lệ.');
+      const data = parseOrThrow(uploadFieldsSchema, fields || {}, 'Invalid image upload data.');
       if (!file?.buffer?.length) {
-        throw new AppError(400, 'VALIDATION_ERROR', 'Chưa chọn ảnh.', [{ field: 'file', message: 'Gửi ảnh trong trường "file".' }]);
+        throw new AppError(400, 'VALIDATION_ERROR', 'No image selected.', [{ field: 'file', message: 'Send the image in the "file" field.' }]);
       }
-      if (file.buffer.length > maxBytes) throw new AppError(413, 'FILE_TOO_LARGE', `Ảnh tối đa ${Math.round(maxBytes / 1048576)} MB.`);
+      if (file.buffer.length > maxBytes) throw new AppError(413, 'FILE_TOO_LARGE', `Images must be at most ${Math.round(maxBytes / 1048576)} MB.`);
       const mimeType = detectImageMime(file.buffer);
       if (!mimeType) {
-        throw new AppError(415, 'UNSUPPORTED_FILE_TYPE', 'Chỉ nhận ảnh JPEG, PNG hoặc WebP.');
+        throw new AppError(415, 'UNSUPPORTED_FILE_TYPE', 'Only JPEG, PNG or WebP images are accepted.');
       }
 
       const repo = repository();
       const { owner, folder } = await resolveTarget(repo, account, data);
       const count = await repo.countAttachments({ requestId: owner.request_id, visitId: owner.visit_id });
       if (count >= MAX_ATTACHMENTS_PER_OWNER) {
-        throw new AppError(409, 'ATTACHMENT_LIMIT', `Tối đa ${MAX_ATTACHMENTS_PER_OWNER} ảnh cho mỗi đơn hoặc lần sửa.`);
+        throw new AppError(409, 'ATTACHMENT_LIMIT', `At most ${MAX_ATTACHMENTS_PER_OWNER} images per request or repair visit.`);
       }
 
       const stored = await storage.uploadImage({ buffer: file.buffer, mimeType, folder });
@@ -164,11 +164,11 @@ export function createUploadsService({
     },
 
     async getAttachment(account, rawId) {
-      const { id } = parseOrThrow(attachmentIdParamSchema, { id: String(rawId ?? '') }, 'Mã ảnh không hợp lệ.');
+      const { id } = parseOrThrow(attachmentIdParamSchema, { id: String(rawId ?? '') }, 'Invalid image ID.');
       const repo = repository();
       const row = await repo.findAttachmentById(id);
       // Không có quyền cũng trả 404 để không lộ việc ảnh có tồn tại.
-      if (!row || !(await canView(repo, account, row))) throw new AppError(404, 'ATTACHMENT_NOT_FOUND', 'Không tìm thấy ảnh.');
+      if (!row || !(await canView(repo, account, row))) throw new AppError(404, 'ATTACHMENT_NOT_FOUND', 'Image not found.');
       return { attachment: toDto(row) };
     },
 
@@ -177,19 +177,19 @@ export function createUploadsService({
       const data = parseOrThrow(uploadFieldsSchema, {
         ...(query?.request_id ? { request_id: String(query.request_id) } : {}),
         ...(query?.job_id ? { job_id: String(query.job_id) } : {}),
-      }, 'Tham số không hợp lệ.');
+      }, 'Invalid parameters.');
       const repo = repository();
       const role = account.role?.role_code;
       let where;
       if (role === 'CUSTOMER' && data.request_id) {
-        if (!await repo.findCustomerRequest(data.request_id, account.user_id)) throw new AppError(404, 'REQUEST_NOT_FOUND', 'Không tìm thấy đơn hàng.');
+        if (!await repo.findCustomerRequest(data.request_id, account.user_id)) throw new AppError(404, 'REQUEST_NOT_FOUND', 'Request not found.');
         where = { requestId: data.request_id };
       } else if (role === 'TECHNICIAN' && data.job_id) {
         const job = await repo.findTechnicianAssignment(data.job_id, account.user_id);
-        if (!job) throw new AppError(404, 'JOB_NOT_FOUND', 'Không tìm thấy công việc.');
+        if (!job) throw new AppError(404, 'JOB_NOT_FOUND', 'Job not found.');
         where = { visitId: job.visit_id };
       } else {
-        throw new AppError(400, 'VALIDATION_ERROR', 'Khách dùng request_id, thợ dùng job_id.');
+        throw new AppError(400, 'VALIDATION_ERROR', 'Customers use request_id; technicians use job_id.');
       }
       const rows = await repo.listAttachments(where);
       return { items: rows.map(toDto) };

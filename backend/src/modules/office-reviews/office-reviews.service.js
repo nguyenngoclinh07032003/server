@@ -11,14 +11,14 @@ import { createOfficeReviewsRepository } from './office-reviews.repository.js';
 const log = logger.child('OfficeReviews');
 
 const idSchema = z.object({ id: z.coerce.number().int().positive() });
-const note = z.string().trim().max(1000, 'Ghi chú tối đa 1000 ký tự.');
+const note = z.string().trim().max(1000, 'Note must be at most 1000 characters.');
 // Nghiệm thu: hiện chỉ có "đạt" như app (officeApproveCompletion). Yêu cầu làm lại cần điều phối lại thợ -> làm cùng web.
 const acceptanceSchema = z.object({ decision: z.literal('APPROVED'), note: note.optional().nullable() }).strict();
 const warrantySchema = z.object({
   decision: z.enum(['APPROVED', 'REJECTED']),
   note: note.optional().nullable(),
 }).strict().refine((d) => d.decision === 'APPROVED' || (d.note && d.note.length >= 5),
-  { message: 'Từ chối bảo hành cần ghi lý do (tối thiểu 5 ký tự).', path: ['note'] });
+  { message: 'Rejecting a warranty requires a reason (at least 5 characters).', path: ['note'] });
 const queueSchema = z.object({
   status: z.enum(['PENDING_REVIEW', 'WARRANTY_PENDING']).optional(),
   page: z.coerce.number().int().min(1).default(1),
@@ -43,16 +43,16 @@ export function createOfficeReviewsService({
   notifier = defaultNotifier,
 } = {}) {
   async function lockRequest(repo, rawId) {
-    const { id } = parse(idSchema, { id: rawId }, 'ID đơn không hợp lệ.');
+    const { id } = parse(idSchema, { id: rawId }, 'Invalid request ID.');
     const request = await repo.findRequest(id, { forUpdate: true });
-    if (!request) throw new AppError(404, 'REQUEST_NOT_FOUND', 'Không tìm thấy đơn.');
+    if (!request) throw new AppError(404, 'REQUEST_NOT_FOUND', 'Request not found.');
     return request;
   }
 
   return {
     // GET /office/requests?status= — hàng chờ văn phòng (mặc định cả hai loại).
     async listQueue(query) {
-      const q = parse(queueSchema, query, 'Tham số không hợp lệ.');
+      const q = parse(queueSchema, query, 'Invalid parameters.');
       const statuses = q.status ? [q.status] : ['PENDING_REVIEW', 'WARRANTY_PENDING'];
       const { rows, count } = await repository().listQueue(statuses, { limit: q.limit, offset: (q.page - 1) * q.limit });
       return {
@@ -69,12 +69,12 @@ export function createOfficeReviewsService({
     // POST /office/requests/:id/acceptance — văn phòng duyệt biên bản (app: officeApproveCompletion):
     // ghi repair_result_review, đơn COMPLETED, bắt đầu bảo hành, cộng điểm hoàn thành, báo khách và thợ.
     async decideAcceptance(staffId, rawId, input) {
-      const data = parse(acceptanceSchema, input, 'Quyết định nghiệm thu không hợp lệ.');
+      const data = parse(acceptanceSchema, input, 'Invalid acceptance decision.');
       const result = await transaction(async (client) => {
         const repo = repository(client);
         const request = await lockRequest(repo, rawId);
         if (!['PENDING_REVIEW', 'READY_FOR_ACCEPTANCE'].includes(request.request_status)) {
-          throw new AppError(409, 'NOT_PENDING_REVIEW', 'Đơn không ở trạng thái chờ nghiệm thu.');
+          throw new AppError(409, 'NOT_PENDING_REVIEW', 'The request is not awaiting acceptance.');
         }
         const visit = await repo.latestVisit(request.request_id);
         if (visit) {
@@ -107,12 +107,12 @@ export function createOfficeReviewsService({
     // POST /office/requests/:id/warranty-decision — thẩm định bảo hành (app: officeApproveWarranty).
     // Duyệt -> RECEIVED (mở cho thợ nhận như đơn thường). Từ chối -> CANCELLED_BY_STAFF kèm lý do.
     async decideWarranty(staffId, rawId, input) {
-      const data = parse(warrantySchema, input, 'Quyết định bảo hành không hợp lệ.');
+      const data = parse(warrantySchema, input, 'Invalid warranty decision.');
       const result = await transaction(async (client) => {
         const repo = repository(client);
         const request = await lockRequest(repo, rawId);
         if (request.request_status !== 'WARRANTY_PENDING') {
-          throw new AppError(409, 'NOT_WARRANTY_PENDING', 'Đơn không ở trạng thái chờ thẩm định bảo hành.');
+          throw new AppError(409, 'NOT_WARRANTY_PENDING', 'The request is not awaiting warranty review.');
         }
         const reason = clean(data.note);
         if (data.decision === 'APPROVED') {

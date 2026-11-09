@@ -7,7 +7,7 @@ export function createUsersController(service) {
     me: asyncHandler(async (req, res) => res.json(await service.getMe(req.auth.account.user_id))),
 
     updateMe: asyncHandler(async (req, res) =>
-      res.json(await service.updateMe(req.auth.account.user_id, req.body))),
+      res.json(await service.updateMe(req.auth.account.user_id, req.body, req.files?.[0]))),
 
     roles: asyncHandler(async (_req, res) => res.status(200).json(await service.listRoles())),
 
@@ -20,7 +20,7 @@ export function createUsersController(service) {
 
     detail: asyncHandler(async (req, res) => {
       const user = await service.getUser(req.params.id, req.auth.account.role.role_code);
-      if (!user) return res.status(404).json({ message: 'Không tìm thấy người dùng.' });
+      if (!user) return res.status(404).json({ message: 'User not found.' });
       return res.status(200).json(user);
     }),
 
@@ -40,13 +40,13 @@ export function createUsersController(service) {
     }),
 
     create: asyncHandler(async (req, res) =>
-      res.status(201).json(await service.create(req.auth.account.user_id, req.body))),
+      res.status(201).json(await service.create(req.auth.account.user_id, req.body, req.files?.[0]))),
 
     updateStatus: asyncHandler(async (req, res) =>
       res.json(await service.updateStatus(req.auth.account.user_id, req.params.id, req.body))),
 
     update: asyncHandler(async (req, res) =>
-      res.status(200).json(await service.update(req.auth.account.user_id, req.params.id, req.body))),
+      res.status(200).json(await service.update(req.auth.account.user_id, req.params.id, req.body, req.files?.[0]))),
 
     resetPassword: asyncHandler(async (req, res) =>
       res.json(await service.resetPassword(req.auth.account.user_id, req.params.id, req.body))),

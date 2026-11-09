@@ -21,8 +21,8 @@ const SMALLINT_MAX = 32767;
 const PENDING_ID = '-1';
 
 const rule = (code, message) => new AppError(422, code, message);
-const menuNotFound = () => new AppError(404, 'MENU_NOT_FOUND', 'Không tìm thấy mục menu.');
-const parseMenuId = (id) => parseOrThrow(menuIdParamSchema, { id }, 'ID menu không hợp lệ.', 'id').id;
+const menuNotFound = () => new AppError(404, 'MENU_NOT_FOUND', 'Menu item not found.');
+const parseMenuId = (id) => parseOrThrow(menuIdParamSchema, { id }, 'Invalid menu ID.', 'id').id;
 
 /**
  * Menu: cây cho sidebar, và toàn bộ phần sửa menu (trang /settings/menus).
@@ -132,13 +132,13 @@ export function createMenuService({ repository = createMenuRepository, transacti
   /** Bốn luật hình dạng, khớp từng cái với CHECK trong DB. */
   function assertShape({ type, title, path, isExternal, isCollapse }) {
     if (type !== 'separator' && title === null)
-      throw rule('MENU_ITEM_NEEDS_TITLE', 'Mục menu và tiêu đề nhóm phải có tiêu đề.');
+      throw rule('MENU_ITEM_NEEDS_TITLE', 'Menu items and headings must have a title.');
     if (type !== 'item' && path !== null)
-      throw rule('MENU_NONITEM_HAS_PATH', 'Tiêu đề nhóm (heading) và đường kẻ (separator) không được có đường dẫn.');
+      throw rule('MENU_NONITEM_HAS_PATH', 'Headings and separators must not have a path.');
     if (isCollapse && path !== null)
-      throw rule('MENU_COLLAPSE_HAS_PATH', 'Mục "Xem thêm" chỉ gói các mục con, không được có đường dẫn.');
+      throw rule('MENU_COLLAPSE_HAS_PATH', 'A "See more" item only groups child items and must not have a path.');
     if (isExternal && path === null)
-      throw rule('MENU_EXTERNAL_NEEDS_PATH', 'Link ra ngoài phải có đường dẫn đầy đủ (https://...).');
+      throw rule('MENU_EXTERNAL_NEEDS_PATH', 'External links must have a full URL (https://...).');
   }
 
   /**
@@ -155,12 +155,12 @@ export function createMenuService({ repository = createMenuRepository, transacti
       let cursor = parentById.get(id) ?? null;
       while (cursor !== null) {
         if (seen.has(cursor))
-          throw rule('MENU_CYCLE', 'Không đặt được: mục này sẽ nằm bên trong chính nó (hoặc mục con của nó).');
-        if (!parentById.has(cursor)) throw new AppError(404, 'MENU_PARENT_NOT_FOUND', 'Không tìm thấy mục cha.');
+          throw rule('MENU_CYCLE', 'Cannot move: this item would be placed inside itself (or one of its children).');
+        if (!parentById.has(cursor)) throw new AppError(404, 'MENU_PARENT_NOT_FOUND', 'Parent item not found.');
         seen.add(cursor);
         depth += 1;
         if (depth > MENU_MAX_DEPTH)
-          throw rule('MENU_TOO_DEEP', `Menu chỉ lồng được ${MENU_MAX_DEPTH} tầng.`);
+          throw rule('MENU_TOO_DEEP', `Menus can only be nested ${MENU_MAX_DEPTH} levels deep.`);
         cursor = parentById.get(cursor) ?? null;
       }
     }
@@ -176,11 +176,11 @@ export function createMenuService({ repository = createMenuRepository, transacti
     const state = error?.parent?.code ?? error?.original?.code;
     if (error?.name === 'SequelizeUniqueConstraintError' || state === '23505') {
       // Chỉ menu_key và path là UNIQUE; KHÔNG trả tên constraint/cột thật ra ngoài.
-      return new AppError(409, 'MENU_DUPLICATE', 'menu_key hoặc đường dẫn đã được dùng cho mục khác.');
+      return new AppError(409, 'MENU_DUPLICATE', 'menu_key or path is already used by another item.');
     }
     if (error?.name === 'SequelizeForeignKeyConstraintError' || state === '23503')
-      return new AppError(422, 'MENU_REFERENCE_INVALID', 'Mục cha hoặc quyền được chọn không tồn tại.');
-    if (state === '23514') return rule('MENU_RULE_VIOLATION', 'Dữ liệu menu vi phạm ràng buộc.');
+      return new AppError(422, 'MENU_REFERENCE_INVALID', 'The selected parent item or permission does not exist.');
+    if (state === '23514') return rule('MENU_RULE_VIOLATION', 'Menu data violates a constraint.');
     return error;
   }
 
@@ -209,7 +209,7 @@ export function createMenuService({ repository = createMenuRepository, transacti
     },
 
     async create(actor, input) {
-      const dto = parseOrThrow(createMenuSchema, input, 'Dữ liệu menu không hợp lệ.', 'body');
+      const dto = parseOrThrow(createMenuSchema, input, 'Invalid menu data.', 'body');
       const rows = await repository().findAllAdmin();
       const parentId = dto.parent_id ?? null;
       const shape = {
@@ -247,7 +247,7 @@ export function createMenuService({ repository = createMenuRepository, transacti
      */
     async update(actor, id, input) {
       const menuId = parseMenuId(id);
-      const dto = parseOrThrow(updateMenuSchema, input, 'Dữ liệu menu không hợp lệ.', 'body');
+      const dto = parseOrThrow(updateMenuSchema, input, 'Invalid menu data.', 'body');
       const rows = await repository().findAllAdmin();
       const current = rows.find((row) => row.id === menuId);
       if (!current) throw menuNotFound();
@@ -295,7 +295,7 @@ export function createMenuService({ repository = createMenuRepository, transacti
         const state = error?.parent?.code ?? error?.original?.code;
         if (error?.name === 'SequelizeForeignKeyConstraintError' || state === '23503')
           throw rule('MENU_HAS_CHILDREN',
-            'Mục này còn mục con nên không xóa được. Xóa hoặc chuyển các mục con trước, hoặc tắt mục này để ẩn cả nhánh.');
+            'This item still has child items and cannot be deleted. Delete or move the child items first, or disable this item to hide the whole branch.');
         throw error;
       }
       log.operation('DELETE', 'menu', { menuId, key: row.key });
@@ -304,14 +304,14 @@ export function createMenuService({ repository = createMenuRepository, transacti
 
     /** Kéo thả: ghi vị trí mới của nhiều dòng trong một transaction, kiểm TOÀN BỘ cây sau khi áp. */
     async reorder(actor, input) {
-      const dto = parseOrThrow(reorderMenuSchema, input, 'Danh sách sắp xếp không hợp lệ.', 'body');
+      const dto = parseOrThrow(reorderMenuSchema, input, 'Invalid ordering list.', 'body');
       const items = dto.items.map((item) => ({ id: item.id, parentId: item.parent_id, sortOrder: item.sort_order }));
       const rows = await repository().findAllAdmin();
       const known = new Set(rows.map((row) => row.id));
       if (items.some((item) => !known.has(item.id))) throw menuNotFound();
       // Cùng một id hai lần với hai vị trí: câu UPDATE sau thắng, khác thứ người dùng thấy trên màn hình.
       if (new Set(items.map((item) => item.id)).size !== items.length)
-        throw rule('MENU_ORDER_DUPLICATE_ID', 'Danh sách sắp xếp có id trùng nhau.');
+        throw rule('MENU_ORDER_DUPLICATE_ID', 'The ordering list contains duplicate ids.');
       assertTree(rows, items);
 
       await tryWrite(() => transaction((client) => repository(client).reorder(items, actor.userId)));

@@ -1,59 +1,69 @@
 import { asyncHandler } from '../../shared/utils/async-handler.js';
 import { success } from '../../shared/utils/response.js';
+import { hasPermission } from '../../shared/middlewares/authorize.js';
+import { PERMISSIONS } from '../../shared/constants/permissions.js';
 
-// Điều phối các thao tác quản trị dịch vụ từ HTTP sang service.
+// Điều phối các thao tác dịch vụ từ HTTP sang service.
 export function createServiceCatalogController(service) {
+  const publicList = asyncHandler(async (_req, res) => {
+    const result = await service.listPublicServices();
+    return success(res, {
+      code: 'SERVICE_CATALOG',
+      data: result,
+    });
+  });
+
+  const publicDetail = asyncHandler(async (req, res) => {
+    const result = await service.getPublicServiceDetail(req.params.id);
+    return success(res, {
+      code: 'SERVICE_DETAIL_RETRIEVED',
+      message: 'Service details retrieved.',
+      data: result,
+    });
+  });
+
+  // Người có service.manage xem bản quản trị (gồm dịch vụ đã ẩn), còn lại xem bản công khai.
+  const canManage = (req) => hasPermission(req, PERMISSIONS.SERVICE_MANAGE);
+
   return {
-    publicList: asyncHandler(async (_req, res) => {
-      const result = await service.listPublicServices();
-      return success(res, {
-        code: 'SERVICE_CATALOG',
-        data: result,
-      });
-    }),
+    publicList,
+    publicDetail,
 
-    publicDetail: asyncHandler(async (req, res) => {
-      const result = await service.getPublicServiceDetail(req.params.id);
-      return success(res, {
-        code: 'SERVICE_DETAIL_RETRIEVED',
-        message: 'Đã tải thông tin dịch vụ.',
-        data: result,
-      });
-    }),
-
-    list: asyncHandler(async (req, res) => {
+    list: asyncHandler(async (req, res, next) => {
+      if (!canManage(req)) return publicList(req, res, next);
       const result = await service.listServices(req.query);
       return success(res, {
         code: 'SERVICES_RETRIEVED',
-        message: 'Đã tải danh sách dịch vụ.',
+        message: 'Services retrieved.',
         data: result,
       });
     }),
 
-    detail: asyncHandler(async (req, res) => {
+    detail: asyncHandler(async (req, res, next) => {
+      if (!canManage(req)) return publicDetail(req, res, next);
       const result = await service.getServiceDetail(req.params.id);
       return success(res, {
         code: 'SERVICE_DETAIL_RETRIEVED',
-        message: 'Đã tải thông tin dịch vụ.',
+        message: 'Service details retrieved.',
         data: result,
       });
     }),
 
     create: asyncHandler(async (req, res) => {
-      const result = await service.createService(req.body);
+      const result = await service.createService(req.body, { files: req.files, account: req.auth.account });
       return success(res, {
         status: 201,
         code: 'SERVICE_CREATED',
-        message: 'Đã tạo dịch vụ.',
+        message: 'Service created.',
         data: result,
       });
     }),
 
     update: asyncHandler(async (req, res) => {
-      const result = await service.updateService(req.params.id, req.body);
+      const result = await service.updateService(req.params.id, req.body, { files: req.files, account: req.auth.account });
       return success(res, {
         code: 'SERVICE_UPDATED',
-        message: 'Đã cập nhật dịch vụ.',
+        message: 'Service updated.',
         data: result,
       });
     }),
@@ -62,9 +72,38 @@ export function createServiceCatalogController(service) {
       const result = await service.updateServiceStatus(req.params.id, req.body);
       return success(res, {
         code: 'SERVICE_STATUS_UPDATED',
-        message: 'Đã cập nhật trạng thái dịch vụ.',
+        message: 'Service status updated.',
         data: result,
       });
+    }),
+
+    addImages: asyncHandler(async (req, res) => {
+      const result = await service.addServiceImages(req.params.id, req.files, req.auth.account);
+      return success(res, { status: 201, code: 'SERVICE_IMAGES_UPLOADED', message: 'Service images uploaded.', data: result });
+    }),
+
+    updateImage: asyncHandler(async (req, res) => {
+      const result = await service.updateServiceImage(req.params.id, req.params.imageId, req.body);
+      return success(res, { code: 'SERVICE_IMAGE_UPDATED', message: 'Service image updated.', data: result });
+    }),
+
+    deleteImage: asyncHandler(async (req, res) => {
+      const result = await service.deleteServiceImage(req.params.id, req.params.imageId);
+      return success(res, { code: 'SERVICE_IMAGE_DELETED', message: 'Service image deleted.', data: result });
+    }),
+
+    // Trả file .xlsx; link ảnh trong file dùng đúng domain người dùng đang gọi API.
+    exportExcel: asyncHandler(async (req, res) => {
+      const buffer = await service.exportServices({ baseUrl: `${req.protocol}://${req.get('host')}` });
+      const date = new Date().toISOString().slice(0, 10).replaceAll('-', '');
+      res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      res.setHeader('Content-Disposition', `attachment; filename="services-${date}.xlsx"`);
+      res.status(200).send(buffer);
+    }),
+
+    importExcel: asyncHandler(async (req, res) => {
+      const result = await service.importServices(req.files?.[0], req.auth.account);
+      return success(res, { code: 'SERVICES_IMPORTED', message: 'Services imported from Excel.', data: result });
     }),
   };
 }

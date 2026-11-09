@@ -28,6 +28,9 @@ import { createCustomerBillingRoutes, createTechnicianBillingRoutes } from "./mo
 import { createBillingService } from "./modules/billing/billing.service.js";
 import { createOfficeReviewsRoutes } from "./modules/office-reviews/office-reviews.routes.js";
 import { createOfficeReviewsService } from "./modules/office-reviews/office-reviews.service.js";
+import { authenticate } from "./shared/middlewares/authenticate.js";
+import { requirePermission } from "./shared/middlewares/authorize.js";
+import { PERMISSIONS } from "./shared/constants/permissions.js";
 import { Router } from "express";
 
 // Gắn các tuyến xác thực và quản trị vào router API v1.
@@ -48,15 +51,18 @@ export function createRoutes(
 ) {
   const router = Router();
   const serviceCatalogController = createServiceCatalogController(serviceCatalogService);
+  const serviceCatalogRoutes = createServiceCatalogRoutes(serviceCatalogService, sessionService);
+  const serviceCategoryRoutes = createServiceCategoryRoutes(serviceCategoryService, sessionService);
 
   router.get("/", (_req, res) =>
-    res.status(200).json({ message: "Đã kết nối đến server" }),
+    res.status(200).json({ message: "Connected to the server." }),
   );
 
-  // #1 Public Service List (Guest Access)
-  router.get("/services", serviceCatalogController.publicList);
+  // #1 Dịch vụ & danh mục: khách xem mục đang bật; nội bộ có quyền quản lý xem cả mục đã ẩn và tạo/sửa/bật tắt.
+  router.use("/services", serviceCatalogRoutes);
+  router.use("/service-categories", serviceCategoryRoutes);
+  // App khách hàng: chỉ xem công khai.
   router.get("/customer/services", serviceCatalogController.publicList);
-  router.get("/services/:id", serviceCatalogController.publicDetail);
   router.get("/customer/services/:id", serviceCatalogController.publicDetail);
   // Thợ phù hợp với dịch vụ theo chuyên môn (ADMIN, MANAGER, OFFICE_STAFF).
   router.use("/services", createServiceTechnicianRoutes(technicianSpecialtyService, sessionService));
@@ -118,14 +124,15 @@ export function createRoutes(
     "/admin/accounts",
     createAdminAccountRoutes(adminAccountService, sessionService),
   );
-  // Quản trị dịch vụ & danh mục dịch vụ (ADMIN, MANAGER).
-  // /admin/services và /admin/service-categories là alias cũ (deprecated), sẽ xóa khi FE đã chuyển sang /management.
-  const serviceCatalogRoutes = createServiceCatalogRoutes(serviceCatalogService, sessionService);
-  const serviceCategoryRoutes = createServiceCategoryRoutes(serviceCategoryService, sessionService);
-  router.use("/management/services", serviceCatalogRoutes);
-  router.use("/management/service-categories", serviceCategoryRoutes);
-  router.use("/admin/services", serviceCatalogRoutes);
-  router.use("/admin/service-categories", serviceCategoryRoutes);
+  // Alias cũ (deprecated) của /services và /service-categories, sẽ xóa khi FE đã chuyển sang đường dẫn mới.
+  // Giữ guard cũ: mọi thao tác, kể cả xem, đều cần đăng nhập và quyền quản lý.
+  const manageOnly = (code) => [authenticate(sessionService), requirePermission(code)];
+  router.use(["/management/services", "/admin/services"], ...manageOnly(PERMISSIONS.SERVICE_MANAGE), serviceCatalogRoutes);
+  router.use(
+    ["/management/service-categories", "/admin/service-categories"],
+    ...manageOnly(PERMISSIONS.CATEGORY_MANAGE),
+    serviceCategoryRoutes,
+  );
   router.use(
     "/admin/technicians",
     createTechnicianSpecialtyRoutes(technicianSpecialtyService, sessionService),

@@ -18,14 +18,14 @@ export function createCustomerRequestsRoutes(service, sessionService) {
   router.get('/', canRead, controller.list);
   router.get('/:id', canRead, controller.detail);
   router.patch('/:id', canWrite, asyncHandler(async (req, res) =>
-    success(res, { code: 'REQUEST_UPDATED', message: 'Đã cập nhật đơn.', data: await service.updatePendingRequest(req.auth.account.user_id, req.params.id, req.body) })));
+    success(res, { code: 'REQUEST_UPDATED', message: 'Request updated.', data: await service.updatePendingRequest(req.auth.account.user_id, req.params.id, req.body) })));
   router.get('/:id/tracking', canRead, asyncHandler(async (req, res) =>
-    success(res, { code: 'TRACKING_RETRIEVED', message: 'Đã tải thông tin thợ và hành trình.', data: await service.getTracking(req.auth.account.user_id, req.params.id) })));
+    success(res, { code: 'TRACKING_RETRIEVED', message: 'Technician and tracking information retrieved.', data: await service.getTracking(req.auth.account.user_id, req.params.id) })));
   router.patch('/:id/cancel', canWrite, controller.cancel);
   router.post('/:id/quotation-decision', canWrite, controller.decideQuotation);
   router.post('/:id/review', canWrite, controller.submitReview);
   router.post('/:id/warranty', canWrite, asyncHandler(async (req, res) =>
-    success(res, { status: 201, code: 'WARRANTY_REQUESTED', message: 'Đã gửi yêu cầu bảo hành.', data: await service.requestWarranty(req.auth.account.user_id, req.params.id, req.body) })));
+    success(res, { status: 201, code: 'WARRANTY_REQUESTED', message: 'Warranty request submitted.', data: await service.requestWarranty(req.auth.account.user_id, req.params.id, req.body) })));
 
   return router;
 }
@@ -36,12 +36,12 @@ export function createCustomerAddressRoutes(service, sessionService) {
   router.use(authenticate(sessionService));
   router.use(requirePermission(PERMISSIONS.ADDRESS_MANAGE_OWN));
   router.get('/', asyncHandler(async (req, res) =>
-    success(res, { code: 'ADDRESSES_RETRIEVED', message: 'Đã tải sổ địa chỉ.', data: await service.listAddresses(req.auth.account.user_id) })));
+    success(res, { code: 'ADDRESSES_RETRIEVED', message: 'Address book retrieved.', data: await service.listAddresses(req.auth.account.user_id) })));
   router.post('/', asyncHandler(async (req, res) =>
-    success(res, { status: 201, code: 'ADDRESS_CREATED', message: 'Đã thêm địa chỉ.', data: await service.addAddress(req.auth.account.user_id, req.body) })));
+    success(res, { status: 201, code: 'ADDRESS_CREATED', message: 'Address added.', data: await service.addAddress(req.auth.account.user_id, req.body) })));
   router.patch('/:id', asyncHandler(async (req, res) =>
-    success(res, { code: 'ADDRESS_UPDATED', message: 'Đã cập nhật địa chỉ.', data: await service.updateAddress(req.auth.account.user_id, req.params.id, req.body) })));
+    success(res, { code: 'ADDRESS_UPDATED', message: 'Address updated.', data: await service.updateAddress(req.auth.account.user_id, req.params.id, req.body) })));
   router.delete('/:id', asyncHandler(async (req, res) =>
-    success(res, { code: 'ADDRESS_DELETED', message: 'Đã xóa địa chỉ.', data: await service.deleteAddress(req.auth.account.user_id, req.params.id) })));
+    success(res, { code: 'ADDRESS_DELETED', message: 'Address deleted.', data: await service.deleteAddress(req.auth.account.user_id, req.params.id) })));
   return router;
 }

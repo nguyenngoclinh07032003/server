@@ -4,7 +4,7 @@ import { z } from 'zod';
 export const bigintIdSchema = z
   .union([z.string().regex(/^\d{1,19}$/), z.number().int().positive().max(Number.MAX_SAFE_INTEGER)])
   .transform(String)
-  .refine((value) => BigInt(value) > 0n && BigInt(value) <= 9223372036854775807n, 'ID không hợp lệ.');
+  .refine((value) => BigInt(value) > 0n && BigInt(value) <= 9223372036854775807n, 'Invalid ID.');
 
 export const roleIdParamSchema = z.object({ id: bigintIdSchema }).strict();
 
@@ -13,7 +13,7 @@ const roleCodeSchema = z
   .string()
   .trim()
   .toUpperCase()
-  .regex(/^[A-Z][A-Z0-9_]{1,39}$/, 'Mã vai trò gồm chữ in hoa, số, "_" (2-40 ký tự), bắt đầu bằng chữ.');
+  .regex(/^[A-Z][A-Z0-9_]{1,39}$/, 'Role code must contain uppercase letters, digits or "_" (2-40 characters) and start with a letter.');
 
 const roleNameSchema = z.string().trim().min(1).max(100);
 const descriptionSchema = z.string().trim().max(500).nullable();
@@ -35,7 +35,7 @@ export const updateRoleSchema = z
   })
   .strict()
   .refine((data) => data.role_name !== undefined || data.description !== undefined, {
-    message: 'Cần ít nhất role_name hoặc description.',
+    message: 'At least role_name or description is required.',
   });
 
 export const setRolePermissionsSchema = z.object({ permission_ids: permissionIdsSchema }).strict();

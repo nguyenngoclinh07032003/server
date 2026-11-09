@@ -1,4 +1,29 @@
 import { toId, toIsoTimestamp } from '../../shared/utils/format.js';
+import { toMediaUrl } from '../../shared/utils/media-url.js';
+
+// Ảnh trong gallery dịch vụ; không trả storage_key nội bộ, chỉ URL xem ảnh.
+export function toServiceImage(row) {
+  return {
+    image_id: toId(row.image_id),
+    image_url: toMediaUrl(row.storage_key),
+    is_primary: row.is_primary,
+    sort_order: row.sort_order,
+    width: row.width ?? null,
+    height: row.height ?? null,
+  };
+}
+
+// Dữ liệu thêm cho màn chi tiết: gallery, số lượt đặt và đánh giá (thang 1-5; chưa có đánh giá thì average = null).
+export function toServiceDetailExtras(images, stats) {
+  return {
+    images: images.map(toServiceImage),
+    booking_count: Number(stats?.booking_count ?? 0),
+    rating: {
+      average: stats?.rating_average == null ? null : Number(stats.rating_average),
+      count: Number(stats?.rating_count ?? 0),
+    },
+  };
+}
 
 // Một thẻ dịch vụ trong danh sách công khai: mô tả dịch vụ/danh mục chỉ trả ở API chi tiết.
 export function toPublicServiceListItem(row) {
