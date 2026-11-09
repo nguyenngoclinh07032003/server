@@ -5,6 +5,10 @@ import express from 'express';
 import { Transaction } from 'sequelize';
 import { createUsersRoutes } from '../src/modules/users/users.routes.js';
 import { createUsersService } from '../src/modules/users/users.service.js';
+import { createAccountScope } from '../src/modules/roles/account-scope.js';
+import { defaultPermissionsForRole } from '../src/shared/constants/permissions.js';
+// Phạm vi theo ma trận quyền mặc định (giống dữ liệu migration seed), không chạm Redis thật.
+const accountScope = createAccountScope({ permissionsForRole: async (code) => defaultPermissionsForRole(code) });
 import { errorHandler, notFound } from '../src/shared/middlewares/error-handler.js';
 import { verifyPassword } from '../src/shared/utils/password.js';
 
@@ -67,7 +71,7 @@ function fixture() {
     },
     logoutAll: async id => { if (failRedis) throw Error('Redis unavailable'); revocations.push(id); return 2; },
   };
-  const service = createUsersService({ models, database, sessionService });
+  const service = createUsersService({ models, database, sessionService, accountScope });
   return { models, service, sessionService, lockCalls, revocations, roles,
     accounts: () => accounts, profiles: () => profiles,
     failProfile: () => { failProfile = true; }, failRedis: () => { failRedis = true; },
@@ -231,7 +235,7 @@ test('MANAGER sees customer ID card/bank as null and staff values masked; ADMIN 
     return { user_id: user.user_id, role: { role_code: user.role.role_code } };
   } };
   const app = express();
-  app.use('/users', createUsersRoutes(sessionService, { models, service: createUsersService({ models }) }));
+  app.use('/users', createUsersRoutes(sessionService, { models, service: createUsersService({ models, accountScope }) }));
   app.use(notFound); app.use(errorHandler);
   const server = app.listen(0, '127.0.0.1'); await once(server, 'listening');
   const get = (path, userId) => fetch(`http://127.0.0.1:${server.address().port}/users${path}`,

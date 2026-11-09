@@ -23,6 +23,7 @@ import { createNotificationsRoutes } from "./modules/notifications/notifications
 import { createNotificationsService } from "./modules/notifications/notifications.service.js";
 import { createLoyaltyRoutes, createVoucherRoutes } from "./modules/loyalty/loyalty.routes.js";
 import { createLoyaltyService } from "./modules/loyalty/loyalty.service.js";
+import { createMenuRoutes } from "./modules/menus/menu.routes.js";
 import { Router } from "express";
 
 // Gắn các tuyến xác thực và quản trị vào router API v1.
@@ -91,6 +92,9 @@ export function createRoutes(
   // Tuyến Roles & Permissions (Cài đặt vai trò và quyền hạn RBAC)
   router.use("/roles", createRoleRoutes(undefined, sessionService));
   router.use("/permissions", createPermissionRoutes(undefined, sessionService));
+
+  // Menu động: GET /menu lọc theo quyền người đăng nhập; /menu/admin/* cần menu.manage.
+  router.use("/menu", createMenuRoutes(undefined, sessionService));
 
   // Tuyến Quản lý Nhân sự & Vị trí chức vụ (Dành cho Front-end Portal)
   router.use("/users", createUsersRoutes(sessionService));

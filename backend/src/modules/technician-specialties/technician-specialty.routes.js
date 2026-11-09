@@ -1,14 +1,15 @@
 import { Router } from 'express';
 import { authenticate } from '../../shared/middlewares/authenticate.js';
-import { requireAnyRole, requireRole } from '../../shared/middlewares/authorize.js';
+import { requirePermission } from '../../shared/middlewares/authorize.js';
+import { PERMISSIONS } from '../../shared/constants/permissions.js';
 import { createTechnicianSpecialtyController } from './technician-specialty.controller.js';
 
-// Chuyên môn thợ dưới /admin/technicians/:user_id/specialties: chỉ ADMIN đã đăng nhập.
+// Chuyên môn thợ dưới /admin/technicians/:user_id/specialties: cần specialty.manage.
 export function createTechnicianSpecialtyRoutes(service, sessionService) {
   const router = Router();
   const controller = createTechnicianSpecialtyController(service);
   router.use(authenticate(sessionService));
-  router.use(requireRole('ADMIN'));
+  router.use(requirePermission(PERMISSIONS.SPECIALTY_MANAGE));
 
   router.get('/:user_id/specialties', controller.list);
   router.put('/:user_id/specialties', controller.replace);
@@ -24,7 +25,7 @@ export function createServiceTechnicianRoutes(service, sessionService) {
   router.get(
     '/:id/technicians',
     authenticate(sessionService),
-    requireAnyRole('ADMIN', 'MANAGER', 'OFFICE_STAFF'),
+    requirePermission(PERMISSIONS.SPECIALTY_READ),
     controller.listForService,
   );
   return router;

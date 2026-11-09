@@ -1,22 +1,52 @@
 import { AppError } from '../utils/app-error.js';
+import { logger } from '../utils/logger.js';
 
-export function requireAnyRole(...roleCodes) {
+const log = logger.child('Authorize');
+
+const unauthenticated = () => new AppError(401, 'UNAUTHENTICATED', 'Vui lòng đăng nhập.');
+const forbidden = () => new AppError(403, 'FORBIDDEN', 'Bạn không có quyền truy cập chức năng này.');
+
+/**
+ * Chặn theo mã quyền (permission_code). Dùng SAU authenticate().
+ *
+ * Liệt kê nhiều mã = cần ĐỦ TẤT CẢ (AND). Quyền lấy từ req.auth.permissions, do authenticate
+ * nạp từ Redis/DB ở CHÍNH request này (không lấy từ token), nên gỡ quyền có hiệu lực ngay.
+ *
+ * Thiếu quyền nào thì chỉ GHI LOG, không trả về client: nói cho client biết nó thiếu quyền gì
+ * là vẽ sẵn bản đồ phân quyền cho kẻ tấn công.
+ *
+ * Route không gắn requirePermission thì ai đăng nhập cũng vào được - mọi route nghiệp vụ mới
+ * PHẢI khai quyền. Ẩn mục menu KHÔNG chặn được gì, endpoint vẫn gọi thẳng được.
+ */
+export function requirePermission(...codes) {
+  if (codes.length === 0) throw new TypeError('requirePermission needs at least one permission code');
   return (req, _res, next) => {
-    if (!req.auth?.account) return next(new AppError(401, 'UNAUTHENTICATED', 'Vui lòng đăng nhập.'));
-    if (!roleCodes.includes(req.auth.account.role?.role_code)) {
-      return next(new AppError(403, 'FORBIDDEN', 'Bạn không có quyền truy cập chức năng này.'));
+    if (!req.auth?.account) return next(unauthenticated());
+    const granted = req.auth.permissions ?? new Set();
+    const missing = codes.filter((code) => !granted.has(code));
+    if (missing.length > 0) {
+      log.warn(`Permission denied: missing ${missing.join(', ')} on ${req.method} ${req.baseUrl}${req.path}`, {
+        role: req.auth.account.role?.role_code,
+      });
+      return next(forbidden());
     }
     next();
   };
 }
 
-// Dùng sau authenticate; role lấy từ tài khoản hiện tại trong DB.
-export function requireRole(roleCode) {
+/**
+ * Chặn theo vai trò. Chỉ còn dùng cho DANH TÍNH, không dùng để phân quyền chức năng: ví dụ
+ * app khách hàng cần đúng tài khoản CUSTOMER để có hồ sơ khách. Phân quyền chức năng dùng
+ * requirePermission để sửa được qua ma trận quyền.
+ */
+export function requireAnyRole(...roleCodes) {
   return (req, _res, next) => {
-    if (!req.auth?.account) return next(new AppError(401, 'UNAUTHENTICATED', 'Vui lòng đăng nhập.'));
-    if (req.auth.account.role?.role_code !== roleCode) {
-      return next(new AppError(403, 'FORBIDDEN', 'Chỉ ' + roleCode + ' có quyền quản trị tài khoản.'));
-    }
+    if (!req.auth?.account) return next(unauthenticated());
+    if (!roleCodes.includes(req.auth.account.role?.role_code)) return next(forbidden());
     next();
   };
+}
+
+export function requireRole(roleCode) {
+  return requireAnyRole(roleCode);
 }

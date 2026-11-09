@@ -1,4 +1,4 @@
-import { loggedService } from '../../shared/utils/logger.js';
+import { logger } from '../../shared/utils/logger.js';
 import { AppError } from '../../shared/utils/app-error.js';
 import { parseOrThrow } from '../../shared/utils/validation.js';
 import { withTransaction } from '../../db/transaction.js';
@@ -7,6 +7,8 @@ import { createTechnicianSpecialtyRepository } from './technician-specialty.repo
 import { toServiceTechnicians, toTechnicianSpecialties } from './technician-specialty.mapper.js';
 import { technicianIdParamSchema, replaceSpecialtiesSchema } from './technician-specialty.validator.js';
 import { serviceIdParamSchema } from '../service-catalog/service-catalog.validator.js';
+
+const log = logger.child('TechnicianSpecialty');
 
 function parseTechnicianId(userId) {
   const { user_id: id } = parseOrThrow(technicianIdParamSchema, { user_id: userId }, 'ID tài khoản không hợp lệ.', 'user_id');
@@ -27,8 +29,7 @@ export function createTechnicianSpecialtyService({
   transaction = withTransaction,
   repository = createTechnicianSpecialtyRepository,
 } = {}) {
-  return loggedService(
-    {
+  return {
       async getSpecialties(userId) {
         const technicianId = parseTechnicianId(userId);
         const specialties = repository();
@@ -58,7 +59,7 @@ export function createTechnicianSpecialtyService({
         const { category_ids } = parseOrThrow(replaceSpecialtiesSchema, input, 'Dữ liệu chuyên môn không hợp lệ.', 'body');
         const requested = [...new Set(category_ids)];
 
-        return transaction(async (client) => {
+        const result = await transaction(async (client) => {
           const specialties = repository(client);
           ensureTechnician(await specialties.findTechnicianAccount(technicianId, { forUpdate: true }), { requireActive: true });
 
@@ -79,8 +80,8 @@ export function createTechnicianSpecialtyService({
           const rows = await specialties.listSpecialties(technicianId);
           return toTechnicianSpecialties(technicianId, rows);
         });
+        log.operation('UPDATE', 'technician_specialty', { technicianId, categoryIds: requested, actor: maintainedBy });
+        return result;
       },
-    },
-    'technicianSpecialty',
-  );
+    };
 }

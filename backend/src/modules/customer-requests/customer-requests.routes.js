@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { authenticate } from '../../shared/middlewares/authenticate.js';
-import { requireAnyRole } from '../../shared/middlewares/authorize.js';
+import { requirePermission } from '../../shared/middlewares/authorize.js';
+import { PERMISSIONS } from '../../shared/constants/permissions.js';
 import { createCustomerRequestsController } from './customer-requests.controller.js';
 import { asyncHandler } from '../../shared/utils/async-handler.js';
 import { success } from '../../shared/utils/response.js';
@@ -10,19 +11,20 @@ export function createCustomerRequestsRoutes(service, sessionService) {
   const controller = createCustomerRequestsController(service);
 
   router.use(authenticate(sessionService));
-  router.use(requireAnyRole('CUSTOMER', 'ADMIN'));
+  const canRead = requirePermission(PERMISSIONS.REQUEST_READ_OWN);
+  const canWrite = requirePermission(PERMISSIONS.REQUEST_CREATE_OWN);
 
-  router.post('/', controller.create);
-  router.get('/', controller.list);
-  router.get('/:id', controller.detail);
-  router.patch('/:id', asyncHandler(async (req, res) =>
+  router.post('/', canWrite, controller.create);
+  router.get('/', canRead, controller.list);
+  router.get('/:id', canRead, controller.detail);
+  router.patch('/:id', canWrite, asyncHandler(async (req, res) =>
     success(res, { code: 'REQUEST_UPDATED', message: 'Đã cập nhật đơn.', data: await service.updatePendingRequest(req.auth.account.user_id, req.params.id, req.body) })));
-  router.get('/:id/tracking', asyncHandler(async (req, res) =>
+  router.get('/:id/tracking', canRead, asyncHandler(async (req, res) =>
     success(res, { code: 'TRACKING_RETRIEVED', message: 'Đã tải thông tin thợ và hành trình.', data: await service.getTracking(req.auth.account.user_id, req.params.id) })));
-  router.patch('/:id/cancel', controller.cancel);
-  router.post('/:id/quotation-decision', controller.decideQuotation);
-  router.post('/:id/review', controller.submitReview);
-  router.post('/:id/warranty', asyncHandler(async (req, res) =>
+  router.patch('/:id/cancel', canWrite, controller.cancel);
+  router.post('/:id/quotation-decision', canWrite, controller.decideQuotation);
+  router.post('/:id/review', canWrite, controller.submitReview);
+  router.post('/:id/warranty', canWrite, asyncHandler(async (req, res) =>
     success(res, { status: 201, code: 'WARRANTY_REQUESTED', message: 'Đã gửi yêu cầu bảo hành.', data: await service.requestWarranty(req.auth.account.user_id, req.params.id, req.body) })));
 
   return router;
@@ -32,7 +34,7 @@ export function createCustomerRequestsRoutes(service, sessionService) {
 export function createCustomerAddressRoutes(service, sessionService) {
   const router = Router();
   router.use(authenticate(sessionService));
-  router.use(requireAnyRole('CUSTOMER'));
+  router.use(requirePermission(PERMISSIONS.ADDRESS_MANAGE_OWN));
   router.get('/', asyncHandler(async (req, res) =>
     success(res, { code: 'ADDRESSES_RETRIEVED', message: 'Đã tải sổ địa chỉ.', data: await service.listAddresses(req.auth.account.user_id) })));
   router.post('/', asyncHandler(async (req, res) =>

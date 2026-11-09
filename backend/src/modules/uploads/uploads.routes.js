@@ -1,7 +1,8 @@
 import { Router } from 'express';
 import multer from 'multer';
 import { authenticate } from '../../shared/middlewares/authenticate.js';
-import { requireAnyRole } from '../../shared/middlewares/authorize.js';
+import { requirePermission } from '../../shared/middlewares/authorize.js';
+import { PERMISSIONS } from '../../shared/constants/permissions.js';
 import { asyncHandler } from '../../shared/utils/async-handler.js';
 import { success } from '../../shared/utils/response.js';
 import { AppError } from '../../shared/utils/app-error.js';
@@ -36,7 +37,7 @@ function singleImage(maxBytes) {
 export function createUploadsRoutes(service, sessionService, { maxBytes = env.UPLOAD_MAX_BYTES } = {}) {
   const router = Router();
   router.use(authenticate(sessionService));
-  router.use(requireAnyRole('CUSTOMER', 'TECHNICIAN'));
+  router.use(requirePermission(PERMISSIONS.ATTACHMENT_UPLOAD));
 
   router.post('/', singleImage(maxBytes), asyncHandler(async (req, res) =>
     success(res, {

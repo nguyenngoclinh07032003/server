@@ -2,25 +2,32 @@ import { Router } from 'express';
 import { createRoleController } from './role.controller.js';
 import { createRoleService } from './role.service.js';
 import { authenticate } from '../../shared/middlewares/authenticate.js';
-import { requireAnyRole } from '../../shared/middlewares/authorize.js';
+import { requirePermission } from '../../shared/middlewares/authorize.js';
+import { PERMISSIONS } from '../../shared/constants/permissions.js';
 
-// Ma trận RBAC chỉ dành cho nhân sự nội bộ; cùng phạm vi với /settings/roles.
-const staffOnly = requireAnyRole('ADMIN', 'MANAGER', 'OFFICE_STAFF', 'TECHNICIAN');
-
-// Vai trò và quyền hạn cố định theo dữ liệu tham chiếu trong DB; API chỉ cho đọc, không thêm/sửa/xóa.
+/**
+ * /roles - vai trò và ma trận quyền.
+ *
+ * ⚠ Handler GHI nào ở đây cũng PHẢI có requirePermission. Quên là mở cho mọi nhân viên
+ * đăng nhập tự cấp quyền cho mình.
+ */
 export function createRoleRoutes(service = createRoleService(), sessionService) {
   const router = Router();
   const controller = createRoleController(service);
-  router.use(authenticate(sessionService), staffOnly);
+  router.use(authenticate(sessionService));
 
-  // GET /roles -> Danh sách vai trò hệ thống
-  router.get('/', controller.listRoles);
+  const canRead = requirePermission(PERMISSIONS.ROLE_READ);
+  router.get('/', canRead, controller.listRoles);
+  // Đường dẫn cố định phải đứng trước '/:id'.
+  router.get('/permissions', canRead, controller.listRolePermissions);
+  router.get('/:id', canRead, controller.getRoleDetail);
 
-  // GET /roles/permissions -> Danh sách quyền vai trò (hoặc ma trận quyền)
-  router.get('/permissions', controller.listRolePermissions);
-
-  // GET /roles/:id -> Chi tiết vai trò theo ID
-  router.get('/:id', controller.getRoleDetail);
+  const canManage = requirePermission(PERMISSIONS.ROLE_MANAGE);
+  router.post('/', canManage, controller.createRole);
+  router.patch('/:id', canManage, controller.updateRole);
+  router.delete('/:id', canManage, controller.deleteRole);
+  // Ma trận quyền là quyền riêng: người sửa tên role chưa chắc được phép cấp quyền.
+  router.put('/:id/permissions', requirePermission(PERMISSIONS.ROLE_PERMISSION_MANAGE), controller.setPermissions);
 
   return router;
 }
@@ -28,10 +35,7 @@ export function createRoleRoutes(service = createRoleService(), sessionService) 
 export function createPermissionRoutes(service = createRoleService(), sessionService) {
   const router = Router();
   const controller = createRoleController(service);
-  router.use(authenticate(sessionService), staffOnly);
-
-  // GET /permissions -> Danh mục tất cả quyền hạn
+  router.use(authenticate(sessionService), requirePermission(PERMISSIONS.PERMISSION_READ));
   router.get('/', controller.listPermissions);
-
   return router;
 }

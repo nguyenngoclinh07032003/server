@@ -1,7 +1,9 @@
 import { z } from 'zod';
-import { loggedService } from '../../shared/utils/logger.js';
+import { logger } from '../../shared/utils/logger.js';
 import { AppError } from '../../shared/utils/app-error.js';
 import { createNotificationsRepository } from './notifications.repository.js';
+
+const log = logger.child('Notifications');
 
 const listSchema = z.object({
   unread_only: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
@@ -35,7 +37,7 @@ const toDto = (r) => ({
 
 // Hộp thông báo của chính người dùng đang đăng nhập (khách hoặc thợ).
 export function createNotificationsService({ repository = createNotificationsRepository } = {}) {
-  return loggedService({
+  return {
     async list(userId, query) {
       const f = parseOrThrow(listSchema, query, 'Tham số không hợp lệ.');
       const repo = repository();
@@ -60,7 +62,8 @@ export function createNotificationsService({ repository = createNotificationsRep
     async markAllRead(userId) {
       const repo = repository();
       const updated = await repo.markAllRead(userId);
+      log.operation('UPDATE', 'notification', { action: 'read_all', updated: Number(updated) });
       return { updated: Number(updated), unread_count: 0 };
     },
-  }, 'notifications');
+  };
 }

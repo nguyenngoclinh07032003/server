@@ -1,15 +1,33 @@
-import { logContext } from '../utils/logger.js';
+import { RequestContextStore } from '../context/request-context.js';
 import { asyncHandler } from '../utils/async-handler.js';
 import { AppError } from '../utils/app-error.js';
-// Đọc Bearer token, xác thực phiên và gắn tài khoản hiện tại vào req.auth.
+import { defaultPermissionsForRole } from '../constants/permissions.js';
+
+/**
+ * Quyền của tài khoản cho request hiện tại.
+ *
+ * sessionService thật luôn có permissionsFor() (Redis/PostgreSQL). Nhánh dự phòng chỉ dành
+ * cho sessionService giả được inject trong test: dùng ma trận mặc định - đúng bộ dữ liệu
+ * migration seed - để test route không phải dựng Redis/DB chỉ để có quyền.
+ */
+async function loadPermissions(sessionService, account) {
+  if (typeof sessionService.permissionsFor === 'function') return sessionService.permissionsFor(account);
+  if (Array.isArray(account.permissions)) return account.permissions;
+  return defaultPermissionsForRole(account.role?.role_code);
+}
+
+// Đọc Bearer token, xác thực phiên, gắn tài khoản và quyền hiện tại vào req.auth.
 export function authenticate(sessionService) {
   return asyncHandler(async (req, _res, next) => {
+    // Đã xác thực ở middleware trước trong cùng request (router.use + route): không đọc lại.
+    if (req.auth?.account && req.auth.permissions) return next();
     // Chỉ lọc ký tự/độ dài; chữ ký và hạn của JWT do sessionService.authenticate kiểm tra.
     const match = (req.headers.authorization ?? '').match(/^Bearer ([A-Za-z0-9_.-]{1,2048})$/);
     if (!match) throw new AppError(401, 'UNAUTHENTICATED', 'Vui lòng đăng nhập.');
-    req.auth = { account: await sessionService.authenticate(match[1]), token: match[1] };
-    const context = logContext.getStore();
-    if (context) context.userId = req.auth.account.user_id;
+    const account = await sessionService.authenticate(match[1]);
+    req.auth = { account, token: match[1] };
+    RequestContextStore.setUser(account.user_id);
+    req.auth.permissions = new Set(await loadPermissions(sessionService, account));
     next();
   });
 }

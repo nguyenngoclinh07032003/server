@@ -1,4 +1,4 @@
-import { loggedService, logger, errorFields } from '../../shared/utils/logger.js';
+import { logger, elapsedMs, RequestContextStore } from '../../shared/utils/logger.js';
 import { randomBytes, createHash, createHmac, randomInt } from 'node:crypto';
 import { createSessionRepository } from './session.repository.js';
 import { createUserRepository } from '../users/user.repository.js';
@@ -13,6 +13,7 @@ import { loginSchema, forgotPasswordSchema, resetPasswordSchema } from './auth.v
 import { sendPasswordResetEmail } from '../../shared/utils/mailer.js';
 import { signJwt, verifyJwt } from '../../shared/utils/jwt.js';
 import { env } from '../../config/env.js';
+import { accessControl as defaultAccessControl } from '../roles/access-control.js';
 // Băm token/IP trước khi dùng làm khóa Redis; không lưu token thô.
 const digest = (value) => createHash('sha256').update(value).digest('hex');
 // Dùng chung thông báo lỗi để không tiết lộ tài khoản hay bước xác thực bị sai.
@@ -38,6 +39,9 @@ const resetCodeMaxAttempts = 5;
 const invalidResetCode = () =>
   new AppError(400, 'RESET_CODE_INVALID', 'Mã đặt lại mật khẩu không đúng hoặc đã hết hạn.');
 const parseInput = (schema, input) => parseOrThrow(schema, input, 'Dữ liệu không hợp lệ.', '');
+const log = logger.child('SessionService');
+// Mã tham chiếu nhóm phiên: 16 ký tự đầu của SHA-256(familyId), không bao giờ ghi familyId thô.
+const sessionRef = (familyId) => digest(familyId).slice(0, 16);
 // Xử lý nghiệp vụ đăng nhập, làm mới token và thu hồi phiên.
 export function createSessionService({
   sessions = createSessionRepository(),
@@ -47,6 +51,7 @@ export function createSessionService({
   jwtSecret = env.JWT_SECRET,
   transaction = withTransaction,
   userRepository = createUserRepository,
+  accessControl = defaultAccessControl,
 } = {}) {
   let dummyHash;
   // Mã OTP chỉ có 10^6 giá trị nên băm bằng HMAC với khóa bí mật của server (kèm user_id),
@@ -73,28 +78,33 @@ export function createSessionService({
       return result;
     } catch (error) {
       if (error instanceof AppError) throw error;
-      logger.error('session.storage_failed', errorFields(error));
+      log.auth('SESSION_STORAGE_FAILED', '-', 'redis_unavailable', { level: 'error', meta: { err: error } });
       throw new AppError(503, 'SESSION_UNAVAILABLE', 'Dịch vụ phiên chưa sẵn sàng.');
     }
   }
-  return loggedService(
-    {
+  return {
       // Giới hạn số lần thử, kiểm tra mật khẩu/trạng thái rồi tạo nhóm phiên mới.
       async login(input, ip = 'unknown') {
+        const started = process.hrtime.bigint();
         const { identifier, password } = parseInput(loginSchema, input);
+        log.step('check-rate-limit');
         await sessionOperation(async () => {
-          if (!(await sessions.allowLogin(digest(ip))))
+          if (!(await sessions.allowLogin(digest(ip)))) {
+            log.auth('LOGIN_RATE_LIMITED', '-', undefined, { level: 'warn' });
             throw new AppError(429, 'LOGIN_RATE_LIMIT', 'Thử đăng nhập quá nhiều lần, vui lòng thử lại sau.');
+          }
         });
+        // Không ghi identifier: người dùng gõ email/SĐT vào đó (PII, AGENTS.md §5).
+        log.step('find-user');
         const user = await users.findCredentialsByIdentifier(identifier);
+        log.step('verify-password');
         // Vẫn chạy scrypt khi tài khoản không tồn tại để giảm chênh lệch thời gian phản hồi.
         dummyHash ??= hashPassword(randomBytes(24).toString('hex'));
         const valid = await verifyPassword(password, user?.password_hash ?? (await dummyHash));
         if (!user || !valid || user.account_status !== 'ACTIVE') {
-          logger.warn('session.login_rejected', {
-            userId: user?.user_id,
-            reason: !user || !valid ? 'invalid_credentials' : 'account_inactive',
-          });
+          log.auth('LOGIN_FAILED', user?.user_id ?? '-',
+            !user ? 'unknown_user' : !valid ? 'invalid_password' : `account_${String(user.account_status).toLowerCase()}`,
+            { level: 'warn' });
           throw unauthorized();
         }
         const pair = tokens(user);
@@ -113,20 +123,20 @@ export function createSessionService({
         try {
           await users.updateLastLogin(user.user_id);
         } catch (error) {
-          logger.warn('session.last_login_update_failed', { userId: user.user_id, ...errorFields(error) });
+          log.warn(`Failed to update last_login_at for user ${user.user_id}`, error);
         }
-        logger.info('session.created', {
-          userId: user.user_id,
-          sessionRef: digest(familyId).slice(0, 16),
-          expiresIn: refreshSeconds,
-        });
+        log.auth('LOGIN_SUCCESS', user.user_id, `session ${sessionRef(familyId)}`, {
+          meta: { sessionRef: sessionRef(familyId), expiresIn: refreshSeconds } });
+        log.performance('SessionService.login', elapsedMs(started));
         return toSessionResult(pair, user, refreshSeconds, accessSeconds);
       },
       // Giới hạn số lần đăng ký theo IP trước khi băm mật khẩu.
       async allowSignup(ip = 'unknown') {
         await sessionOperation(async () => {
-          if (!(await sessions.allowSignup(digest(ip))))
+          if (!(await sessions.allowSignup(digest(ip)))) {
+            log.auth('SIGNUP_RATE_LIMITED', '-', undefined, { level: 'warn' });
             throw new AppError(429, 'SIGNUP_RATE_LIMIT', 'Đăng ký quá nhiều lần, vui lòng thử lại sau.');
+          }
         });
       },
       // Giới hạn thao tác nhạy cảm theo tài khoản (AGENTS.md 12.5): chống dò mật khẩu và spam.
@@ -148,13 +158,13 @@ export function createSessionService({
         });
         const user = await users.findCredentialsByIdentifier(identifier);
         if (!user || user.account_status !== 'ACTIVE' || !user.email) {
-          logger.info('session.password_reset_skipped', { reason: !user ? 'not_found' : 'not_eligible' });
+          log.auth('PASSWORD_RESET_SKIPPED', user?.user_id ?? '-', !user ? 'not_found' : 'not_eligible');
           return;
         }
         // Vượt giới hạn theo tài khoản thì im lặng bỏ qua để không lộ tài khoản tồn tại.
         const allowed = await sessionOperation(() => sessions.allowPasswordResetForUser(user.user_id));
         if (!allowed) {
-          logger.warn('session.password_reset_throttled', { userId: user.user_id });
+          log.auth('PASSWORD_RESET_THROTTLED', user.user_id, undefined, { level: 'warn' });
           return;
         }
         const code = String(randomInt(100000, 1000000));
@@ -169,10 +179,11 @@ export function createSessionService({
           })
           .then((result) => {
             if (result?.sent === false)
-              logger.error('session.password_reset_email_failed', { userId: user.user_id, reason: result.reason });
+              log.auth('PASSWORD_RESET_EMAIL_FAILED', user.user_id, result.reason, { level: 'error' });
           })
-          .catch((error) => logger.error('session.password_reset_email_failed', { userId: user.user_id, ...errorFields(error) }));
-        logger.info('session.password_reset_requested', { userId: user.user_id });
+          .catch((error) => log.auth('PASSWORD_RESET_EMAIL_FAILED', user.user_id, error?.name, {
+            level: 'error', meta: { err: error } }));
+        log.auth('PASSWORD_RESET_REQUESTED', user.user_id);
       },
       // Đặt lại mật khẩu bằng mã OTP: mã dùng một lần, sai 5 lần thì hủy; thành công thì thu hồi mọi phiên.
       async resetPassword(input, ip = 'unknown') {
@@ -187,7 +198,7 @@ export function createSessionService({
           sessions.consumePasswordReset(user.user_id, resetCodeHash(user.user_id, otp), resetCodeMaxAttempts),
         );
         if (result === -1) {
-          logger.warn('session.password_reset_locked', { userId: user.user_id });
+          log.auth('PASSWORD_RESET_LOCKED', user.user_id, `${resetCodeMaxAttempts} wrong codes`, { level: 'warn' });
           throw new AppError(429, 'RESET_CODE_LOCKED', 'Nhập sai mã quá nhiều lần, vui lòng yêu cầu mã mới.');
         }
         if (result !== 1) throw invalidResetCode();
@@ -198,7 +209,7 @@ export function createSessionService({
           await userRepository(client).updatePassword(user.user_id, passwordHash);
           await sessionOperation(() => sessions.revokeAll(user.user_id));
         });
-        logger.info('session.password_reset_completed', { userId: user.user_id });
+        log.auth('PASSWORD_RESET', user.user_id, 'all sessions revoked');
       },
       // Kiểm tra lại tài khoản ACTIVE rồi yêu cầu Redis rotation nguyên tử.
       // TTL trả về là thời gian còn lại của nhóm; không gia hạn mốc 7 ngày.
@@ -212,10 +223,7 @@ export function createSessionService({
           await sessionOperation(() =>
             sessions.revokeFamily(state.familyId, previousHash, 'account_inactive'),
           );
-          logger.warn('session.refresh_blocked', {
-            userId: state.userId,
-            reason: !user ? 'account_deleted' : 'account_inactive',
-          });
+          log.auth('REFRESH_BLOCKED', state.userId, !user ? 'account_deleted' : 'account_inactive', { level: 'warn' });
           throw unauthorized();
         }
         const pair = tokens(user);
@@ -229,17 +237,14 @@ export function createSessionService({
           }),
         );
         if (ttl <= 0) {
-          logger.warn(ttl < 0 ? 'session.refresh_reuse' : 'session.refresh_rejected', {
-            userId: state.userId,
-            sessionRef: digest(state.familyId).slice(0, 16),
-            reason: ttl < 0 ? 'family_revoked' : 'expired_or_revoked',
-          });
+          // Dùng lại refresh token đã xoay = dấu hiệu token bị đánh cắp: cả nhóm phiên bị thu hồi.
+          log.auth(ttl < 0 ? 'REFRESH_REUSE' : 'REFRESH_REJECTED', state.userId,
+            `session ${sessionRef(state.familyId)} ${ttl < 0 ? 'family_revoked' : 'expired_or_revoked'}`,
+            { level: 'warn', meta: { sessionRef: sessionRef(state.familyId) } });
           throw unauthorized();
         }
-        logger.info('session.rotated', {
-          userId: state.userId,
-          sessionRef: digest(state.familyId).slice(0, 16),
-        });
+        log.auth('REFRESH', state.userId, `session ${sessionRef(state.familyId)}`,
+          { meta: { sessionRef: sessionRef(state.familyId) } });
         return toSessionResult(pair, user, Math.floor(ttl / 1000), accessSeconds);
       },
       // Kiểm tra phiên/BL rồi đọc lại tài khoản từ DB để áp dụng role và trạng thái hiện tại.
@@ -251,6 +256,10 @@ export function createSessionService({
         const user = await users.findAccountById(userId);
         if (!user || user.account_status !== 'ACTIVE') throw unauthorized();
         return toPublicAccount(user);
+      },
+      // Quyền của tài khoản cho request hiện tại (authenticate middleware gọi): theo role, cache Redis.
+      permissionsFor(account) {
+        return accessControl.forRole(account?.role?.role_code);
       },
       // Trả toàn bộ account/profile công khai qua mapper và quyền hiện tại của chủ Bearer.
       async me(userId) {
@@ -268,6 +277,7 @@ export function createSessionService({
       // Thu hồi nhóm phiên hiện tại thông qua hash của access token.
       async logout(token) {
         await sessionOperation(() => sessions.remove(digest(token)));
+        log.auth('LOGOUT', RequestContextStore.get()?.userId ?? '-', 'bearer');
       },
       // Thu hồi nhóm bằng refresh cookie, dùng được khi access token đã hết hạn.
       async logoutRefresh(token) {
@@ -275,19 +285,14 @@ export function createSessionService({
         const state = await sessionOperation(() => sessions.findRefresh(digest(token)));
         if (!state) throw unauthorized();
         await sessionOperation(() => sessions.revokeFamily(state.familyId, digest(token), 'logout'));
-        logger.info('session.revoked', {
-          userId: state.userId,
-          sessionRef: digest(state.familyId).slice(0, 16),
-          reason: 'logout',
-        });
+        log.auth('LOGOUT', state.userId, `session ${sessionRef(state.familyId)} refresh_cookie`,
+          { meta: { sessionRef: sessionRef(state.familyId) } });
       },
       // Đổi generation và đưa các token thuộc phiên cũ của tài khoản vào BL.
       async logoutAll(userId) {
         const revoked = await sessionOperation(() => sessions.revokeAll(userId));
-        logger.info('session.all_revoked', { userId });
+        log.auth('LOGOUT_ALL', userId);
         return revoked;
       },
-    },
-    'session',
-  );
+  };
 }

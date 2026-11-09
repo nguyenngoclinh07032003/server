@@ -1,27 +1,59 @@
-import { logger, errorFields } from './shared/utils/logger.js';
-import { createApp } from './app.js';
-import { env } from './config/env.js';
-import { sequelize } from './config/sequelize.js';
-import { redis } from './config/redis.js';
-import { checkConnections } from './config/connections.js';
-// Khởi động API tại cổng được cấu hình trong môi trường.
-await checkConnections();
-const server=createApp().listen(env.PORT,()=>logger.info('server.started', { port: env.PORT }));
-server.on('error', async error => {
-  logger.error('server.failed', { port: env.PORT, ...errorFields(error) });
-  await Promise.allSettled([sequelize.close(), redis.isOpen ? redis.quit() : Promise.resolve()]);
-  process.exitCode = 1;
-});
-let stopping=false;
-// Ngừng nhận yêu cầu mới rồi đóng kết nối PostgreSQL/Redis; tối đa chờ 10 giây.
-async function shutdown() {
-  if(stopping)return;stopping=true;
-  logger.info('server.stopping');
-  const timer=setTimeout(()=>process.exit(1),10000);timer.unref();
-  server.close(async()=>{
-    await Promise.allSettled([sequelize.close(),redis.isOpen?redis.quit():Promise.resolve()]);
-    clearTimeout(timer);
-    logger.info('server.stopped');
+import { AppLogger } from './shared/logger/app-logger.js';
+
+/**
+ * Khởi động API tại cổng được cấu hình trong môi trường.
+ *
+ * Các module còn lại được import ĐỘNG bên trong bootstrap(): env.js ném lỗi ngay lúc
+ * import nếu .env sai, và import tĩnh sẽ làm tiến trình chết với stack trace thô trước khi
+ * .catch() bên dưới kịp ghi một dòng FATAL dễ đọc.
+ */
+async function bootstrap() {
+  const [{ logger }, { createApp }, { env }, { sequelize }, { redis }, { checkConnections }] = await Promise.all([
+    import('./shared/utils/logger.js'),
+    import('./app.js'),
+    import('./config/env.js'),
+    import('./config/sequelize.js'),
+    import('./config/redis.js'),
+    import('./config/connections.js'),
+  ]);
+  const log = logger.child('Bootstrap');
+  const closeConnections = () =>
+    Promise.allSettled([sequelize.close(), redis.isOpen ? redis.quit() : Promise.resolve()]);
+
+  await checkConnections();
+
+  const server = createApp().listen(env.PORT, () =>
+    log.info(`API listening on http://localhost:${env.PORT}`, {
+      env: env.NODE_ENV, port: env.PORT, corsOrigin: env.CORS_ORIGIN, logLevel: env.LOG_LEVEL }));
+  server.on('error', async (error) => {
+    log.fatal(`Failed to listen on port ${env.PORT}`, error);
+    await closeConnections();
+    process.exitCode = 1;
   });
+
+  let stopping = false;
+  // Ngừng nhận yêu cầu mới rồi đóng kết nối PostgreSQL/Redis; tối đa chờ 10 giây.
+  async function shutdown(signal) {
+    if (stopping) return;
+    stopping = true;
+    log.info(`Received ${signal}, shutting down`);
+    const timer = setTimeout(() => {
+      log.error('Shutdown exceeded 10s, forcing exit');
+      process.exit(1);
+    }, 10000);
+    timer.unref();
+    server.close(async () => {
+      await closeConnections();
+      clearTimeout(timer);
+      log.info('Server stopped');
+    });
+  }
+  process.on('SIGINT', shutdown);
+  process.on('SIGTERM', shutdown);
 }
-process.on('SIGINT',shutdown);process.on('SIGTERM',shutdown);
+
+// Không có .catch(), lỗi khởi động thành UnhandledPromiseRejection với stack trace thô.
+bootstrap().catch((error) => {
+  AppLogger.bootstrap().child('Bootstrap').fatal('Bootstrap failed', error);
+  process.exit(1);
+});

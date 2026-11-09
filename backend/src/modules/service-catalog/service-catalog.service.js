@@ -1,4 +1,4 @@
-import { loggedService } from '../../shared/utils/logger.js';
+import { logger } from '../../shared/utils/logger.js';
 import { AppError } from '../../shared/utils/app-error.js';
 import { parseOrThrow } from '../../shared/utils/validation.js';
 import { withTransaction } from '../../db/transaction.js';
@@ -16,6 +16,8 @@ import {
   updateServiceSchema,
   serviceStatusSchema,
 } from './service-catalog.validator.js';
+
+const log = logger.child('ServiceCatalog');
 
 function parseServiceId(serviceId) {
   const parsed = serviceIdParamSchema.safeParse({ id: serviceId });
@@ -53,8 +55,7 @@ export function createServiceCatalogService({
     }
   }
 
-  return loggedService(
-    {
+  return {
       // Guest/Customer xem trước khi đặt lịch; tắt danh mục là ẩn toàn bộ dịch vụ của nó.
       async listPublicServices() {
         const rows = await repository().listPublicServices();
@@ -93,7 +94,7 @@ export function createServiceCatalogService({
 
       async createService(input) {
         const data = parseOrThrow(createServiceSchema, input, 'Dữ liệu dịch vụ không hợp lệ.', 'body');
-        return withNameConflict(() =>
+        const result = await withNameConflict(() =>
           transaction(async (client) => {
             const services = repository(client);
             await lockCategory(services, data.category_id, { requireActive: true });
@@ -102,13 +103,15 @@ export function createServiceCatalogService({
             return { service: toAdminService(await services.findServiceById(serviceId)) };
           }),
         );
+        log.operation('CREATE', 'service', { serviceId: result.service?.service_id, categoryId: result.service?.category_id });
+        return result;
       },
 
       // Cập nhật một phần; chỉ sửa bảng service nên giá đã chốt trong yêu cầu/báo giá cũ giữ nguyên.
       async updateService(serviceId, input) {
         const id = parseServiceId(serviceId);
         const data = parseOrThrow(updateServiceSchema, input, 'Dữ liệu dịch vụ không hợp lệ.', 'body');
-        return withNameConflict(() =>
+        const result = await withNameConflict(() =>
           transaction(async (client) => {
             const services = repository(client);
             const current = await services.findServiceById(id, { forUpdate: true });
@@ -123,12 +126,14 @@ export function createServiceCatalogService({
             return { service: toAdminService(await services.findServiceById(id)) };
           }),
         );
+        log.operation('UPDATE', 'service', { serviceId: id });
+        return result;
       },
 
       async updateServiceStatus(serviceId, input) {
         const id = parseServiceId(serviceId);
         const { is_active } = parseOrThrow(serviceStatusSchema, input, 'Trạng thái không hợp lệ.', 'body');
-        return transaction(async (client) => {
+        const result = await transaction(async (client) => {
           const services = repository(client);
           const current = await services.findServiceById(id, { forUpdate: true });
           if (!current) throw new AppError(404, 'SERVICE_NOT_FOUND', 'Không tìm thấy dịch vụ.');
@@ -137,8 +142,8 @@ export function createServiceCatalogService({
           await services.updateService(id, { is_active });
           return { service: toAdminService(await services.findServiceById(id)) };
         });
+        log.operation('UPDATE', 'service', { action: is_active ? 'activate' : 'deactivate', serviceId: id });
+        return result;
       },
-    },
-    'serviceCatalog',
-  );
+    };
 }

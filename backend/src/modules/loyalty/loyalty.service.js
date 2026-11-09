@@ -1,11 +1,13 @@
 import { z } from 'zod';
 import { generateWalletCode } from '../../shared/utils/voucher-code.js';
-import { loggedService } from '../../shared/utils/logger.js';
+import { logger } from '../../shared/utils/logger.js';
 import { AppError } from '../../shared/utils/app-error.js';
 import { withTransaction } from '../../db/transaction.js';
 import { tierForPoints, nextTierForPoints } from '../../shared/constants/loyalty.js';
 import { createLoyaltyRepository } from './loyalty.repository.js';
 import { notifier as defaultNotifier } from '../notifications/notifications.notifier.js';
+
+const log = logger.child('Loyalty');
 
 const historyQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
@@ -75,7 +77,7 @@ export function createLoyaltyService({
   notifier = defaultNotifier,
   now = () => new Date(),
 } = {}) {
-  return loggedService({
+  return {
     // Số dư điểm, hạng hiện tại / kế tiếp và sổ điểm (phân trang).
     async getSummary(userId, query) {
       const f = parseOrThrow(historyQuerySchema, query, 'Tham số không hợp lệ.', 'query');
@@ -129,7 +131,7 @@ export function createLoyaltyService({
     // Đổi điểm lấy voucher: trừ point_cost của mẫu REDEEM, phát mã riêng vào ví. Một transaction, khóa dòng khách.
     async redeem(userId, input) {
       const { voucher_id: voucherId } = parseOrThrow(redeemSchema, input, 'Dữ liệu đổi điểm không hợp lệ.');
-      return transaction(async (client) => {
+      const result = await transaction(async (client) => {
         const repo = repository(client);
         const at = now();
         const template = await repo.findActiveRedeemTemplate(voucherId, at);
@@ -168,6 +170,8 @@ export function createLoyaltyService({
           voucher: toWalletDto({ ...wallet, voucher: template }, at),
         };
       });
+      log.operation('CREATE', 'customer_voucher', { action: 'redeem', voucherId, customerVoucherId: result.voucher.customer_voucher_id });
+      return result;
     },
-  }, 'loyalty');
+  };
 }
