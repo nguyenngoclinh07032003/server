@@ -24,7 +24,7 @@ import { createNotificationsService } from "./modules/notifications/notification
 import { createLoyaltyRoutes, createVoucherRoutes } from "./modules/loyalty/loyalty.routes.js";
 import { createLoyaltyService } from "./modules/loyalty/loyalty.service.js";
 import { createMenuRoutes } from "./modules/menus/menu.routes.js";
-import { createCustomerBillingRoutes } from "./modules/billing/billing.routes.js";
+import { createCustomerBillingRoutes, createTechnicianBillingRoutes } from "./modules/billing/billing.routes.js";
 import { createBillingService } from "./modules/billing/billing.service.js";
 import { Router } from "express";
 
@@ -75,6 +75,8 @@ export function createRoutes(
   );
 
   // #3 Phân hệ Thợ nhận việc & thao tác hiện trường (Technician Jobs - Mobile App)
+  // Hóa đơn của việc (số tiền mặt cần thu): /technician/jobs/:id/bill.
+  router.use("/technician/jobs", createTechnicianBillingRoutes(billingService, sessionService));
   router.use(
     "/technician/jobs",
     createTechnicianJobsRoutes(technicianJobsService, sessionService),

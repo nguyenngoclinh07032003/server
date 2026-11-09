@@ -200,6 +200,23 @@ export function createBillingService({
   }
 
   return {
+    // GET /technician/jobs/:id/bill — thợ xem hóa đơn việc của mình (đang làm hoặc đã xong) để biết số tiền mặt cần thu.
+    // Phân công bị hủy (trả việc / đổi thợ) không còn xem được. Không trả danh sách giao dịch chi tiết của khách.
+    async getTechnicianBill(technicianId, rawAssignmentId) {
+      const { id } = parse(idSchema, { id: rawAssignmentId }, 'ID công việc không hợp lệ.');
+      return transaction(async (client) => {
+        const repo = repository(client);
+        const job = await repo.findAssignmentRequest(id);
+        if (!job || String(job.technician_id) !== String(technicianId) || job.assignment_status === 'CANCELLED') {
+          throw new AppError(404, 'JOB_NOT_FOUND', 'Không tìm thấy công việc.');
+        }
+        const ops = createBillingOps(repo, { formulas, inspectionFee });
+        const request = await repo.findRequest(job.request_id);
+        const { payments, ...rest } = summary(request, await ops.bill(request), await ops.paymentState(request.request_id));
+        return { ...rest, assignment_id: Number(job.assignment_id), cash_to_collect: rest.payment_method === 'BANK_TRANSFER' ? 0 : rest.remaining_amount };
+      });
+    },
+
     // GET /customer/requests/:id/bill — hóa đơn chi tiết + tình trạng thanh toán (màn thanh toán của app).
     async getBill(userId, rawId) {
       return transaction(async (client) => {

@@ -58,6 +58,12 @@ function fakeRepo() {
   return {
     state,
     async findRequest(id) { return state.requests.find((r) => String(r.request_id) === String(id)) ?? null; },
+    async findAssignmentRequest(id) {
+      const jobs = { 500: { assignment_id: 500, technician_id: 40, assignment_status: 'ENDED', request_id: 5 },
+        501: { assignment_id: 501, technician_id: 41, assignment_status: 'ACTIVE', request_id: 5 },
+        502: { assignment_id: 502, technician_id: 40, assignment_status: 'CANCELLED', request_id: 5 } };
+      return jobs[id] ?? null;
+    },
     async findCustomerByUser(uid) { return state.customers.find((c) => String(c.user_id) === String(uid)) ?? null; },
     async listApprovedQuotations() { return []; },
     async updateRequest(id, f) { Object.assign(state.requests.find((r) => String(r.request_id) === String(id)), f); },
@@ -85,9 +91,10 @@ async function start(repo, opts = {}) {
   });
   const server = createApp({ sessionService, billingService }).listen(0, '127.0.0.1');
   await once(server, 'listening');
-  const base = `http://127.0.0.1:${server.address().port}/api/v1/customer/requests`;
+  const root = `http://127.0.0.1:${server.address().port}/api/v1`;
+  const base = `${root}/customer/requests`;
   const call = async (token, method, path, body) => {
-    const r = await fetch(base + path, { method, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    const r = await fetch((path.startsWith('/technician') ? root : base) + path, { method, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
       body: body === undefined ? undefined : JSON.stringify(body) });
     return { status: r.status, body: await r.json() };
   };
@@ -221,4 +228,21 @@ test('Voucher lúc đặt đơn: mã ví của chính khách / mã công khai; m
   const pending = createBillingOps(fakeRepo(), { formulas: realFormulas });
   assert.deepEqual(await pending.bookingPricing(lines, null, 1), { amounts: null, voucher: null, pricing_pending: true });
   assert.equal(await code(pending.bookingPricing(lines, 'THO20', 1)), 'FORMULA_NOT_IMPLEMENTED');
+});
+
+test('Hóa đơn của thợ: chỉ việc của mình (kể cả đã xong), biết số tiền mặt cần thu; khách chọn VietQR thì không thu', async () => {
+  const repo = fakeRepo();
+  const { server, call } = await start(repo);
+  try {
+    const own = await call('T1', 'GET', '/technician/jobs/500/bill');
+    assert.equal(own.status, 200);
+    assert.equal(own.body.data.assignment_id, 500);
+    assert.equal(own.body.data.cash_to_collect, 300000);
+    assert.equal('payments' in own.body.data, false, 'không lộ giao dịch của khách');
+    assert.equal((await call('T1', 'GET', '/technician/jobs/501/bill')).status, 404, 'việc của thợ khác');
+    assert.equal((await call('T1', 'GET', '/technician/jobs/502/bill')).status, 404, 'phân công đã hủy');
+    assert.equal((await call('C1', 'GET', '/technician/jobs/500/bill')).status, 403);
+    repo.state.requests[0].preferred_payment_method = 'BANK_TRANSFER';
+    assert.equal((await call('T1', 'GET', '/technician/jobs/500/bill')).body.data.cash_to_collect, 0);
+  } finally { server.close(); }
 });

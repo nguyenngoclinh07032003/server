@@ -5,6 +5,15 @@ import { PERMISSIONS } from '../../shared/constants/permissions.js';
 import { asyncHandler } from '../../shared/utils/async-handler.js';
 import { success } from '../../shared/utils/response.js';
 
+// Hóa đơn của thợ: GET /technician/jobs/:id/bill (id = assignment_id như các route thợ khác).
+export function createTechnicianBillingRoutes(service, sessionService) {
+  const router = Router();
+  router.use(authenticate(sessionService));
+  router.get('/:id/bill', requirePermission(PERMISSIONS.REQUEST_READ_ASSIGNED), asyncHandler(async (req, res) =>
+    success(res, { code: 'BILL_RETRIEVED', message: 'Đã tải hóa đơn.', data: await service.getTechnicianBill(req.auth.account.user_id, req.params.id) })));
+  return router;
+}
+
 // Hóa đơn & thanh toán của khách (gắn cùng tiền tố /customer/requests). Khách chỉ thấy đơn của mình (service kiểm tra).
 export function createCustomerBillingRoutes(service, sessionService) {
   const router = Router();

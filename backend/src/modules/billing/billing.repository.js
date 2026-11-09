@@ -15,6 +15,7 @@ export function createBillingRepository(context) {
     service_request: Request, quotation: Quotation, quotation_item: QuotationItem, customer: Customer,
     payment: Payment, online_payment_transaction: OnlineTxn, loyalty_point_transaction: PointTxn,
     customer_voucher: CustomerVoucher, voucher: Voucher,
+    technician_assignment: Assignment, repair_visit: Visit,
   } = models;
 
   return {
@@ -23,6 +24,15 @@ export function createBillingRepository(context) {
         ...options, where: { request_id: requestId }, attributes: REQUEST_BILL_COLUMNS, raw: true,
         ...(forUpdate ? { lock: true } : {}),
       });
+    },
+
+    // Phân công + đơn của nó (thợ xem hóa đơn việc mình làm).
+    async findAssignmentRequest(assignmentId) {
+      const assignment = await Assignment.findOne({ ...options, where: { assignment_id: assignmentId },
+        attributes: ['assignment_id', 'technician_id', 'assignment_status', 'visit_id'], raw: true });
+      if (!assignment) return null;
+      const visit = await Visit.findOne({ ...options, where: { visit_id: assignment.visit_id }, attributes: ['request_id'], raw: true });
+      return visit ? { ...assignment, request_id: visit.request_id } : null;
     },
 
     async findCustomerByUser(userId) {
