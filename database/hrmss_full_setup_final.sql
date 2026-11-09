@@ -1,5 +1,5 @@
 -- ==============================================================================
--- HRMSS (SEP490_G81) - SCRIPT DATABASE HOÀN CHỈNH 40 BẢNG (PostgreSQL >= 15)
+-- HRMSS (SEP490_G81) - SCRIPT DATABASE HOÀN CHỈNH 41 BẢNG (PostgreSQL >= 15)
 --
 -- Chạy được trên DB TRỐNG lẫn DB ĐANG CÓ DỮ LIỆU (VPS):
 --   * Bảng/cột/ràng buộc đã có -> bỏ qua (IF NOT EXISTS); chạy lại nhiều lần vẫn an toàn.
@@ -24,7 +24,7 @@
 --             hoặc DBeaver: mở file -> Execute SQL Script (Alt + X).
 -- DB mới: tạo ADMIN đầu tiên bằng  npm run bootstrap:admin --workspace backend
 --
--- 40 BẢNG SAU KHI CHẠY  ([APP] = app mobile Khách/Thợ dùng -> backend phải có API; [WEB] = chỉ web văn phòng)
+-- 41 BẢNG SAU KHI CHẠY  ([APP] = app mobile Khách/Thợ dùng -> backend phải có API; [WEB] = chỉ web văn phòng)
 --   Tài khoản  [APP] role, user_account, user_information        [WEB] permission, role_permission, position
 --   Khách hàng [APP] customer, service_address, voucher, customer_voucher, loyalty_point_transaction
 --   Danh mục   [APP] service_category, service, material, technician_specialty
@@ -35,8 +35,8 @@
 --   Tiền       [APP] quotation, quotation_item, payment, online_payment_transaction (VietQR)
 --              [WEB] repair_result_review, acceptance_record, invoice_record,
 --                    collection_handover, collection_handover_item, receivable_follow_up
---   Thông báo  [APP] notification
---   => App: 29 bảng, chỉ web: 11 bảng.
+--   Thông báo  [APP] notification                                [WEB] menu (sidebar động theo quyền)
+--   => App: 29 bảng, chỉ web: 12 bảng.
 --
 -- File GHÉP TỰ ĐỘNG bằng `node database/build_full_setup.mjs`. Sửa file nguồn rồi chạy lại script,
 -- KHÔNG sửa trực tiếp file này. Nguồn:
@@ -52,15 +52,17 @@
 --   10. database/migrations/20261112_service_category_lucide_icon.sql  -- Migration
 --   11. database/migrations/20261113_backfill_category_icon.sql  -- Migration
 --   12. database/migrations/20261114_drop_unused_app_tables.sql  -- Migration
---   13. database/migrations/20261115_drop_reputation_device.sql  -- Migration
---   14. database/migrations/20261116_apology_voucher_20k.sql  -- Migration
---   15. database/seed_master_data_final.sql  -- Dữ liệu mặc định (vai trò, quyền, chức danh, danh mục, dịch vụ, vật tư)
---   16. database/seed_demo_data.sql  -- Dữ liệu MẪU giả lập (tài khoản 5 role, khách, 6 đơn); tự dừng nếu DB đã có tài khoản thật
+--   13. database/migrations/20261114_rbac_dynamic_menu.sql  -- Migration
+--   14. database/migrations/20261115_drop_reputation_device.sql  -- Migration
+--   15. database/migrations/20261116_apology_voucher_20k.sql  -- Migration
+--   16. database/seed_master_data_final.sql  -- Dữ liệu mặc định (vai trò, quyền, chức danh, danh mục, dịch vụ, vật tư)
+--   17. database/migrations/20261114_rbac_dynamic_menu.sql  -- Chạy lại sau seed: gắn đủ quyền mặc định và quyền của menu (idempotent)
+--   18. database/seed_demo_data.sql  -- Dữ liệu MẪU giả lập (tài khoản 5 role, khách, 6 đơn); tự dừng nếu DB đã có tài khoản thật
 -- ==============================================================================
 
 
 -- ==============================================================================
--- KHỐI 1/16: database/hrmss_v2.sql
+-- KHỐI 1/18: database/hrmss_v2.sql
 -- Cấu trúc baseline v2 (chỉ phần CREATE, không dữ liệu mẫu)
 -- ==============================================================================
 
@@ -647,7 +649,7 @@ $$;
 
 
 -- ==============================================================================
--- KHỐI 2/16: database/migrations/20261106_manager_account_permissions.sql
+-- KHỐI 2/18: database/migrations/20261106_manager_account_permissions.sql
 -- Migration
 -- ==============================================================================
 
@@ -670,7 +672,7 @@ COMMIT;
 
 
 -- ==============================================================================
--- KHỐI 3/16: database/migrations/20261106_service_category_type_icon.sql
+-- KHỐI 3/18: database/migrations/20261106_service_category_type_icon.sql
 -- Migration
 -- ==============================================================================
 
@@ -686,7 +688,7 @@ COMMIT;
 
 
 -- ==============================================================================
--- KHỐI 4/16: database/migrations/20261107_align_schema_with_rp3.sql
+-- KHỐI 4/18: database/migrations/20261107_align_schema_with_rp3.sql
 -- Migration
 -- ==============================================================================
 
@@ -1033,7 +1035,7 @@ COMMIT;
 
 
 -- ==============================================================================
--- KHỐI 5/16: database/migrations/20261108_appmobile_customer_technician.sql
+-- KHỐI 5/18: database/migrations/20261108_appmobile_customer_technician.sql
 -- Migration
 -- ==============================================================================
 
@@ -1146,7 +1148,7 @@ COMMIT;
 
 
 -- ==============================================================================
--- KHỐI 6/16: database/migrations/20261109_backend_columns_for_v2_baseline.sql
+-- KHỐI 6/18: database/migrations/20261109_backend_columns_for_v2_baseline.sql
 -- Migration
 -- ==============================================================================
 
@@ -1214,7 +1216,7 @@ COMMIT;
 
 
 -- ==============================================================================
--- KHỐI 7/16: database/migrations/20261109_merge_user_identity_columns.sql
+-- KHỐI 7/18: database/migrations/20261109_merge_user_identity_columns.sql
 -- Migration
 -- ==============================================================================
 
@@ -1275,7 +1277,7 @@ COMMIT;
 
 
 -- ==============================================================================
--- KHỐI 8/16: database/migrations/20261110_appmobile_loyalty_voucher_device.sql
+-- KHỐI 8/18: database/migrations/20261110_appmobile_loyalty_voucher_device.sql
 -- Migration
 -- ==============================================================================
 
@@ -1533,7 +1535,7 @@ COMMIT;
 
 
 -- ==============================================================================
--- KHỐI 9/16: database/migrations/20261111_append_only_logs.sql
+-- KHỐI 9/18: database/migrations/20261111_append_only_logs.sql
 -- Migration
 -- ==============================================================================
 
@@ -1579,7 +1581,7 @@ COMMIT;
 
 
 -- ==============================================================================
--- KHỐI 10/16: database/migrations/20261112_service_category_lucide_icon.sql
+-- KHỐI 10/18: database/migrations/20261112_service_category_lucide_icon.sql
 -- Migration
 -- ==============================================================================
 
@@ -1614,7 +1616,7 @@ COMMIT;
 
 
 -- ==============================================================================
--- KHỐI 11/16: database/migrations/20261113_backfill_category_icon.sql
+-- KHỐI 11/18: database/migrations/20261113_backfill_category_icon.sql
 -- Migration
 -- ==============================================================================
 
@@ -1659,7 +1661,7 @@ COMMIT;
 
 
 -- ==============================================================================
--- KHỐI 12/16: database/migrations/20261114_drop_unused_app_tables.sql
+-- KHỐI 12/18: database/migrations/20261114_drop_unused_app_tables.sql
 -- Migration
 -- ==============================================================================
 
@@ -1699,7 +1701,146 @@ COMMIT;
 
 
 -- ==============================================================================
--- KHỐI 13/16: database/migrations/20261115_drop_reputation_device.sql
+-- KHỐI 13/18: database/migrations/20261114_rbac_dynamic_menu.sql
+-- Migration
+-- ==============================================================================
+
+-- RBAC theo quyền (permission) + menu động cho sidebar web.
+-- Nguồn dữ liệu: bản xuất DB VPS ngày 09/11/2026 (database/_permission__202611092237.sql,
+-- role_permission_202611092237.sql, menu_202611092235.sql) và ma trận DEFAULT_GRANTS /
+-- NEW_PERMISSION_DESCRIPTIONS trong backend/src/shared/constants/permissions.js (test/permissions-catalog.test.js
+-- bắt hai bên phải khớp). Quyền được gắn theo MÃ (permission_code, role_code), không theo số id, vì id mỗi DB khác nhau.
+-- Chạy lại nhiều lần không lỗi; chỉ thêm, không xóa/ghi đè (VPS đã có thì mọi lệnh bỏ qua).
+-- Full setup chạy file này 2 lần: theo thứ tự migration, và lại sau seed_master_data_final.sql để gắn đủ
+-- quyền gốc (user.read.all, role.read...) mà seed mới chèn.
+BEGIN;
+
+-- 1. Bảng menu (khớp model Menu trong backend/src/db/sequelize.models.js)
+CREATE TABLE IF NOT EXISTS hrmss.menu (
+    menu_id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY CHECK (menu_id >= 0),
+    menu_key VARCHAR(50) NOT NULL UNIQUE,
+    parent_id BIGINT REFERENCES hrmss.menu(menu_id) ON DELETE CASCADE,
+    type VARCHAR(20) NOT NULL DEFAULT 'item' CHECK (type IN ('item', 'heading', 'separator')),
+    title VARCHAR(100),
+    path VARCHAR(255),
+    icon VARCHAR(100),
+    badge VARCHAR(30),
+    badge_variant VARCHAR(20) NOT NULL DEFAULT 'primary',
+    permission_id BIGINT REFERENCES hrmss.permission(permission_id) ON DELETE SET NULL,
+    sort_order SMALLINT NOT NULL DEFAULT 0,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    is_external BOOLEAN NOT NULL DEFAULT FALSE,
+    is_collapse BOOLEAN NOT NULL DEFAULT FALSE,
+    collapse_title VARCHAR(50),
+    expand_title VARCHAR(50),
+    created_by BIGINT REFERENCES hrmss.user_account(user_id) ON DELETE SET NULL,
+    updated_by BIGINT REFERENCES hrmss.user_account(user_id) ON DELETE SET NULL,
+    created_at TIMESTAMP(6) WITHOUT TIME ZONE NOT NULL DEFAULT (statement_timestamp() AT TIME ZONE 'UTC'),
+    updated_at TIMESTAMP(6) WITHOUT TIME ZONE NOT NULL DEFAULT (statement_timestamp() AT TIME ZONE 'UTC')
+);
+DROP TRIGGER IF EXISTS trg_menu_updated_at ON hrmss.menu;
+CREATE TRIGGER trg_menu_updated_at BEFORE UPDATE ON hrmss.menu
+    FOR EACH ROW EXECUTE FUNCTION hrmss.hrmss_set_updated_at();
+
+-- 2. Mã quyền mới mà route đang dùng. permission_id = đúng id trên DB VPS (21..31) để khớp dữ liệu đã có;
+--    visit.update.assigned (VPS id 18, nhưng 18 đã là quyền khác trong seed repo) -> 32. Trùng mã hoặc id -> bỏ qua.
+INSERT INTO hrmss.permission (permission_code, description, permission_id) VALUES
+('account.read', 'Read internal account list and detail (/admin/accounts)', 21),
+('account.delete', 'Hard delete accounts', 22),
+('user.manage', 'Edit accounts, change status, reset passwords (/users)', 23),
+('position.manage', 'Manage job positions', 24),
+('role.manage', 'Create, rename and delete roles', 25),
+('menu.manage', 'Manage the dynamic sidebar menu', 26),
+('service.manage', 'Manage services', 27),
+('category.manage', 'Manage service categories', 28),
+('specialty.read', 'List technicians matching a service', 29),
+('address.manage.own', 'Manage own service addresses', 30),
+('attachment.upload', 'Upload and view own request/job photos', 31),
+('visit.update.assigned', 'Update own assigned work', 32)
+ON CONFLICT DO NOTHING;
+
+-- 3. Vai trò gốc (DB mới: migration chạy trước seed). Trùng với seed_master_data_final.sql -> bỏ qua.
+INSERT INTO hrmss.role (role_id, role_code, role_name, description, is_internal) VALUES
+(1, 'CUSTOMER',     'Khách hàng',          'Khách hàng sử dụng ứng dụng di động để đặt và theo dõi dịch vụ sửa chữa', FALSE),
+(2, 'TECHNICIAN',   'Kỹ thuật viên',       'Thợ sửa chữa tiếp nhận và thực hiện công việc tại nhà khách hàng', TRUE),
+(3, 'OFFICE_STAFF', 'Nhân viên văn phòng', 'Nhân viên tiếp nhận hotline, điều phối đơn, báo giá và quản lý thanh toán', TRUE),
+(4, 'MANAGER',      'Quản lý vận hành',    'Giám sát điều phối, theo dõi tiến độ công việc, công nợ và báo cáo', TRUE),
+(5, 'ADMIN',        'Quản trị viên',       'Quản trị hệ thống, danh mục, tài khoản nhân viên và cấu hình', TRUE)
+ON CONFLICT DO NOTHING;
+
+-- 4. Ma trận mặc định role -> quyền (= DEFAULT_GRANTS). Chỉ thêm; quyền ADMIN đã chỉnh trên web được giữ.
+INSERT INTO hrmss.role_permission (role_id, permission_id)
+SELECT r.role_id, p.permission_id
+FROM (VALUES
+  ('ADMIN', 'account.read'),
+  ('ADMIN', 'account.delete'),
+  ('ADMIN', 'user.read.all'),
+  ('MANAGER', 'user.read.all'),
+  ('ADMIN', 'user.create'),
+  ('MANAGER', 'user.create'),
+  ('ADMIN', 'user.update'),
+  ('MANAGER', 'user.update'),
+  ('ADMIN', 'user.manage'),
+  ('ADMIN', 'user.role.assign'),
+  ('MANAGER', 'user.role.assign'),
+  ('ADMIN', 'position.manage'),
+  ('ADMIN', 'role.read'),
+  ('MANAGER', 'role.read'),
+  ('OFFICE_STAFF', 'role.read'),
+  ('TECHNICIAN', 'role.read'),
+  ('ADMIN', 'permission.read'),
+  ('MANAGER', 'permission.read'),
+  ('OFFICE_STAFF', 'permission.read'),
+  ('TECHNICIAN', 'permission.read'),
+  ('ADMIN', 'role.manage'),
+  ('ADMIN', 'role.permission.manage'),
+  ('ADMIN', 'menu.manage'),
+  ('ADMIN', 'service.manage'),
+  ('MANAGER', 'service.manage'),
+  ('ADMIN', 'category.manage'),
+  ('MANAGER', 'category.manage'),
+  ('ADMIN', 'specialty.read'),
+  ('MANAGER', 'specialty.read'),
+  ('OFFICE_STAFF', 'specialty.read'),
+  ('ADMIN', 'specialty.manage'),
+  ('CUSTOMER', 'request.read.own'),
+  ('ADMIN', 'request.read.own'),
+  ('CUSTOMER', 'request.create.own'),
+  ('ADMIN', 'request.create.own'),
+  ('CUSTOMER', 'address.manage.own'),
+  ('TECHNICIAN', 'request.read.assigned'),
+  ('TECHNICIAN', 'visit.update.assigned'),
+  ('TECHNICIAN', 'location.update.own'),
+  ('CUSTOMER', 'attachment.upload'),
+  ('TECHNICIAN', 'attachment.upload')
+) AS g(role_code, permission_code)
+JOIN hrmss.role r ON r.role_code = g.role_code
+JOIN hrmss.permission p ON p.permission_code = g.permission_code
+ON CONFLICT DO NOTHING;
+
+-- 5. Menu sidebar mặc định (đúng 8 dòng đang chạy trên VPS)
+INSERT INTO hrmss.menu (menu_key, type, title, path, icon, permission_id, sort_order, is_active)
+SELECT m.menu_key, m.type, m.title, m.path, m.icon, p.permission_id, m.sort_order, m.is_active
+FROM (VALUES
+  ('management', 'heading', 'Quản lý', NULL, NULL, NULL, 10, true),
+  ('employees', 'item', 'Quản lý nhân viên', '/admin/employees', 'briefcase-business', 'user.read.all', 20, true),
+  ('customers', 'item', 'Quản lý khách hàng', '/admin/customers', 'contact', 'account.read', 30, true),
+  ('services', 'item', 'Quản lý dịch vụ', '/admin/services', 'wrench', 'service.manage', 40, true),
+  ('service-categories', 'item', 'Quản lý loại dịch vụ', '/admin/service-categories', 'folder-tree', 'category.manage', 50, true),
+  ('system', 'heading', 'Hệ thống', NULL, NULL, NULL, 60, true),
+  ('roles', 'item', 'Vai trò & quyền', '/admin/roles', 'shield-check', 'role.read', 70, false),
+  ('menus', 'item', 'Quản lý menu', '/admin/menus', 'list-tree', 'menu.manage', 80, false)
+) AS m(menu_key, type, title, path, icon, permission_code, sort_order, is_active)
+LEFT JOIN hrmss.permission p ON p.permission_code = m.permission_code
+-- Đã có dòng menu: chỉ điền quyền khi còn trống (DB mới: lần chạy trước seed chưa có quyền gốc), không ghi đè chỉnh sửa trên web.
+ON CONFLICT (menu_key) DO UPDATE SET permission_id = COALESCE(hrmss.menu.permission_id, EXCLUDED.permission_id);
+
+COMMIT;
+
+
+
+-- ==============================================================================
+-- KHỐI 14/18: database/migrations/20261115_drop_reputation_device.sql
 -- Migration
 -- ==============================================================================
 
@@ -1736,7 +1877,7 @@ COMMIT;
 
 
 -- ==============================================================================
--- KHỐI 14/16: database/migrations/20261116_apology_voucher_20k.sql
+-- KHỐI 15/18: database/migrations/20261116_apology_voucher_20k.sql
 -- Migration
 -- ==============================================================================
 
@@ -1755,7 +1896,7 @@ COMMIT;
 
 
 -- ==============================================================================
--- KHỐI 15/16: database/seed_master_data_final.sql
+-- KHỐI 16/18: database/seed_master_data_final.sql
 -- Dữ liệu mặc định (vai trò, quyền, chức danh, danh mục, dịch vụ, vật tư)
 -- ==============================================================================
 
@@ -1928,7 +2069,146 @@ COMMIT;
 
 
 -- ==============================================================================
--- KHỐI 16/16: database/seed_demo_data.sql
+-- KHỐI 17/18: database/migrations/20261114_rbac_dynamic_menu.sql
+-- Chạy lại sau seed: gắn đủ quyền mặc định và quyền của menu (idempotent)
+-- ==============================================================================
+
+-- RBAC theo quyền (permission) + menu động cho sidebar web.
+-- Nguồn dữ liệu: bản xuất DB VPS ngày 09/11/2026 (database/_permission__202611092237.sql,
+-- role_permission_202611092237.sql, menu_202611092235.sql) và ma trận DEFAULT_GRANTS /
+-- NEW_PERMISSION_DESCRIPTIONS trong backend/src/shared/constants/permissions.js (test/permissions-catalog.test.js
+-- bắt hai bên phải khớp). Quyền được gắn theo MÃ (permission_code, role_code), không theo số id, vì id mỗi DB khác nhau.
+-- Chạy lại nhiều lần không lỗi; chỉ thêm, không xóa/ghi đè (VPS đã có thì mọi lệnh bỏ qua).
+-- Full setup chạy file này 2 lần: theo thứ tự migration, và lại sau seed_master_data_final.sql để gắn đủ
+-- quyền gốc (user.read.all, role.read...) mà seed mới chèn.
+BEGIN;
+
+-- 1. Bảng menu (khớp model Menu trong backend/src/db/sequelize.models.js)
+CREATE TABLE IF NOT EXISTS hrmss.menu (
+    menu_id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY CHECK (menu_id >= 0),
+    menu_key VARCHAR(50) NOT NULL UNIQUE,
+    parent_id BIGINT REFERENCES hrmss.menu(menu_id) ON DELETE CASCADE,
+    type VARCHAR(20) NOT NULL DEFAULT 'item' CHECK (type IN ('item', 'heading', 'separator')),
+    title VARCHAR(100),
+    path VARCHAR(255),
+    icon VARCHAR(100),
+    badge VARCHAR(30),
+    badge_variant VARCHAR(20) NOT NULL DEFAULT 'primary',
+    permission_id BIGINT REFERENCES hrmss.permission(permission_id) ON DELETE SET NULL,
+    sort_order SMALLINT NOT NULL DEFAULT 0,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    is_external BOOLEAN NOT NULL DEFAULT FALSE,
+    is_collapse BOOLEAN NOT NULL DEFAULT FALSE,
+    collapse_title VARCHAR(50),
+    expand_title VARCHAR(50),
+    created_by BIGINT REFERENCES hrmss.user_account(user_id) ON DELETE SET NULL,
+    updated_by BIGINT REFERENCES hrmss.user_account(user_id) ON DELETE SET NULL,
+    created_at TIMESTAMP(6) WITHOUT TIME ZONE NOT NULL DEFAULT (statement_timestamp() AT TIME ZONE 'UTC'),
+    updated_at TIMESTAMP(6) WITHOUT TIME ZONE NOT NULL DEFAULT (statement_timestamp() AT TIME ZONE 'UTC')
+);
+DROP TRIGGER IF EXISTS trg_menu_updated_at ON hrmss.menu;
+CREATE TRIGGER trg_menu_updated_at BEFORE UPDATE ON hrmss.menu
+    FOR EACH ROW EXECUTE FUNCTION hrmss.hrmss_set_updated_at();
+
+-- 2. Mã quyền mới mà route đang dùng. permission_id = đúng id trên DB VPS (21..31) để khớp dữ liệu đã có;
+--    visit.update.assigned (VPS id 18, nhưng 18 đã là quyền khác trong seed repo) -> 32. Trùng mã hoặc id -> bỏ qua.
+INSERT INTO hrmss.permission (permission_code, description, permission_id) VALUES
+('account.read', 'Read internal account list and detail (/admin/accounts)', 21),
+('account.delete', 'Hard delete accounts', 22),
+('user.manage', 'Edit accounts, change status, reset passwords (/users)', 23),
+('position.manage', 'Manage job positions', 24),
+('role.manage', 'Create, rename and delete roles', 25),
+('menu.manage', 'Manage the dynamic sidebar menu', 26),
+('service.manage', 'Manage services', 27),
+('category.manage', 'Manage service categories', 28),
+('specialty.read', 'List technicians matching a service', 29),
+('address.manage.own', 'Manage own service addresses', 30),
+('attachment.upload', 'Upload and view own request/job photos', 31),
+('visit.update.assigned', 'Update own assigned work', 32)
+ON CONFLICT DO NOTHING;
+
+-- 3. Vai trò gốc (DB mới: migration chạy trước seed). Trùng với seed_master_data_final.sql -> bỏ qua.
+INSERT INTO hrmss.role (role_id, role_code, role_name, description, is_internal) VALUES
+(1, 'CUSTOMER',     'Khách hàng',          'Khách hàng sử dụng ứng dụng di động để đặt và theo dõi dịch vụ sửa chữa', FALSE),
+(2, 'TECHNICIAN',   'Kỹ thuật viên',       'Thợ sửa chữa tiếp nhận và thực hiện công việc tại nhà khách hàng', TRUE),
+(3, 'OFFICE_STAFF', 'Nhân viên văn phòng', 'Nhân viên tiếp nhận hotline, điều phối đơn, báo giá và quản lý thanh toán', TRUE),
+(4, 'MANAGER',      'Quản lý vận hành',    'Giám sát điều phối, theo dõi tiến độ công việc, công nợ và báo cáo', TRUE),
+(5, 'ADMIN',        'Quản trị viên',       'Quản trị hệ thống, danh mục, tài khoản nhân viên và cấu hình', TRUE)
+ON CONFLICT DO NOTHING;
+
+-- 4. Ma trận mặc định role -> quyền (= DEFAULT_GRANTS). Chỉ thêm; quyền ADMIN đã chỉnh trên web được giữ.
+INSERT INTO hrmss.role_permission (role_id, permission_id)
+SELECT r.role_id, p.permission_id
+FROM (VALUES
+  ('ADMIN', 'account.read'),
+  ('ADMIN', 'account.delete'),
+  ('ADMIN', 'user.read.all'),
+  ('MANAGER', 'user.read.all'),
+  ('ADMIN', 'user.create'),
+  ('MANAGER', 'user.create'),
+  ('ADMIN', 'user.update'),
+  ('MANAGER', 'user.update'),
+  ('ADMIN', 'user.manage'),
+  ('ADMIN', 'user.role.assign'),
+  ('MANAGER', 'user.role.assign'),
+  ('ADMIN', 'position.manage'),
+  ('ADMIN', 'role.read'),
+  ('MANAGER', 'role.read'),
+  ('OFFICE_STAFF', 'role.read'),
+  ('TECHNICIAN', 'role.read'),
+  ('ADMIN', 'permission.read'),
+  ('MANAGER', 'permission.read'),
+  ('OFFICE_STAFF', 'permission.read'),
+  ('TECHNICIAN', 'permission.read'),
+  ('ADMIN', 'role.manage'),
+  ('ADMIN', 'role.permission.manage'),
+  ('ADMIN', 'menu.manage'),
+  ('ADMIN', 'service.manage'),
+  ('MANAGER', 'service.manage'),
+  ('ADMIN', 'category.manage'),
+  ('MANAGER', 'category.manage'),
+  ('ADMIN', 'specialty.read'),
+  ('MANAGER', 'specialty.read'),
+  ('OFFICE_STAFF', 'specialty.read'),
+  ('ADMIN', 'specialty.manage'),
+  ('CUSTOMER', 'request.read.own'),
+  ('ADMIN', 'request.read.own'),
+  ('CUSTOMER', 'request.create.own'),
+  ('ADMIN', 'request.create.own'),
+  ('CUSTOMER', 'address.manage.own'),
+  ('TECHNICIAN', 'request.read.assigned'),
+  ('TECHNICIAN', 'visit.update.assigned'),
+  ('TECHNICIAN', 'location.update.own'),
+  ('CUSTOMER', 'attachment.upload'),
+  ('TECHNICIAN', 'attachment.upload')
+) AS g(role_code, permission_code)
+JOIN hrmss.role r ON r.role_code = g.role_code
+JOIN hrmss.permission p ON p.permission_code = g.permission_code
+ON CONFLICT DO NOTHING;
+
+-- 5. Menu sidebar mặc định (đúng 8 dòng đang chạy trên VPS)
+INSERT INTO hrmss.menu (menu_key, type, title, path, icon, permission_id, sort_order, is_active)
+SELECT m.menu_key, m.type, m.title, m.path, m.icon, p.permission_id, m.sort_order, m.is_active
+FROM (VALUES
+  ('management', 'heading', 'Quản lý', NULL, NULL, NULL, 10, true),
+  ('employees', 'item', 'Quản lý nhân viên', '/admin/employees', 'briefcase-business', 'user.read.all', 20, true),
+  ('customers', 'item', 'Quản lý khách hàng', '/admin/customers', 'contact', 'account.read', 30, true),
+  ('services', 'item', 'Quản lý dịch vụ', '/admin/services', 'wrench', 'service.manage', 40, true),
+  ('service-categories', 'item', 'Quản lý loại dịch vụ', '/admin/service-categories', 'folder-tree', 'category.manage', 50, true),
+  ('system', 'heading', 'Hệ thống', NULL, NULL, NULL, 60, true),
+  ('roles', 'item', 'Vai trò & quyền', '/admin/roles', 'shield-check', 'role.read', 70, false),
+  ('menus', 'item', 'Quản lý menu', '/admin/menus', 'list-tree', 'menu.manage', 80, false)
+) AS m(menu_key, type, title, path, icon, permission_code, sort_order, is_active)
+LEFT JOIN hrmss.permission p ON p.permission_code = m.permission_code
+-- Đã có dòng menu: chỉ điền quyền khi còn trống (DB mới: lần chạy trước seed chưa có quyền gốc), không ghi đè chỉnh sửa trên web.
+ON CONFLICT (menu_key) DO UPDATE SET permission_id = COALESCE(hrmss.menu.permission_id, EXCLUDED.permission_id);
+
+COMMIT;
+
+
+
+-- ==============================================================================
+-- KHỐI 18/18: database/seed_demo_data.sql
 -- Dữ liệu MẪU giả lập (tài khoản 5 role, khách, 6 đơn); tự dừng nếu DB đã có tài khoản thật
 -- ==============================================================================
 
@@ -2226,6 +2506,6 @@ COMMIT;
 
 
 -- ==============================================================================
--- KIỂM TRA SAU KHI CHẠY (mong đợi 40 bảng)
+-- KIỂM TRA SAU KHI CHẠY (mong đợi 41 bảng)
 -- ==============================================================================
 SELECT count(*) AS so_bang FROM information_schema.tables WHERE table_schema = 'hrmss' AND table_type = 'BASE TABLE';

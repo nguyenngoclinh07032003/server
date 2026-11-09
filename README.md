@@ -58,10 +58,10 @@ Các module hiện có trong `backend/src/modules/`: `auth`, `users`, `roles`, `
 
 ### 2. Khởi tạo database
 
-Schema hiện tại: **40 bảng** trong schema `hrmss` (PostgreSQL ≥ 15). Gồm 28 thực thể theo RP3 mục 3.2, 6 bảng hỗ trợ
+Schema hiện tại: **41 bảng** trong schema `hrmss` (PostgreSQL ≥ 15). Gồm 28 thực thể theo RP3 mục 3.2, 6 bảng hỗ trợ
 (`permission`, `role_permission`, `position`, `user_information`, `user_location_state`, `customer_review`)
 và 6 bảng cho app Khách hàng/Thợ: `open_request_decline`, `repair_progress_update`, `notification` (20261108) và
-`loyalty_point_transaction`, `voucher`, `customer_voucher` (20261110). Hạng thành viên và tỷ lệ thu nhập thợ là hằng số trong
+`loyalty_point_transaction`, `voucher`, `customer_voucher` (20261110), cộng bảng `menu` (sidebar web theo quyền, 20261114). Hạng thành viên và tỷ lệ thu nhập thợ là hằng số trong
 [backend/src/shared/constants/loyalty.js](backend/src/shared/constants/loyalty.js) (khớp app), không lưu bảng.
 
 Chạy **một file** [database/hrmss_full_setup_final.sql](database/hrmss_full_setup_final.sql) cho cả DB trống lẫn DB đang có
@@ -101,11 +101,12 @@ DBeaver: tạo DB trống → mở `database/hrmss_full_setup_final.sql` → **A
 | `20261112_service_category_lucide_icon.sql` | Đổi tên cột `type_icon` cũ thành `icon` (tên icon Lucide kebab-case, giữ giá trị), thêm `type_icon` mới (mã icon app, NULL) và `color_icon` (màu hex); DB đã có cột `icon` thì bỏ qua bước đổi tên |
 | `20261113_backfill_category_icon.sql` | DB có `icon` là mã app (`may-lanh`…) sau khi đổi tên: chuyển mã app về `type_icon`, đổi `icon` sang tên Lucide tương ứng; `icon` đã là tên Lucide thì giữ nguyên |
 | `20261114_drop_unused_app_tables.sql` | Tối ưu theo app mới nhất (48 → 43 bảng): bỏ `request_message` (app bỏ chat), `customer_favorite_service`, `user_device_token`, `loyalty_tier`, `commission_policy` (2 bảng cuối thành hằng số); `service_request.customer_tier_code` đổi khóa ngoại thành CHECK mã hạng. **Có xóa bảng — backup trước khi chạy** |
+| `20261114_rbac_dynamic_menu.sql` | Phân quyền theo mã quyền: bảng `menu` (sidebar web), 11 mã quyền mới + `visit.update.assigned` (thiếu thì thợ bị 403, khách không sửa được địa chỉ, không tải ảnh), ma trận mặc định role → quyền (= `DEFAULT_GRANTS` trong code), 8 dòng menu. Dữ liệu lấy từ bản xuất DB VPS 09/11/2026, gắn theo **mã** không theo id. Chỉ thêm; full setup chạy lại file này sau seed |
 | `20261115_drop_reputation_device.sql` | Theo app mới nhất (43 → 40 bảng): bỏ `technician_reputation`, `technician_reputation_event` (app bỏ điểm uy tín, khóa thợ, nút trực tuyến; % hài lòng tính từ `customer_review`), `customer_device` (app bỏ màn thiết bị) và các cột đi kèm `service_request.device_id`, `technician_assignment.customer_qr_verified_at`, `user_location_state.is_online` / `online_changed_at`. **Có xóa bảng — backup trước khi chạy** |
 | `20261116_apology_voucher_20k.sql` | Thêm mẫu voucher `XINLOI20` (xin lỗi 20.000đ khi thợ trả việc sát giờ hẹn, khớp app); chỉ insert, trùng thì bỏ qua |
 
 Sau khi thêm/sửa migration hoặc seed, ghép lại file setup: `node database/build_full_setup.mjs`.
-Mỗi bảng có đúng một model Sequelize trong [backend/src/db/sequelize.models.js](backend/src/db/sequelize.models.js) (40 bảng ↔ 40 model).
+Mỗi bảng có đúng một model Sequelize trong [backend/src/db/sequelize.models.js](backend/src/db/sequelize.models.js) (41 bảng ↔ 41 model).
 
 > ⚠️ **Thứ tự deploy:** chạy migration **trước**, rồi build lại backend **ngay** (`docker compose up -d --build backend`).
 > Code backend mới đọc cột tên mới; code cũ sẽ lỗi `column does not exist` sau migration `20261107`.

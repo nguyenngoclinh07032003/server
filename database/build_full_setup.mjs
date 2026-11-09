@@ -25,12 +25,14 @@ const parts = [
   ['hrmss_v2.sql', 'Cấu trúc baseline v2 (chỉ phần CREATE, không dữ liệu mẫu)', v2Schema],
   ...migrations,
   ['seed_master_data_final.sql', 'Dữ liệu mặc định (vai trò, quyền, chức danh, danh mục, dịch vụ, vật tư)', read('seed_master_data_final.sql')],
+  // Chạy lại sau seed: DB mới chưa có quyền gốc (user.read.all, role.read...) khi migration chạy lần đầu.
+  ['migrations/20261114_rbac_dynamic_menu.sql', 'Chạy lại sau seed: gắn đủ quyền mặc định và quyền của menu (idempotent)', read('migrations/20261114_rbac_dynamic_menu.sql')],
   ['seed_demo_data.sql', 'Dữ liệu MẪU giả lập (tài khoản 5 role, khách, 6 đơn); tự dừng nếu DB đã có tài khoản thật', read('seed_demo_data.sql')],
 ];
 const bar = '-- ' + '='.repeat(78);
 const out = [
   bar,
-  '-- HRMSS (SEP490_G81) - SCRIPT DATABASE HOÀN CHỈNH 40 BẢNG (PostgreSQL >= 15)',
+  '-- HRMSS (SEP490_G81) - SCRIPT DATABASE HOÀN CHỈNH 41 BẢNG (PostgreSQL >= 15)',
   '--',
   '-- Chạy được trên DB TRỐNG lẫn DB ĐANG CÓ DỮ LIỆU (VPS):',
   '--   * Bảng/cột/ràng buộc đã có -> bỏ qua (IF NOT EXISTS); chạy lại nhiều lần vẫn an toàn.',
@@ -55,7 +57,7 @@ const out = [
   '--             hoặc DBeaver: mở file -> Execute SQL Script (Alt + X).',
   '-- DB mới: tạo ADMIN đầu tiên bằng  npm run bootstrap:admin --workspace backend',
   '--',
-  '-- 40 BẢNG SAU KHI CHẠY  ([APP] = app mobile Khách/Thợ dùng -> backend phải có API; [WEB] = chỉ web văn phòng)',
+  '-- 41 BẢNG SAU KHI CHẠY  ([APP] = app mobile Khách/Thợ dùng -> backend phải có API; [WEB] = chỉ web văn phòng)',
   '--   Tài khoản  [APP] role, user_account, user_information        [WEB] permission, role_permission, position',
   '--   Khách hàng [APP] customer, service_address, voucher, customer_voucher, loyalty_point_transaction',
   '--   Danh mục   [APP] service_category, service, material, technician_specialty',
@@ -66,8 +68,8 @@ const out = [
   '--   Tiền       [APP] quotation, quotation_item, payment, online_payment_transaction (VietQR)',
   '--              [WEB] repair_result_review, acceptance_record, invoice_record,',
   '--                    collection_handover, collection_handover_item, receivable_follow_up',
-  '--   Thông báo  [APP] notification',
-  '--   => App: 29 bảng, chỉ web: 11 bảng.',
+  '--   Thông báo  [APP] notification                                [WEB] menu (sidebar động theo quyền)',
+  '--   => App: 29 bảng, chỉ web: 12 bảng.',
   '--',
   '-- File GHÉP TỰ ĐỘNG bằng `node database/build_full_setup.mjs`. Sửa file nguồn rồi chạy lại script,',
   '-- KHÔNG sửa trực tiếp file này. Nguồn:',
@@ -77,7 +79,7 @@ const out = [
 parts.forEach(([f, d, sql], i) => {
   out.push('', '', bar, `-- KHỐI ${i + 1}/${parts.length}: database/${f}`, `-- ${d}`, bar, '', sql.trimEnd(), '');
 });
-out.push('', bar, '-- KIỂM TRA SAU KHI CHẠY (mong đợi 40 bảng)', bar,
+out.push('', bar, '-- KIỂM TRA SAU KHI CHẠY (mong đợi 41 bảng)', bar,
   "SELECT count(*) AS so_bang FROM information_schema.tables WHERE table_schema = 'hrmss' AND table_type = 'BASE TABLE';");
 fs.writeFileSync(path.join(dir, 'hrmss_full_setup_final.sql'), out.join('\n') + '\n');
 console.log(`Đã ghép ${parts.length} phần -> database/hrmss_full_setup_final.sql`);
