@@ -3,8 +3,8 @@ import { logger } from '../utils/logger.js';
 
 const log = logger.child('Authorize');
 
-const unauthenticated = () => new AppError(401, 'UNAUTHENTICATED', 'Vui lòng đăng nhập.');
-const forbidden = () => new AppError(403, 'FORBIDDEN', 'Bạn không có quyền truy cập chức năng này.');
+const unauthenticated = () => new AppError(401, 'UNAUTHENTICATED', 'Please log in.');
+const forbidden = () => new AppError(403, 'FORBIDDEN', 'You do not have permission to access this feature.');
 
 /**
  * Chặn theo mã quyền (permission_code). Dùng SAU authenticate().
@@ -32,6 +32,11 @@ export function requirePermission(...codes) {
     }
     next();
   };
+}
+
+// Kiểm tra quyền không chặn request: dùng cho API công khai trả thêm dữ liệu nội bộ khi có quyền.
+export function hasPermission(req, code) {
+  return Boolean(req.auth?.account && req.auth.permissions?.has(code));
 }
 
 /**

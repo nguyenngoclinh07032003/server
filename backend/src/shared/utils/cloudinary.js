@@ -41,7 +41,7 @@ export function createCloudinaryStorage({
 } = {}) {
   const configured = Boolean(cloudName && apiKey && apiSecret);
   const ensureConfigured = () => {
-    if (!configured) throw new AppError(503, 'UPLOAD_NOT_CONFIGURED', 'Chức năng tải ảnh chưa được cấu hình.');
+    if (!configured) throw new AppError(503, 'UPLOAD_NOT_CONFIGURED', 'Image upload is not configured.');
   };
 
   return {
@@ -63,12 +63,12 @@ export function createCloudinaryStorage({
           method: 'POST', body: form, signal: AbortSignal.timeout(timeoutMs),
         });
       } catch {
-        throw new AppError(502, 'UPLOAD_PROVIDER_ERROR', 'Không kết nối được máy chủ lưu ảnh, vui lòng thử lại.');
+        throw new AppError(502, 'UPLOAD_PROVIDER_ERROR', 'Could not connect to the image storage server. Please try again.');
       }
       const body = await response.json().catch(() => null);
       if (!response.ok || !body?.public_id) {
         // Không trả chi tiết từ nhà cung cấp ra client.
-        throw new AppError(502, 'UPLOAD_PROVIDER_ERROR', 'Máy chủ lưu ảnh từ chối tệp, vui lòng thử lại.');
+        throw new AppError(502, 'UPLOAD_PROVIDER_ERROR', 'The image storage server rejected the file. Please try again.');
       }
       return { public_id: body.public_id, version: body.version, format: body.format, bytes: body.bytes };
     },

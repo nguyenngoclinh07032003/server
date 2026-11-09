@@ -15,7 +15,7 @@ function parse(schema, input) {
     throw new AppError(
       400,
       'VALIDATION_ERROR',
-      'Dữ liệu không hợp lệ.',
+      'Invalid data.',
       result.error.issues.map((issue) => ({
         field: issue.path.join('.') || 'input',
         message: issue.message,
@@ -72,7 +72,7 @@ export function createUserQueryService({
     async hasPermission(id, code) {
       const userId = parse(userIdSchema, id);
       if (typeof code !== 'string' || !/^[a-z][a-z0-9_.]{0,99}$/.test(code)) {
-        throw new AppError(400, 'VALIDATION_ERROR', 'Mã quyền không hợp lệ.');
+        throw new AppError(400, 'VALIDATION_ERROR', 'Invalid permission code.');
       }
       return permissions.hasPermission(userId, code);
     },

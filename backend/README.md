@@ -32,26 +32,33 @@ Tại root dự án (PostgreSQL và Redis đã chạy sẵn): `npm run dev`. N�
 | GET | /admin/accounts/:id | ADMIN; account (kèm last_login_at), profile đầy đủ, permissions |
 | PATCH | /admin/accounts/:id/status | ADMIN: body status ACTIVE/INACTIVE/LOCKED. MANAGER: chỉ LOCKED/INACTIVE cho OFFICE_STAFF/TECHNICIAN/CUSTOMER, ngoài phạm vi → 403 |
 | DELETE | /admin/accounts/:id | ADMIN; xóa cứng account + hồ sơ, thu hồi phiên. Tự xóa → 409 CANNOT_DELETE_SELF; còn dữ liệu tham chiếu → 409 ACCOUNT_IN_USE |
-| GET | /services, /customer/services | Công khai; chỉ dịch vụ đang bật thuộc danh mục đang bật. Item không có mô tả (xem API chi tiết) |
-| GET | /services/:id, /customer/services/:id | Công khai; dịch vụ tắt hoặc thuộc danh mục tắt trả 404 SERVICE_NOT_FOUND |
-| GET | /management/services | ADMIN, MANAGER; page, limit, search (tên/mô tả), category_id, is_active (true/false). Item không có description/created_at |
-| GET | /management/services/:id | ADMIN, MANAGER |
-| POST | /management/services | ADMIN, MANAGER; body category_id, service_name, base_price, description?, is_active? (mặc định true) |
-| PATCH | /management/services/:id | ADMIN, MANAGER; cập nhật một phần category_id, service_name, description, base_price, is_active |
-| PATCH | /management/services/:id/status | ADMIN, MANAGER; body is_active: true/false |
-| GET | /management/service-categories | ADMIN, MANAGER; page, limit, search (tên/mô tả), is_active. Item: category_id, category_name, type_icon, icon, color_icon, is_active, updated_at |
-| GET | /management/service-categories/:id | ADMIN, MANAGER |
-| POST | /management/service-categories | ADMIN, MANAGER; body category_name, description?, type_icon? (mã icon app, ≤50 ký tự, chữ/số/-/_), icon? (tên icon Lucide kebab-case, phải có trong thư viện lucide), color_icon? (#rrggbb), is_active? (mặc định true); trùng tên → 409 CATEGORY_NAME_CONFLICT |
-| PATCH | /management/service-categories/:id | ADMIN, MANAGER; cập nhật một phần category_name, description, type_icon, icon, color_icon (null/"" để xóa), is_active |
-| PATCH | /management/service-categories/:id/status | ADMIN, MANAGER; body is_active: true/false. Không xóa cứng (danh mục và dịch vụ chỉ xóa mềm) |
+| GET | /services, /customer/services | Công khai; chỉ dịch vụ đang bật thuộc danh mục đang bật. Item không có mô tả (xem API chi tiết). /services kèm token có service.manage: bản quản trị gồm cả dịch vụ đã ẩn; page, limit, search (tên/mô tả), category_id, is_active (true/false) |
+| GET | /services/:id, /customer/services/:id | Công khai; dịch vụ tắt hoặc thuộc danh mục tắt trả 404 SERVICE_NOT_FOUND (/services/:id với service.manage thấy cả dịch vụ đã ẩn). Có thêm images, booking_count (không tính đơn hủy), rating { average, count } |
+| POST | /services | service.manage (ADMIN, MANAGER); body category_id, service_name, base_price, description?, is_active? (mặc định true). Hoặc multipart: trường data (chuỗi JSON body) + 1–5 ảnh ở files, tạo dịch vụ và ảnh trong cùng transaction |
+| PATCH | /services/:id | service.manage; cập nhật một phần category_id, service_name, description, base_price, is_active. Hoặc multipart data + files: ảnh nối thêm vào gallery (chỉ gửi files cũng được) |
+| PATCH | /services/:id/status | service.manage; body is_active: true/false |
+| POST | /services/:id/images | service.manage; multipart trường files, 1–5 ảnh JPEG/PNG/WebP; nén WebP ≤1600px lưu UPLOAD_DIR/services/:id/, tối đa 10 ảnh/dịch vụ (409 IMAGE_LIMIT) |
+| PATCH | /services/:id/images/:imageId | service.manage; body is_primary: true và/hoặc sort_order |
+| DELETE | /services/:id/images/:imageId | service.manage; xóa ảnh đại diện thì ảnh kế tiếp làm đại diện |
+| GET | /services/export | service.manage; file .xlsx toàn bộ dịch vụ (kể cả đã ẩn), ảnh đại diện thu nhỏ + link ảnh |
+| POST | /services/import | service.manage; multipart trường file (.xlsx ≤10 MB, ≤500 dòng); có service_id = sửa, không có = tạo; ảnh dán ở cột new_images được thêm; một dòng lỗi thì không ghi gì |
+| GET | /api/v1/media/services/..., /api/v1/media/avatars/... | Công khai; file ảnh dịch vụ (image_url) và avatar (avatarUrl/avatar_url) |
+| GET | /service-categories | Công khai; chỉ danh mục đang bật. Kèm token có category.manage: thấy cả danh mục đã ẩn. page, limit, search (tên/mô tả), is_active. Item: category_id, category_name, type_icon, icon, color_icon, is_active, updated_at |
+| GET | /service-categories/:id | Công khai; danh mục đã ẩn trả 404 (trừ người có category.manage) |
+| POST | /service-categories | category.manage (ADMIN, MANAGER); body category_name, description?, type_icon? (mã icon app, ≤50 ký tự, chữ/số/-/_), icon? (tên icon Lucide kebab-case, phải có trong thư viện lucide), color_icon? (#rrggbb), is_active? (mặc định true); trùng tên → 409 CATEGORY_NAME_CONFLICT |
+| PATCH | /service-categories/:id | category.manage; cập nhật một phần category_name, description, type_icon, icon, color_icon (null/"" để xóa), is_active |
+| PATCH | /service-categories/:id/status | category.manage; body is_active: true/false. Không xóa cứng (danh mục và dịch vụ chỉ xóa mềm) |
 | GET | /admin/technicians/:user_id/specialties | ADMIN; chuyên môn (danh mục) đã gán cho thợ |
 | GET | /services/:id/technicians | ADMIN, MANAGER, OFFICE_STAFF; thợ được gán danh mục của dịch vụ (technician_specialty), role TECHNICIAN, account ACTIVE, employment_status active; dịch vụ/danh mục tắt → 404 SERVICE_NOT_FOUND |
 | PUT | /admin/technicians/:user_id/specialties | ADMIN; body category_ids (thay thế toàn bộ, [] = bỏ hết) trong transaction; thợ TECHNICIAN ACTIVE, danh mục mới phải đang bật; maintained_by = ADMIN đang đăng nhập |
 | GET | /users/me | Bearer hợp lệ; hồ sơ của chủ token, định dạng FE |
-| PATCH | /users/me | Chỉ sửa profile.phone, avatarUrl, dateOfBirth, address của chủ token |
+| PATCH | /users/me | Chỉ sửa profile.phone, avatarUrl, dateOfBirth, address của chủ token. Đổi avatar: multipart data (JSON, tùy chọn) + 1 ảnh ở avatar |
+| POST, PATCH | /users, /users/:id | Tạo/sửa tài khoản; nhận thêm multipart data (JSON body) + 1 ảnh ở avatar: cắt vuông 512×512 WebP, lưu UPLOAD_DIR/avatars/:user_id/, key ghi vào user_information.ava_storage_reference; profile.avatarUrl null để xóa |
 | POST | /users/:id/reset-password | ADMIN; password 8–64 ký tự, thu hồi phiên và trả số nhóm phiên đã thu hồi |
 
-`/admin/services` và `/admin/service-categories` vẫn chạy như alias cũ (deprecated) của `/management/services` và `/management/service-categories`, cùng guard ADMIN/MANAGER; sẽ xóa khi FE đã chuyển sang `/management`.
+`/management/services`, `/admin/services` (alias của `/services`) và `/management/service-categories`, `/admin/service-categories` (alias của `/service-categories`) vẫn chạy tạm (deprecated), bắt buộc đăng nhập + service.manage/category.manage cho mọi API kể cả GET; sẽ xóa khi FE đã chuyển sang đường dẫn mới.
+
+Ảnh dịch vụ cần bảng `hrmss.service_image` (migration `database/migrations/20261115_service_image.sql`) và thư mục `UPLOAD_DIR` (mặc định `backend/uploads`; Docker gắn volume `uploads` vào `/app/uploads`).
 
 Vai trò và quyền hạn cố định theo dữ liệu tham chiếu trong `database/hrmss.sql`: `/roles`, `/permissions` chỉ cho đọc, không có API thêm/sửa/xóa. `POST /users` (tạo), `POST /users/:id/roles` (gán vai trò) và `DELETE /users/:id` (xóa mềm → LOCKED) cho ADMIN và MANAGER; MANAGER chỉ tạo/gán/khóa trong OFFICE_STAFF/TECHNICIAN/CUSTOMER (khi gán vai trò, cả role hiện tại lẫn role mới phải thuộc nhóm này), ngoài phạm vi → 403. Không ai tự khóa/vô hiệu hóa chính mình (409 CANNOT_LOCK_SELF). Khóa, xóa mềm và xóa cứng thu hồi phiên Redis trong cùng transaction: Redis lỗi thì rollback và trả 503. Xóa cứng chỉ ADMIN qua `DELETE /admin/accounts/:id`. `GET /users` chỉ trả trường cho bảng (id, username, email, fullName, phone, employeeCode, isActive, lastLoginAt, createdAt, roles); hồ sơ đầy đủ (đã che CCCD/ngân hàng theo vai trò) chỉ có ở `GET /users/:id`. `last_login_at` được ghi khi đăng nhập thành công. Các thao tác tạo nhân sự, khóa/xóa và đổi role trong `/users` dùng transaction. Khóa/xóa/đổi role bảo vệ ADMIN cuối cùng bằng khóa role ADMIN dùng chung với `/admin/accounts`. `employmentStatus` lọc cả danh sách tài khoản và tổng số kết quả theo hồ sơ phù hợp.
 

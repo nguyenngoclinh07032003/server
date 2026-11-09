@@ -10,7 +10,7 @@ export function createAuthController(service, sessionService) {
       return success(res, {
         status: 201,
         code: 'ACCOUNT_CREATED',
-        message: 'Đăng ký thành công.',
+        message: 'Signed up successfully.',
         data: result,
       });
     }),
@@ -19,7 +19,7 @@ export function createAuthController(service, sessionService) {
       const result = await service.updateProfile(req.auth.account.user_id, req.body);
       return success(res, {
         code: 'PROFILE_UPDATED',
-        message: 'Cập nhật hồ sơ thành công.',
+        message: 'Profile updated successfully.',
         data: { profile: result },
       });
     }),
@@ -29,7 +29,7 @@ export function createAuthController(service, sessionService) {
       clearRefreshCookie(res);
       return success(res, {
         code: 'PASSWORD_CHANGED',
-        message: 'Đổi mật khẩu thành công. Vui lòng đăng nhập lại trên tất cả thiết bị.',
+        message: 'Password changed successfully. Please log in again on all devices.',
       });
     }),
 
@@ -37,7 +37,7 @@ export function createAuthController(service, sessionService) {
       const result = await service.getEmailVerificationStatus(req.auth.account.user_id);
       return success(res, {
         code: 'EMAIL_VERIFICATION_STATUS',
-        message: 'Đã lấy trạng thái xác thực Email.',
+        message: 'Email verification status retrieved.',
         data: result,
       });
     }),
@@ -47,8 +47,8 @@ export function createAuthController(service, sessionService) {
       return success(res, {
         code: 'EMAIL_OTP_SENT',
         message: result.email_verified
-          ? 'Địa chỉ Email này đã được xác thực.'
-          : `Đã gửi mã xác thực OTP 6 chữ số tới ${result.email}.`,
+          ? 'This email address has already been verified.'
+          : `A 6-digit OTP verification code has been sent to ${result.email}.`,
         data: result,
       });
     }),
@@ -57,7 +57,7 @@ export function createAuthController(service, sessionService) {
       const result = await service.verifyEmailOtp(req.auth.account.user_id, req.body);
       return success(res, {
         code: 'EMAIL_VERIFIED',
-        message: 'Xác thực địa chỉ Email thành công.',
+        message: 'Email address verified successfully.',
         data: result,
       });
     }),

@@ -4,6 +4,12 @@ import { once } from 'node:events';
 import { createApp } from '../src/app.js';
 import { createServiceCatalogService } from '../src/modules/service-catalog/service-catalog.service.js';
 import { toAdminService } from '../src/modules/service-catalog/service-catalog.mapper.js';
+import { createImageStorage } from '../src/shared/utils/image-storage.js';
+import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import sharp from 'sharp';
+import ExcelJS from 'exceljs';
 
 const tokens = { ADMIN: 'a'.repeat(64), MANAGER: 'b'.repeat(64), CUSTOMER: 'c'.repeat(64), OFFICE_STAFF: 'd'.repeat(64), TECHNICIAN: 'e'.repeat(64) };
 
@@ -66,11 +72,39 @@ function createFakeRepository() {
       Object.assign(row, input);
       if (input.base_price !== undefined) row.base_price = Number(input.base_price).toFixed(2);
     },
+    async listAllServices() {
+      return [...services.values()].sort((a, b) => Number(a.service_id) - Number(b.service_id)).map(withCategory);
+    },
+    async listImages(serviceIds) {
+      const ids = [].concat(serviceIds).map(String);
+      return [...images.values()].filter((row) => ids.includes(row.service_id))
+        .sort((a, b) => Number(a.service_id) - Number(b.service_id) || a.sort_order - b.sort_order || a.image_id - b.image_id);
+    },
+    async findImage(serviceId, imageId) {
+      const row = images.get(Number(imageId));
+      return row && row.service_id === String(serviceId) ? row : null;
+    },
+    async insertImages(rows) {
+      return rows.map((row) => {
+        const created = { ...row, service_id: String(row.service_id), image_id: nextImageId++ };
+        images.set(created.image_id, created);
+        return created;
+      });
+    },
+    async clearPrimaryImage(serviceId) {
+      for (const row of images.values()) if (row.service_id === String(serviceId)) row.is_primary = false;
+    },
+    async updateImage(imageId, fields) { Object.assign(images.get(Number(imageId)), fields); },
+    async deleteImage(imageId) { images.delete(Number(imageId)); },
+    async getServiceStats(serviceId) { return stats.get(String(serviceId)) ?? { booking_count: '0', rating_average: null, rating_count: '0' }; },
   };
-  return { repository, categories, services, calls };
+  const images = new Map();
+  let nextImageId = 1;
+  const stats = new Map([['1', { booking_count: '12', rating_average: '4.5', rating_count: '8' }]]);
+  return { repository, categories, services, images, calls };
 }
 
-async function startServer(serviceCatalogService) {
+async function startServer(serviceCatalogService, { mediaDir } = {}) {
   const accounts = Object.fromEntries(Object.entries(tokens).map(([role, token], index) => [token, {
     user_id: String(index + 1), username: role.toLowerCase(), account_status: 'ACTIVE', role: { role_code: role },
   }]));
@@ -80,7 +114,7 @@ async function startServer(serviceCatalogService) {
       throw Object.assign(new Error('Unauthorized'), { status: 401, code: 'UNAUTHENTICATED' });
     },
   };
-  const server = createApp({ sessionService, serviceCatalogService }).listen(0, '127.0.0.1');
+  const server = createApp({ sessionService, serviceCatalogService, mediaDir }).listen(0, '127.0.0.1');
   await once(server, 'listening');
   const origin = `http://127.0.0.1:${server.address().port}/api/v1`;
   async function request(path, { method = 'GET', role = 'ADMIN', body, prefix = '/management/services' } = {}) {
@@ -92,10 +126,13 @@ async function startServer(serviceCatalogService) {
   return { server, request };
 }
 
+// Ảnh lưu thật (nén bằng sharp) vào thư mục tạm riêng của mỗi test.
 function setup() {
   const fake = createFakeRepository();
-  const service = createServiceCatalogService({ transaction: async (work) => work({}), repository: () => fake.repository });
-  return { fake, service };
+  const uploadDir = mkdtempSync(path.join(tmpdir(), 'hrmss-test-'));
+  const storage = createImageStorage({ rootDir: uploadDir });
+  const service = createServiceCatalogService({ transaction: async (work) => work({}), repository: () => fake.repository, storage });
+  return { fake, service, uploadDir };
 }
 
 test('Management services: chỉ ADMIN/MANAGER đã đăng nhập được thao tác; alias /admin/services vẫn chạy', async () => {
@@ -216,8 +253,8 @@ test('Admin services: tạo dịch vụ, dữ liệu sai, trùng tên và danh m
     assert.equal(priceAsString.body.data.service.description, null);
 
     const invalidBodies = [
-      [{ category_id: '1', service_name: 'Giá âm', base_price: -1 }, 'base_price', 'Giá dịch vụ không được âm.'],
-      [{ category_id: '1', service_name: 'Giá âm chuỗi', base_price: '-0.01' }, 'base_price', 'Giá dịch vụ không được âm.'],
+      [{ category_id: '1', service_name: 'Giá âm', base_price: -1 }, 'base_price', 'Service price must not be negative.'],
+      [{ category_id: '1', service_name: 'Giá âm chuỗi', base_price: '-0.01' }, 'base_price', 'Service price must not be negative.'],
       [{ category_id: '1', service_name: 'Giá lẻ', base_price: '10.123' }, 'base_price'],
       [{ category_id: '1', service_name: 'Giá quá lớn', base_price: '10000000000000' }, 'base_price'],
       [{ category_id: '1', service_name: 'Giá chữ', base_price: 'abc' }, 'base_price'],
@@ -423,6 +460,7 @@ test('Public services: xem chi tiết chỉ với dịch vụ đang bật thuộ
         service_id: 1, category_id: 1, service_name: 'Vệ sinh điều hòa', description: 'Vệ sinh dàn lạnh',
         base_price: '180000.00', is_active: true, category_name: 'Điện lạnh', category_description: null, category_type_icon: 'may-lanh',
         category_icon: 'air-vent', category_color_icon: '#1e88e5',
+        images: [], booking_count: 12, rating: { average: 4.5, count: 8 },
       });
     }
     assert.equal((await get('/services/abc')).status, 400);
@@ -436,5 +474,313 @@ test('Public services: xem chi tiết chỉ với dịch vụ đang bật thuộ
     assert.equal((await get('/services/1')).status, 404);
   } finally {
     server.close();
+  }
+});
+
+test('/services: khách xem bản công khai; người có service.manage thấy cả dịch vụ đã ẩn; ghi cần service.manage', async () => {
+  const { service } = setup();
+  const { server, request } = await startServer(service);
+  const get = (path, role) => request(path, { role, prefix: '/services' });
+  try {
+    // Khách, CUSTOMER, nhân viên không có service.manage, token sai: đều chỉ thấy dịch vụ đang bật.
+    for (const role of [null, 'CUSTOMER', 'OFFICE_STAFF', 'TECHNICIAN']) {
+      const list = await get('', role);
+      assert.equal(list.status, 200, String(role));
+      assert.equal(list.body.code, 'SERVICE_CATALOG');
+      assert.deepEqual(list.body.data.items.map((s) => s.service_id), [1, 3]);
+      assert.equal((await get('/2', role)).status, 404, String(role));
+    }
+    // Token hết hạn/sai không làm hỏng API công khai.
+    const stale = await fetch(`http://127.0.0.1:${server.address().port}/api/v1/services`, {
+      headers: { Authorization: 'Bearer ' + 'f'.repeat(64) },
+    });
+    assert.equal(stale.status, 200);
+
+    // ADMIN/MANAGER: bản quản trị có phân trang, gồm dịch vụ đã ẩn và dịch vụ thuộc danh mục đã tắt.
+    for (const role of ['ADMIN', 'MANAGER']) {
+      const list = await get('', role);
+      assert.equal(list.body.code, 'SERVICES_RETRIEVED');
+      assert.deepEqual(list.body.data.items.map((s) => s.service_id), [4, 3, 2, 1]);
+      const hidden = await get('?is_active=false', role);
+      assert.deepEqual(hidden.body.data.items.map((s) => s.service_id), [4, 2]);
+      const detail = await get('/2', role);
+      assert.equal(detail.status, 200);
+      assert.equal(detail.body.data.service.is_active, false);
+    }
+
+    // Ghi: chưa đăng nhập 401, không có quyền 403, MANAGER được tạo/sửa/bật tắt.
+    const body = { category_id: '1', service_name: 'Thay tụ quạt', base_price: '90000' };
+    assert.equal((await request('', { method: 'POST', role: null, body, prefix: '/services' })).status, 401);
+    for (const role of ['CUSTOMER', 'OFFICE_STAFF', 'TECHNICIAN']) {
+      assert.equal((await request('', { method: 'POST', role, body, prefix: '/services' })).status, 403, role);
+      assert.equal((await request('/1/status', { method: 'PATCH', role, body: { is_active: false }, prefix: '/services' })).status, 403, role);
+    }
+    const created = await request('', { method: 'POST', role: 'MANAGER', body, prefix: '/services' });
+    assert.equal(created.status, 201);
+    const id = created.body.data.service.service_id;
+    assert.equal((await request(`/${id}`, { method: 'PATCH', role: 'MANAGER', body: { base_price: '95000' }, prefix: '/services' })).status, 200);
+    assert.equal((await request(`/${id}/status`, { method: 'PATCH', role: 'MANAGER', body: { is_active: false }, prefix: '/services' })).status, 200);
+  } finally {
+    server.close();
+  }
+});
+
+// Ảnh PNG thật, lớn hơn khung 1600px để kiểm tra nén/thu nhỏ.
+const makePng = (width = 2400, height = 1200) =>
+  sharp({ create: { width, height, channels: 3, background: { r: 200, g: 60, b: 40 } } }).png().toBuffer();
+
+async function upload(origin, urlPath, { role = 'MANAGER', field = 'files', files = [] } = {}) {
+  const form = new FormData();
+  for (const { buffer, name, type = 'image/png' } of files) form.append(field, new Blob([buffer], { type }), name);
+  const response = await fetch(origin + urlPath, { method: 'POST', headers: { Authorization: `Bearer ${tokens[role]}` }, body: form });
+  return { status: response.status, body: await response.json() };
+}
+
+async function importFile(origin, buffer, role = 'MANAGER') {
+  const form = new FormData();
+  form.append('file', new Blob([buffer]), 'services.xlsx');
+  const response = await fetch(origin + '/services/import', { method: 'POST', headers: { Authorization: `Bearer ${tokens[role]}` }, body: form });
+  return { status: response.status, body: await response.json() };
+}
+
+// Tạo file import giống người dùng tự soạn: header là key, ảnh dán vào ô cột new_images.
+async function makeImportBook(rows) {
+  const book = new ExcelJS.Workbook();
+  const sheet = book.addWorksheet('services');
+  const keys = ['service_id', 'category_id', 'service_name', 'description', 'base_price', 'is_active', 'new_images'];
+  sheet.addRow(keys);
+  for (const row of rows) {
+    const added = sheet.addRow(keys.map((key) => (key === 'new_images' ? null : row[key] ?? null)));
+    if (row.newImage) {
+      const imageId = book.addImage({ buffer: row.newImage, extension: 'png' });
+      sheet.addImage(imageId, { tl: { col: keys.indexOf('new_images'), row: added.number - 1 }, ext: { width: 60, height: 60 } });
+    }
+  }
+  return Buffer.from(await book.xlsx.writeBuffer());
+}
+
+test('Ảnh dịch vụ: nén WebP, lưu thư mục upload, URL xem được, đặt đại diện, xóa', async () => {
+  const { fake, service, uploadDir } = setup();
+  const { server, request } = await startServer(service, { mediaDir: uploadDir });
+  const host = `http://127.0.0.1:${server.address().port}`;
+  const origin = host + '/api/v1';
+  try {
+    const png = await makePng();
+    // Không có quyền / không phải ảnh / không gửi file / dịch vụ không tồn tại.
+    assert.equal((await upload(origin, '/services/1/images', { role: 'CUSTOMER', files: [{ buffer: png, name: 'a.png' }] })).status, 403);
+    const notImage = await upload(origin, '/services/1/images', { files: [{ buffer: Buffer.from('xin chào thế giới'), name: 'a.png' }] });
+    assert.equal(notImage.status, 415);
+    assert.equal((await upload(origin, '/services/1/images', { files: [] })).status, 400);
+    assert.equal((await upload(origin, '/services/999/images', { files: [{ buffer: png, name: 'a.png' }] })).status, 404);
+    assert.equal(existsSync(path.join(uploadDir, 'services')), false);
+
+    const uploaded = await upload(origin, '/services/1/images', { files: [{ buffer: png, name: 'a.png' }, { buffer: png, name: 'b.png' }] });
+    assert.equal(uploaded.status, 201);
+    const [first, second] = uploaded.body.data.images;
+    assert.equal(first.is_primary, true);
+    assert.equal(second.is_primary, false);
+    assert.deepEqual([first.width, first.height], [1600, 800]);
+    assert.match(first.image_url, /^\/api\/v1\/media\/services\/1\/[0-9a-f-]{36}\.webp$/);
+    // Không trả storage_key nội bộ.
+    assert.equal('storage_key' in first, false);
+    const stored = [...fake.images.values()][0];
+    assert.equal(stored.mime_type, 'image/webp');
+    assert.ok(stored.file_size < png.length);
+
+    const media = await fetch(host + first.image_url);
+    assert.equal(media.status, 200);
+    assert.equal(media.headers.get('content-type'), 'image/webp');
+    assert.equal((await sharp(Buffer.from(await media.arrayBuffer())).metadata()).format, 'webp');
+    assert.equal((await fetch(host + '/api/v1/media/../package.json')).status, 404);
+
+    // Chi tiết công khai trả gallery.
+    const detail = await (await fetch(origin + '/services/1')).json();
+    assert.deepEqual(detail.data.service.images.map((i) => i.image_id), [first.image_id, second.image_id]);
+
+    // Đặt ảnh 2 làm đại diện.
+    const primary = await request(`/1/images/${second.image_id}`, { method: 'PATCH', role: 'MANAGER', body: { is_primary: true }, prefix: '/services' });
+    assert.equal(primary.status, 200);
+    assert.deepEqual(primary.body.data.images.map((i) => i.is_primary), [false, true]);
+    for (const body of [{}, { is_primary: false }, { sort_order: -1 }, { extra: 1 }]) {
+      assert.equal((await request(`/1/images/${second.image_id}`, { method: 'PATCH', body, prefix: '/services' })).status, 400, JSON.stringify(body));
+    }
+    assert.equal((await request(`/3/images/${second.image_id}`, { method: 'PATCH', body: { is_primary: true }, prefix: '/services' })).status, 404);
+
+    // Xóa ảnh đại diện: ảnh còn lại thành đại diện, file bị xóa khỏi thư mục.
+    const fileOfSecond = path.join(uploadDir, ...second.image_url.replace('/api/v1/media/', '').split('/'));
+    assert.equal(existsSync(fileOfSecond), true);
+    const deleted = await request(`/1/images/${second.image_id}`, { method: 'DELETE', prefix: '/services' });
+    assert.equal(deleted.status, 200);
+    assert.deepEqual(deleted.body.data.images.map((i) => [i.image_id, i.is_primary]), [[first.image_id, true]]);
+    assert.equal(existsSync(fileOfSecond), false);
+    assert.equal((await request(`/1/images/${second.image_id}`, { method: 'DELETE', prefix: '/services' })).status, 404);
+
+    // Giới hạn 10 ảnh mỗi dịch vụ: vượt thì 409 và không để lại file rác.
+    const folder = path.join(uploadDir, 'services', '1');
+    const five = Array.from({ length: 5 }, (_, i) => ({ buffer: png, name: `${i}.png` }));
+    assert.equal((await upload(origin, '/services/1/images', { files: five })).status, 201);
+    const before = readdirSync(folder).length;
+    const over = await upload(origin, '/services/1/images', { files: five });
+    assert.equal(over.status, 409);
+    assert.equal(over.body.code, 'IMAGE_LIMIT');
+    assert.equal(readdirSync(folder).length, before);
+    // Quá 5 file một lần.
+    const six = Array.from({ length: 6 }, (_, i) => ({ buffer: png, name: `${i}.png` }));
+    assert.equal((await upload(origin, '/services/2/images', { files: six })).status, 400);
+  } finally {
+    server.close();
+    rmSync(uploadDir, { recursive: true, force: true });
+  }
+});
+
+// Gửi multipart gồm "data" (chuỗi JSON) + ảnh ở "files", như FE tạo/sửa dịch vụ kèm ảnh trong một lần lưu.
+async function sendForm(origin, urlPath, { method = 'POST', role = 'MANAGER', data, files = [] } = {}) {
+  const form = new FormData();
+  if (data !== undefined) form.append('data', typeof data === 'string' ? data : JSON.stringify(data));
+  for (const { buffer, name } of files) form.append('files', new Blob([buffer], { type: 'image/png' }), name);
+  const response = await fetch(origin + urlPath, { method, headers: { Authorization: `Bearer ${tokens[role]}` }, body: form });
+  return { status: response.status, body: await response.json() };
+}
+
+const countFiles = (dir) => (existsSync(dir) ? readdirSync(dir, { recursive: true }).filter((name) => name.endsWith('.webp')).length : 0);
+
+test('Tạo/sửa dịch vụ kèm ảnh trong một request: cùng transaction, lỗi thì không để lại file, JSON cũ vẫn chạy', async () => {
+  const { fake, service, uploadDir } = setup();
+  const { server, request } = await startServer(service, { mediaDir: uploadDir });
+  const origin = `http://127.0.0.1:${server.address().port}/api/v1`;
+  try {
+    const png = await makePng();
+    const two = [{ buffer: png, name: 'a.png' }, { buffer: png, name: 'b.png' }];
+
+    // Tạo mới kèm 2 ảnh: ảnh đầu làm đại diện, file nằm trong thư mục của dịch vụ mới.
+    const created = await sendForm(origin, '/services', {
+      data: { category_id: '1', service_name: 'Lắp điều hòa', base_price: 350000 }, files: two,
+    });
+    assert.equal(created.status, 201);
+    const { service_id: newId, images } = created.body.data.service;
+    assert.equal(created.body.data.service.service_name, 'Lắp điều hòa');
+    assert.deepEqual(images.map((i) => i.is_primary), [true, false]);
+    assert.match(images[0].image_url, new RegExp(`^/api/v1/media/services/${newId}/[0-9a-f-]{36}\\.webp$`));
+    assert.equal(countFiles(path.join(uploadDir, 'services', String(newId))), 2);
+
+    // JSON như cũ vẫn chạy, response có images rỗng.
+    const json = await request('', { method: 'POST', role: 'MANAGER', body: { category_id: '2', service_name: 'Sửa máy giặt', base_price: 200000 }, prefix: '/services' });
+    assert.equal(json.status, 201);
+    assert.deepEqual(json.body.data.service.images, []);
+
+    // Lỗi sau khi đã ghi ảnh (trùng tên / danh mục tắt) hoặc ảnh giả: không tạo dịch vụ, không còn file rác.
+    const before = { files: countFiles(uploadDir), services: fake.services.size };
+    const duplicate = await sendForm(origin, '/services', { data: { category_id: '1', service_name: 'lắp điều hòa', base_price: 1 }, files: two });
+    assert.equal(duplicate.status, 409);
+    const inactive = await sendForm(origin, '/services', { data: { category_id: '3', service_name: 'Mới', base_price: 1 }, files: two });
+    assert.equal(inactive.status, 409);
+    const fake415 = await sendForm(origin, '/services', {
+      data: { category_id: '1', service_name: 'Ảnh giả', base_price: 1 }, files: [{ buffer: Buffer.from('không phải ảnh'), name: 'x.png' }],
+    });
+    assert.equal(fake415.status, 415);
+    assert.deepEqual({ files: countFiles(uploadDir), services: fake.services.size }, before);
+
+    // "data" không phải JSON object, thiếu dữ liệu, sai quyền, quá 5 ảnh.
+    for (const data of ['{bad json', '[1,2]', '"chuỗi"']) {
+      const bad = await sendForm(origin, '/services', { data, files: two });
+      assert.equal(bad.status, 400, data);
+      assert.equal(bad.body.code, 'INVALID_UPLOAD');
+    }
+    assert.equal((await sendForm(origin, '/services', { files: two })).status, 400);
+    assert.equal((await sendForm(origin, '/services', { role: 'CUSTOMER', data: { category_id: '1', service_name: 'X', base_price: 1 }, files: two })).status, 403);
+    const six = Array.from({ length: 6 }, (_, i) => ({ buffer: png, name: `${i}.png` }));
+    assert.equal((await sendForm(origin, '/services', { data: { category_id: '1', service_name: 'Sáu ảnh', base_price: 1 }, files: six })).status, 400);
+    assert.equal(countFiles(uploadDir), before.files);
+
+    // Sửa kèm ảnh: ảnh mới nối thêm, không đổi ảnh đại diện; chỉ gửi ảnh (không có "data") cũng được.
+    const updated = await sendForm(origin, `/services/${newId}`, { method: 'PATCH', data: { base_price: 400000 }, files: [two[0]] });
+    assert.equal(updated.status, 200);
+    assert.equal(updated.body.data.service.base_price, '400000.00');
+    assert.deepEqual(updated.body.data.service.images.map((i) => i.is_primary), [true, false, false]);
+    const imagesOnly = await sendForm(origin, `/services/${newId}`, { method: 'PATCH', files: [two[1]] });
+    assert.equal(imagesOnly.status, 200);
+    assert.equal(imagesOnly.body.data.service.images.length, 4);
+    // Sửa lỗi (dịch vụ không tồn tại / không gửi gì): không để lại file.
+    const filesBefore = countFiles(uploadDir);
+    assert.equal((await sendForm(origin, '/services/999', { method: 'PATCH', files: [two[0]] })).status, 404);
+    assert.equal((await sendForm(origin, `/services/${newId}`, { method: 'PATCH' })).status, 400);
+    assert.equal(countFiles(uploadDir), filesBefore);
+  } finally {
+    server.close();
+    rmSync(uploadDir, { recursive: true, force: true });
+  }
+});
+
+test('Excel: export kèm ảnh, import tạo/sửa + ảnh cột new_images, lỗi thì không ghi gì', async () => {
+  const { fake, service, uploadDir } = setup();
+  const { server, request } = await startServer(service, { mediaDir: uploadDir });
+  const origin = `http://127.0.0.1:${server.address().port}/api/v1`;
+  try {
+    const png = await makePng(400, 300);
+    await upload(origin, '/services/1/images', { files: [{ buffer: png, name: 'a.png' }] });
+
+    // Export: chỉ người có service.manage; gồm cả dịch vụ đã ẩn.
+    assert.equal((await request('/export', { role: 'CUSTOMER', prefix: '/services' })).status, 403);
+    assert.equal((await request('/export', { role: null, prefix: '/services' })).status, 401);
+    const exported = await fetch(origin + '/services/export', { headers: { Authorization: `Bearer ${tokens.MANAGER}` } });
+    assert.equal(exported.status, 200);
+    assert.match(exported.headers.get('content-disposition'), /attachment; filename="services-\d{8}\.xlsx"/);
+    const book = new ExcelJS.Workbook();
+    await book.xlsx.load(Buffer.from(await exported.arrayBuffer()));
+    const sheet = book.getWorksheet('services');
+    assert.equal(sheet.rowCount, 5);
+    assert.equal(sheet.getRow(2).getCell(4).value, 'Vệ sinh điều hòa');
+    assert.match(String(sheet.getRow(2).getCell(9).value), /^http:\/\/127\.0\.0\.1:\d+\/api\/v1\/media\/services\/1\//);
+    assert.equal(sheet.getImages().length, 1);
+
+    // Import lại đúng file vừa export: ảnh thu nhỏ ở cột image KHÔNG bị nhập thêm.
+    const roundTrip = await importFile(origin, Buffer.from(await book.xlsx.writeBuffer()));
+    assert.equal(roundTrip.status, 200);
+    assert.deepEqual(roundTrip.body.data, { created: 0, updated: 4, images: 0 });
+    assert.equal(fake.images.size, 1);
+
+    // File có 1 dòng lỗi: báo đúng số dòng, không dòng nào được ghi.
+    const servicesBefore = fake.services.size;
+    const bad = await importFile(origin, await makeImportBook([
+      { service_id: 1, category_id: 1, service_name: 'Vệ sinh điều hòa', base_price: 200000 },
+      { category_id: 1, service_name: 'Dịch vụ mới', base_price: -5 },
+    ]));
+    assert.equal(bad.status, 400);
+    assert.equal(bad.body.code, 'VALIDATION_ERROR');
+    assert.deepEqual(bad.body.errors.map((e) => e.field), ['row 3.base_price']);
+    assert.equal(fake.services.get('1').base_price, '180000.00');
+    assert.equal(fake.services.size, servicesBefore);
+
+    // Hợp lệ: sửa dịch vụ 1, tạo dịch vụ mới kèm ảnh dán ở cột new_images.
+    const ok = await importFile(origin, await makeImportBook([
+      { service_id: 1, category_id: 1, service_name: 'Vệ sinh điều hòa', base_price: 200000, is_active: 'có' },
+      { category_id: 2, service_name: 'Thay dây curoa', description: 'Máy giặt cửa ngang', base_price: 150000, newImage: png },
+    ]));
+    assert.equal(ok.status, 200);
+    assert.deepEqual(ok.body.data, { created: 1, updated: 1, images: 1 });
+    assert.equal(fake.services.get('1').base_price, '200000.00');
+    const created = [...fake.services.values()].find((s) => s.service_name === 'Thay dây curoa');
+    assert.equal(created.category_id, '2');
+    assert.deepEqual([...fake.images.values()].filter((i) => i.service_id === created.service_id).map((i) => i.is_primary), [true]);
+
+    // Lỗi nghiệp vụ trong transaction (danh mục tắt) báo số dòng; ảnh đã ghi bị dọn.
+    const countFiles = () => readdirSync(path.join(uploadDir, 'services'), { recursive: true }).filter((f) => String(f).endsWith('.webp')).length;
+    const filesBefore = countFiles();
+    const inactive = await importFile(origin, await makeImportBook([
+      { category_id: 3, service_name: 'Sửa quạt mới', base_price: 1000, newImage: png },
+    ]));
+    assert.equal(inactive.status, 409);
+    assert.match(inactive.body.message, /^Row 2: /);
+    assert.equal(countFiles(), filesBefore);
+
+    // Không phải file Excel / thiếu cột bắt buộc / không có quyền.
+    assert.equal((await importFile(origin, Buffer.from('not an excel file at all'))).status, 415);
+    const noColumns = new ExcelJS.Workbook();
+    noColumns.addWorksheet('services').addRow(['service_name']);
+    assert.equal((await importFile(origin, Buffer.from(await noColumns.xlsx.writeBuffer()))).status, 400);
+    assert.equal((await importFile(origin, await makeImportBook([]), 'OFFICE_STAFF')).status, 403);
+  } finally {
+    server.close();
+    rmSync(uploadDir, { recursive: true, force: true });
   }
 });

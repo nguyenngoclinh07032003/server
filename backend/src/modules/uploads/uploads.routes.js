@@ -16,17 +16,17 @@ function singleImage(maxBytes) {
   }).single('file');
   return (req, res, next) => {
     if (!req.is('multipart/form-data')) {
-      return next(new AppError(415, 'UNSUPPORTED_MEDIA_TYPE', 'Gửi ảnh bằng multipart/form-data.'));
+      return next(new AppError(415, 'UNSUPPORTED_MEDIA_TYPE', 'Send images using multipart/form-data.'));
     }
     return parse(req, res, (error) => {
       if (!error) return next();
       if (error.code === 'LIMIT_FILE_SIZE') {
-        return next(new AppError(413, 'FILE_TOO_LARGE', `Ảnh tối đa ${Math.round(maxBytes / 1048576)} MB.`));
+        return next(new AppError(413, 'FILE_TOO_LARGE', `Images must be at most ${Math.round(maxBytes / 1048576)} MB.`));
       }
       if (error instanceof multer.MulterError) {
-        return next(new AppError(400, 'INVALID_UPLOAD', 'Dữ liệu tải lên không hợp lệ (chỉ 1 ảnh ở trường "file").'));
+        return next(new AppError(400, 'INVALID_UPLOAD', 'Invalid upload data (only 1 image in the "file" field).'));
       }
-      return next(new AppError(400, 'INVALID_UPLOAD', 'Không đọc được dữ liệu tải lên.'));
+      return next(new AppError(400, 'INVALID_UPLOAD', 'Could not read the uploaded data.'));
     });
   };
 }
@@ -41,12 +41,12 @@ export function createUploadsRoutes(service, sessionService, { maxBytes = env.UP
 
   router.post('/', singleImage(maxBytes), asyncHandler(async (req, res) =>
     success(res, {
-      status: 201, code: 'ATTACHMENT_UPLOADED', message: 'Đã tải ảnh lên.',
+      status: 201, code: 'ATTACHMENT_UPLOADED', message: 'Image uploaded.',
       data: await service.upload(req.auth.account, req.body, req.file),
     })));
   router.get('/', asyncHandler(async (req, res) =>
-    success(res, { code: 'ATTACHMENTS_RETRIEVED', message: 'Đã tải danh sách ảnh.', data: await service.listAttachments(req.auth.account, req.query) })));
+    success(res, { code: 'ATTACHMENTS_RETRIEVED', message: 'Images retrieved.', data: await service.listAttachments(req.auth.account, req.query) })));
   router.get('/:id', asyncHandler(async (req, res) =>
-    success(res, { code: 'ATTACHMENT_RETRIEVED', message: 'Đã tải ảnh.', data: await service.getAttachment(req.auth.account, req.params.id) })));
+    success(res, { code: 'ATTACHMENT_RETRIEVED', message: 'Image retrieved.', data: await service.getAttachment(req.auth.account, req.params.id) })));
   return router;
 }

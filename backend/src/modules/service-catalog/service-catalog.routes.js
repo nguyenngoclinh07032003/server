@@ -1,21 +1,38 @@
 import { Router } from 'express';
-import { authenticate } from '../../shared/middlewares/authenticate.js';
+import { authenticate, authenticateOptional } from '../../shared/middlewares/authenticate.js';
 import { requirePermission } from '../../shared/middlewares/authorize.js';
+import { multipartFiles, optionalMultipartJson } from '../../shared/middlewares/multipart-upload.js';
 import { PERMISSIONS } from '../../shared/constants/permissions.js';
+import { env } from '../../config/env.js';
 import { createServiceCatalogController } from './service-catalog.controller.js';
 
-// Quản trị dịch vụ: ADMIN và MANAGER đã đăng nhập, cùng toàn quyền xem/tạo/sửa/bật tắt.
-export function createServiceCatalogRoutes(service, sessionService) {
+const MAX_IMAGES_PER_REQUEST = 5;
+const MAX_EXCEL_BYTES = 10 * 1024 * 1024;
+
+// /services: xem công khai (người có service.manage thấy cả dịch vụ đã ẩn);
+// tạo/sửa/bật tắt, ảnh và import/export Excel cần service.manage.
+export function createServiceCatalogRoutes(service, sessionService, { maxImageBytes = env.UPLOAD_MAX_BYTES } = {}) {
   const router = Router();
   const controller = createServiceCatalogController(service);
-  router.use(authenticate(sessionService));
-  router.use(requirePermission(PERMISSIONS.SERVICE_MANAGE));
+  const viewer = authenticateOptional(sessionService);
+  const manage = [authenticate(sessionService), requirePermission(PERMISSIONS.SERVICE_MANAGE)];
 
-  router.get('/', controller.list);
-  router.get('/:id', controller.detail);
-  router.post('/', controller.create);
-  router.patch('/:id', controller.update);
-  router.patch('/:id/status', controller.updateStatus);
+  // Khai báo /export, /import trước /:id để không bị hiểu là ID dịch vụ.
+  router.get('/export', ...manage, controller.exportExcel);
+  router.post('/import', ...manage, multipartFiles({ field: 'file', maxFiles: 1, maxBytes: MAX_EXCEL_BYTES }), controller.importExcel);
+
+  router.get('/', viewer, controller.list);
+  router.get('/:id', viewer, controller.detail);
+  // Tạo/sửa nhận JSON, hoặc multipart "data" (JSON) + ảnh ở "files" để lưu dịch vụ và ảnh trong một lần.
+  const withImages = optionalMultipartJson({ field: 'files', maxFiles: MAX_IMAGES_PER_REQUEST, maxBytes: maxImageBytes });
+  router.post('/', ...manage, withImages, controller.create);
+  router.patch('/:id', ...manage, withImages, controller.update);
+  router.patch('/:id/status', ...manage, controller.updateStatus);
+
+  router.post('/:id/images', ...manage,
+    multipartFiles({ field: 'files', maxFiles: MAX_IMAGES_PER_REQUEST, maxBytes: maxImageBytes }), controller.addImages);
+  router.patch('/:id/images/:imageId', ...manage, controller.updateImage);
+  router.delete('/:id/images/:imageId', ...manage, controller.deleteImage);
 
   return router;
 }

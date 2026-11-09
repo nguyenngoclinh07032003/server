@@ -5,8 +5,8 @@ const serviceFields = ['category_id', 'service_name', 'description', 'base_price
 
 // Truy vấn bảng service/service_category bằng Sequelize; không xóa cứng, chỉ đổi is_active.
 export function createServiceCatalogRepository(context) {
-  const { models, options } = ormContext(context);
-  const { service: Service, service_category: Category } = models;
+  const { models, options, database } = ormContext(context);
+  const { service: Service, service_category: Category, service_image: Image } = models;
   const includeCategory = {
     model: Category, as: 'category', attributes: ['category_id', 'category_name', 'is_active'], required: true,
   };
@@ -122,6 +122,70 @@ export function createServiceCatalogRepository(context) {
         },
         { ...options, where: { service_id: serviceId }, fields: [...fields, 'updated_at'] },
       );
+    },
+
+    // Export: toàn bộ dịch vụ (kể cả đã ẩn) kèm danh mục, theo thứ tự ID.
+    listAllServices() {
+      return Service.findAll({
+        ...options,
+        attributes: ['service_id', 'category_id', 'service_name', 'description', 'base_price', 'is_active'],
+        include: [includeCategory],
+        order: [['service_id', 'ASC']],
+        raw: true,
+        nest: true,
+      });
+    },
+
+    // Ảnh của một hoặc nhiều dịch vụ, theo thứ tự hiển thị trong gallery.
+    listImages(serviceIds) {
+      return Image.findAll({
+        ...options,
+        where: { service_id: { [Op.in]: [].concat(serviceIds) } },
+        order: [['service_id', 'ASC'], ['sort_order', 'ASC'], ['image_id', 'ASC']],
+        raw: true,
+      });
+    },
+
+    findImage(serviceId, imageId) {
+      return Image.findOne({ ...options, where: { service_id: serviceId, image_id: imageId }, raw: true });
+    },
+
+    async insertImages(rows) {
+      const created = await Image.bulkCreate(rows, { ...options, returning: true });
+      return created.map((row) => row.get({ plain: true }));
+    },
+
+    // Bỏ ảnh đại diện hiện tại trước khi đặt ảnh khác (unique index uq_service_image_primary).
+    async clearPrimaryImage(serviceId) {
+      await Image.update({ is_primary: false }, { ...options, where: { service_id: serviceId, is_primary: true } });
+    },
+
+    async updateImage(imageId, fields) {
+      await Image.update(fields, { ...options, where: { image_id: imageId }, fields: Object.keys(fields) });
+    },
+
+    async deleteImage(imageId) {
+      await Image.destroy({ ...options, where: { image_id: imageId } });
+    },
+
+    // Màn chi tiết: số đơn (không tính đơn đã hủy) có dịch vụ này, và đánh giá của các đơn đó.
+    // Đánh giá gắn với cả đơn, nên đơn nhiều dịch vụ được tính cho từng dịch vụ trong đơn.
+    async getServiceStats(serviceId) {
+      const [rows] = await database.query(
+        `WITH orders AS (
+           SELECT DISTINCT srs.request_id
+           FROM hrmss.service_request_service srs
+           JOIN hrmss.service_request sr ON sr.request_id = srs.request_id
+           WHERE srs.service_id = :serviceId AND sr.request_status NOT LIKE 'CANCELLED%'
+         )
+         SELECT (SELECT count(*) FROM orders) AS booking_count,
+                round(avg(cr.rating)::numeric, 1) AS rating_average,
+                count(cr.review_id) AS rating_count
+         FROM hrmss.customer_review cr
+         WHERE cr.request_id IN (SELECT request_id FROM orders)`,
+        { ...options, replacements: { serviceId } },
+      );
+      return rows[0];
     },
   };
 }

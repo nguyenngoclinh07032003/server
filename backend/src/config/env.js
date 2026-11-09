@@ -1,4 +1,5 @@
 import dotenv from 'dotenv';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
@@ -42,6 +43,8 @@ const schema = z.object({
   CLOUDINARY_API_KEY: z.string().trim().regex(/^\d*$/).optional().default(''),
   CLOUDINARY_API_SECRET: z.string().trim().optional().default(''),
   UPLOAD_MAX_BYTES: z.coerce.number().int().min(100 * 1024).max(10 * 1024 * 1024).default(5 * 1024 * 1024),
+  // Thư mục lưu ảnh dịch vụ trên VPS (đã nén WebP). Bỏ trống = backend/uploads; Docker gắn volume vào /app/uploads.
+  UPLOAD_DIR: z.string().trim().optional().default(''),
 });
 const result = schema.safeParse(process.env);
 if (!result.success) throw new Error('Invalid configuration fields: '+result.error.issues.map(i=>i.path.join('.')).join(', '));
@@ -66,6 +69,9 @@ if (result.data.REDIS_PASSWORD) {
   url.password = result.data.REDIS_PASSWORD;
   result.data.REDIS_URL = url.toString();
 }
+result.data.UPLOAD_DIR = result.data.UPLOAD_DIR
+  ? path.resolve(result.data.UPLOAD_DIR)
+  : fileURLToPath(new URL('../../uploads', import.meta.url));
 result.data.LOG_PRETTY = result.data.LOG_PRETTY === undefined
   ? result.data.NODE_ENV === 'development'
   : result.data.LOG_PRETTY === 'true';

@@ -43,7 +43,7 @@ test('login contract, shared Bearer across endpoints and live role enforcement',
     assert.equal(response.status, 200);
     const body = await response.json();
     assert.deepEqual(Object.keys(body).sort(), ['code', 'data', 'message', 'success']);
-    assert.deepEqual(body, { success: true, code: 'LOGIN_SUCCESS', message: 'Thành công.', data: {
+    assert.deepEqual(body, { success: true, code: 'LOGIN_SUCCESS', message: 'Success.', data: {
       access_token: body.data.access_token, expires_in: 900,
       account: { user_id: 11, username: 'admin_fixture', email: 'private@example.test', role: { role_code: 'ADMIN' } },
     } });
@@ -69,12 +69,12 @@ test('login contract, shared Bearer across endpoints and live role enforcement',
     const me = await fetch(base + '/auth/me', { headers });
     assert.equal(me.status, 200);
     const meBody = await me.json();
-    assert.deepEqual(meBody, { success: true, code: 'OK', message: 'Thành công.',
+    assert.deepEqual(meBody, { success: true, code: 'OK', message: 'Success.',
       data: { ...profile, permissions: ['user.create', 'user.read'] } });
     assert.deepEqual(Object.keys(meBody.data.account).sort(),
       ['user_id', 'username', 'email', 'account_status', 'role', 'created_at', 'updated_at'].sort());
     assert.deepEqual(Object.keys(meBody.data.profile).sort(),
-      ['user_id', 'full_name', 'phone', 'address', 'ava_storage_reference', 'created_at', 'updated_at'].sort());
+      ['user_id', 'full_name', 'phone', 'address', 'ava_storage_reference', 'avatar_url', 'created_at', 'updated_at'].sort());
     assert.deepEqual(meBody.data.account.role, { role_id: '1', role_code: 'ADMIN', role_name: 'Quản trị viên' });
     assert.equal(meBody.data.account.email, user.email);
     assert.equal(meBody.data.profile.address, 'Địa chỉ fixture');
@@ -86,7 +86,7 @@ test('login contract, shared Bearer across endpoints and live role enforcement',
     const profileResponse = await fetch(base + '/auth/profile', { headers });
     assert.equal(profileResponse.status, 200);
     assert.deepEqual(await profileResponse.json(), {
-      success: true, code: 'OK', message: 'Thành công.', data: profile.profile,
+      success: true, code: 'OK', message: 'Success.', data: profile.profile,
     });
     assert.match(profileResponse.headers.get('x-request-id'), /^[0-9a-f-]{36}$/);
     assert.deepEqual((await (await fetch(base + '/auth/profile?user_id=999', { headers })).json()).data, profile.profile);

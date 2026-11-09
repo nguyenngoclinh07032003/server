@@ -60,7 +60,7 @@ export function createAuthService({ transaction = withTransaction, repository = 
           throw new AppError(
             400,
             'VALIDATION_ERROR',
-            'Dữ liệu không hợp lệ.',
+            'Invalid data.',
             parsed.error.issues.map((issue) => ({
               field: issue.path.join('.'),
               message: issue.message,
@@ -79,7 +79,7 @@ export function createAuthService({ transaction = withTransaction, repository = 
               roleCode: 'CUSTOMER',
             });
             if (!userId)
-              throw new AppError(503, 'ROLE_NOT_CONFIGURED', 'Vai trò khách hàng chưa được cấu hình.');
+              throw new AppError(503, 'ROLE_NOT_CONFIGURED', 'The customer role is not configured.');
             await users.insertProfile({
               userId,
               full_name,
@@ -95,7 +95,7 @@ export function createAuthService({ transaction = withTransaction, repository = 
           return result;
         } catch (error) {
           if (error.name === 'SequelizeUniqueConstraintError' || error.code === '23505')
-            throw new AppError(409, 'ACCOUNT_ALREADY_EXISTS', 'Username hoặc email đã được sử dụng.');
+            throw new AppError(409, 'ACCOUNT_ALREADY_EXISTS', 'Username or email is already in use.');
           throw error;
         }
       },
@@ -118,7 +118,7 @@ export function createAuthService({ transaction = withTransaction, repository = 
           ? await users.getEmailVerificationStatus(userId)
           : null;
         if (!status || !status.email) {
-          throw new AppError(404, 'EMAIL_NOT_FOUND', 'Không tìm thấy địa chỉ Email của tài khoản.');
+          throw new AppError(404, 'EMAIL_NOT_FOUND', 'Account email address not found.');
         }
         if (status.email_verified) {
           return {
@@ -153,15 +153,15 @@ export function createAuthService({ transaction = withTransaction, repository = 
         const entry = emailOtpStore.get(key);
         if (!entry || Date.now() > entry.expiresAt) {
           emailOtpStore.delete(key);
-          throw new AppError(400, 'OTP_EXPIRED', 'Mã xác thực OTP đã hết hạn hoặc chưa được gửi. Vui lòng gửi lại mã mới.');
+          throw new AppError(400, 'OTP_EXPIRED', 'The OTP code has expired or was not sent. Please request a new code.');
         }
         entry.attempts += 1;
         if (entry.attempts > 5) {
           emailOtpStore.delete(key);
-          throw new AppError(429, 'OTP_TOO_MANY_ATTEMPTS', 'Nhập sai mã OTP quá 5 lần. Vui lòng yêu cầu gửi mã mới.');
+          throw new AppError(429, 'OTP_TOO_MANY_ATTEMPTS', 'Too many incorrect OTP attempts (more than 5). Please request a new code.');
         }
         if (entry.hash !== hashOtp(key, otp)) {
-          throw new AppError(400, 'OTP_INVALID', 'Mã xác thực OTP không chính xác.');
+          throw new AppError(400, 'OTP_INVALID', 'The OTP code is incorrect.');
         }
         emailOtpStore.delete(key);
         const result = await transaction(async (client) => {

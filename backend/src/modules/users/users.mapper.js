@@ -1,3 +1,5 @@
+import { resolveImageUrl } from '../../shared/utils/media-url.js';
+
 // Vai trò cho bộ lọc FE.
 export function formatRole(role) {
   return { id: Number(role.role_id), name: role.role_code, description: role.role_name || role.description };
@@ -70,7 +72,7 @@ export function formatUser(u, viewerRole) {
       description: u.role.role_name,
     }] : [],
     profile: {
-      avatarUrl: prof.ava_storage_reference || null,
+      avatarUrl: resolveImageUrl(prof.ava_storage_reference),
       phone: prof.phone || null,
       address: prof.address || null,
       idCardNumber: shown(prof.id_card_number),

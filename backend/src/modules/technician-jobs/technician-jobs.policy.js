@@ -37,8 +37,8 @@ export function assessRelease({ assignedAt, scheduledStart, onTheWay }, now = ne
 export function lockStatus(reputation, now = new Date()) {
   const score = reputation?.reputation_score ?? 100;
   const lockedUntil = reputation?.locked_until ? new Date(reputation.locked_until) : null;
-  if (lockedUntil && lockedUntil > now) return { locked: true, reason: 'Đang tạm khóa nhận việc do vi phạm gần đây.', locked_until: lockedUntil };
-  if (score < TECH_POLICY.lockBelow) return { locked: true, reason: `Điểm uy tín ${score}/100 dưới ngưỡng ${TECH_POLICY.lockBelow}. Liên hệ điều phối để mở lại.`, locked_until: null };
+  if (lockedUntil && lockedUntil > now) return { locked: true, reason: 'Job acceptance is temporarily locked due to recent violations.', locked_until: lockedUntil };
+  if (score < TECH_POLICY.lockBelow) return { locked: true, reason: `Reputation score ${score}/100 is below the threshold of ${TECH_POLICY.lockBelow}. Contact dispatch to unlock.`, locked_until: null };
   return { locked: false, reason: null, locked_until: null };
 }
 

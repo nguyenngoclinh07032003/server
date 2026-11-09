@@ -23,12 +23,23 @@ export function authenticate(sessionService) {
     if (req.auth?.account && req.auth.permissions) return next();
     // Chỉ lọc ký tự/độ dài; chữ ký và hạn của JWT do sessionService.authenticate kiểm tra.
     const match = (req.headers.authorization ?? '').match(/^Bearer ([A-Za-z0-9_.-]{1,2048})$/);
-    if (!match) throw new AppError(401, 'UNAUTHENTICATED', 'Vui lòng đăng nhập.');
+    if (!match) throw new AppError(401, 'UNAUTHENTICATED', 'Please log in.');
     const account = await sessionService.authenticate(match[1]);
     req.auth = { account, token: match[1] };
     RequestContextStore.setUser(account.user_id);
     req.auth.permissions = new Set(await loadPermissions(sessionService, account));
     next();
+  });
+}
+
+// API đọc công khai: không có token hoặc token hết hạn/sai thì coi như khách (req.auth trống);
+// lỗi khác (Redis/DB 503) vẫn trả lỗi, không cho request đi tiếp.
+export function authenticateOptional(sessionService) {
+  const verify = authenticateIfBearer(sessionService);
+  return (req, res, next) => verify(req, res, (error) => {
+    if (error?.status !== 401) return next(error);
+    req.auth = undefined;
+    return next();
   });
 }
 

@@ -13,6 +13,9 @@ RUN npm install --omit=dev && npm cache clean --force
 # Copy toàn bộ mã nguồn backend vào container
 COPY . .
 
+# Thư mục ảnh dịch vụ (gắn volume "uploads"); user node phải ghi được vào đây
+RUN mkdir -p /app/uploads && chown node:node /app/uploads
+
 # Chạy bằng user không phải root để giảm rủi ro nếu ứng dụng bị khai thác
 USER node
 

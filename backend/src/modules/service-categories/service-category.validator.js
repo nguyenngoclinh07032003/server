@@ -11,7 +11,7 @@ const typeIconSchema = z
   .string()
   .trim()
   .max(50)
-  .regex(/^([A-Za-z0-9][A-Za-z0-9_-]*)?$/, 'Tên icon chỉ gồm chữ, số, "-" hoặc "_".')
+  .regex(/^([A-Za-z0-9][A-Za-z0-9_-]*)?$/, 'Icon name may only contain letters, digits, "-" or "_".')
   .nullable()
   .transform((value) => value || null);
 
@@ -25,7 +25,7 @@ const lucideIconSchema = z.preprocess(
     .string()
     .trim()
     .max(50)
-    .refine(isLucideIconName, 'Icon không có trong thư viện Lucide (dùng tên kebab-case, vd "air-vent").')
+    .refine(isLucideIconName, 'Icon is not in the Lucide library (use a kebab-case name, e.g. "air-vent").')
     .nullable(),
 );
 
@@ -35,7 +35,7 @@ const colorIconSchema = z.preprocess(
   z
     .string()
     .trim()
-    .regex(/^#[0-9A-Fa-f]{6}$/, 'Màu icon phải có dạng #RRGGBB.')
+    .regex(/^#[0-9A-Fa-f]{6}$/, 'Icon color must be in #RRGGBB format.')
     .transform((value) => value.toLowerCase())
     .nullable(),
 );
@@ -74,6 +74,6 @@ export const updateCategorySchema = z
     is_active: z.boolean().optional(),
   })
   .strict()
-  .refine((data) => Object.keys(data).length > 0, 'Phải cung cấp ít nhất một trường để cập nhật.');
+  .refine((data) => Object.keys(data).length > 0, 'At least one field must be provided to update.');
 
 export const categoryStatusSchema = z.object({ is_active: z.boolean() }).strict();

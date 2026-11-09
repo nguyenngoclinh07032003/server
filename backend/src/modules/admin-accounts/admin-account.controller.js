@@ -9,7 +9,7 @@ export function createAdminAccountController(service, sessionService) {
       return success(res, {
         status: 201,
         code: 'ACCOUNT_CREATED',
-        message: 'Đã tạo tài khoản nội bộ.',
+        message: 'Internal account created.',
         data: result,
       });
     }),
@@ -18,7 +18,7 @@ export function createAdminAccountController(service, sessionService) {
       const result = await service.listAccounts(req.query);
       return success(res, {
         code: 'ACCOUNTS_RETRIEVED',
-        message: 'Đã tải danh sách tài khoản.',
+        message: 'Account list retrieved.',
         data: result,
       });
     }),
@@ -27,7 +27,7 @@ export function createAdminAccountController(service, sessionService) {
       const result = await service.listRoles();
       return success(res, {
         code: 'ROLES_RETRIEVED',
-        message: 'Đã tải danh sách vai trò.',
+        message: 'Role list retrieved.',
         data: result,
       });
     }),
@@ -36,7 +36,7 @@ export function createAdminAccountController(service, sessionService) {
       const result = await service.getAccountDetail(req.params.id);
       return success(res, {
         code: 'ACCOUNT_DETAIL_RETRIEVED',
-        message: 'Đã tải thông tin chi tiết tài khoản.',
+        message: 'Account details retrieved.',
         data: result,
       });
     }),
@@ -50,7 +50,7 @@ export function createAdminAccountController(service, sessionService) {
       );
       return success(res, {
         code: 'ACCOUNT_STATUS_UPDATED',
-        message: 'Đã cập nhật trạng thái tài khoản.',
+        message: 'Account status updated.',
         data: result,
       });
     }),
@@ -59,7 +59,7 @@ export function createAdminAccountController(service, sessionService) {
       await service.deleteAccount(req.auth.account.user_id, req.params.id, sessionService);
       return success(res, {
         code: 'ACCOUNT_DELETED',
-        message: 'Đã xóa tài khoản.',
+        message: 'Account deleted.',
       });
     }),
   };

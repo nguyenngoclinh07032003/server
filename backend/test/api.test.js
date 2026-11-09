@@ -21,7 +21,7 @@ test('root connection message and no-store header', () =>
     const r = await fetch(base + '/api/v1');
     const b = await r.json();
     assert.equal(r.status, 200);
-    assert.equal(b.message, 'Đã kết nối đến server');
+    assert.equal(b.message, 'Connected to the server.');
     assert.match(r.headers.get('x-request-id'), /^[0-9a-f-]{36}$/);
     assert.equal(r.headers.get('cache-control'), 'no-store');
   }));

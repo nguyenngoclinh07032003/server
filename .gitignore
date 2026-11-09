@@ -29,3 +29,6 @@ patch_*.py
 .github/
 front-end-project/
 frontend/
+
+# Ảnh dịch vụ upload lúc chạy local
+backend/uploads/

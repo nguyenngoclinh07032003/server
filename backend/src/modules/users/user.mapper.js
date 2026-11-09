@@ -1,3 +1,5 @@
+import { resolveImageUrl } from '../../shared/utils/media-url.js';
+
 // Chỉ chọn các trường tài khoản công khai; không trả password_hash từ dữ liệu DB.
 export function toPublicAccount(row) {
   if (!row) return null;
@@ -33,6 +35,7 @@ export function toPublicProfile(row) {
   return {
     user_id: row.user_id, full_name: row.full_name, phone: row.phone, address: row.address,
     ava_storage_reference: row.ava_storage_reference,
+    avatar_url: resolveImageUrl(row.ava_storage_reference),
     created_at: row.created_at, updated_at: row.updated_at,
   };
 }
