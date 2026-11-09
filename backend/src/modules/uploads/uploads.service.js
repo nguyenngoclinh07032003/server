@@ -1,10 +1,12 @@
-import { loggedService } from '../../shared/utils/logger.js';
+import { logger } from '../../shared/utils/logger.js';
 import { AppError } from '../../shared/utils/app-error.js';
 import { sanitizeRichText } from '../../shared/utils/security.js';
 import { createCloudinaryStorage, toStorageReference } from '../../shared/utils/cloudinary.js';
 import { env } from '../../config/env.js';
 import { createUploadsRepository } from './uploads.repository.js';
 import { uploadFieldsSchema, attachmentIdParamSchema, detectImageMime, cleanFileName } from './uploads.validator.js';
+
+const log = logger.child('Uploads');
 
 // Số ảnh tối đa cho một đơn hoặc một lần sửa.
 export const MAX_ATTACHMENTS_PER_OWNER = 20;
@@ -82,7 +84,7 @@ export function createUploadsService({
     return false;
   }
 
-  return loggedService({
+  return {
     async upload(account, fields, file) {
       const data = parseOrThrow(uploadFieldsSchema, fields || {}, 'Dữ liệu tải ảnh không hợp lệ.');
       if (!file?.buffer?.length) {
@@ -113,6 +115,7 @@ export function createUploadsService({
         file_size: file.buffer.length,
         description: data.description ? sanitizeRichText(data.description) : null,
       });
+      log.operation('CREATE', 'attachment', { attachmentId: row.attachment_id, serviceRequestId: owner.request_id, visitId: owner.visit_id, mimeType, bytes: file.buffer.length });
       return { attachment: toDto(row) };
     },
 
@@ -147,5 +150,5 @@ export function createUploadsService({
       const rows = await repo.listAttachments(where);
       return { items: rows.map(toDto) };
     },
-  }, 'uploads');
+  };
 }

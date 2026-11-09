@@ -30,7 +30,7 @@ export function createUsersRepository({ models = getModels() } = {}) {
     },
 
     // Bộ lọc đã được service kiểm tra; profile bắt buộc khi lọc theo employmentStatus.
-    listUsers({ isActive, roleId, employmentStatus, search, sortBy, sortOrder, limit, offset }) {
+    listUsers({ isActive, roleId, internal, employmentStatus, search, sortBy, sortOrder, limit, offset }) {
       const where = {};
       if (isActive !== undefined) where.account_status = isActive ? 'ACTIVE' : { [Op.ne]: 'ACTIVE' };
       if (roleId) where.role_id = roleId;
@@ -44,7 +44,9 @@ export function createUsersRepository({ models = getModels() } = {}) {
       return Account.findAndCountAll({
         where,
         include: [
-          { model: Role, as: 'role', attributes: ['role_id', 'role_code', 'role_name'] },
+          // internal: true = chỉ nhân sự nội bộ, false = chỉ khách hàng (role.is_internal).
+          { model: Role, as: 'role', attributes: ['role_id', 'role_code', 'role_name'],
+            ...(internal === undefined ? {} : { where: { is_internal: internal }, required: true }) },
           // Chỉ lấy tên/SĐT cho bảng; các cột hồ sơ khác vẫn dùng được trong lọc, tìm kiếm và sắp xếp.
           { model: Profile, as: 'profile', attributes: ['full_name', 'phone'], where: profileWhere,
             required: Boolean(profileWhere) },

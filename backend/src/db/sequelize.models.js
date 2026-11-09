@@ -30,6 +30,28 @@ export function getModels(database = sequelize) {
     permission_id: id(),
     ...times,
   });
+  // Menu động cho sidebar web (migration 20261114_rbac_dynamic_menu.sql).
+  const Menu = database.define("menu", {
+    menu_id: id(true),
+    menu_key: DataTypes.STRING(50),
+    parent_id: DataTypes.BIGINT,
+    type: DataTypes.STRING(20),
+    title: DataTypes.STRING(100),
+    path: DataTypes.STRING(255),
+    icon: DataTypes.STRING(100),
+    badge: DataTypes.STRING(30),
+    badge_variant: DataTypes.STRING(20),
+    permission_id: DataTypes.BIGINT,
+    sort_order: DataTypes.SMALLINT,
+    is_active: DataTypes.BOOLEAN,
+    is_external: DataTypes.BOOLEAN,
+    is_collapse: DataTypes.BOOLEAN,
+    collapse_title: DataTypes.STRING(50),
+    expand_title: DataTypes.STRING(50),
+    created_by: DataTypes.BIGINT,
+    updated_by: DataTypes.BIGINT,
+    ...times,
+  });
   const Position = database.define("position", {
     position_id: id(true),
     name: DataTypes.STRING(100),
@@ -680,6 +702,12 @@ export function getModels(database = sequelize) {
     foreignKey: "role_id",
     otherKey: "permission_id",
   });
+  Permission.belongsToMany(Role, {
+    as: "roles",
+    through: RolePermission,
+    foreignKey: "permission_id",
+    otherKey: "role_id",
+  });
   Service.belongsTo(ServiceCategory, {
     as: "category",
     foreignKey: "category_id",
@@ -947,6 +975,7 @@ export function getModels(database = sequelize) {
     role: Role,
     permission: Permission,
     role_permission: RolePermission,
+    menu: Menu,
     user_account: UserAccount,
     user_information: UserInformation,
     user_location_state: UserLocationState,

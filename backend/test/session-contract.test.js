@@ -8,6 +8,7 @@ import { toSessionResult } from '../src/modules/auth/session.mapper.js';
 import { toOwnProfile } from '../src/modules/users/user.mapper.js';
 import { hashPassword } from '../src/shared/utils/password.js';
 import { env } from '../src/config/env.js';
+import { defaultPermissionsForRole } from '../src/shared/constants/permissions.js';
 
 test('login contract, shared Bearer across endpoints and live role enforcement', async () => {
   const password = 'FixturePassword123!';
@@ -27,6 +28,8 @@ test('login contract, shared Bearer across endpoints and live role enforcement',
     users: { findCredentialsByIdentifier: async identifier => identifier === user.username ? user : null,
       findAccountById: async () => user, updateLastLogin: async id => lastLogins.push(id), findOwnProfileByUserId: async id => id === user.user_id ? profile : null },
     permissions: { findPermissionsByUserId: async () => ['user.create', 'user.read'] },
+    // Không chạm Redis thật: quyền theo ma trận mặc định (giống dữ liệu migration seed).
+    accessControl: { forRole: async (roleCode) => defaultPermissionsForRole(roleCode) },
   });
   const server = createApp({ sessionService, adminAccountService: {
     listRoles: async () => ({ roles: ['ADMIN'] }),
@@ -53,7 +56,7 @@ test('login contract, shared Bearer across endpoints and live role enforcement',
     assert.ok(!JSON.stringify(payload).includes(user.email));
     assert.deepEqual(lastLogins, [user.user_id]);
     assert.ok(stored.has(createHash('sha256').update(body.data.access_token).digest('hex')));
-    assert.equal(response.headers.get('x-request-id'), null);
+    assert.match(response.headers.get('x-request-id'), /^[0-9a-f-]{36}$/);
     assert.match(response.headers.get('set-cookie'), /HttpOnly/i);
     assert.ok(!JSON.stringify(body).includes(password));
     const headers = { Authorization: 'Bearer ' + body.data.access_token };
@@ -79,13 +82,13 @@ test('login contract, shared Bearer across endpoints and live role enforcement',
     for (const field of ['password_hash', 'access_token', 'refreshToken', 'expires_in', 'requestId']) {
       assert.ok(!JSON.stringify(meBody).includes('"' + field + '"'));
     }
-    assert.equal(me.headers.get('x-request-id'), null);
+    assert.match(me.headers.get('x-request-id'), /^[0-9a-f-]{36}$/);
     const profileResponse = await fetch(base + '/auth/profile', { headers });
     assert.equal(profileResponse.status, 200);
     assert.deepEqual(await profileResponse.json(), {
       success: true, code: 'OK', message: 'Thành công.', data: profile.profile,
     });
-    assert.equal(profileResponse.headers.get('x-request-id'), null);
+    assert.match(profileResponse.headers.get('x-request-id'), /^[0-9a-f-]{36}$/);
     assert.deepEqual((await (await fetch(base + '/auth/profile?user_id=999', { headers })).json()).data, profile.profile);
     assert.equal((await fetch(base + '/auth/profile')).status, 401);
     assert.deepEqual((await (await fetch(base + '/auth/me?user_id=999', { headers })).json()).data.account, profile.account);

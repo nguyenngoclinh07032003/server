@@ -15,9 +15,11 @@ const passwordsMatch = value => value.password === value.confirm_password;
 const mismatch = { path: ['confirm_password'], message: 'Xác nhận mật khẩu không khớp.' };
 // Schema strict từ chối trường lạ; đăng ký công khai không nhận role/status và không tự sinh/ép buộc phone, address.
 export const signupSchema = z.object({ ...accountFields }).strict().refine(passwordsMatch, mismatch);
-// Tài khoản nội bộ chỉ nhận các vai trò ADMIN được phép tạo.
+// Tài khoản nội bộ nhận mọi role_code nội bộ (kể cả role tự tạo qua /roles); service kiểm tra role
+// có tồn tại và is_internal trong transaction. CUSTOMER chỉ tạo qua đăng ký công khai.
 export const internalAccountSchema = z.object({ ...accountFields,
-  role: z.enum(['MANAGER', 'OFFICE_STAFF', 'TECHNICIAN', 'ADMIN']),
+  role: z.string().trim().toUpperCase().regex(/^[A-Z][A-Z0-9_]{1,39}$/, 'Mã vai trò không hợp lệ.')
+    .refine((code) => code !== 'CUSTOMER', 'Tài khoản nội bộ không dùng vai trò CUSTOMER.'),
 }).strict().refine(passwordsMatch, mismatch);
 // Chấp nhận username/email và mật khẩu; không chấp nhận tham số thừa.
 export const loginSchema = z.object({

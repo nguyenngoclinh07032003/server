@@ -1,6 +1,8 @@
 import nodemailer from 'nodemailer';
 import { env } from '../../config/env.js';
-import { logger, errorFields } from './logger.js';
+import { logger } from './logger.js';
+
+const log = logger.child('Mailer');
 
 // Escape dữ liệu người dùng trước khi chèn vào HTML email (tên có thể chứa thẻ/link giả mạo).
 const escapeHtml = (value) => String(value).replace(/[&<>"']/g,
@@ -28,7 +30,7 @@ function getTransporter() {
       },
     });
   } catch (err) {
-    logger.warn('mailer.init_failed', errorFields(err));
+    log.warn('Failed to create SMTP transporter', err);
     transporter = null;
   }
 
@@ -165,16 +167,16 @@ export async function sendPasswordResetEmail({ to, otp, fullName = 'Quý khách'
 async function deliverOtpEmail({ to, subject, text, html }) {
   const mailTransporter = getTransporter();
   if (!mailTransporter) {
-    logger.warn('mailer.smtp_not_configured', { reason: 'NO_SMTP_CREDENTIALS' });
+    log.warn('SMTP not configured, skipping OTP email', { reason: 'NO_SMTP_CREDENTIALS' });
     return { sent: false, reason: 'NO_SMTP_CREDENTIALS' };
   }
   try {
     const from = env.SMTP_FROM || `"HRMSS Support" <${env.SMTP_USER}>`;
     await mailTransporter.sendMail({ from, to, subject, text, html });
-    logger.info('mailer.otp_sent');
+    log.info('OTP email sent');
     return { sent: true };
   } catch (err) {
-    logger.error('mailer.otp_send_failed', errorFields(err));
+    log.error('Failed to send OTP email', err);
     return { sent: false, reason: 'SEND_FAILED' };
   }
 }

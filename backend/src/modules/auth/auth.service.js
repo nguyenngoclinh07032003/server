@@ -1,6 +1,6 @@
 import { createHmac, randomInt } from 'node:crypto';
 import { env } from '../../config/env.js';
-import { loggedService } from '../../shared/utils/logger.js';
+import { logger } from '../../shared/utils/logger.js';
 import { signupSchema, updateProfileSchema, changePasswordSchema, verifyEmailOtpSchema } from './auth.validator.js';
 import { hashPassword, verifyPassword } from '../../shared/utils/password.js';
 import { AppError } from '../../shared/utils/app-error.js';
@@ -8,6 +8,8 @@ import { withTransaction } from '../../db/transaction.js';
 import { createUserRepository } from '../users/user.repository.js';
 import { toLoginAccount, toPublicProfile } from '../users/user.mapper.js';
 import { sendVerificationEmail } from '../../shared/utils/mailer.js';
+
+const log = logger.child('AuthService');
 
 // Bộ lưu mã OTP xác thực Email tạm thời (TTL 5 phút, lưu SHA-256 hash)
 const emailOtpStore = new Map();
@@ -18,11 +20,10 @@ const hashOtp = (userId, otp) =>
 
 // Điều phối nghiệp vụ đăng ký tài khoản khách hàng và xác thực Email OTP.
 export function createAuthService({ transaction = withTransaction, repository = createUserRepository } = {}) {
-  return loggedService(
-    {
+  return {
       async updateProfile(userId, input) {
         const data = parseInput(updateProfileSchema, input);
-        return transaction(async (client) => {
+        const result = await transaction(async (client) => {
           const users = repository(client);
           const account = await users.findAccountByIdForShare(userId);
           if (!account || account.account_status !== 'ACTIVE')
@@ -31,6 +32,8 @@ export function createAuthService({ transaction = withTransaction, repository = 
           if (!profile) throw new AppError(404, 'PROFILE_NOT_FOUND', 'Profile not found.');
           return toPublicProfile(profile);
         });
+        log.operation('UPDATE', 'user_information', { action: 'profile', userId });
+        return result;
       },
       async changePassword(userId, input, sessionService) {
         const data = parseInput(changePasswordSchema, input);
@@ -48,6 +51,7 @@ export function createAuthService({ transaction = withTransaction, repository = 
           await users.updatePassword(userId, passwordHash);
           await sessionService.logoutAll(userId);
         });
+        log.auth('PASSWORD_CHANGED', userId, 'all sessions revoked');
       },
       // Kiểm tra dữ liệu, băm mật khẩu rồi tạo account/profile trong cùng transaction.
       async signup(input) {
@@ -87,6 +91,7 @@ export function createAuthService({ transaction = withTransaction, repository = 
               account: toLoginAccount(account),
             };
           });
+          log.auth('SIGNUP', result.account?.user_id ?? '-', 'CUSTOMER');
           return result;
         } catch (error) {
           if (error.name === 'SequelizeUniqueConstraintError' || error.code === '23505')
@@ -134,6 +139,7 @@ export function createAuthService({ transaction = withTransaction, repository = 
           otp,
           fullName: status.full_name || status.username,
         });
+        log.auth('EMAIL_VERIFICATION_SENT', userId);
         return {
           email: status.email,
           email_verified: false,
@@ -158,7 +164,7 @@ export function createAuthService({ transaction = withTransaction, repository = 
           throw new AppError(400, 'OTP_INVALID', 'Mã xác thực OTP không chính xác.');
         }
         emailOtpStore.delete(key);
-        return transaction(async (client) => {
+        const result = await transaction(async (client) => {
           const users = repository(client);
           const updated = users.markEmailVerified
             ? await users.markEmailVerified(userId)
@@ -168,10 +174,10 @@ export function createAuthService({ transaction = withTransaction, repository = 
             email_verified: true,
           };
         });
+        log.auth('EMAIL_VERIFIED', userId);
+        return result;
       },
-    },
-    'auth',
-  );
+    };
 }
 
 function parseInput(schema, input) {

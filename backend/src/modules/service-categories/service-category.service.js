@@ -1,4 +1,4 @@
-import { loggedService } from '../../shared/utils/logger.js';
+import { logger } from '../../shared/utils/logger.js';
 import { AppError } from '../../shared/utils/app-error.js';
 import { parseOrThrow } from '../../shared/utils/validation.js';
 import { withTransaction } from '../../db/transaction.js';
@@ -11,6 +11,8 @@ import {
   updateCategorySchema,
   categoryStatusSchema,
 } from './service-category.validator.js';
+
+const log = logger.child('ServiceCategory');
 
 function parseCategoryId(categoryId) {
   const { id } = parseOrThrow(categoryIdParamSchema, { id: categoryId }, 'ID danh mục không hợp lệ.', 'id');
@@ -54,8 +56,7 @@ export function createServiceCategoryService({
     return { category: toCategory(row) };
   }
 
-  return loggedService(
-    {
+  return {
       async listCategories(query = {}) {
         const filters = parseOrThrow(categoryListQuerySchema, query, 'Dữ liệu không hợp lệ.', 'query');
         const result = await repository().listCategories(filters);
@@ -75,7 +76,7 @@ export function createServiceCategoryService({
 
       async createCategory(input) {
         const data = parseOrThrow(createCategorySchema, input, 'Dữ liệu danh mục không hợp lệ.', 'body');
-        return withNameConflict(() =>
+        const result = await withNameConflict(() =>
           transaction(async (client) => {
             const categories = repository(client);
             await ensureUniqueName(categories, data.category_name);
@@ -84,12 +85,14 @@ export function createServiceCategoryService({
             return result;
           }),
         );
+        log.operation('CREATE', 'service_category', { categoryId: result.category?.category_id });
+        return result;
       },
 
       async updateCategory(categoryId, input) {
         const id = parseCategoryId(categoryId);
         const data = parseOrThrow(updateCategorySchema, input, 'Dữ liệu danh mục không hợp lệ.', 'body');
-        return withNameConflict(() =>
+        const result = await withNameConflict(() =>
           transaction(async (client) => {
             const categories = repository(client);
             await lockExisting(categories, id);
@@ -99,20 +102,22 @@ export function createServiceCategoryService({
             return result;
           }),
         );
+        log.operation('UPDATE', 'service_category', { categoryId: id });
+        return result;
       },
 
       async updateCategoryStatus(categoryId, input) {
         const id = parseCategoryId(categoryId);
         const { is_active } = parseOrThrow(categoryStatusSchema, input, 'Trạng thái không hợp lệ.', 'body');
-        return transaction(async (client) => {
+        const result = await transaction(async (client) => {
           const categories = repository(client);
           await lockExisting(categories, id);
           await categories.updateCategory(id, { is_active });
           const result = await readCategory(categories, id);
           return result;
         });
+        log.operation('UPDATE', 'service_category', { action: is_active ? 'activate' : 'deactivate', categoryId: id });
+        return result;
       },
-    },
-    'serviceCategory',
-  );
+    };
 }

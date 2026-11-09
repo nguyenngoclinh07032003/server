@@ -71,7 +71,7 @@ test('HTTP tổng luồng với đủ role, PostgreSQL và Redis thật', { skip
       assert.equal(typeof data.code, 'string'); assert.equal(typeof data.message, 'string');
       assert.equal(Object.hasOwn(data, 'meta'), false);
       assert.equal(Object.hasOwn(data, 'requestId'), false);
-      assert.equal(response.headers.get('x-request-id'), null);
+      assert.match(response.headers.get('x-request-id'), /^[0-9a-f-]{36}$/);
       assert.equal(response.headers.get('cache-control'), 'no-store');
       assert.ok(!JSON.stringify(data).includes('password_hash'));
       assert.ok(!JSON.stringify(data).includes(password));

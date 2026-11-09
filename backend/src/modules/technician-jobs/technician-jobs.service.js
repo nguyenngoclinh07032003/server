@@ -1,4 +1,4 @@
-import { loggedService } from '../../shared/utils/logger.js';
+import { logger } from '../../shared/utils/logger.js';
 import { AppError } from '../../shared/utils/app-error.js';
 import { withTransaction } from '../../db/transaction.js';
 import { sanitizeRichText } from '../../shared/utils/security.js';
@@ -22,6 +22,8 @@ import {
   materialQuantitySchema,
 } from './technician-jobs.validator.js';
 import { TECH_POLICY, assessLateness, assessRelease, lockStatus, qrMatches } from './technician-jobs.policy.js';
+
+const log = logger.child('TechnicianJobs');
 
 const iso = (d) => (d ? new Date(d).toISOString() : null);
 const toNum = (v) => (v == null ? null : Number(v));
@@ -108,7 +110,7 @@ export function createTechnicianJobsService({
     return usage;
   }
 
-  return loggedService({
+  return {
     async listJobs(technicianId, query) {
       const f = parseOrThrow(jobListQuerySchema, query, 'Tham số không hợp lệ.');
       const result = await repository().listJobs({ technicianId, ...f });
@@ -131,12 +133,14 @@ export function createTechnicianJobsService({
     // Check-in tại nhà khách: visit SCHEDULED -> IN_PROGRESS, đơn ASSIGNED -> IN_PROGRESS.
     // Nếu có báo giá đang chờ khách duyệt (SENT), thợ phải chờ khách đồng ý trước khi bắt đầu.
     async startJob(technicianId, rawId) {
-      return transaction(async (client) => {
+      const result = await transaction(async (client) => {
         const repo = repository(client);
         const job = await lockOwnActiveJob(repo, technicianId, rawId);
         await startVisit(repo, job, technicianId);
         return { job: toTechnicianJob(await repo.findJob(job.assignment_id)) };
       });
+      log.operation('UPDATE', 'repair_visit', { action: 'start', assignmentId: Number(rawId) });
+      return result;
     },
 
     // ---------------- Hành trình & uy tín ----------------
@@ -144,7 +148,7 @@ export function createTechnicianJobsService({
     // Bật/tắt trực tuyến. Đang bị khóa (điểm < 60 hoặc trong thời gian khóa) thì không bật được.
     async setOnline(technicianId, input) {
       const { is_online: isOnline } = parseOrThrow(onlineSchema, input, 'Dữ liệu không hợp lệ.');
-      return transaction(async (client) => {
+      const result = await transaction(async (client) => {
         const repo = repository(client);
         if (isOnline) {
           const lock = lockStatus(await repo.findReputation(technicianId));
@@ -153,6 +157,8 @@ export function createTechnicianJobsService({
         await repo.setOnline(technicianId, isOnline);
         return { reputation: toReputation(await repo.findReputation(technicianId)) };
       });
+      log.operation('UPDATE', 'technician_reputation', { action: isOnline ? 'online' : 'offline' });
+      return result;
     },
 
     async getReputation(technicianId) {
@@ -171,12 +177,13 @@ export function createTechnicianJobsService({
       if (request.request_status !== 'RECEIVED')
         throw new AppError(409, 'REQUEST_NOT_AVAILABLE', 'Đơn hàng không còn ở trạng thái chờ nhận.');
       await repo.insertDecline({ requestId, technicianId, reason: clean(data.reason) });
+      log.operation('CREATE', 'open_request_decline', { serviceRequestId: requestId });
       return { request_id: Number(requestId), declined: true };
     },
 
     // Xuất phát đến nhà khách. Báo giá trước khi đi đang chờ khách duyệt thì chưa được đi.
     async startTravel(technicianId, rawId) {
-      return transaction(async (client) => {
+      const result = await transaction(async (client) => {
         const repo = repository(client);
         const job = await lockOwnActiveJob(repo, technicianId, rawId);
         if (job.visit.visit_status !== 'SCHEDULED')
@@ -186,12 +193,14 @@ export function createTechnicianJobsService({
         if (!job.travel_started_at) await repo.updateAssignment(job.assignment_id, { travel_started_at: new Date() });
         return { job: toTechnicianJob(await repo.findJob(job.assignment_id)) };
       });
+      log.operation('UPDATE', 'repair_visit', { action: 'start_travel', assignmentId: Number(rawId) });
+      return result;
     },
 
     // Đến nơi: lưu tọa độ check-in, ghi trễ giờ (trừ uy tín theo mức), rồi bắt đầu công việc như /start.
     async arrive(technicianId, rawId, input) {
       const data = parseOrThrow(arriveSchema, input, 'Toạ độ check-in không hợp lệ.');
-      return transaction(async (client) => {
+      const result = await transaction(async (client) => {
         const repo = repository(client);
         const job = await lockOwnActiveJob(repo, technicianId, rawId);
         if (!job.travel_started_at)
@@ -225,12 +234,14 @@ export function createTechnicianJobsService({
           lateness: { minutes_late: late.minutesLate, tier: late.tier, reputation_delta: -late.points },
         };
       });
+      log.operation('UPDATE', 'repair_visit', { action: 'arrive', assignmentId: Number(rawId) });
+      return result;
     },
 
     // Quét QR khách sau khi đến nơi: +1 uy tín lần đầu.
     async verifyCustomerQr(technicianId, rawId, input) {
       const { qr_code: qrCode } = parseOrThrow(verifyQrSchema, input, 'Mã QR không hợp lệ.');
-      return transaction(async (client) => {
+      const result = await transaction(async (client) => {
         const repo = repository(client);
         const job = await lockOwnActiveJob(repo, technicianId, rawId);
         if (!job.arrived_at) throw new AppError(409, 'NOT_ARRIVED', 'Cần check-in tại nhà khách trước khi quét QR.');
@@ -247,12 +258,14 @@ export function createTechnicianJobsService({
         }
         return { job: toTechnicianJob(await repo.findJob(job.assignment_id)), reputation_delta: first ? TECH_POLICY.qrBonus : 0 };
       });
+      log.operation('UPDATE', 'repair_visit', { action: 'verify_qr', assignmentId: Number(rawId) });
+      return result;
     },
 
     // Trả việc sau khi đã nhận: trừ uy tín theo mức, kết thúc phân công, mở lại đơn cho thợ khác.
     async releaseJob(technicianId, rawId, input) {
       const { reason } = parseOrThrow(releaseSchema, input, 'Dữ liệu trả việc không hợp lệ.');
-      return transaction(async (client) => {
+      const result = await transaction(async (client) => {
         const repo = repository(client);
         const job = await lockOwnActiveJob(repo, technicianId, rawId);
         if (job.visit.visit_status === 'WORK_COMPLETED')
@@ -287,12 +300,14 @@ export function createTechnicianJobsService({
           reputation: toReputation(await repo.findReputation(technicianId)),
         };
       });
+      log.operation('UPDATE', 'technician_assignment', { action: 'release', assignmentId: Number(rawId) });
+      return result;
     },
 
     // Cập nhật tiến độ % trong lúc sửa.
     async addProgress(technicianId, rawId, input) {
       const data = parseOrThrow(progressSchema, input, 'Dữ liệu tiến độ không hợp lệ.');
-      return transaction(async (client) => {
+      const result = await transaction(async (client) => {
         const repo = repository(client);
         const job = await lockOwnActiveJob(repo, technicianId, rawId);
         if (job.visit.visit_status !== 'IN_PROGRESS')
@@ -303,13 +318,15 @@ export function createTechnicianJobsService({
         });
         return { job: toTechnicianJob(await repo.findJob(job.assignment_id)) };
       });
+      log.operation('CREATE', 'repair_progress_update', { assignmentId: Number(rawId), percent: data.progress_percent });
+      return result;
     },
 
     // Sửa số lượng / xóa vật tư đã ghi của lần sửa hiện tại.
     async updateMaterialUsage(technicianId, rawId, rawUsageId, input) {
       const { usageId } = parseOrThrow(materialUsageParamsSchema, { id: rawId, usageId: rawUsageId }, 'ID không hợp lệ.');
       const data = parseOrThrow(materialQuantitySchema, input, 'Dữ liệu vật tư không hợp lệ.');
-      return transaction(async (client) => {
+      const result = await transaction(async (client) => {
         const repo = repository(client);
         const job = await lockOwnActiveJob(repo, technicianId, rawId);
         await ownUsageInProgress(repo, job, usageId);
@@ -318,23 +335,27 @@ export function createTechnicianJobsService({
         });
         return { job: toTechnicianJob(await repo.findJob(job.assignment_id)) };
       });
+      log.operation('UPDATE', 'material_usage', { assignmentId: Number(rawId), usageId });
+      return result;
     },
 
     async removeMaterialUsage(technicianId, rawId, rawUsageId) {
       const { usageId } = parseOrThrow(materialUsageParamsSchema, { id: rawId, usageId: rawUsageId }, 'ID không hợp lệ.');
-      return transaction(async (client) => {
+      const result = await transaction(async (client) => {
         const repo = repository(client);
         const job = await lockOwnActiveJob(repo, technicianId, rawId);
         await ownUsageInProgress(repo, job, usageId);
         await repo.deleteMaterialUsage(usageId);
         return { job: toTechnicianJob(await repo.findJob(job.assignment_id)) };
       });
+      log.operation('DELETE', 'material_usage', { assignmentId: Number(rawId), usageId });
+      return result;
     },
 
     // Ghi chẩn đoán; nếu cần báo giá phát sinh thì chuyển đơn sang chờ báo giá.
     async submitDiagnosis(technicianId, rawId, input) {
       const data = parseOrThrow(diagnosisSchema, input, 'Dữ liệu chẩn đoán không hợp lệ.');
-      return transaction(async (client) => {
+      const result = await transaction(async (client) => {
         const repo = repository(client);
         const job = await lockOwnActiveJob(repo, technicianId, rawId);
         if (job.visit.visit_status !== 'IN_PROGRESS')
@@ -352,6 +373,8 @@ export function createTechnicianJobsService({
         }
         return { job: toTechnicianJob(await repo.findJob(job.assignment_id)) };
       });
+      log.operation('CREATE', 'diagnosis', { assignmentId: Number(rawId) });
+      return result;
     },
 
     // Lập và gửi báo giá cho khách hàng (bảng hrmss.quotation & hrmss.quotation_item).
@@ -359,7 +382,7 @@ export function createTechnicianJobsService({
     //  - Sau khi check-in (visit IN_PROGRESS): báo giá phát sinh, đơn chuyển chờ khách duyệt.
     async submitQuotation(technicianId, rawId, input) {
       const data = parseOrThrow(submitQuotationSchema, input, 'Dữ liệu báo giá không hợp lệ.');
-      return transaction(async (client) => {
+      const result = await transaction(async (client) => {
         const repo = repository(client);
         const job = await lockOwnActiveJob(repo, technicianId, rawId);
         const reqStatus = job.visit.request.request_status;
@@ -414,12 +437,14 @@ export function createTechnicianJobsService({
 
         return { job: toTechnicianJob(await repo.findJob(job.assignment_id)) };
       });
+      log.operation('CREATE', 'quotation', { assignmentId: Number(rawId) });
+      return result;
     },
 
     // Ghi nhận vật tư linh kiện sử dụng thực tế (bảng hrmss.material_usage)
     async recordMaterialUsage(technicianId, rawId, input) {
       const data = parseOrThrow(materialUsageSchema, input, 'Dữ liệu vật tư không hợp lệ.');
-      return transaction(async (client) => {
+      const result = await transaction(async (client) => {
         const repo = repository(client);
         const job = await lockOwnActiveJob(repo, technicianId, rawId);
         if (job.visit.visit_status !== 'IN_PROGRESS')
@@ -440,6 +465,8 @@ export function createTechnicianJobsService({
 
         return { job: toTechnicianJob(await repo.findJob(job.assignment_id)) };
       });
+      log.operation('CREATE', 'material_usage', { assignmentId: Number(rawId) });
+      return result;
     },
 
     // Lấy danh mục vật tư linh kiện chuẩn (bảng hrmss.material)
@@ -483,7 +510,7 @@ export function createTechnicianJobsService({
     // Thợ nhận việc mới (RECEIVED -> ASSIGNED, tạo technician_assignment ACTIVE)
     async acceptOpenRequest(technicianId, rawRequestId) {
       const { id: requestId } = parseOrThrow(assignmentIdSchema, { id: rawRequestId }, 'ID đơn hàng không hợp lệ.');
-      return transaction(async (client) => {
+      const result = await transaction(async (client) => {
         const repo = repository(client);
         // Như app: đang bị khóa uy tín hoặc đã giữ đủ việc thì không nhận thêm.
         if (repo.findReputation) {
@@ -499,12 +526,14 @@ export function createTechnicianJobsService({
         }
         return { job: toTechnicianJob(await repo.findJob(assignmentId)) };
       });
+      log.operation('CREATE', 'technician_assignment', { action: 'accept_open_request', serviceRequestId: requestId });
+      return result;
     },
 
     // Cập nhật vị trí GPS trực tiếp của kỹ thuật viên (bảng hrmss.user_location_state)
     async updateLocation(technicianId, input) {
       const data = parseOrThrow(locationUpdateSchema, input, 'Toạ độ GPS không hợp lệ.');
-      return transaction(async (client) => {
+      const result = await transaction(async (client) => {
         const repo = repository(client);
         const location = await repo.upsertTechnicianLocation({
           technicianId,
@@ -515,12 +544,14 @@ export function createTechnicianJobsService({
         });
         return { location };
       });
+      log.debug('GPS location updated', { sharingEnabled: data.location_sharing_enabled });
+      return result;
     },
 
     // Báo hoàn thành: visit WORK_COMPLETED, kết thúc phân công, đơn chuyển chờ văn phòng phúc tra.
     async completeJob(technicianId, rawId, input) {
       const data = parseOrThrow(completeVisitSchema, input, 'Dữ liệu hoàn thành không hợp lệ.');
-      return transaction(async (client) => {
+      const result = await transaction(async (client) => {
         const repo = repository(client);
         const job = await lockOwnActiveJob(repo, technicianId, rawId);
         if (job.visit.visit_status !== 'IN_PROGRESS')
@@ -542,6 +573,8 @@ export function createTechnicianJobsService({
         });
         return { job: toTechnicianJob(await repo.findJob(job.assignment_id)) };
       });
+      log.operation('UPDATE', 'repair_visit', { action: 'complete', assignmentId: Number(rawId) });
+      return result;
     },
-  }, 'technicianJobs');
+  };
 }

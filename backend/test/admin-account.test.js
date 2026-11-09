@@ -18,6 +18,10 @@ import { createServiceCategoryService } from '../src/modules/service-categories/
 import { createServiceCategoryRepository } from '../src/modules/service-categories/service-category.repository.js';
 import { createTechnicianSpecialtyService } from '../src/modules/technician-specialties/technician-specialty.service.js';
 import { createTechnicianSpecialtyRepository } from '../src/modules/technician-specialties/technician-specialty.repository.js';
+import { createAccountScope } from '../src/modules/roles/account-scope.js';
+import { defaultPermissionsForRole } from '../src/shared/constants/permissions.js';
+// Phạm vi theo ma trận quyền mặc định (giống dữ liệu migration seed), không chạm Redis thật.
+const accountScope = createAccountScope({ permissionsForRole: async (code) => defaultPermissionsForRole(code) });
 
 // DB/namespace riêng để test trạng thái ADMIN không ảnh hưởng fixture của các bài khác.
 test('Admin APIs với Sequelize, phân quyền, thu hồi phiên và bảo vệ ADMIN cuối', {
@@ -44,7 +48,7 @@ test('Admin APIs với Sequelize, phân quyền, thu hồi phiên và bảo vệ
     const sessionService = createSessionService({ users, permissions: createPermissionRepository(db),
       sessions: createSessionRepository({ client, connect: async () => {}, namespace }) });
     const transaction = work => db.sequelize.transaction(work);
-    const service = createAdminAccountService({ transaction,
+    const service = createAdminAccountService({ transaction, accountScope,
       repository: context => createUserRepository(context ?? db),
       permissionRepository: context => createPermissionRepository(context ?? db) });
     const password = 'AdminTest-' + randomBytes(8).toString('hex');
@@ -214,7 +218,7 @@ test('Xóa cứng tài khoản: tự xóa, không tồn tại, bị tham chiếu
   });
   const revoked = [];
   const sessionService = { logoutAll: async id => revoked.push(id) };
-  const service = createAdminAccountService({ transaction: work => work({}), repository });
+  const service = createAdminAccountService({ transaction: work => work({}), repository, accountScope });
 
   await assert.rejects(service.deleteAccount('1', '1', sessionService), { status: 409, code: 'CANNOT_DELETE_SELF' });
   assert.deepEqual(calls, []);
@@ -260,7 +264,7 @@ test('MANAGER: chỉ tạo và xóa mềm (LOCKED/INACTIVE) role thấp hơn; x�
     authenticate: async token => ({ user_id: token[0], role: { role_code: accounts.get(token[0]).role_code } }),
     logoutAll: async id => revoked.push(id),
   };
-  const service = createAdminAccountService({ transaction: work => work({}), repository,
+  const service = createAdminAccountService({ transaction: work => work({}), repository, accountScope,
     permissionRepository: () => ({ hasPermission: async (_id, code) => code === 'user.create' }) });
   const app = express(); app.use(express.json());
   app.use('/admin/accounts', createAdminAccountRoutes(service, sessionService));

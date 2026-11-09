@@ -44,6 +44,8 @@ export function createApp({
         return callback(new AppError(403, 'ORIGIN_FORBIDDEN', 'Nguồn yêu cầu không hợp lệ.'));
       },
       credentials: true,
+      // Cho FE đọc X-Request-Id để hiển thị/gửi kèm khi báo lỗi, tra đúng dòng log phía server.
+      exposedHeaders: ["X-Request-Id"],
     }),
   );
 

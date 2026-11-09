@@ -7,7 +7,7 @@ import { createRoleRoutes, createPermissionRoutes } from '../src/modules/roles/r
 import { errorHandler, notFound } from '../src/shared/middlewares/error-handler.js';
 import { AppError } from '../src/shared/utils/app-error.js';
 
-test('Roles & Permissions: chỉ đọc role/permission, không còn API cập nhật', async (t) => {
+test('Roles & Permissions: đọc theo role.read, sửa ma trận cần role.permission.manage', async (t) => {
   const mockRoles = [
     {
       id: '1', role_id: 1, code: 'CUSTOMER', role_code: 'CUSTOMER',
@@ -107,10 +107,14 @@ test('Roles & Permissions: chỉ đọc role/permission, không còn API cập n
   assert.equal(dataRole1.code, 'ROLE_DETAIL');
   assert.equal(dataRole1.data.role_id, 1);
 
-  // 5. Role/permission cố định: không còn API cập nhật, kể cả với ADMIN -> 404
-  for (const token of [adminToken, managerWithPermToken]) {
-    const putRes = await put('/roles/1/permissions', { permissionIds: [1, 2] }, token);
-    assert.equal(putRes.status, 404);
+  // 5. Sửa ma trận quyền cần role.permission.manage: MANAGER mặc định không có -> 403;
+  //    TECHNICIAN cũng không. ADMIN qua được cửa quyền, body sai khóa (strict) -> 400.
+  for (const token of [managerWithPermToken, staffToken]) {
+    const putRes = await put('/roles/1/permissions', { permission_ids: ['1'] }, token);
+    assert.equal(putRes.status, 403);
   }
+  const badBody = await put('/roles/1/permissions', { permissionIds: [1, 2] }, adminToken);
+  assert.equal(badBody.status, 400);
+  assert.equal((await badBody.json()).code, 'VALIDATION_ERROR');
   assert.deepEqual(mockRoles[0].permissionIds, ['1', '2']);
 });

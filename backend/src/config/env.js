@@ -7,7 +7,10 @@ import { z } from 'zod';
 // Đọc .env của backend và kiểm tra cấu hình trước khi khởi động.
 dotenv.config({ path: fileURLToPath(new URL('../../.env', import.meta.url)) });
 const schema = z.object({
-  LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error', 'silent']).default('info'),
+  LOG_LEVEL: z.enum(['trace', 'debug', 'info', 'warn', 'error', 'fatal', 'silent']).default('info'),
+  // true: log có màu theo cột cho dev; false: JSON một dòng cho production/Docker.
+  // Bỏ trống thì tự chọn: development -> true, còn lại -> false.
+  LOG_PRETTY: z.preprocess((value) => (value === '' ? undefined : value), z.enum(['true', 'false']).optional()),
   NODE_ENV: z.enum(['development','test','production']).default('development'),
   PORT: z.coerce.number().int().min(1).max(65535).default(5000),
   CORS_ORIGIN: z
@@ -63,4 +66,7 @@ if (result.data.REDIS_PASSWORD) {
   url.password = result.data.REDIS_PASSWORD;
   result.data.REDIS_URL = url.toString();
 }
+result.data.LOG_PRETTY = result.data.LOG_PRETTY === undefined
+  ? result.data.NODE_ENV === 'development'
+  : result.data.LOG_PRETTY === 'true';
 export const env = Object.freeze(result.data);

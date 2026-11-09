@@ -1,23 +1,23 @@
 import { Router } from 'express';
 import { authenticate } from '../../shared/middlewares/authenticate.js';
-import { requireRole, requireAnyRole } from '../../shared/middlewares/authorize.js';
+import { requirePermission } from '../../shared/middlewares/authorize.js';
+import { PERMISSIONS } from '../../shared/constants/permissions.js';
 import { createAdminAccountController } from './admin-account.controller.js';
 
-// Chặn người chưa đăng nhập; quản trị tài khoản là ADMIN, riêng tạo và xóa mềm (role thấp hơn) mở cho MANAGER.
+// Chặn theo mã quyền; phạm vi MANAGER (chỉ role thấp hơn) vẫn do service kiểm tra trong transaction.
 export function createAdminAccountRoutes(service, sessionService) {
   const router = Router();
   const controller = createAdminAccountController(service, sessionService);
   router.use(authenticate(sessionService));
-  const adminOnly = requireRole('ADMIN');
+  const canRead = requirePermission(PERMISSIONS.ACCOUNT_READ);
 
-  router.get('/', adminOnly, controller.list);
-  router.get('/:id', adminOnly, controller.detail);
+  router.get('/', canRead, controller.list);
+  router.get('/:id', canRead, controller.detail);
   // MANAGER chỉ tạo role thấp hơn; service kiểm tra role yêu cầu trong transaction.
-  router.post('/', requireAnyRole('ADMIN', 'MANAGER'), controller.create);
+  router.post('/', requirePermission(PERMISSIONS.USER_CREATE), controller.create);
   // MANAGER chỉ đặt LOCKED/INACTIVE cho role thấp hơn; service kiểm tra lại trong transaction.
-  router.patch('/:id/status', requireAnyRole('ADMIN', 'MANAGER'), controller.updateStatus);
-  // Xóa cứng chỉ ADMIN.
-  router.delete('/:id', adminOnly, controller.remove);
+  router.patch('/:id/status', requirePermission(PERMISSIONS.USER_UPDATE), controller.updateStatus);
+  router.delete('/:id', requirePermission(PERMISSIONS.ACCOUNT_DELETE), controller.remove);
 
   return router;
 }

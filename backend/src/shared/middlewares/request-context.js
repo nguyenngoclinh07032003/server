@@ -1,22 +1,52 @@
-import { logger, logContext } from '../utils/logger.js';
+import { randomUUID } from 'node:crypto';
+import { RequestContextStore } from '../context/request-context.js';
+import { logger } from '../utils/logger.js';
 
-// Ghi log HTTP và ngăn cache; không log URL/query/body/header có thể chứa thông tin bí mật.
+/** Chỉ dùng lại request id client gửi lên nếu nó sạch - chống log injection. */
+const SAFE_REQUEST_ID = /^[A-Za-z0-9_-]{8,64}$/;
+
+/**
+ * Mở một scope AsyncLocalStorage cho mỗi request để mọi dòng log sau đó mang requestId,
+ * và ghi MỘT dòng truy cập khi request kết thúc.
+ *
+ * Không bao giờ log body, header hay query string: body đăng nhập chứa mật khẩu thô,
+ * query có thể chứa token. Luật "log body trừ /auth/login" chỉ cần quên một route là ghi
+ * mật khẩu xuống đĩa. URL chỉ lấy phần path.
+ */
 export function requestContext(req, res, next) {
   res.set('Cache-Control', 'no-store');
-  const started = performance.now();
+
+  const incoming = req.get('x-request-id');
+  const requestId = incoming && SAFE_REQUEST_ID.test(incoming) ? incoming : randomUUID();
+  // Trả lại cho client để FE/tester trích dẫn id khi báo lỗi.
+  res.setHeader('X-Request-Id', requestId);
+
+  // hrtime thay cho Date.now(): đơn điệu tăng và độ phân giải nano giây.
+  const started = process.hrtime.bigint();
+  const context = { requestId };
   let completed = false;
+
+  /**
+   * Ghi khi 'finish' (response đã gửi xong) chứ không ghi ở handler: lúc đó
+   * res.statusCode chắc chắn là giá trị CUỐI CÙNG, kể cả khi error-handler đã ghi đè.
+   * 'close' trước 'finish' nghĩa là client ngắt kết nối giữa chừng -> 499.
+   *
+   * Callback của sự kiện chạy NGOÀI scope AsyncLocalStorage của request, nên phải mở lại
+   * scope bằng chính object context (đã có userId do authenticate gán) để dòng truy cập
+   * vẫn mang requestId và userId.
+   */
   function finish(aborted = false) {
     if (completed) return;
     completed = true;
-    const status = aborted ? 499 : res.statusCode;
-    logger[status >= 500 ? 'error' : status >= 400 ? 'warn' : 'info']('http.completed', {
-      userId: req.auth?.account?.user_id, method: req.method,
-      route: req.route ? req.baseUrl + req.route.path : '/unmatched', status,
-      reason: aborted ? 'client_disconnected' : undefined,
-      durationMs: Math.round(performance.now() - started),
-    });
+    const durationMs = Number(process.hrtime.bigint() - started) / 1e6;
+    const path = (req.originalUrl ?? req.url ?? '').split('?')[0];
+    RequestContextStore.run(context, () =>
+      logger.http(req.method, path, aborted ? 499 : res.statusCode, durationMs,
+        aborted ? { reason: 'client_disconnected' } : undefined),
+    );
   }
   res.once('finish', () => finish());
   res.once('close', () => finish(!res.writableFinished));
-  logContext.run({}, next);
+
+  RequestContextStore.run(context, () => next());
 }

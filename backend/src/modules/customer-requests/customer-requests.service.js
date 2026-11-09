@@ -1,4 +1,4 @@
-import { loggedService } from '../../shared/utils/logger.js';
+import { logger } from '../../shared/utils/logger.js';
 import { AppError } from '../../shared/utils/app-error.js';
 import { withTransaction } from '../../db/transaction.js';
 import { sanitizeRichText, isSafeHttpUrl } from '../../shared/utils/security.js';
@@ -21,6 +21,8 @@ import {
   addressIdParamSchema,
   updatePendingRequestSchema,
 } from './customer-requests.validator.js';
+
+const log = logger.child('CustomerRequests');
 
 const toAddressDto = (a) => ({
   address_id: Number.isSafeInteger(Number(a.address_id)) ? Number(a.address_id) : String(a.address_id),
@@ -51,8 +53,7 @@ export function createCustomerRequestsService({
   repository = createCustomerRequestsRepository,
   inspectionFee = env.INSPECTION_FEE_VND,
 } = {}) {
-  return loggedService(
-    {
+  return {
       async createRequest(userId, input) {
         const data = parseOrThrow(
           createCustomerRequestSchema,
@@ -61,7 +62,7 @@ export function createCustomerRequestsService({
           'body'
         );
 
-        return transaction(async (client) => {
+        const result = await transaction(async (client) => {
           const repo = repository(client);
           if (repo.isCustomerEmailVerified) {
             const verified = await repo.isCustomerEmailVerified(userId);
@@ -191,6 +192,8 @@ export function createCustomerRequestsService({
           const created = await repo.findRequestById(requestId, { customerId: customer.customer_id });
           return { request: toCustomerRequestDetail(created) };
         });
+        log.operation('CREATE', 'service_request', { serviceRequestId: result.request?.request_id, status: result.request?.request_status });
+        return result;
       },
 
       // Sổ địa chỉ (SUC-010): khách chỉ thấy và thêm địa chỉ của chính mình.
@@ -206,7 +209,7 @@ export function createCustomerRequestsService({
 
       async addAddress(userId, input) {
         const data = parseOrThrow(newAddressSchema, input, 'Địa chỉ không hợp lệ.', 'body');
-        return transaction(async (client) => {
+        const result = await transaction(async (client) => {
           const repo = repository(client);
           const customer = await repo.findOrCreateCustomer(userId, data.contact_phone || '');
           const created = await repo.createAddress(customer.customer_id, {
@@ -214,6 +217,8 @@ export function createCustomerRequestsService({
           });
           return { address: toAddressDto(created) };
         });
+        log.operation('CREATE', 'service_address', { addressId: result.address?.address_id });
+        return result;
       },
 
       async listRequests(userId, query = {}) {
@@ -296,7 +301,7 @@ export function createCustomerRequestsService({
           'body'
         );
 
-        return transaction(async (client) => {
+        const result = await transaction(async (client) => {
           const repo = repository(client);
           const customer = await repo.findOrCreateCustomer(userId);
           const request = await repo.findRequestById(requestId);
@@ -328,6 +333,8 @@ export function createCustomerRequestsService({
           const updated = await repo.findRequestById(requestId, { customerId: customer.customer_id });
           return { request: toCustomerRequestDetail(updated) };
         });
+        log.operation('UPDATE', 'service_request', { action: 'cancel', serviceRequestId: requestId, status: result.request?.request_status });
+        return result;
       },
 
       // Khách hàng duyệt hoặc từ chối báo giá trên App (bảng hrmss.quotation)
@@ -345,7 +352,7 @@ export function createCustomerRequestsService({
           'body'
         );
 
-        return transaction(async (client) => {
+        const result = await transaction(async (client) => {
           const repo = repository(client);
           const customer = await repo.findOrCreateCustomer(userId);
           const request = await repo.findRequestById(requestId);
@@ -417,6 +424,8 @@ export function createCustomerRequestsService({
             inspection_fee: fee.toFixed(2),
           };
         });
+        log.operation('UPDATE', 'quotation', { action: decision.toLowerCase(), serviceRequestId: requestId, status: result.request?.request_status, inspectionFee: result.inspection_fee });
+        return result;
       },
 
       // Khách hàng đánh giá chất lượng dịch vụ sau khi hoàn thành (bảng hrmss.customer_review)
@@ -434,7 +443,7 @@ export function createCustomerRequestsService({
           'body'
         );
 
-        return transaction(async (client) => {
+        const result = await transaction(async (client) => {
           const repo = repository(client);
           const customer = await repo.findOrCreateCustomer(userId);
           const request = await repo.findRequestById(requestId);
@@ -469,6 +478,8 @@ export function createCustomerRequestsService({
           const updated = await repo.findRequestById(requestId, { customerId: customer.customer_id });
           return { request: toCustomerRequestDetail(updated) };
         });
+        log.operation('CREATE', 'customer_review', { serviceRequestId: requestId });
+        return result;
       },
 
       // Theo dõi thợ của đơn: thông tin thợ, mốc hành trình, vị trí (chỉ khi đang đến), tiến độ, mã QR của khách.
@@ -533,7 +544,7 @@ export function createCustomerRequestsService({
       async updatePendingRequest(userId, rawRequestId, input) {
         const { id: requestId } = parseOrThrow(requestIdParamSchema, { id: rawRequestId }, 'ID yêu cầu không hợp lệ.', 'params');
         const data = parseOrThrow(updatePendingRequestSchema, input, 'Dữ liệu sửa đơn không hợp lệ.', 'body');
-        return transaction(async (client) => {
+        const result = await transaction(async (client) => {
           const repo = repository(client);
           const request = await ownRequest(repo, userId, requestId);
           if (request.request_status !== 'RECEIVED') {
@@ -565,12 +576,14 @@ export function createCustomerRequestsService({
           const updated = await repo.findRequestById(requestId, { customerId: request.customer_id });
           return { request: toCustomerRequestDetail(updated) };
         });
+        log.operation('UPDATE', 'service_request', { action: 'edit_pending', serviceRequestId: requestId });
+        return result;
       },
 
       async updateAddress(userId, rawAddressId, input) {
         const { id: addressId } = parseOrThrow(addressIdParamSchema, { id: rawAddressId }, 'ID địa chỉ không hợp lệ.', 'params');
         const data = parseOrThrow(updateAddressSchema, input, 'Địa chỉ không hợp lệ.', 'body');
-        return transaction(async (client) => {
+        const result = await transaction(async (client) => {
           const repo = repository(client);
           const customer = await repo.findCustomerByUserId(userId);
           const existing = customer && await repo.findAddressById(addressId, customer.customer_id);
@@ -580,21 +593,23 @@ export function createCustomerRequestsService({
           const updated = await repo.updateAddress(addressId, customer.customer_id, fields);
           return { address: toAddressDto(updated) };
         });
+        log.operation('UPDATE', 'service_address', { addressId });
+        return result;
       },
 
       async deleteAddress(userId, rawAddressId) {
         const { id: addressId } = parseOrThrow(addressIdParamSchema, { id: rawAddressId }, 'ID địa chỉ không hợp lệ.', 'params');
-        return transaction(async (client) => {
+        const result = await transaction(async (client) => {
           const repo = repository(client);
           const customer = await repo.findCustomerByUserId(userId);
           const deleted = customer ? await repo.deleteAddress(addressId, customer.customer_id) : 0;
           if (!deleted) throw new AppError(404, 'ADDRESS_NOT_FOUND', 'Không tìm thấy địa chỉ.');
           return { address_id: safeIdOut(addressId), deleted: true };
         });
+        log.operation('DELETE', 'service_address', { addressId });
+        return result;
       },
-    },
-    'customerRequests'
-  );
+    };
 
   // Đơn phải thuộc đúng khách đang đăng nhập (chống IDOR); trả 404 nếu không có, 403 nếu của người khác.
   async function ownRequest(repo, userId, requestId) {

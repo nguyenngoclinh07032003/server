@@ -1,4 +1,4 @@
-import { loggedService } from '../../shared/utils/logger.js';
+import { logger } from '../../shared/utils/logger.js';
 import { internalAccountSchema } from '../auth/auth.validator.js';
 import {
   userIdSchema,
@@ -8,18 +8,21 @@ import {
 import { hashPassword } from '../../shared/utils/password.js';
 import { AppError } from '../../shared/utils/app-error.js';
 import { withTransaction } from '../../db/transaction.js';
-import { MANAGER_MANAGEABLE_ROLES, SOFT_DELETE_STATUSES } from '../../shared/constants/roles.js';
+import { PERMISSIONS } from '../../shared/constants/permissions.js';
+import { createAccountScope, assertPermission } from '../roles/account-scope.js';
 import { createUserRepository } from '../users/user.repository.js';
 import { createPermissionRepository } from '../roles/permission.repository.js';
 import { toPublicAccount, toPublicProfile, toAccountListItem, toAdminAccount } from '../users/user.mapper.js';
+
+const log = logger.child('AdminAccountService');
 // Điều phối tạo tài khoản nội bộ với kiểm tra quyền trực tiếp trong transaction.
 export function createAdminAccountService({
   transaction = withTransaction,
   repository = createUserRepository,
   permissionRepository = createPermissionRepository,
+  accountScope = createAccountScope(),
 } = {}) {
-  return loggedService(
-    {
+  return {
       // ADMIN ACTIVE có user.create tạo được mọi role nội bộ, kể cả ADMIN mới;
       // MANAGER ACTIVE chỉ tạo được role thấp hơn (OFFICE_STAFF/TECHNICIAN).
       async createAccount(actorId, input) {
@@ -37,24 +40,25 @@ export function createAdminAccountService({
         try {
           const created = await transaction(async (client) => {
             const users = repository(client);
-            const permissions = permissionRepository(client);
             // Khóa chia sẻ và đọc lại người thao tác trong transaction, không chỉ tin dữ liệu từ middleware.
             const actor = await users.findAccountByIdForShare(id.data);
             if (!actor || actor.account_status !== 'ACTIVE')
               throw new AppError(401, 'UNAUTHENTICATED', 'Tài khoản không khả dụng.');
             const { username, email, full_name, phone, address, role } = parsed.data;
-            // Cả ADMIN và MANAGER đều cần quyền user.create theo ma trận quyền trong DB.
-            if (!['ADMIN', 'MANAGER'].includes(actor.role_code) || !(await permissions.hasPermission(id.data, 'user.create')))
-              throw new AppError(403, 'FORBIDDEN', 'Chỉ ADMIN hoặc MANAGER có quyền tạo tài khoản nội bộ.');
-            if (actor.role_code === 'MANAGER' && !MANAGER_MANAGEABLE_ROLES.includes(role))
-              throw new AppError(403, 'FORBIDDEN', 'MANAGER chỉ được tạo tài khoản nhân viên văn phòng hoặc kỹ thuật viên.');
-            const userId = await users.insertAccount({ username, email, passwordHash, roleCode: role });
-            if (!userId) throw new AppError(503, 'ROLE_NOT_CONFIGURED', 'Vai trò chưa được cấu hình.');
+            // Kiểm tra lại quyền user.create theo ma trận hiện tại (không chỉ ở route), rồi phạm vi:
+            // chỉ tạo được tài khoản thuộc role thấp hơn mình (ADMIN không giới hạn).
+            const scope = await accountScope.actorOf(actor);
+            assertPermission(scope, PERMISSIONS.USER_CREATE);
+            await accountScope.assertCanManage(scope, [role], 'Bạn chỉ được tạo tài khoản thuộc vai trò thấp hơn vai trò của mình.');
+            const userId = await users.insertAccount({ username, email, passwordHash, roleCode: role, internalOnly: true });
+            if (!userId) throw new AppError(400, 'ROLE_NOT_FOUND', 'Vai trò không tồn tại hoặc không phải vai trò nội bộ.');
             await users.insertProfile({ userId, full_name, phone: phone ?? null, address: address ?? null });
             const account = await users.findAccountById(userId);
             const profile = await users.findProfileByUserId(userId);
             return { account: toPublicAccount(account), profile: toPublicProfile(profile) };
           });
+          log.auth('ACCOUNT_CREATED', created.account?.user_id ?? '-', `${parsed.data.role} by ${id.data}`,
+            { meta: { actor: id.data, role: parsed.data.role } });
           return created;
         } catch (error) {
           if (error.name === 'SequelizeUniqueConstraintError' || error.code === '23505')
@@ -128,23 +132,22 @@ export function createAdminAccountService({
         if (newStatus !== 'ACTIVE' && actorParsed.data === targetParsed.data)
           throw new AppError(409, 'CANNOT_LOCK_SELF', 'Không thể tự khóa hoặc vô hiệu hóa tài khoản đang đăng nhập.');
 
-        return transaction(async (client) => {
+        const result = await transaction(async (client) => {
           const users = repository(client);
           // Tuần tự hóa cập nhật trạng thái để hai yêu cầu không cùng khóa hết ADMIN.
           await users.lockAdminRole();
           const actor = await users.findAccountByIdForShare(actorParsed.data);
           if (!actor || actor.account_status !== 'ACTIVE')
             throw new AppError(401, 'UNAUTHENTICATED', 'Tài khoản không khả dụng.');
-          const isManager = actor.role_code === 'MANAGER';
-          if (actor.role_code !== 'ADMIN' && !isManager)
-            throw new AppError(403, 'FORBIDDEN', 'Chỉ ADMIN hoặc MANAGER có quyền thay đổi trạng thái tài khoản.');
-          if (isManager && !SOFT_DELETE_STATUSES.includes(newStatus))
-            throw new AppError(403, 'FORBIDDEN', 'MANAGER chỉ được khóa hoặc vô hiệu hóa tài khoản.');
+          // user.update: khóa / vô hiệu hóa. Mở khóa (ACTIVE) cần thêm user.manage.
+          const scope = await accountScope.actorOf(actor);
+          assertPermission(scope, PERMISSIONS.USER_UPDATE);
+          if (newStatus === 'ACTIVE') assertPermission(scope, PERMISSIONS.USER_MANAGE);
 
           const target = await users.findAccountByIdForShare(targetParsed.data);
           if (!target) throw new AppError(404, 'ACCOUNT_NOT_FOUND', 'Không tìm thấy tài khoản.');
-          if (isManager && !MANAGER_MANAGEABLE_ROLES.includes(target.role_code))
-            throw new AppError(403, 'FORBIDDEN', 'MANAGER chỉ được khóa tài khoản nhân viên văn phòng, kỹ thuật viên hoặc khách hàng.');
+          await accountScope.assertCanManage(scope, [target.role_code],
+            'Bạn chỉ được đổi trạng thái tài khoản thuộc vai trò thấp hơn vai trò của mình.');
 
           if (target.role_code === 'ADMIN' && target.account_status === 'ACTIVE' && newStatus !== 'ACTIVE') {
             const activeAdmins = await users.countActiveAdmins();
@@ -166,6 +169,8 @@ export function createAdminAccountService({
             profile: toPublicProfile(profile),
           };
         });
+        log.auth('ACCOUNT_STATUS_CHANGED', targetParsed.data, `${newStatus} by ${actorParsed.data}`, { meta: { actor: actorParsed.data, status: newStatus } });
+        return result;
       },
 
       // Xóa cứng tài khoản cùng hồ sơ (CASCADE); dữ liệu nghiệp vụ còn tham chiếu (RESTRICT) thì trả 409.
@@ -186,8 +191,13 @@ export function createAdminAccountService({
             const actor = await users.findAccountByIdForShare(actorParsed.data);
             if (!actor || actor.account_status !== 'ACTIVE')
               throw new AppError(401, 'UNAUTHENTICATED', 'Tài khoản không khả dụng.');
-            if (actor.role_code !== 'ADMIN')
-              throw new AppError(403, 'FORBIDDEN', 'Chỉ ADMIN có quyền xóa tài khoản.');
+            const scope = await accountScope.actorOf(actor);
+            assertPermission(scope, PERMISSIONS.ACCOUNT_DELETE);
+            // Người không phải ADMIN chỉ xóa được tài khoản thuộc role thấp hơn mình (không bao giờ xóa ADMIN).
+            const target = await users.findAccountByIdForShare(targetParsed.data);
+            if (!target) throw new AppError(404, 'ACCOUNT_NOT_FOUND', 'Không tìm thấy tài khoản.');
+            await accountScope.assertCanManage(scope, [target.role_code],
+              'Bạn chỉ được xóa tài khoản thuộc vai trò thấp hơn vai trò của mình.');
             const deleted = await users.deleteAccount(targetParsed.data);
             if (!deleted) throw new AppError(404, 'ACCOUNT_NOT_FOUND', 'Không tìm thấy tài khoản.');
             // Thu hồi phiên trước khi commit để Redis lỗi thì rollback, giống cập nhật trạng thái.
@@ -202,8 +212,7 @@ export function createAdminAccountService({
             );
           throw error;
         }
+        log.auth('ACCOUNT_DELETED', targetParsed.data, `by ${actorParsed.data}`, { meta: { actor: actorParsed.data } });
       },
-    },
-    'adminAccount',
-  );
+    };
 }
