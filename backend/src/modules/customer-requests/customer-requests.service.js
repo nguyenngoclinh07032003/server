@@ -261,7 +261,8 @@ export function createCustomerRequestsService({
               contact_name_snapshot: original.contact_name_snapshot,
               contact_phone_snapshot: original.contact_phone_snapshot,
               site_condition: original.site_condition ?? null,
-              request_status: 'RECEIVED',
+              // App WF4: văn phòng thẩm định hồ sơ trước, duyệt xong mới mở cho thợ (POST /office/requests/:id/warranty-decision).
+              request_status: 'WARRANTY_PENDING',
             },
             // Bảo hành miễn phí: chỉ giữ tên dịch vụ để thợ biết làm gì.
             items: (original.items || []).map((it) => ({
@@ -275,13 +276,13 @@ export function createCustomerRequestsService({
             history: {
               changed_by: userId,
               previous_status: null,
-              new_status: 'RECEIVED',
+              new_status: 'WARRANTY_PENDING',
               reason: `Khách yêu cầu bảo hành đơn ${original.request_code}`,
             },
           });
           await notifier(client).users([userId], {
             type: 'WARRANTY_REQUESTED', icon: '🛡️', title: `Đã gửi yêu cầu bảo hành ${requestCode}`,
-            body: `Cho đơn ${original.request_code}. Thợ sẽ liên hệ trong 24 giờ.`,
+            body: `Văn phòng HRMSS đang đối soát hồ sơ theo lịch sử đơn ${original.request_code}.`,
           }, requestId);
 
           const created = await repo.findRequestById(requestId, { customerId: customer.customer_id });
@@ -407,7 +408,7 @@ export function createCustomerRequestsService({
             throw new AppError(403, 'FORBIDDEN', 'Bạn không có quyền hủy yêu cầu này.');
           }
 
-          if (!['RECEIVED', 'ASSIGNED'].includes(request.request_status)) {
+          if (!['RECEIVED', 'ASSIGNED', 'WARRANTY_PENDING'].includes(request.request_status)) {
             throw new AppError(
               409,
               'CANNOT_CANCEL',

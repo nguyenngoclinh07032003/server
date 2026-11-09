@@ -4,7 +4,7 @@ import { withTransaction } from '../../db/transaction.js';
 import { AppError } from '../../shared/utils/app-error.js';
 import { logger } from '../../shared/utils/logger.js';
 import { formulas as defaultFormulas, isFormulaNotImplemented } from '../../shared/pricing/formulas.js';
-import { buildBill, bookingAmounts } from '../../shared/pricing/bill.js';
+import { buildBill, bookingAmounts, effectiveRequestType } from '../../shared/pricing/bill.js';
 import { notifier as defaultNotifier } from '../notifications/notifications.notifier.js';
 import { createBillingRepository } from './billing.repository.js';
 
@@ -15,7 +15,8 @@ const idSchema = z.object({ id: z.coerce.number().int().positive() });
 const methodSchema = z.object({ method: z.enum(['CASH', 'BANK_TRANSFER']) }).strict();
 
 // Đơn ở các trạng thái này mới có số tiền chốt để trả (app cho trả khi đang sửa hoặc đã xong).
-const PAYABLE_STATUSES = new Set(['READY_FOR_REPAIR', 'COMPLETED', 'PENDING_PAYMENT', 'PARTIALLY_PAID_RECEIVABLE']);
+// Như app (confirmPayment cho phép khi repairing / pending_review / done).
+const PAYABLE_STATUSES = new Set(['READY_FOR_REPAIR', 'PENDING_REVIEW', 'READY_FOR_ACCEPTANCE', 'COMPLETED', 'PENDING_PAYMENT', 'PARTIALLY_PAID_RECEIVABLE']);
 
 function parse(schema, input, message) {
   const r = schema.safeParse(input ?? {});
@@ -45,12 +46,13 @@ export function createBillingOps(repo, { formulas = defaultFormulas, inspectionF
       return { payments, paid, pending };
     },
 
-    // Đơn vừa hoàn thành (app: completeJob): ghi ngày bảo hành theo số ngày chụp lúc đặt, cộng điểm hoàn thành.
+    // Đơn vừa được văn phòng nghiệm thu (app: officeApproveCompletion): ghi ngày bảo hành theo số ngày chụp lúc đặt, cộng điểm hoàn thành.
     // Chưa có công thức điểm -> vẫn hoàn thành đơn, chỉ bỏ qua cộng điểm (points_awarded = null).
     async onCompleted(requestId, byUserId, now = new Date()) {
       const request = await repo.findRequest(requestId, { forUpdate: true });
       const out = { warranty_start_date: null, warranty_end_date: null, points_awarded: 0, points_pending_formula: false };
-      if (request.request_type === 'STANDARD' && request.warranty_days) {
+      const type = effectiveRequestType(request);
+      if (type === 'STANDARD' && request.warranty_days) {
         const start = todayUtc(now);
         const end = new Date(start.getTime() + Number(request.warranty_days) * 86_400_000);
         out.warranty_start_date = isoDate(start);
@@ -60,7 +62,7 @@ export function createBillingOps(repo, { formulas = defaultFormulas, inspectionF
       if (await repo.hasPointTransaction(requestId, 'ORDER_COMPLETED')) return out;
       try {
         const bill = await ops.bill(request);
-        const points = formulas.pointsForCompletedOrder({ request_type: request.request_type, amount_due: bill.amount_due });
+        const points = formulas.pointsForCompletedOrder({ request_type: type, amount_due: bill.amount_due });
         if (!Number.isInteger(points) || points < 0) throw new Error('pointsForCompletedOrder phải trả số nguyên ≥ 0');
         if (points > 0) {
           await repo.insertPointTransaction({

@@ -54,7 +54,11 @@ export function createTechnicianJobsRoutes(service, sessionService) {
   router.delete('/:id/materials/:usageId', canWrite, asyncHandler(async (req, res) =>
     success(res, { code: 'MATERIAL_USAGE_REMOVED', message: 'Đã xóa vật tư.', data: await service.removeMaterialUsage(me(req), req.params.id, req.params.usageId) })));
   router.patch('/:id/complete', canWrite, asyncHandler(async (req, res) =>
-    success(res, { code: 'JOB_COMPLETED', message: 'Đã báo hoàn thành công việc.', data: await service.completeJob(me(req), req.params.id, req.body) })));
+    success(res, { code: 'JOB_COMPLETED', message: 'Đã nộp biên bản, chờ văn phòng nghiệm thu.', data: await service.completeJob(me(req), req.params.id, req.body) })));
+  router.post('/:id/out-of-warranty', canWrite, asyncHandler(async (req, res) =>
+    success(res, { code: 'OUT_OF_WARRANTY', message: 'Đã chuyển sang sửa chữa có phí.', data: await service.markOutOfWarranty(me(req), req.params.id, req.body) })));
+  router.post('/:id/follow-up', canWrite, asyncHandler(async (req, res) =>
+    success(res, { code: 'FOLLOW_UP_REQUESTED', message: 'Đã ghi nhận hẹn tái khám.', data: await service.requestFollowUp(me(req), req.params.id, req.body) })));
   return router;
 }
 

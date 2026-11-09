@@ -20,6 +20,7 @@ export function createApp({
   notificationsService,
   loyaltyService,
   billingService,
+  officeReviewsService,
 } = {}) {
   const app = express();
   app.set('trust proxy', 1);
@@ -71,6 +72,7 @@ export function createApp({
       notificationsService,
       loyaltyService,
       billingService,
+      officeReviewsService,
     ),
   );
   app.use(notFound);

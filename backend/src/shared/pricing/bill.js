@@ -37,6 +37,9 @@ export function bookingAmounts(formulas, lines, voucher = null) {
  * @param {Array}  input.quotations     các báo giá APPROVED của đơn, mỗi cái có items[] (item_type, unit_price, quantity)
  * @param {number} input.inspectionFee  phí kiểm tra khi hủy (env)
  */
+// Đơn bảo hành bị xác định ngoài bảo hành (out_of_warranty_at) tính tiền như đơn thường (app: kind 'repair').
+export const effectiveRequestType = (request) => (request?.out_of_warranty_at ? 'STANDARD' : (request?.request_type ?? 'STANDARD'));
+
 export function buildBill(formulas, { request, quotations = [], inspectionFee = 0 }) {
   const approved = quotations.filter((q) => q.quotation_status === 'APPROVED');
   const items = approved.flatMap((q) => q.items ?? []);
@@ -63,7 +66,7 @@ export function buildBill(formulas, { request, quotations = [], inspectionFee = 
     : 0;
 
   const amount = formulas.amountDue({
-    request_type: request.request_type ?? 'STANDARD',
+    request_type: effectiveRequestType(request),
     cancelled,
     inspection_fee: money(inspectionFee),
     booked_amount: booked,

@@ -85,7 +85,7 @@ test('Bảo hành: tạo đơn WARRANTY 0đ trỏ đơn gốc; chặn đơn chư
     const ok = await warranty(1, { note: 'Máy lại chảy nước <script>x</script>' });
     assert.equal(ok.status, 201);
     const { request, items } = repo.inserted[0];
-    assert.deepEqual([request.request_type, String(request.original_request_id), request.request_status], ['WARRANTY', '1', 'RECEIVED']);
+    assert.deepEqual([request.request_type, String(request.original_request_id), request.request_status], ['WARRANTY', '1', 'WARRANTY_PENDING']);
     assert.equal(request.service_address_snapshot, '1 Đường Mẫu');
     assert.ok(!request.problem_description.includes('<script>'));
     assert.deepEqual(items.map((i) => [i.selected_price, i.quantity]), [[0, 2]]);
@@ -170,7 +170,7 @@ test('Thợ: đánh giá của mình, nhắc duyệt báo giá (chống spam), g
     assert.equal(done.status, 200);
     assert.equal(repo.state.visitFields.safety_checklist.length, 2);
     assert.ok(!repo.state.visitFields.safety_checklist[1].includes('<script>'));
-    assert.equal(repo.state.job.visit.request.request_status, 'COMPLETED');
+    assert.equal(repo.state.job.visit.request.request_status, 'PENDING_REVIEW');
 
     // #9 khu vực làm việc
     assert.equal((await tech('GET', '/technician/profile')).body.data.work_area, 'Cầu Giấy');

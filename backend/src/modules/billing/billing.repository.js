@@ -6,6 +6,7 @@ const REQUEST_BILL_COLUMNS = [
   'voucher_id', 'customer_voucher_id', 'voucher_code_snapshot', 'voucher_discount_amount', 'estimated_total',
   'customer_tier_code', 'warranty_days', 'tier_part_discount_percent',
   'late_compensation_percent', 'late_compensation_max', 'warranty_start_date', 'warranty_end_date',
+  'out_of_warranty_at',
 ];
 
 // Truy vấn hóa đơn, thanh toán, điểm hoàn thành đơn (chỉ SQL qua ORM, không có nghiệp vụ).

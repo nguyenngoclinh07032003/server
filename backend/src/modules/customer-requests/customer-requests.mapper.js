@@ -8,13 +8,15 @@ export const STATUS_DISPLAY_MAP = {
   IN_PROGRESS: 'Đang thực hiện',
   DIAGNOSED_PENDING_QUOTATION: 'Chờ duyệt báo giá',
   READY_FOR_REPAIR: 'Đang sửa chữa',
-  PENDING_REVIEW: 'Chờ phúc tra',
+  PENDING_REVIEW: 'Chờ nghiệm thu',
   READY_FOR_ACCEPTANCE: 'Chờ nghiệm thu',
   PENDING_PAYMENT: 'Chờ thanh toán',
   PARTIALLY_PAID_RECEIVABLE: 'Chờ thu nợ bổ sung',
   COMPLETED: 'Hoàn thành',
   CANCELLED_BY_CUSTOMER: 'Khách hàng đã hủy',
   CANCELLED_BY_STAFF: 'Tổng đài đã hủy',
+  WARRANTY_PENDING: 'Chờ thẩm định bảo hành',
+  OUT_OF_WARRANTY: 'Ngoài bảo hành · chờ báo giá',
 };
 
 const safeId = (val) => {
@@ -76,6 +78,9 @@ export function toCustomerRequestSummary(row) {
     voucher_code: row.voucher_code_snapshot ?? null,
     voucher_discount_amount: money(row.voucher_discount_amount),
     estimated_total: money(row.estimated_total),
+    // Đơn bảo hành thợ xác định ngoài phạm vi bảo hành -> tính tiền như đơn thường (app: outOfWarranty).
+    out_of_warranty: Boolean(row.out_of_warranty_at),
+    out_of_warranty_reason: row.out_of_warranty_reason ?? null,
     created_at: toIso(row.created_at),
     updated_at: toIso(row.updated_at),
     items: items.map((it) => ({

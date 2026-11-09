@@ -34,6 +34,7 @@ export function createTechnicianJobsRepository(context) {
     attributes: [
       'visit_id', 'request_id', 'visit_number', 'visit_status',
       'scheduled_start', 'scheduled_end', 'work_performed', 'testing_result', 'handover_result', 'safety_checklist',
+      'follow_up_reason', 'remaining_work',
     ],
     include: [
       {
@@ -44,7 +45,7 @@ export function createTechnicianJobsRepository(context) {
           'request_id', 'request_code', 'request_status', 'problem_description',
           'preferred_time', 'preferred_time_end', 'site_condition', 'preferred_payment_method',
           'service_address_snapshot', 'contact_name_snapshot', 'contact_phone_snapshot',
-          'late_minutes', 'late_tier',
+          'late_minutes', 'late_tier', 'request_type', 'out_of_warranty_at', 'out_of_warranty_reason',
         ],
         include: [
           {

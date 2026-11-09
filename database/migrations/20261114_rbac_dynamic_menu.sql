@@ -105,7 +105,10 @@ FROM (VALUES
   ('TECHNICIAN', 'visit.update.assigned'),
   ('TECHNICIAN', 'location.update.own'),
   ('CUSTOMER', 'attachment.upload'),
-  ('TECHNICIAN', 'attachment.upload')
+  ('TECHNICIAN', 'attachment.upload'),
+  ('ADMIN', 'request.manage'),
+  ('MANAGER', 'request.manage'),
+  ('OFFICE_STAFF', 'request.manage')
 ) AS g(role_code, permission_code)
 JOIN hrmss.role r ON r.role_code = g.role_code
 JOIN hrmss.permission p ON p.permission_code = g.permission_code

@@ -55,14 +55,15 @@
 --   13. database/migrations/20261114_rbac_dynamic_menu.sql  -- Migration
 --   14. database/migrations/20261115_drop_reputation_device.sql  -- Migration
 --   15. database/migrations/20261116_apology_voucher_20k.sql  -- Migration
---   16. database/seed_master_data_final.sql  -- Dữ liệu mặc định (vai trò, quyền, chức danh, danh mục, dịch vụ, vật tư)
---   17. database/migrations/20261114_rbac_dynamic_menu.sql  -- Chạy lại sau seed: gắn đủ quyền mặc định và quyền của menu (idempotent)
---   18. database/seed_demo_data.sql  -- Dữ liệu MẪU giả lập (tài khoản 5 role, khách, 6 đơn); tự dừng nếu DB đã có tài khoản thật
+--   16. database/migrations/20261117_warranty_review_acceptance.sql  -- Migration
+--   17. database/seed_master_data_final.sql  -- Dữ liệu mặc định (vai trò, quyền, chức danh, danh mục, dịch vụ, vật tư)
+--   18. database/migrations/20261114_rbac_dynamic_menu.sql  -- Chạy lại sau seed: gắn đủ quyền mặc định và quyền của menu (idempotent)
+--   19. database/seed_demo_data.sql  -- Dữ liệu MẪU giả lập (tài khoản 5 role, khách, 6 đơn); tự dừng nếu DB đã có tài khoản thật
 -- ==============================================================================
 
 
 -- ==============================================================================
--- KHỐI 1/18: database/hrmss_v2.sql
+-- KHỐI 1/19: database/hrmss_v2.sql
 -- Cấu trúc baseline v2 (chỉ phần CREATE, không dữ liệu mẫu)
 -- ==============================================================================
 
@@ -649,7 +650,7 @@ $$;
 
 
 -- ==============================================================================
--- KHỐI 2/18: database/migrations/20261106_manager_account_permissions.sql
+-- KHỐI 2/19: database/migrations/20261106_manager_account_permissions.sql
 -- Migration
 -- ==============================================================================
 
@@ -672,7 +673,7 @@ COMMIT;
 
 
 -- ==============================================================================
--- KHỐI 3/18: database/migrations/20261106_service_category_type_icon.sql
+-- KHỐI 3/19: database/migrations/20261106_service_category_type_icon.sql
 -- Migration
 -- ==============================================================================
 
@@ -688,7 +689,7 @@ COMMIT;
 
 
 -- ==============================================================================
--- KHỐI 4/18: database/migrations/20261107_align_schema_with_rp3.sql
+-- KHỐI 4/19: database/migrations/20261107_align_schema_with_rp3.sql
 -- Migration
 -- ==============================================================================
 
@@ -1035,7 +1036,7 @@ COMMIT;
 
 
 -- ==============================================================================
--- KHỐI 5/18: database/migrations/20261108_appmobile_customer_technician.sql
+-- KHỐI 5/19: database/migrations/20261108_appmobile_customer_technician.sql
 -- Migration
 -- ==============================================================================
 
@@ -1148,7 +1149,7 @@ COMMIT;
 
 
 -- ==============================================================================
--- KHỐI 6/18: database/migrations/20261109_backend_columns_for_v2_baseline.sql
+-- KHỐI 6/19: database/migrations/20261109_backend_columns_for_v2_baseline.sql
 -- Migration
 -- ==============================================================================
 
@@ -1216,7 +1217,7 @@ COMMIT;
 
 
 -- ==============================================================================
--- KHỐI 7/18: database/migrations/20261109_merge_user_identity_columns.sql
+-- KHỐI 7/19: database/migrations/20261109_merge_user_identity_columns.sql
 -- Migration
 -- ==============================================================================
 
@@ -1277,7 +1278,7 @@ COMMIT;
 
 
 -- ==============================================================================
--- KHỐI 8/18: database/migrations/20261110_appmobile_loyalty_voucher_device.sql
+-- KHỐI 8/19: database/migrations/20261110_appmobile_loyalty_voucher_device.sql
 -- Migration
 -- ==============================================================================
 
@@ -1535,7 +1536,7 @@ COMMIT;
 
 
 -- ==============================================================================
--- KHỐI 9/18: database/migrations/20261111_append_only_logs.sql
+-- KHỐI 9/19: database/migrations/20261111_append_only_logs.sql
 -- Migration
 -- ==============================================================================
 
@@ -1581,7 +1582,7 @@ COMMIT;
 
 
 -- ==============================================================================
--- KHỐI 10/18: database/migrations/20261112_service_category_lucide_icon.sql
+-- KHỐI 10/19: database/migrations/20261112_service_category_lucide_icon.sql
 -- Migration
 -- ==============================================================================
 
@@ -1616,7 +1617,7 @@ COMMIT;
 
 
 -- ==============================================================================
--- KHỐI 11/18: database/migrations/20261113_backfill_category_icon.sql
+-- KHỐI 11/19: database/migrations/20261113_backfill_category_icon.sql
 -- Migration
 -- ==============================================================================
 
@@ -1661,7 +1662,7 @@ COMMIT;
 
 
 -- ==============================================================================
--- KHỐI 12/18: database/migrations/20261114_drop_unused_app_tables.sql
+-- KHỐI 12/19: database/migrations/20261114_drop_unused_app_tables.sql
 -- Migration
 -- ==============================================================================
 
@@ -1701,7 +1702,7 @@ COMMIT;
 
 
 -- ==============================================================================
--- KHỐI 13/18: database/migrations/20261114_rbac_dynamic_menu.sql
+-- KHỐI 13/19: database/migrations/20261114_rbac_dynamic_menu.sql
 -- Migration
 -- ==============================================================================
 
@@ -1812,7 +1813,10 @@ FROM (VALUES
   ('TECHNICIAN', 'visit.update.assigned'),
   ('TECHNICIAN', 'location.update.own'),
   ('CUSTOMER', 'attachment.upload'),
-  ('TECHNICIAN', 'attachment.upload')
+  ('TECHNICIAN', 'attachment.upload'),
+  ('ADMIN', 'request.manage'),
+  ('MANAGER', 'request.manage'),
+  ('OFFICE_STAFF', 'request.manage')
 ) AS g(role_code, permission_code)
 JOIN hrmss.role r ON r.role_code = g.role_code
 JOIN hrmss.permission p ON p.permission_code = g.permission_code
@@ -1840,7 +1844,7 @@ COMMIT;
 
 
 -- ==============================================================================
--- KHỐI 14/18: database/migrations/20261115_drop_reputation_device.sql
+-- KHỐI 14/19: database/migrations/20261115_drop_reputation_device.sql
 -- Migration
 -- ==============================================================================
 
@@ -1877,7 +1881,7 @@ COMMIT;
 
 
 -- ==============================================================================
--- KHỐI 15/18: database/migrations/20261116_apology_voucher_20k.sql
+-- KHỐI 15/19: database/migrations/20261116_apology_voucher_20k.sql
 -- Migration
 -- ==============================================================================
 
@@ -1896,7 +1900,55 @@ COMMIT;
 
 
 -- ==============================================================================
--- KHỐI 16/18: database/seed_master_data_final.sql
+-- KHỐI 16/19: database/migrations/20261117_warranty_review_acceptance.sql
+-- Migration
+-- ==============================================================================
+
+-- Theo app mobile mới (appmobile 1b7ae52): văn phòng thẩm định bảo hành (WF4) và thợ báo "ngoài bảo hành".
+--   WARRANTY_PENDING : khách vừa gửi yêu cầu bảo hành, văn phòng đang thẩm định (chưa mở cho thợ).
+--   OUT_OF_WARRANTY  : thợ xác định hỏng do ngoại lực/người dùng -> chờ thợ lập báo giá có phí.
+-- Tên trạng thái khớp appmobile/src/services/syncService.js (mapBackendStatusToAppStatus).
+-- Nghiệm thu (WF2) dùng trạng thái sẵn có PENDING_REVIEW -> COMPLETED, ghi kết quả vào repair_result_review.
+-- Chạy lại nhiều lần không lỗi; chỉ thêm, không xóa dữ liệu.
+BEGIN;
+
+-- 1. Danh sách trạng thái đơn: CHECK cũ không có tên (tự sinh) -> tìm theo cột rồi thay bằng ràng buộc có tên.
+DO $$
+DECLARE c record;
+BEGIN
+  FOR c IN
+    SELECT con.conname FROM pg_constraint con
+    WHERE con.conrelid = 'hrmss.service_request'::regclass AND con.contype = 'c'
+      AND pg_get_constraintdef(con.oid) LIKE '%request_status%'
+      AND pg_get_constraintdef(con.oid) LIKE '%RECEIVED%'
+  LOOP
+    EXECUTE format('ALTER TABLE hrmss.service_request DROP CONSTRAINT %I', c.conname);
+  END LOOP;
+END $$;
+ALTER TABLE hrmss.service_request ADD CONSTRAINT chk_request_status CHECK (request_status IN (
+  'RECEIVED', 'ASSIGNED', 'IN_PROGRESS',
+  'DIAGNOSED_PENDING_QUOTATION', 'READY_FOR_REPAIR',
+  'PENDING_REVIEW', 'READY_FOR_ACCEPTANCE',
+  'PENDING_PAYMENT', 'PARTIALLY_PAID_RECEIVABLE',
+  'COMPLETED', 'CANCELLED_BY_CUSTOMER', 'CANCELLED_BY_STAFF',
+  'WARRANTY_PENDING', 'OUT_OF_WARRANTY'
+));
+
+-- 2. Đơn bảo hành bị xác định ngoài bảo hành: giữ request_type WARRANTY (vẫn trỏ đơn gốc) nhưng tính tiền như đơn thường.
+ALTER TABLE hrmss.service_request ADD COLUMN IF NOT EXISTS out_of_warranty_at TIMESTAMP(6) WITHOUT TIME ZONE;
+ALTER TABLE hrmss.service_request ADD COLUMN IF NOT EXISTS out_of_warranty_reason TEXT;
+ALTER TABLE hrmss.service_request DROP CONSTRAINT IF EXISTS chk_request_out_of_warranty;
+ALTER TABLE hrmss.service_request ADD CONSTRAINT chk_request_out_of_warranty CHECK (
+  (out_of_warranty_at IS NULL AND out_of_warranty_reason IS NULL)
+  OR (request_type = 'WARRANTY' AND out_of_warranty_at IS NOT NULL AND length(btrim(out_of_warranty_reason)) > 0)
+);
+
+COMMIT;
+
+
+
+-- ==============================================================================
+-- KHỐI 17/19: database/seed_master_data_final.sql
 -- Dữ liệu mặc định (vai trò, quyền, chức danh, danh mục, dịch vụ, vật tư)
 -- ==============================================================================
 
@@ -2069,7 +2121,7 @@ COMMIT;
 
 
 -- ==============================================================================
--- KHỐI 17/18: database/migrations/20261114_rbac_dynamic_menu.sql
+-- KHỐI 18/19: database/migrations/20261114_rbac_dynamic_menu.sql
 -- Chạy lại sau seed: gắn đủ quyền mặc định và quyền của menu (idempotent)
 -- ==============================================================================
 
@@ -2180,7 +2232,10 @@ FROM (VALUES
   ('TECHNICIAN', 'visit.update.assigned'),
   ('TECHNICIAN', 'location.update.own'),
   ('CUSTOMER', 'attachment.upload'),
-  ('TECHNICIAN', 'attachment.upload')
+  ('TECHNICIAN', 'attachment.upload'),
+  ('ADMIN', 'request.manage'),
+  ('MANAGER', 'request.manage'),
+  ('OFFICE_STAFF', 'request.manage')
 ) AS g(role_code, permission_code)
 JOIN hrmss.role r ON r.role_code = g.role_code
 JOIN hrmss.permission p ON p.permission_code = g.permission_code
@@ -2208,7 +2263,7 @@ COMMIT;
 
 
 -- ==============================================================================
--- KHỐI 18/18: database/seed_demo_data.sql
+-- KHỐI 19/19: database/seed_demo_data.sql
 -- Dữ liệu MẪU giả lập (tài khoản 5 role, khách, 6 đơn); tự dừng nếu DB đã có tài khoản thật
 -- ==============================================================================
 

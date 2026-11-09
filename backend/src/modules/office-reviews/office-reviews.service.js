@@ -1,0 +1,140 @@
+import { z } from 'zod';
+import { withTransaction } from '../../db/transaction.js';
+import { AppError } from '../../shared/utils/app-error.js';
+import { logger } from '../../shared/utils/logger.js';
+import { sanitizeRichText } from '../../shared/utils/security.js';
+import { notifier as defaultNotifier } from '../notifications/notifications.notifier.js';
+import { createBillingOps } from '../billing/billing.service.js';
+import { createBillingRepository } from '../billing/billing.repository.js';
+import { createOfficeReviewsRepository } from './office-reviews.repository.js';
+
+const log = logger.child('OfficeReviews');
+
+const idSchema = z.object({ id: z.coerce.number().int().positive() });
+const note = z.string().trim().max(1000, 'Ghi chú tối đa 1000 ký tự.');
+// Nghiệm thu: hiện chỉ có "đạt" như app (officeApproveCompletion). Yêu cầu làm lại cần điều phối lại thợ -> làm cùng web.
+const acceptanceSchema = z.object({ decision: z.literal('APPROVED'), note: note.optional().nullable() }).strict();
+const warrantySchema = z.object({
+  decision: z.enum(['APPROVED', 'REJECTED']),
+  note: note.optional().nullable(),
+}).strict().refine((d) => d.decision === 'APPROVED' || (d.note && d.note.length >= 5),
+  { message: 'Từ chối bảo hành cần ghi lý do (tối thiểu 5 ký tự).', path: ['note'] });
+const queueSchema = z.object({
+  status: z.enum(['PENDING_REVIEW', 'WARRANTY_PENDING']).optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+});
+
+function parse(schema, input, message) {
+  const r = schema.safeParse(input ?? {});
+  if (!r.success) {
+    throw new AppError(400, 'VALIDATION_ERROR', message,
+      r.error.issues.map((i) => ({ field: i.path.join('.') || 'body', message: i.message })));
+  }
+  return r.data;
+}
+const clean = (v) => (v ? sanitizeRichText(v) : null);
+
+// Bước văn phòng của app mới: nghiệm thu biên bản thợ nộp (WF2) và thẩm định yêu cầu bảo hành (WF4).
+export function createOfficeReviewsService({
+  transaction = withTransaction,
+  repository = createOfficeReviewsRepository,
+  billing = (client) => createBillingOps(createBillingRepository(client)),
+  notifier = defaultNotifier,
+} = {}) {
+  async function lockRequest(repo, rawId) {
+    const { id } = parse(idSchema, { id: rawId }, 'ID đơn không hợp lệ.');
+    const request = await repo.findRequest(id, { forUpdate: true });
+    if (!request) throw new AppError(404, 'REQUEST_NOT_FOUND', 'Không tìm thấy đơn.');
+    return request;
+  }
+
+  return {
+    // GET /office/requests?status= — hàng chờ văn phòng (mặc định cả hai loại).
+    async listQueue(query) {
+      const q = parse(queueSchema, query, 'Tham số không hợp lệ.');
+      const statuses = q.status ? [q.status] : ['PENDING_REVIEW', 'WARRANTY_PENDING'];
+      const { rows, count } = await repository().listQueue(statuses, { limit: q.limit, offset: (q.page - 1) * q.limit });
+      return {
+        items: rows.map((r) => ({
+          request_id: Number(r.request_id), request_code: r.request_code, request_type: r.request_type,
+          request_status: r.request_status, original_request_id: r.original_request_id == null ? null : Number(r.original_request_id),
+          customer_name: r.customer?.customer_name ?? r.contact_name_snapshot, address_text: r.service_address_snapshot,
+          problem_description: r.problem_description, created_at: r.created_at, updated_at: r.updated_at,
+        })),
+        pagination: { page: q.page, limit: q.limit, total: count },
+      };
+    },
+
+    // POST /office/requests/:id/acceptance — văn phòng duyệt biên bản (app: officeApproveCompletion):
+    // ghi repair_result_review, đơn COMPLETED, bắt đầu bảo hành, cộng điểm hoàn thành, báo khách và thợ.
+    async decideAcceptance(staffId, rawId, input) {
+      const data = parse(acceptanceSchema, input, 'Quyết định nghiệm thu không hợp lệ.');
+      const result = await transaction(async (client) => {
+        const repo = repository(client);
+        const request = await lockRequest(repo, rawId);
+        if (!['PENDING_REVIEW', 'READY_FOR_ACCEPTANCE'].includes(request.request_status)) {
+          throw new AppError(409, 'NOT_PENDING_REVIEW', 'Đơn không ở trạng thái chờ nghiệm thu.');
+        }
+        const visit = await repo.latestVisit(request.request_id);
+        if (visit) {
+          await repo.insertResultReview({ visit_id: visit.visit_id, reviewed_by: staffId, review_outcome: 'APPROVED',
+            review_notes: clean(data.note), reviewed_at: new Date() });
+        }
+        await repo.changeStatus({ requestId: request.request_id, from: request.request_status, to: 'COMPLETED',
+          changedBy: staffId, reason: 'Văn phòng nghiệm thu đạt' + (data.note ? `: ${clean(data.note)}` : '') });
+        const completion = await billing(client).onCompleted(request.request_id, staffId);
+        const notify = notifier(client);
+        await notify.requestCustomer(request.request_id, {
+          type: 'REQUEST_COMPLETED', icon: '✅', title: `Văn phòng đã nghiệm thu đơn ${request.request_code}`,
+          body: completion.points_awarded > 0
+            ? `Dịch vụ hoàn tất. Bạn được cộng ${completion.points_awarded} điểm. Đánh giá để nhận thêm 20 điểm!`
+            : 'Dịch vụ hoàn tất. Cảm ơn bạn đã tin tưởng HRMSS.',
+        });
+        const technicianId = visit ? await repo.technicianOfVisit(visit.visit_id) : null;
+        if (technicianId) {
+          await notify.users([technicianId], {
+            type: 'ACCEPTANCE_APPROVED', icon: '🎉', title: `Văn phòng đã duyệt nghiệm thu đơn ${request.request_code}`,
+            body: 'Biên bản đạt chuẩn chất lượng HRMSS. Ca sửa chữa đã hoàn tất!',
+          }, request.request_id);
+        }
+        return { request_id: Number(request.request_id), request_status: 'COMPLETED', completion };
+      });
+      log.operation('UPDATE', 'service_request', { action: 'acceptance_approved', serviceRequestId: result.request_id });
+      return result;
+    },
+
+    // POST /office/requests/:id/warranty-decision — thẩm định bảo hành (app: officeApproveWarranty).
+    // Duyệt -> RECEIVED (mở cho thợ nhận như đơn thường). Từ chối -> CANCELLED_BY_STAFF kèm lý do.
+    async decideWarranty(staffId, rawId, input) {
+      const data = parse(warrantySchema, input, 'Quyết định bảo hành không hợp lệ.');
+      const result = await transaction(async (client) => {
+        const repo = repository(client);
+        const request = await lockRequest(repo, rawId);
+        if (request.request_status !== 'WARRANTY_PENDING') {
+          throw new AppError(409, 'NOT_WARRANTY_PENDING', 'Đơn không ở trạng thái chờ thẩm định bảo hành.');
+        }
+        const reason = clean(data.note);
+        if (data.decision === 'APPROVED') {
+          await repo.changeStatus({ requestId: request.request_id, from: 'WARRANTY_PENDING', to: 'RECEIVED', changedBy: staffId,
+            reason: 'Văn phòng duyệt hồ sơ bảo hành' + (reason ? `: ${reason}` : ''), fields: { opened_to_technicians_at: new Date() } });
+          await notifier(client).requestCustomer(request.request_id, {
+            type: 'WARRANTY_APPROVED', icon: '🛡️', title: `Văn phòng đã duyệt bảo hành ${request.request_code}`,
+            body: 'Hồ sơ bảo hành hợp lệ. Kỹ thuật viên sẽ sớm tiếp nhận đơn của bạn.',
+          });
+        } else {
+          await repo.changeStatus({ requestId: request.request_id, from: 'WARRANTY_PENDING', to: 'CANCELLED_BY_STAFF',
+            changedBy: staffId, reason: `Từ chối bảo hành: ${reason}` });
+          await repo.cancelScheduledVisits(request.request_id);
+          await notifier(client).requestCustomer(request.request_id, {
+            type: 'WARRANTY_REJECTED', icon: '⚠️', title: `Yêu cầu bảo hành ${request.request_code} không được duyệt`,
+            body: reason,
+          });
+        }
+        return { request_id: Number(request.request_id), request_status: data.decision === 'APPROVED' ? 'RECEIVED' : 'CANCELLED_BY_STAFF' };
+      });
+      log.operation('UPDATE', 'service_request', { action: `warranty_${data.decision.toLowerCase()}`, serviceRequestId: result.request_id });
+      return result;
+    },
+  };
+}

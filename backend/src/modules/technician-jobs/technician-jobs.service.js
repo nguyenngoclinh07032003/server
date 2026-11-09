@@ -20,6 +20,8 @@ import {
   workAreaSchema,
   materialUsageParamsSchema,
   materialQuantitySchema,
+  outOfWarrantySchema,
+  followUpSchema,
 } from './technician-jobs.validator.js';
 import { TECH_POLICY, assessLateness, assessRelease, LATE_VOUCHER_PREFIX, RELEASE_VOUCHER_PREFIX } from './technician-jobs.policy.js';
 import { generateWalletCode } from '../../shared/utils/voucher-code.js';
@@ -219,7 +221,11 @@ export function createTechnicianJobsService({
           technicianId, latitude: data.latitude, longitude: data.longitude, accuracy: data.location_accuracy, sharingEnabled: true,
         });
 
-        const late = assessLateness(job.visit.scheduled_start || job.visit.request.preferred_time, now);
+        const late = assessLateness({
+          scheduledStart: job.visit.scheduled_start || job.visit.request.preferred_time,
+          scheduledEnd: job.visit.scheduled_end || job.visit.request.preferred_time_end,
+          acceptedAt: job.assigned_at,
+        }, now);
         if (late.tier !== 'ok') {
           // Chỉ ghi mức trễ; % bồi thường tiền cho khách do nhóm tự viết (AIAS Mức 1).
           await repo.updateRequest(job.visit.request_id, { late_minutes: late.minutesLate, late_tier: late.tier });
@@ -649,25 +655,72 @@ export function createTechnicianJobsService({
         await repo.updateAssignment(job.assignment_id, {
           assignment_status: 'ENDED', completed_at: job.completed_at || new Date(),
         });
+        // App WF2: thợ nộp biên bản -> chờ văn phòng nghiệm thu; điểm và bảo hành tính khi văn phòng duyệt.
         await repo.changeRequestStatus({
-          requestId: job.visit.request_id, from: reqStatus, to: 'COMPLETED',
-          changedBy: technicianId, reason: 'Thợ báo hoàn thành công việc',
+          requestId: job.visit.request_id, from: reqStatus, to: 'PENDING_REVIEW',
+          changedBy: technicianId, reason: 'Thợ nộp biên bản hoàn thành, chờ văn phòng nghiệm thu',
         });
-        const ops = billing(client);
-        const cash = data.cash_collected ? await ops.recordCashByTechnician(job.visit.request_id, technicianId) : null;
-        const completion = await ops.onCompleted(job.visit.request_id, technicianId);
+        const cash = data.cash_collected ? await billing(client).recordCashByTechnician(job.visit.request_id, technicianId) : null;
         await notifier(client).requestCustomer(job.visit.request_id, {
-          type: 'JOB_COMPLETED', icon: '✅', title: `Đơn ${job.visit.request.request_code} đã hoàn thành`,
-          body: completion.points_awarded > 0
-            ? `Thợ đã hoàn thành. Bạn được cộng ${completion.points_awarded} điểm. Hãy đánh giá để nhận thêm điểm.`
-            : 'Thợ đã hoàn thành. Hãy kiểm tra, thanh toán và đánh giá dịch vụ.',
+          type: 'JOB_SUBMITTED', icon: '🏢', title: `Đơn ${job.visit.request.request_code} đang chờ văn phòng nghiệm thu`,
+          body: 'Kỹ thuật viên đã nộp biên bản và hình ảnh. Văn phòng HRMSS đang đối soát chất lượng.',
         });
         return {
           job: toTechnicianJob(await repo.findJob(job.assignment_id)),
-          completion: { ...completion, cash_recorded_amount: cash ? cash.amount : null },
+          completion: { request_status: 'PENDING_REVIEW', cash_recorded_amount: cash ? cash.amount : null },
         };
       });
       log.operation('UPDATE', 'repair_visit', { action: 'complete', assignmentId: Number(rawId) });
+      return result;
+    },
+
+    // App WF4 (rejectWarrantyAsOutOfWarranty): đơn bảo hành hỏng do ngoại lực/người dùng -> chuyển sửa có phí.
+    // Đơn chuyển OUT_OF_WARRANTY; thợ gửi báo giá như đơn thường (submitQuotation) -> khách duyệt -> tính tiền.
+    async markOutOfWarranty(technicianId, rawId, input) {
+      const data = parseOrThrow(outOfWarrantySchema, input, 'Lý do ngoài bảo hành không hợp lệ.');
+      const result = await transaction(async (client) => {
+        const repo = repository(client);
+        const job = await lockOwnActiveJob(repo, technicianId, rawId);
+        const req = job.visit.request;
+        if (req.request_type !== 'WARRANTY')
+          throw new AppError(409, 'NOT_WARRANTY_REQUEST', 'Chỉ đơn bảo hành mới chuyển sang ngoài bảo hành.');
+        if (req.out_of_warranty_at)
+          throw new AppError(409, 'ALREADY_OUT_OF_WARRANTY', 'Đơn đã được xác định ngoài bảo hành.');
+        if (job.visit.visit_status !== 'IN_PROGRESS' || req.request_status !== 'IN_PROGRESS')
+          throw new AppError(409, 'INVALID_VISIT_STATE', 'Cần check-in và kiểm tra thiết bị trước khi kết luận ngoài bảo hành.');
+        const reason = clean(data.reason);
+        await repo.updateRequest(job.visit.request_id, { out_of_warranty_at: new Date(), out_of_warranty_reason: reason });
+        await repo.changeRequestStatus({
+          requestId: job.visit.request_id, from: req.request_status, to: 'OUT_OF_WARRANTY',
+          changedBy: technicianId, reason: `Ngoài phạm vi bảo hành: ${reason}`,
+        });
+        await notifier(client).requestCustomer(job.visit.request_id, {
+          type: 'OUT_OF_WARRANTY', icon: '⚠️', title: `Thiết bị ngoài phạm vi bảo hành · ${req.request_code}`,
+          body: `${reason} Kỹ thuật viên sẽ lập báo giá sửa chữa có phí để bạn duyệt.`,
+        });
+        return { job: toTechnicianJob(await repo.findJob(job.assignment_id)) };
+      });
+      log.operation('UPDATE', 'service_request', { action: 'out_of_warranty', assignmentId: Number(rawId) });
+      return result;
+    },
+
+    // App WF2 (requestFollowUp): chưa sửa xong (chờ linh kiện...) -> ghi lý do hẹn tái khám, báo khách; đơn giữ nguyên.
+    async requestFollowUp(technicianId, rawId, input) {
+      const data = parseOrThrow(followUpSchema, input, 'Lý do hẹn tái khám không hợp lệ.');
+      const result = await transaction(async (client) => {
+        const repo = repository(client);
+        const job = await lockOwnActiveJob(repo, technicianId, rawId);
+        if (job.visit.visit_status !== 'IN_PROGRESS')
+          throw new AppError(409, 'INVALID_VISIT_STATE', 'Cần check-in trước khi hẹn tái khám.');
+        const reason = clean(data.reason);
+        await repo.updateVisit(job.visit_id, { follow_up_reason: reason, remaining_work: clean(data.remaining_work) });
+        await notifier(client).requestCustomer(job.visit.request_id, {
+          type: 'FOLLOW_UP_REQUESTED', icon: '📅', title: `Hẹn lịch tái khám đơn ${job.visit.request.request_code}`,
+          body: `Kỹ thuật viên ghi nhận: "${reason}". Quản lý đang xếp lịch hẹn tiếp theo cho bạn.`,
+        });
+        return { job: toTechnicianJob(await repo.findJob(job.assignment_id)), follow_up_reason: reason };
+      });
+      log.operation('UPDATE', 'repair_visit', { action: 'follow_up', assignmentId: Number(rawId) });
       return result;
     },
   };

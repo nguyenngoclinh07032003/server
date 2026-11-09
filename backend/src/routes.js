@@ -26,6 +26,8 @@ import { createLoyaltyService } from "./modules/loyalty/loyalty.service.js";
 import { createMenuRoutes } from "./modules/menus/menu.routes.js";
 import { createCustomerBillingRoutes, createTechnicianBillingRoutes } from "./modules/billing/billing.routes.js";
 import { createBillingService } from "./modules/billing/billing.service.js";
+import { createOfficeReviewsRoutes } from "./modules/office-reviews/office-reviews.routes.js";
+import { createOfficeReviewsService } from "./modules/office-reviews/office-reviews.service.js";
 import { Router } from "express";
 
 // Gắn các tuyến xác thực và quản trị vào router API v1.
@@ -42,6 +44,7 @@ export function createRoutes(
   notificationsService = createNotificationsService(),
   loyaltyService = createLoyaltyService(),
   billingService = createBillingService(),
+  officeReviewsService = createOfficeReviewsService(),
 ) {
   const router = Router();
   const serviceCatalogController = createServiceCatalogController(serviceCatalogService);
@@ -85,6 +88,9 @@ export function createRoutes(
     "/technician/profile",
     createTechnicianProfileRoutes(technicianJobsService, sessionService),
   );
+
+  // #3b Văn phòng: nghiệm thu biên bản thợ nộp (WF2), thẩm định yêu cầu bảo hành (WF4).
+  router.use("/office/requests", createOfficeReviewsRoutes(officeReviewsService, sessionService));
 
   // #4 Ảnh đính kèm (Khách & Thợ - Mobile App), lưu Cloudinary chế độ riêng tư
   router.use("/uploads", createUploadsRoutes(uploadsService, sessionService));

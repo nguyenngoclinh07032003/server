@@ -204,6 +204,9 @@ export function getModels(database = sequelize) {
     late_tier: DataTypes.STRING(10),
     late_compensation_percent: DataTypes.DECIMAL(5, 2),
     late_compensation_max: DataTypes.DECIMAL(15, 2),
+    // Đơn bảo hành thợ xác định ngoài bảo hành (migration 20261117) -> tính tiền như đơn thường.
+    out_of_warranty_at: DataTypes.DATE,
+    out_of_warranty_reason: DataTypes.TEXT,
     ...times,
   });
   const ServiceRequestService = database.define("service_request_service", {

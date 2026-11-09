@@ -44,6 +44,8 @@ export function toTechnicianJob(row) {
       testing_result: visit.testing_result ?? null,
       handover_result: visit.handover_result ?? null,
       safety_checklist: Array.isArray(visit.safety_checklist) ? visit.safety_checklist : [],
+      follow_up_reason: visit.follow_up_reason ?? null,
+      remaining_work: visit.remaining_work ?? null,
     },
     request: {
       request_id: safeId(req.request_id),
@@ -57,6 +59,9 @@ export function toTechnicianJob(row) {
       preferred_payment_method: req.preferred_payment_method ?? null,
       late_minutes: req.late_minutes == null ? null : Number(req.late_minutes),
       late_tier: req.late_tier ?? null,
+      request_type: req.request_type ?? 'STANDARD',
+      out_of_warranty: Boolean(req.out_of_warranty_at),
+      out_of_warranty_reason: req.out_of_warranty_reason ?? null,
       address_text: req.service_address_snapshot,
       contact_name: req.contact_name_snapshot,
       contact_phone: isActiveJob

@@ -60,6 +60,17 @@ export const reasonSchema = z.object({
   reason: text(500, 'Lý do').optional().nullable(),
 }).strict();
 
+// Thợ kết luận ngoài bảo hành (app: rejectWarrantyAsOutOfWarranty).
+export const outOfWarrantySchema = z.object({
+  reason: text(500, 'Lý do ngoài bảo hành').min(5, 'Lý do tối thiểu 5 ký tự.'),
+}).strict();
+
+// Thợ hẹn tái khám (app: requestFollowUp).
+export const followUpSchema = z.object({
+  reason: text(500, 'Lý do hẹn tái khám').min(3, 'Lý do tối thiểu 3 ký tự.'),
+  remaining_work: text(1000, 'Việc còn lại').optional().nullable(),
+}).strict();
+
 export const releaseSchema = z.object({
   reason: text(500, 'Lý do trả việc').min(3, 'Lý do trả việc tối thiểu 3 ký tự.'),
 }).strict();

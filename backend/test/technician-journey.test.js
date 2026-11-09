@@ -1,5 +1,9 @@
 import { noopNotifier } from '../src/modules/notifications/notifications.notifier.js';
 import test from 'node:test';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { createApp } from '../src/app.js';
@@ -9,17 +13,32 @@ import { assessLateness, assessRelease } from '../src/modules/technician-jobs/te
 const MIN = 60 * 1000;
 const HOUR = 60 * MIN;
 
-test('Chính sách: mức trễ theo phút so với đầu khung giờ (giống techPolicy.js của app)', () => {
-  const start = new Date('2026-11-10T01:00:00Z');
-  const at = (m) => new Date(start.getTime() + m * MIN);
-  assert.deepEqual(assessLateness(start, at(10)), { minutesLate: 10, tier: 'ok' });
-  assert.equal(assessLateness(start, at(-30)).minutesLate, 0);
-  assert.equal(assessLateness(start, at(11)).tier, 'soft');
-  assert.equal(assessLateness(start, at(20)).tier, 'soft');
-  assert.equal(assessLateness(start, at(21)).tier, 'mid');
-  assert.equal(assessLateness(start, at(45)).tier, 'mid');
-  assert.deepEqual(assessLateness(start, at(46)), { minutesLate: 46, tier: 'severe' });
-  assert.equal(assessLateness(null).tier, 'ok');
+// Luật trễ đối chiếu trực tiếp với hàm của app (appmobile/src/constants/techPolicy.js) - app là chuẩn.
+const APP_POLICY = new URL('../../appmobile/src/constants/techPolicy.js', import.meta.url);
+test('Chính sách: mức trễ khớp assessLateness của app (cuối khung giờ, 45 phút sau nhận ca, ca gấp, trần 60 phút)',
+  { skip: !fs.existsSync(APP_POLICY) && 'không có thư mục appmobile' }, async () => {
+  const tmp = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'hrmss-pol-')), 'techPolicy.mjs');
+  fs.copyFileSync(APP_POLICY, tmp);
+  const app = await import(pathToFileURL(tmp).href);
+  const order = { dateKey: '2026-11-10', slot: '08h00 - 10h00' };
+  const startTs = app.slotStartTs(order); const endTs = app.slotEndTs(order);
+  const at = (m) => endTs + m * MIN;
+  const cases = [];
+  for (const m of [-150, -60, 0, 5, 10, 11, 20, 21, 45, 46, 59, 61, 120, 300]) {
+    cases.push({ now: at(m) });
+    cases.push({ now: at(m), acceptedAt: at(m) - 20 * MIN });   // vừa nhận ca 20 phút
+    cases.push({ now: at(m), acceptedAt: startTs - 24 * HOUR }); // nhận từ hôm trước
+    cases.push({ now: at(m), acceptedAt: endTs + 10 * MIN });    // ca gấp, nhận sau giờ hẹn
+  }
+  const tierOf = (t) => (t === 'warn' ? 'soft' : t);
+  for (const c of cases) {
+    const want = app.assessLateness({ ...order, acceptedAt: c.acceptedAt }, c.now);
+    const got = assessLateness({ scheduledStart: new Date(startTs), scheduledEnd: new Date(endTs),
+      acceptedAt: c.acceptedAt ? new Date(c.acceptedAt) : null }, c.now);
+    assert.equal(got.minutesLate, want.minutesLate, JSON.stringify({ m: (c.now - endTs) / MIN, acc: c.acceptedAt }));
+    assert.equal(got.tier, tierOf(want.tier), JSON.stringify({ m: (c.now - endTs) / MIN, acc: c.acceptedAt, want }));
+  }
+  assert.equal(assessLateness({ scheduledStart: null }).tier, 'ok');
 });
 
 test('Chính sách: phân loại trả việc (không còn điểm uy tín / khóa)', () => {
@@ -39,15 +58,17 @@ const TECH = 'b1'.repeat(32);
 const TECH2 = 'b2'.repeat(32);
 const accounts = { [TECH]: { user_id: '30', role: { role_code: 'TECHNICIAN' } }, [TECH2]: { user_id: '40', role: { role_code: 'TECHNICIAN' } } };
 
-function fakeRepo({ scheduledStart = new Date(Date.now() - 30 * MIN), activeJobs = 3 } = {}) {
+// Khung giờ hẹn 2 tiếng đã kết thúc 30 phút trước, thợ nhận việc từ hôm qua -> trễ 30 phút (mức vừa, luật app mới).
+function fakeRepo({ scheduledStart = new Date(Date.now() - 150 * MIN), activeJobs = 3 } = {}) {
   const state = {
     declines: [], progress: [], history: [], requestFields: {},
     usages: [{ usage_id: '900', visit_id: '100', material_id: '1', used_quantity: 1 }],
     job: {
       assignment_id: '500', technician_id: '30', assignment_status: 'ACTIVE', visit_id: '100',
-      assigned_at: new Date(Date.now() - HOUR), started_at: null, travel_started_at: null, arrived_at: null,
+      assigned_at: new Date(Date.now() - 24 * HOUR), started_at: null, travel_started_at: null, arrived_at: null,
       visit: {
         visit_id: '100', request_id: '1', visit_number: 1, visit_status: 'SCHEDULED', scheduled_start: scheduledStart,
+        scheduled_end: new Date(scheduledStart.getTime() + 2 * HOUR),
         request: { request_id: '1', request_code: 'REQ-1', request_status: 'ASSIGNED', contact_phone_snapshot: '0901234567', quotations: [], items: [] },
       },
     },
