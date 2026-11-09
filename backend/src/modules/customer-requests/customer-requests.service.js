@@ -154,8 +154,9 @@ export function createCustomerRequestsService({
             snapshotItems.map((s) => ({ price: Number(s.selected_price), qty: s.quantity })),
             data.voucher_code, customer.customer_id,
           );
+          // DB (chk_request_booking): một nguồn voucher - voucher_id cho mã công khai, customer_voucher_id cho mã trong ví.
           const voucherFields = pricing.voucher ? {
-            voucher_id: pricing.voucher.template.voucher_id,
+            voucher_id: pricing.voucher.wallet ? null : pricing.voucher.template.voucher_id,
             customer_voucher_id: pricing.voucher.wallet?.customer_voucher_id ?? null,
             voucher_code_snapshot: pricing.voucher.wallet?.voucher_code ?? pricing.voucher.template.voucher_code,
           } : {};
