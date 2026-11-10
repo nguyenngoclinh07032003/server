@@ -14,6 +14,15 @@ export function createTechnicianBillingRoutes(service, sessionService) {
   return router;
 }
 
+// Văn phòng xác nhận thanh toán tay (webhook lỗi, khách ghi sai nội dung, nộp tiền mặt tại quầy).
+export function createOfficePaymentRoutes(service, sessionService) {
+  const router = Router();
+  router.use(authenticate(sessionService));
+  router.post('/:id/payments/confirm', requirePermission(PERMISSIONS.REQUEST_MANAGE), asyncHandler(async (req, res) =>
+    success(res, { code: 'PAYMENT_CONFIRMED', message: 'Payment recorded.', data: await service.officeConfirmPayment(req.auth.account.user_id, req.params.id, req.body) })));
+  return router;
+}
+
 // Hóa đơn & thanh toán của khách (gắn cùng tiền tố /customer/requests). Khách chỉ thấy đơn của mình (service kiểm tra).
 export function createCustomerBillingRoutes(service, sessionService) {
   const router = Router();

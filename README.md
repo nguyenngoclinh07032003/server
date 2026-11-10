@@ -135,6 +135,7 @@ Sửa `backend/.env` cho phù hợp máy bạn. Các biến chính (được val
 | `SMTP_HOST` / `SMTP_PORT` / `SMTP_SECURE` / `SMTP_USER` / `SMTP_PASS` / `SMTP_FROM` | Gmail SMTP | Bỏ trống `SMTP_USER/PASS` thì việc gửi email được mô phỏng (dev) |
 | `LOG_LEVEL` | `info` | `debug` để theo dõi service |
 | `INSPECTION_FEE_VND` | `0` | Phí kiểm tra khi khách từ chối báo giá sau khi thợ đã đến |
+| `SEPAY_WEBHOOK_SECRET` | trống | Khóa HMAC-SHA256 của webhook SePay (bước Bảo mật khi thêm webhook). Trống → `POST /payments/sepay/webhook` trả 503 |
 | `VIETQR_BANK_BIN` / `VIETQR_ACCOUNT_NO` / `VIETQR_ACCOUNT_NAME` | trống | Tài khoản nhận chuyển khoản VietQR (BIN 6 số, vd. MB Bank `970422`). Trống → API tạo QR trả 503 |
 
 > 🔒 Không commit `.env` hay mật khẩu thật.
@@ -190,7 +191,8 @@ Lỗi trả thêm `errors`, `data: null` với mã HTTP 400 / 401 / 403 / 404 / 
 | Dịch vụ | `/services`, `/admin/services`, `/admin/service-categories` | Danh mục công khai + CRUD quản trị |
 | Chuyên môn thợ | `/admin/technicians/:user_id/specialties` | Gán danh mục chuyên môn cho thợ |
 | Khách hàng | `/customer/requests`, `/customer/addresses` | Tạo đơn (kèm `voucher_code`), xem/sửa/hủy đơn, theo dõi thợ, duyệt báo giá, đánh giá (+20 điểm), bảo hành (`POST /:id/warranty`), sổ địa chỉ |
-| Hóa đơn & thanh toán | `/customer/requests/:id/bill`, `/:id/payment-method`, `/:id/payments/vietqr`, `/:id/payments/confirm` | Hóa đơn chi tiết + tình trạng trả tiền; đổi tiền mặt ↔ VietQR; tạo mã VietQR (ảnh SVG); khách xác nhận đã trả |
+| Hóa đơn & thanh toán | `/customer/requests/:id/bill`, `/:id/payment-method`, `/:id/payments/vietqr`, `/:id/payments/confirm` | Hóa đơn chi tiết + tình trạng trả tiền; đổi tiền mặt ↔ VietQR; tạo mã VietQR (nội dung `HRMSS<payment_id>`, ảnh SVG); khách chỉ tự xác nhận **tiền mặt** |
+| Tiền về (SePay) | `POST /payments/sepay/webhook` | SePay gọi khi tài khoản nhận tiền có giao dịch; xác thực HMAC-SHA256 (`X-SePay-Signature`, `X-SePay-Timestamp`, lệch ≤ 5 phút). Khớp mã `HRMSS<id>` + đủ tiền + đúng tài khoản → đã thanh toán; chống xử lý trùng theo `id` của SePay. Văn phòng xác nhận tay: `POST /office/requests/:id/payments/confirm` |
 | Điểm & voucher | `/customer/loyalty`, `/customer/vouchers` | Điểm, hạng, sổ điểm; ví voucher, danh sách ưu đãi (`/catalog`), đổi điểm (`POST /redeem`) |
 | Thợ | `/technician/jobs`, `/technician/profile` | Nhận / từ chối đơn mở (lọc theo chuyên môn), GPS, đi / đến nơi (tự phát voucher đến muộn), chẩn đoán, báo giá, nhắc duyệt báo giá, vật tư, tiến độ, trả việc, nộp biên bản (`PENDING_REVIEW`, chờ văn phòng nghiệm thu; thu tiền mặt), ngoài bảo hành (`/:id/out-of-warranty`), hẹn tái khám (`/:id/follow-up`), hóa đơn của việc (`/:id/bill`), đánh giá của mình, khu vực làm việc |
 | Văn phòng | `/office/requests` (quyền `request.manage`) | Hàng chờ; nghiệm thu biên bản thợ nộp (`POST /:id/acceptance` → `COMPLETED`, bảo hành, cộng điểm); thẩm định bảo hành (`POST /:id/warranty-decision`) |
