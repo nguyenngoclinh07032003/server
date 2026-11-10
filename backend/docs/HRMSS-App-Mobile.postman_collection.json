@@ -440,6 +440,111 @@
             ],
             "url": "{{base_url}}/customer/vouchers/catalog"
           }
+        },
+        {
+          "name": "Phường/xã Hà Nội sau sáp nhập (không cần token)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test(\"Tìm không dấu ra đúng 1 phường\", () => pm.expect(body.data.items.map(w => w.name)).to.eql([\"Phường Cầu Giấy\"]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/locations/hanoi/wards?q=cau giay"
+          }
+        },
+        {
+          "name": "Thêm địa chỉ theo phường/xã",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+                  "pm.test(\"Ghép địa chỉ đầy đủ\", () => pm.expect(body.data.address.address_text).to.eql(\"Số 12 ngõ 45 Trần Duy Hưng, Phường Cầu Giấy, Thành phố Hà Nội\"));",
+                  "pm.test(\"Trả tên phường\", () => pm.expect(body.data.address.ward_name).to.eql(\"Phường Cầu Giấy\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{cust_token}}"
+              }
+            ],
+            "url": "{{base_url}}/customer/addresses",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"address_text\": \"Số 12 ngõ 45 Trần Duy Hưng\",\n  \"ward_code\": 166,\n  \"contact_name\": \"Nguyễn Văn An\",\n  \"contact_phone\": \"0900000007\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Địa chỉ ngoài Hà Nội -> 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('HTTP 400', () => pm.response.to.have.status(400));",
+                  "pm.test(\"Mã lỗi\", () => pm.expect(body.code).to.eql(\"ADDRESS_OUTSIDE_SERVICE_AREA\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{cust_token}}"
+              }
+            ],
+            "url": "{{base_url}}/customer/addresses",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"address_text\": \"456 Lê Lợi, Quận 1, TP. Hồ Chí Minh\",\n  \"contact_name\": \"Nguyễn Văn An\",\n  \"contact_phone\": \"0900000007\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
         }
       ]
     },

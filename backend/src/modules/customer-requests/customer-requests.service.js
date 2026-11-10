@@ -8,6 +8,7 @@ import { tierForPoints, REVIEW_BONUS_POINTS } from '../../shared/constants/loyal
 import { notifier as defaultNotifier } from '../notifications/notifications.notifier.js';
 import { createBillingOps } from '../billing/billing.service.js';
 import { createBillingRepository } from '../billing/billing.repository.js';
+import { normalizeServiceAddress, findHanoiWard } from '../locations/locations.service.js';
 import {
   toCustomerRequestSummary,
   toCustomerRequestDetail,
@@ -35,7 +36,15 @@ const toAddressDto = (a) => ({
   contact_name: a.contact_name,
   contact_phone: a.contact_phone,
   is_default: Boolean(a.is_default),
+  ward_code: a.ward_code == null ? null : Number(a.ward_code),
+  ward_name: a.ward_code == null ? null : (findHanoiWard(a.ward_code)?.name ?? null),
 });
+
+// Chỉ phục vụ Hà Nội: ghép "<số nhà, đường>, <Phường/Xã>, Thành phố Hà Nội" và chặn địa chỉ ngoài vùng.
+const prepareAddress = (data) => {
+  const { address_text, ward_code } = normalizeServiceAddress(data);
+  return { ...data, address_text: sanitizeRichText(address_text), ward_code };
+};
 
 // Khách không tự hủy đơn khi còn ≤ 1 giờ tới giờ hẹn (khớp app).
 const CANCEL_CUTOFF_MS = 60 * 60 * 1000;
@@ -101,7 +110,7 @@ export function createCustomerRequestsService({
             contactName = existing.contact_name || customer.customer_name;
             contactPhone = existing.contact_phone || customer.phone;
           } else if (data.new_address) {
-            const createdAddr = await repo.createAddress(customer.customer_id, data.new_address);
+            const createdAddr = await repo.createAddress(customer.customer_id, prepareAddress(data.new_address));
             addressText = createdAddr.address_text;
             contactName = createdAddr.contact_name;
             contactPhone = createdAddr.contact_phone;
@@ -306,9 +315,7 @@ export function createCustomerRequestsService({
         const result = await transaction(async (client) => {
           const repo = repository(client);
           const customer = await repo.findOrCreateCustomer(userId, data.contact_phone || '');
-          const created = await repo.createAddress(customer.customer_id, {
-            ...data, address_text: sanitizeRichText(data.address_text),
-          });
+          const created = await repo.createAddress(customer.customer_id, prepareAddress(data));
           return { address: toAddressDto(created) };
         });
         log.operation('CREATE', 'service_address', { addressId: result.address?.address_id });
@@ -732,7 +739,11 @@ export function createCustomerRequestsService({
           const existing = customer && await repo.findAddressById(addressId, customer.customer_id);
           if (!existing) throw new AppError(404, 'ADDRESS_NOT_FOUND', 'Address not found.');
           const fields = { ...data };
-          if (fields.address_text) fields.address_text = sanitizeRichText(fields.address_text);
+          if (fields.address_text !== undefined) {
+            // Chỉ sửa số nhà/đường thì giữ phường/xã đang lưu.
+            const wardCode = data.ward_code !== undefined ? data.ward_code : existing.ward_code;
+            Object.assign(fields, prepareAddress({ address_text: fields.address_text, ward_code: wardCode ?? null }));
+          }
           const updated = await repo.updateAddress(addressId, customer.customer_id, fields);
           return { address: toAddressDto(updated) };
         });

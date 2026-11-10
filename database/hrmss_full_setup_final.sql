@@ -57,14 +57,15 @@
 --   15. database/migrations/20261115_service_image.sql  -- Migration
 --   16. database/migrations/20261116_apology_voucher_20k.sql  -- Migration
 --   17. database/migrations/20261117_warranty_review_acceptance.sql  -- Migration
---   18. database/seed_master_data_final.sql  -- Dữ liệu mặc định (vai trò, quyền, chức danh, danh mục, dịch vụ, vật tư)
---   19. database/migrations/20261114_rbac_dynamic_menu.sql  -- Chạy lại sau seed: gắn đủ quyền mặc định và quyền của menu (idempotent)
---   20. database/seed_demo_data.sql  -- Dữ liệu MẪU giả lập (tài khoản 5 role, khách, 6 đơn); tự dừng nếu DB đã có tài khoản thật
+--   18. database/migrations/20261118_service_address_ward.sql  -- Migration
+--   19. database/seed_master_data_final.sql  -- Dữ liệu mặc định (vai trò, quyền, chức danh, danh mục, dịch vụ, vật tư)
+--   20. database/migrations/20261114_rbac_dynamic_menu.sql  -- Chạy lại sau seed: gắn đủ quyền mặc định và quyền của menu (idempotent)
+--   21. database/seed_demo_data.sql  -- Dữ liệu MẪU giả lập (tài khoản 5 role, khách, 6 đơn); tự dừng nếu DB đã có tài khoản thật
 -- ==============================================================================
 
 
 -- ==============================================================================
--- KHỐI 1/20: database/hrmss_v2.sql
+-- KHỐI 1/21: database/hrmss_v2.sql
 -- Cấu trúc baseline v2 (chỉ phần CREATE, không dữ liệu mẫu)
 -- ==============================================================================
 
@@ -651,7 +652,7 @@ $$;
 
 
 -- ==============================================================================
--- KHỐI 2/20: database/migrations/20261106_manager_account_permissions.sql
+-- KHỐI 2/21: database/migrations/20261106_manager_account_permissions.sql
 -- Migration
 -- ==============================================================================
 
@@ -674,7 +675,7 @@ COMMIT;
 
 
 -- ==============================================================================
--- KHỐI 3/20: database/migrations/20261106_service_category_type_icon.sql
+-- KHỐI 3/21: database/migrations/20261106_service_category_type_icon.sql
 -- Migration
 -- ==============================================================================
 
@@ -690,7 +691,7 @@ COMMIT;
 
 
 -- ==============================================================================
--- KHỐI 4/20: database/migrations/20261107_align_schema_with_rp3.sql
+-- KHỐI 4/21: database/migrations/20261107_align_schema_with_rp3.sql
 -- Migration
 -- ==============================================================================
 
@@ -1037,7 +1038,7 @@ COMMIT;
 
 
 -- ==============================================================================
--- KHỐI 5/20: database/migrations/20261108_appmobile_customer_technician.sql
+-- KHỐI 5/21: database/migrations/20261108_appmobile_customer_technician.sql
 -- Migration
 -- ==============================================================================
 
@@ -1150,7 +1151,7 @@ COMMIT;
 
 
 -- ==============================================================================
--- KHỐI 6/20: database/migrations/20261109_backend_columns_for_v2_baseline.sql
+-- KHỐI 6/21: database/migrations/20261109_backend_columns_for_v2_baseline.sql
 -- Migration
 -- ==============================================================================
 
@@ -1218,7 +1219,7 @@ COMMIT;
 
 
 -- ==============================================================================
--- KHỐI 7/20: database/migrations/20261109_merge_user_identity_columns.sql
+-- KHỐI 7/21: database/migrations/20261109_merge_user_identity_columns.sql
 -- Migration
 -- ==============================================================================
 
@@ -1279,7 +1280,7 @@ COMMIT;
 
 
 -- ==============================================================================
--- KHỐI 8/20: database/migrations/20261110_appmobile_loyalty_voucher_device.sql
+-- KHỐI 8/21: database/migrations/20261110_appmobile_loyalty_voucher_device.sql
 -- Migration
 -- ==============================================================================
 
@@ -1537,7 +1538,7 @@ COMMIT;
 
 
 -- ==============================================================================
--- KHỐI 9/20: database/migrations/20261111_append_only_logs.sql
+-- KHỐI 9/21: database/migrations/20261111_append_only_logs.sql
 -- Migration
 -- ==============================================================================
 
@@ -1583,7 +1584,7 @@ COMMIT;
 
 
 -- ==============================================================================
--- KHỐI 10/20: database/migrations/20261112_service_category_lucide_icon.sql
+-- KHỐI 10/21: database/migrations/20261112_service_category_lucide_icon.sql
 -- Migration
 -- ==============================================================================
 
@@ -1618,7 +1619,7 @@ COMMIT;
 
 
 -- ==============================================================================
--- KHỐI 11/20: database/migrations/20261113_backfill_category_icon.sql
+-- KHỐI 11/21: database/migrations/20261113_backfill_category_icon.sql
 -- Migration
 -- ==============================================================================
 
@@ -1663,7 +1664,7 @@ COMMIT;
 
 
 -- ==============================================================================
--- KHỐI 12/20: database/migrations/20261114_drop_unused_app_tables.sql
+-- KHỐI 12/21: database/migrations/20261114_drop_unused_app_tables.sql
 -- Migration
 -- ==============================================================================
 
@@ -1703,7 +1704,7 @@ COMMIT;
 
 
 -- ==============================================================================
--- KHỐI 13/20: database/migrations/20261114_rbac_dynamic_menu.sql
+-- KHỐI 13/21: database/migrations/20261114_rbac_dynamic_menu.sql
 -- Migration
 -- ==============================================================================
 
@@ -1845,7 +1846,7 @@ COMMIT;
 
 
 -- ==============================================================================
--- KHỐI 14/20: database/migrations/20261115_drop_reputation_device.sql
+-- KHỐI 14/21: database/migrations/20261115_drop_reputation_device.sql
 -- Migration
 -- ==============================================================================
 
@@ -1882,7 +1883,7 @@ COMMIT;
 
 
 -- ==============================================================================
--- KHỐI 15/20: database/migrations/20261115_service_image.sql
+-- KHỐI 15/21: database/migrations/20261115_service_image.sql
 -- Migration
 -- ==============================================================================
 
@@ -1923,7 +1924,7 @@ COMMIT;
 
 
 -- ==============================================================================
--- KHỐI 16/20: database/migrations/20261116_apology_voucher_20k.sql
+-- KHỐI 16/21: database/migrations/20261116_apology_voucher_20k.sql
 -- Migration
 -- ==============================================================================
 
@@ -1942,7 +1943,7 @@ COMMIT;
 
 
 -- ==============================================================================
--- KHỐI 17/20: database/migrations/20261117_warranty_review_acceptance.sql
+-- KHỐI 17/21: database/migrations/20261117_warranty_review_acceptance.sql
 -- Migration
 -- ==============================================================================
 
@@ -1990,7 +1991,42 @@ COMMIT;
 
 
 -- ==============================================================================
--- KHỐI 18/20: database/seed_master_data_final.sql
+-- KHỐI 18/21: database/migrations/20261118_service_address_ward.sql
+-- Migration
+-- ==============================================================================
+
+-- Khu vực phục vụ chỉ Hà Nội, theo đơn vị hành chính 2 cấp sau sáp nhập (hiệu lực 01/07/2025,
+-- Nghị quyết 1656/NQ-UBTVQH15: 126 phường/xã, không còn quận/huyện).
+-- Sổ địa chỉ lưu thêm mã phường/xã (mã của provinces.open-api.vn v2 / danh mục ĐVHC mới).
+-- Danh sách hợp lệ nằm ở backend/src/modules/locations/hanoi-wards.json (backend kiểm tra khi lưu),
+-- nên không thêm bảng mới: tổng số bảng giữ nguyên.
+-- NULL = địa chỉ nhập tự do từ trước (vẫn dùng được). Chạy lại nhiều lần không lỗi; chỉ thêm cột.
+BEGIN;
+
+ALTER TABLE hrmss.service_address ADD COLUMN IF NOT EXISTS ward_code INTEGER;
+
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint
+                 WHERE conname = 'chk_service_address_ward_code'
+                   AND conrelid = 'hrmss.service_address'::regclass) THEN
+    ALTER TABLE hrmss.service_address
+      ADD CONSTRAINT chk_service_address_ward_code CHECK (ward_code IS NULL OR ward_code > 0);
+  END IF;
+END $$;
+
+-- Thống kê / phân thợ theo phường sau này.
+CREATE INDEX IF NOT EXISTS idx_service_address_ward_code ON hrmss.service_address (ward_code);
+
+COMMENT ON COLUMN hrmss.service_address.ward_code IS
+  'Mã phường/xã Hà Nội sau sáp nhập (01/07/2025). NULL = địa chỉ cũ nhập tự do.';
+
+COMMIT;
+
+
+
+-- ==============================================================================
+-- KHỐI 19/21: database/seed_master_data_final.sql
 -- Dữ liệu mặc định (vai trò, quyền, chức danh, danh mục, dịch vụ, vật tư)
 -- ==============================================================================
 
@@ -2163,7 +2199,7 @@ COMMIT;
 
 
 -- ==============================================================================
--- KHỐI 19/20: database/migrations/20261114_rbac_dynamic_menu.sql
+-- KHỐI 20/21: database/migrations/20261114_rbac_dynamic_menu.sql
 -- Chạy lại sau seed: gắn đủ quyền mặc định và quyền của menu (idempotent)
 -- ==============================================================================
 
@@ -2305,7 +2341,7 @@ COMMIT;
 
 
 -- ==============================================================================
--- KHỐI 20/20: database/seed_demo_data.sql
+-- KHỐI 21/21: database/seed_demo_data.sql
 -- Dữ liệu MẪU giả lập (tài khoản 5 role, khách, 6 đơn); tự dừng nếu DB đã có tài khoản thật
 -- ==============================================================================
 
