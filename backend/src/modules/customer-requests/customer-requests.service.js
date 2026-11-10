@@ -49,6 +49,17 @@ const prepareAddress = (data) => {
 
 // Khách không tự hủy đơn khi còn ≤ 1 giờ tới giờ hẹn (khớp app).
 const CANCEL_CUTOFF_MS = 60 * 60 * 1000;
+// Đặt lại đúng đơn (cùng dịch vụ, giờ hẹn, địa chỉ) trong khoảng này = bấm "Đặt" 2 lần -> chặn.
+const DUPLICATE_BOOKING_WINDOW_MS = 2 * 60 * 1000;
+
+// Khóa dòng đơn trước khi đọc trạng thái (repo giả trong unit test có thể không có hàm này).
+const lockRequestRow = async (repo, requestId) => {
+  if (typeof repo.lockRequest === 'function') await repo.lockRequest(requestId);
+};
+
+// Cột preferred_time lưu tới giây (làm tròn phần mili-giây) nên so lệch < 1 giây, không so bằng tuyệt đối.
+const sameMoment = (a, b) => (!a || !b ? !a && !b : Math.abs(new Date(a).getTime() - new Date(b).getTime()) < 1000);
+const serviceKey = (ids) => ids.map(String).sort().join(',');
 
 function parseOrThrow(schema, input, message, fallbackField) {
   const parsed = schema.safeParse(input);
@@ -96,6 +107,8 @@ export function createCustomerRequestsService({
             }
           }
           const customer = await repo.findOrCreateCustomer(userId, data.new_address?.contact_phone || '');
+          // Hai lần bấm "Đặt" của cùng khách chạy lần lượt, lần sau thấy đơn lần trước (kiểm tra ở bước 3b).
+          if (typeof repo.lockCustomer === 'function') await repo.lockCustomer(customer.customer_id);
 
           // 1. Xác định địa chỉ sửa chữa & Snapshot
           let addressText = '';
@@ -154,6 +167,19 @@ export function createCustomerRequestsService({
               notes: l.notes ? sanitizeRichText(l.notes) : null,
             };
           });
+
+          // 3b. Chặn đặt trùng: đơn y hệt (dịch vụ + giờ hẹn + địa chỉ) vừa tạo trong 2 phút, chưa ai nhận.
+          if (typeof repo.findRecentPendingRequests === 'function') {
+            const key = serviceKey(lines.map((l) => l.service_id));
+            const recent = await repo.findRecentPendingRequests(customer.customer_id, DUPLICATE_BOOKING_WINDOW_MS);
+            const dup = recent.find((r) => r.service_address_snapshot === addressText
+              && sameMoment(r.preferred_time, data.preferred_time)
+              && serviceKey((r.items || []).map((it) => it.service_id)) === key);
+            if (dup) {
+              throw new AppError(409, 'DUPLICATE_REQUEST', `Request ${dup.request_code} with the same services and time was just created.`,
+                [{ field: 'request_id', message: String(dup.request_id) }]);
+            }
+          }
 
           // 4. Chụp hạng thành viên lúc đặt: số ngày bảo hành & % giảm vật tư theo hạng.
           const tier = tierForPoints(customer.lifetime_points ?? 0);
@@ -233,6 +259,7 @@ export function createCustomerRequestsService({
         return transaction(async (client) => {
           const repo = repository(client);
           const customer = await repo.findOrCreateCustomer(userId);
+          await lockRequestRow(repo, originalId);
           const original = await repo.findRequestById(originalId, { customerId: customer.customer_id });
           if (!original) throw new AppError(404, 'REQUEST_NOT_FOUND', 'Repair request not found.');
           if (original.request_type === 'WARRANTY')
@@ -406,6 +433,7 @@ export function createCustomerRequestsService({
         const result = await transaction(async (client) => {
           const repo = repository(client);
           const customer = await repo.findOrCreateCustomer(userId);
+          await lockRequestRow(repo, requestId);
           const request = await repo.findRequestById(requestId);
 
           if (!request) {
@@ -475,6 +503,7 @@ export function createCustomerRequestsService({
         const result = await transaction(async (client) => {
           const repo = repository(client);
           const customer = await repo.findOrCreateCustomer(userId);
+          await lockRequestRow(repo, requestId);
           const request = await repo.findRequestById(requestId);
 
           if (!request) {
@@ -581,6 +610,7 @@ export function createCustomerRequestsService({
         const result = await transaction(async (client) => {
           const repo = repository(client);
           const customer = await repo.findOrCreateCustomer(userId);
+          await lockRequestRow(repo, requestId);
           const request = await repo.findRequestById(requestId);
 
           if (!request) {

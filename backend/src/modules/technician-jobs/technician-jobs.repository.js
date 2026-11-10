@@ -256,6 +256,22 @@ export function createTechnicianJobsRepository(context) {
       return createdAssignment.assignment_id;
     },
 
+    // Khóa dòng đơn của phân công TRƯỚC khi khóa phân công: cùng thứ tự với phía khách
+    // (service_request -> technician_assignment) để thợ thao tác và khách hủy cùng lúc không bị deadlock.
+    async lockRequestOfAssignment(assignmentId) {
+      if (!options.transaction) throw new TypeError('Transaction required for row lock');
+      const [rows] = await Request.sequelize.query(
+        `SELECT sr.request_id
+           FROM hrmss.technician_assignment ta
+           JOIN hrmss.repair_visit rv ON rv.visit_id = ta.visit_id
+           JOIN hrmss.service_request sr ON sr.request_id = rv.request_id
+          WHERE ta.assignment_id = :assignmentId
+          FOR UPDATE OF sr`,
+        { ...options, replacements: { assignmentId } },
+      );
+      return rows[0]?.request_id ?? null;
+    },
+
     async findJob(assignmentId, { forUpdate = false } = {}) {
       if (forUpdate && !options.transaction) throw new TypeError('Transaction required for row lock');
       const row = await Assignment.findOne({
@@ -388,6 +404,16 @@ export function createTechnicianJobsRepository(context) {
         limit, offset: (page - 1) * limit, raw: true, nest: true,
       });
       return { rows, count };
+    },
+
+    // Khóa theo thợ (advisory lock, tự nhả khi transaction kết thúc): 2 lần "Nhận" cùng lúc của cùng
+    // một thợ chạy lần lượt, nên bước đếm số việc đang giữ không bị vượt giới hạn.
+    async lockTechnicianForAccept(technicianId) {
+      if (!options.transaction) throw new TypeError('Transaction required for advisory lock');
+      await Request.sequelize.query(
+        "SELECT pg_advisory_xact_lock(hashtextextended('hrmss:tech-accept:' || CAST(:technicianId AS TEXT), 0))",
+        { ...options, replacements: { technicianId: String(technicianId) } },
+      );
     },
 
     countActiveJobs(technicianId) {

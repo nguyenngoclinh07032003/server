@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { createApp } from '../src/app.js';
 import { createCustomerRequestsService } from '../src/modules/customer-requests/customer-requests.service.js';
+import { errorHandler } from '../src/shared/middlewares/error-handler.js';
 
 const tokens = {
   CUSTOMER_1: 'c1'.repeat(32),
@@ -675,4 +676,58 @@ test('Hạng thành viên theo điểm trọn đời khớp mốc của app (0/2
     [500, 'gold'], [999, 'gold'], [1000, 'diamond'], [99999, 'diamond']];
   for (const [points, code] of cases) assert.equal(tierForPoints(points).tier_code, code, `điểm ${points}`);
   assert.deepEqual(LOYALTY_TIERS.map((t) => [t.warranty_days, t.part_discount_percent]), [[60, 0], [75, 0], [90, 5], [120, 10]]);
+});
+
+// ---- Thao tác cùng lúc (race condition). Kiểm thử thật với 2 kết nối PostgreSQL: scratch race_realdb.mjs ----
+
+test('Chống bấm "Đặt" 2 lần: đơn y hệt trong 2 phút -> 409 DUPLICATE_REQUEST; khác giờ hẹn vẫn đặt được', async () => {
+  const { fakeRepo, service } = setup();
+  const locked = [];
+  fakeRepo.lockCustomer = async (customerId) => { locked.push(String(customerId)); };
+  fakeRepo.findRecentPendingRequests = async (customerId) => [...fakeRepo.requests.values()]
+    .filter((r) => r.customer_id === String(customerId) && r.request_status === 'RECEIVED');
+  const { server, request } = await startServer(service);
+  const body = { service_address_id: '101', preferred_time: '2026-12-01T09:00:00.000Z', items: [{ service_id: '1' }, { service_id: '3' }] };
+  try {
+    assert.equal((await request('', { method: 'POST', body })).status, 201);
+    // Cùng dịch vụ (khác thứ tự) + cùng giờ (DB làm tròn mili-giây) + cùng địa chỉ = bấm lại.
+    const again = await request('', { method: 'POST', body: { ...body, preferred_time: '2026-12-01T09:00:00.400Z', items: [{ service_id: '3' }, { service_id: '1' }] } });
+    assert.deepEqual([again.status, again.body.code], [409, 'DUPLICATE_REQUEST']);
+    assert.equal(again.body.errors?.[0]?.message ?? again.body.details?.[0]?.message, '1', 'trả về id đơn đã tạo để app mở lại');
+    // Khác giờ hẹn / khác dịch vụ = đơn mới hợp lệ.
+    assert.equal((await request('', { method: 'POST', body: { ...body, preferred_time: '2026-12-02T09:00:00.000Z' } })).status, 201);
+    assert.equal((await request('', { method: 'POST', body: { ...body, items: [{ service_id: '1' }] } })).status, 201);
+    assert.equal(fakeRepo.requests.size, 3);
+    assert.ok(locked.length >= 4 && locked.every((id) => id === '1'), 'mỗi lần đặt đều khóa hồ sơ khách trước khi kiểm tra trùng');
+  } finally {
+    server.close();
+  }
+});
+
+test('Khách hủy đơn: khóa dòng đơn TRƯỚC khi đọc trạng thái (chạy lần lượt với thợ nhận đơn)', async () => {
+  const { fakeRepo, service } = setup();
+  const calls = [];
+  const findRequestById = fakeRepo.findRequestById.bind(fakeRepo);
+  fakeRepo.lockRequest = async (id) => { calls.push(`lock:${id}`); };
+  fakeRepo.findRequestById = async (id, opts) => { calls.push(`read:${id}`); return findRequestById(id, opts); };
+  const { server, request } = await startServer(service);
+  try {
+    await request('', { method: 'POST', body: { service_address_id: '101', items: [{ service_id: '1' }] } });
+    calls.length = 0;
+    assert.equal((await request('/1/cancel', { method: 'PATCH', body: { reason: 'Bận đột xuất' } })).status, 200);
+    assert.deepEqual(calls.slice(0, 2), ['lock:1', 'read:1'], 'hủy: khóa rồi mới đọc');
+  } finally {
+    server.close();
+  }
+});
+
+test('Deadlock / xung đột ghi đồng thời của PostgreSQL -> 409 CONCURRENT_UPDATE (không phải 500)', () => {
+  for (const code of ['40P01', '40001', '55P03']) {
+    let sent;
+    const res = { headersSent: false, status(s) { this.statusCode = s; return this; }, json(b) { sent = b; return this; }, setHeader() {}, set() { return this; } };
+    errorHandler(Object.assign(new Error('deadlock detected'), { parent: { code } }), { requestId: 't' }, res, () => {});
+    assert.equal(res.statusCode, 409, code);
+    assert.equal(sent.code, 'CONCURRENT_UPDATE', code);
+    assert.ok(!JSON.stringify(sent).includes('deadlock'), 'không lộ thông báo gốc của DB');
+  }
 });

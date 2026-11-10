@@ -36,6 +36,14 @@ function resolve(error) {
     };
   }
   const state = sqlState(error);
+  // Deadlock (40P01) / xung đột serialize (40001) / không lấy được khóa (55P03): PostgreSQL đã hủy
+  // transaction và rollback sạch, chỉ cần gửi lại -> 409 thay vì 500.
+  if (state === '40P01' || state === '40001' || state === '55P03') {
+    return {
+      safe: new AppError(409, 'CONCURRENT_UPDATE', 'The data was changed by another action at the same time. Please try again.'),
+      tag: 'DB', sourceCode: state, dbError: true,
+    };
+  }
   return {
     safe: new AppError(500, 'INTERNAL_ERROR', 'Internal server error.'),
     tag: state ? 'DB' : 'HTTP',
