@@ -205,10 +205,13 @@ export function createBillingService({
     if (due <= 0) status = 'NOTHING_TO_PAY';
     else if (remaining <= 0) status = 'PAID';
     else if (state.pending) status = 'PENDING';
+    else if (state.paid > 0) status = 'PARTIALLY_PAID'; // chuyển thiếu: tạo mã VietQR mới cho phần còn lại
     return {
       request_id: Number(request.request_id), request_code: request.request_code, request_status: request.request_status,
       payment_method: request.preferred_payment_method ?? null,
       bill, paid_amount: state.paid, remaining_amount: remaining, payment_status: status,
+      // Khách chuyển dư: văn phòng hoàn lại phần này (hệ thống chưa có hoàn tiền tự động).
+      overpaid_amount: due > 0 ? Math.max(0, state.paid - due) : 0,
       payments: state.payments.map((p) => ({
         payment_id: Number(p.payment_id), amount: money(p.amount), method: p.payment_method, channel: p.payment_channel,
         status: p.payment_status, paid_at: p.paid_at, created_at: p.created_at,
@@ -369,15 +372,26 @@ export function createBillingService({
         if (!payment || payment.payment_method !== 'BANK_TRANSFER') return { result: 'UNKNOWN_PAYMENT' };
         if (payment.payment_status === 'CONFIRMED') return { result: 'ALREADY_PAID', payment_id: paymentId };
         if (payment.payment_status !== 'PENDING') return { result: 'PAYMENT_NOT_PENDING', payment_id: paymentId };
-        if (Number(tx.transferAmount) < money(payment.amount)) {
+        const received = Number(tx.transferAmount);
+        if (!(received > 0)) return { result: 'IGNORED_ZERO_AMOUNT', payment_id: paymentId };
+        const requested = money(payment.amount);
+        const vnd = (n) => Math.round(n).toLocaleString('vi-VN') + 'đ';
+        let outcome = 'CONFIRMED';
+        let customerBody = 'HRMSS đã nhận được tiền chuyển khoản của bạn. Cảm ơn bạn!';
+        if (received < requested) {
+          outcome = 'PARTIAL';
+          customerBody = `HRMSS đã nhận ${vnd(received)}, còn thiếu ${vnd(requested - received)}. Mở đơn để tạo mã thanh toán phần còn lại.`;
           log.warn('SePay transfer below the requested amount', { paymentId, serviceRequestId: Number(payment.request_id) });
-          return { result: 'UNDERPAID', payment_id: paymentId };
+        } else if (received > requested) {
+          outcome = 'OVERPAID';
+          customerBody = `HRMSS đã nhận ${vnd(received)}, dư ${vnd(received - requested)} so với số cần trả. Văn phòng sẽ liên hệ hoàn lại phần dư.`;
+          log.warn('SePay transfer above the requested amount', { paymentId, serviceRequestId: Number(payment.request_id) });
         }
-        const note = ['SePay #' + tx.id, tx.referenceCode, tx.gateway].filter(Boolean).join(' · ');
-        await confirmTransfer(repo, client, payment, {
-          reference, by: null, note, customerBody: 'HRMSS đã nhận được tiền chuyển khoản của bạn. Cảm ơn bạn!',
-        });
-        return { result: 'CONFIRMED', payment_id: paymentId };
+        const note = ['SePay #' + tx.id, tx.referenceCode, tx.gateway,
+          outcome === 'PARTIAL' ? 'chuyển thiếu ' + vnd(requested - received) : null,
+          outcome === 'OVERPAID' ? 'chuyển dư ' + vnd(received - requested) + ' - cần hoàn' : null].filter(Boolean).join(' · ');
+        await confirmTransfer(repo, client, payment, { reference, by: null, note, amount: received, customerBody });
+        return { result: outcome, payment_id: paymentId, received_amount: received, requested_amount: requested };
       });
       log.operation('UPDATE', 'payment', { action: 'sepay_' + result.result.toLowerCase(), paymentId: result.payment_id });
       return result;
@@ -417,10 +431,11 @@ export function createBillingService({
   };
 
   // Ghi nhận khoản chuyển khoản đang chờ: payment CONFIRMED + giao dịch online SUCCESS + báo khách.
-  async function confirmTransfer(repo, client, payment, { reference, by, note, customerBody }) {
+  async function confirmTransfer(repo, client, payment, { reference, by, note, customerBody, amount = null }) {
     const at = now();
     await repo.updatePayment(payment.payment_id, {
       payment_status: 'CONFIRMED', paid_at: at, notes: note,
+      ...(amount != null ? { amount } : {}), // ghi đúng số tiền thực nhận (chuyển thiếu / dư)
       ...(reference ? { transaction_reference: reference } : {}),
       ...(by ? { received_by: by } : {}),
     });

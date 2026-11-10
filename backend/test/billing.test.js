@@ -175,7 +175,6 @@ test('VietQR + SePay: mã HRMSS<id>, khách không tự xác nhận chuyển kho
       [tx(9003, { accountNumber: '9999999999' }), 'IGNORED_OTHER_ACCOUNT'],
       [tx(9004, { code: null, content: 'chuyen tien sua may' }), 'NO_PAYMENT_CODE'],
       [tx(9005, { code: 'HRMSS77', content: 'HRMSS77' }), 'UNKNOWN_PAYMENT'],
-      [tx(9006, { transferAmount: 200000 }), 'UNDERPAID'],
     ];
     for (const [payload, expected] of cases) {
       const r = await webhook(payload);
@@ -195,6 +194,39 @@ test('VietQR + SePay: mã HRMSS<id>, khách không tự xác nhận chuyển kho
     assert.equal((await call('C1', 'GET', '/5/bill')).body.data.payment_status, 'PAID');
     assert.equal((await call('C1', 'POST', '/5/payments/confirm', { method: 'CARD' })).status, 400);
   } finally { server.close(); }
+});
+
+test('SePay chuyển thiếu -> ghi nhận một phần, tạo mã mới cho phần còn lại; chuyển dư -> ghi dư để văn phòng hoàn', async () => {
+  const repo = fakeRepo();
+  const { server, call, webhook } = await start(repo);
+  try {
+    await call('C1', 'POST', '/5/payments/vietqr');
+    const partial = await webhook(tx(9101, { transferAmount: 200000 }));
+    assert.deepEqual([partial.body.result, partial.body.received_amount, partial.body.requested_amount], ['PARTIAL', 200000, 300000]);
+    assert.equal(repo.state.payments[0].amount, 200000, 'ghi đúng số thực nhận');
+    let bill = (await call('C1', 'GET', '/5/bill')).body.data;
+    assert.deepEqual([bill.payment_status, bill.paid_amount, bill.remaining_amount], ['PARTIALLY_PAID', 200000, 100000]);
+
+    const qr2 = await call('C1', 'POST', '/5/payments/vietqr');
+    assert.equal(qr2.status, 201);
+    assert.deepEqual([qr2.body.data.amount, qr2.body.data.transfer_content], [100000, 'HRMSS2'], 'mã mới cho phần còn lại');
+    const rest = await webhook(tx(9102, { code: 'HRMSS2', content: 'HRMSS2', transferAmount: 100000 }));
+    assert.equal(rest.body.result, 'CONFIRMED');
+    bill = (await call('C1', 'GET', '/5/bill')).body.data;
+    assert.deepEqual([bill.payment_status, bill.paid_amount, bill.remaining_amount, bill.overpaid_amount], ['PAID', 300000, 0, 0]);
+  } finally { server.close(); }
+
+  const repo2 = fakeRepo();
+  const s2 = await start(repo2);
+  try {
+    await s2.call('C1', 'POST', '/5/payments/vietqr');
+    const over = await s2.webhook(tx(9201, { transferAmount: 350000 }));
+    assert.equal(over.body.result, 'OVERPAID');
+    assert.match(repo2.state.payments[0].notes, /chuyển dư/);
+    const bill = (await s2.call('C1', 'GET', '/5/bill')).body.data;
+    assert.deepEqual([bill.payment_status, bill.overpaid_amount], ['PAID', 50000]);
+    assert.equal((await s2.webhook(tx(9202, { transferAmount: 0 }))).body.result, 'ALREADY_PAID');
+  } finally { s2.server.close(); }
 });
 
 test('SePay chưa cấu hình khóa -> 503; văn phòng xác nhận tay khi webhook lỗi; khách/thợ không dùng được API văn phòng', async () => {
