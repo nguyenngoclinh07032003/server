@@ -6,7 +6,7 @@ const categoryFields = ['category_name', 'description', 'type_icon', 'icon', 'co
 // Truy vấn bảng service_category bằng Sequelize; không xóa cứng, chỉ đổi is_active.
 export function createServiceCategoryRepository(context) {
   const { models, options } = ormContext(context);
-  const { service_category: Category } = models;
+  const { service_category: Category, service: Service } = models;
   return {
     async listCategories({ page, limit, search, is_active }) {
       const filter = {};
@@ -35,6 +35,17 @@ export function createServiceCategoryRepository(context) {
         ...options,
         where: { category_id: categoryId },
         ...(forUpdate ? { lock: { level: Transaction.LOCK.NO_KEY_UPDATE, of: Category } } : {}),
+        raw: true,
+      });
+    },
+
+    // Dịch vụ của một danh mục cho màn chi tiết; activeOnly = chỉ dịch vụ đang bật (người xem công khai).
+    listServicesByCategory(categoryId, { activeOnly = false } = {}) {
+      return Service.findAll({
+        ...options,
+        attributes: ['service_id', 'service_name', 'base_price', 'is_active'],
+        where: { category_id: categoryId, ...(activeOnly ? { is_active: true } : {}) },
+        order: [['service_id', 'ASC']],
         raw: true,
       });
     },

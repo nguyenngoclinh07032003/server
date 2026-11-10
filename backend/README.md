@@ -27,9 +27,9 @@ Tại root dự án (PostgreSQL và Redis đã chạy sẵn): `npm run dev`. N�
 | POST | /auth/forgot-password | Công khai; body identifier (username/email). Luôn 200 PASSWORD_RESET_REQUESTED dù tài khoản có tồn tại hay không; chỉ tài khoản ACTIVE có email nhận mã OTP 6 số (hiệu lực 10 phút). Giới hạn 5 lần/IP và 3 email/tài khoản trong 15 phút → 429 PASSWORD_RESET_RATE_LIMIT |
 | POST | /auth/reset-password | Công khai; body identifier, otp, new_password, confirm_password. Mã dùng một lần, Redis chỉ lưu hash; sai/hết hạn → 400 RESET_CODE_INVALID, sai 5 lần → 429 RESET_CODE_LOCKED (phải xin mã mới). Thành công → 200 PASSWORD_RESET, thu hồi mọi phiên của tài khoản. |
 | POST | /admin/accounts | ACTIVE ADMIN + user.create (mọi role nội bộ); ACTIVE MANAGER chỉ tạo OFFICE_STAFF/TECHNICIAN, role khác → 403 |
-| GET | /admin/accounts | ADMIN; page, limit, search, role, status. Item chỉ có account + full_name, phone, last_login_at |
+| GET | /admin/accounts | account.read (ADMIN) xem mọi tài khoản; chỉ có customer.read (ADMIN, MANAGER, OFFICE_STAFF) thì luôn lọc role=CUSTOMER, role khác → 403. page, limit, search, role, status. Item chỉ có account + full_name, phone, last_login_at |
 | GET | /settings/roles | ADMIN, MANAGER, OFFICE_STAFF, TECHNICIAN; trả data.roles, CUSTOMER nhận 403 |
-| GET | /admin/accounts/:id | ADMIN; account (kèm last_login_at), profile đầy đủ, permissions |
+| GET | /admin/accounts/:id | account.read hoặc customer.read (chỉ tài khoản CUSTOMER, khác → 404); account (kèm last_login_at), profile đầy đủ, permissions |
 | PATCH | /admin/accounts/:id/status | ADMIN: body status ACTIVE/INACTIVE/LOCKED. MANAGER: chỉ LOCKED/INACTIVE cho OFFICE_STAFF/TECHNICIAN/CUSTOMER, ngoài phạm vi → 403 |
 | DELETE | /admin/accounts/:id | ADMIN; xóa cứng account + hồ sơ, thu hồi phiên. Tự xóa → 409 CANNOT_DELETE_SELF; còn dữ liệu tham chiếu → 409 ACCOUNT_IN_USE |
 | GET | /services, /customer/services | Công khai; chỉ dịch vụ đang bật thuộc danh mục đang bật. Item không có mô tả (xem API chi tiết). /services kèm token có service.manage: bản quản trị gồm cả dịch vụ đã ẩn; page, limit, search (tên/mô tả), category_id, is_active (true/false) |
@@ -44,7 +44,7 @@ Tại root dự án (PostgreSQL và Redis đã chạy sẵn): `npm run dev`. N�
 | POST | /services/import | service.manage; multipart trường file (.xlsx ≤10 MB, ≤500 dòng); có service_id = sửa, không có = tạo; ảnh dán ở cột new_images được thêm; một dòng lỗi thì không ghi gì |
 | GET | /api/v1/media/services/..., /api/v1/media/avatars/... | Công khai; file ảnh dịch vụ (image_url) và avatar (avatarUrl/avatar_url) |
 | GET | /service-categories | Công khai; chỉ danh mục đang bật. Kèm token có category.manage: thấy cả danh mục đã ẩn. page, limit, search (tên/mô tả), is_active. Item: category_id, category_name, type_icon, icon, color_icon, is_active, updated_at |
-| GET | /service-categories/:id | Công khai; danh mục đã ẩn trả 404 (trừ người có category.manage) |
+| GET | /service-categories/:id | Công khai; danh mục đã ẩn trả 404 (trừ người có category.manage). Kèm category.services (service_id, service_name, base_price, is_active); không có category.manage thì chỉ dịch vụ đang bật |
 | POST | /service-categories | category.manage (ADMIN, MANAGER); body category_name, description?, type_icon? (mã icon app, ≤50 ký tự, chữ/số/-/_), icon? (tên icon Lucide kebab-case, phải có trong thư viện lucide), color_icon? (#rrggbb), is_active? (mặc định true); trùng tên → 409 CATEGORY_NAME_CONFLICT |
 | PATCH | /service-categories/:id | category.manage; cập nhật một phần category_name, description, type_icon, icon, color_icon (null/"" để xóa), is_active |
 | PATCH | /service-categories/:id/status | category.manage; body is_active: true/false. Không xóa cứng (danh mục và dịch vụ chỉ xóa mềm) |

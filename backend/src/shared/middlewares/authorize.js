@@ -34,6 +34,25 @@ export function requirePermission(...codes) {
   };
 }
 
+/**
+ * Như requirePermission nhưng chỉ cần MỘT trong các mã (OR). Dùng khi một endpoint phục vụ
+ * nhiều mức quyền; phạm vi dữ liệu theo từng quyền do service giới hạn (xem hasPermission).
+ */
+export function requireAnyPermission(...codes) {
+  if (codes.length === 0) throw new TypeError('requireAnyPermission needs at least one permission code');
+  return (req, _res, next) => {
+    if (!req.auth?.account) return next(unauthenticated());
+    const granted = req.auth.permissions ?? new Set();
+    if (!codes.some((code) => granted.has(code))) {
+      log.warn(`Permission denied: needs one of ${codes.join(', ')} on ${req.method} ${req.baseUrl}${req.path}`, {
+        role: req.auth.account.role?.role_code,
+      });
+      return next(forbidden());
+    }
+    next();
+  };
+}
+
 // Kiểm tra quyền không chặn request: dùng cho API công khai trả thêm dữ liệu nội bộ khi có quyền.
 export function hasPermission(req, code) {
   return Boolean(req.auth?.account && req.auth.permissions?.has(code));

@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { authenticate } from '../../shared/middlewares/authenticate.js';
-import { requirePermission } from '../../shared/middlewares/authorize.js';
+import { requirePermission, requireAnyPermission } from '../../shared/middlewares/authorize.js';
 import { PERMISSIONS } from '../../shared/constants/permissions.js';
 import { createAdminAccountController } from './admin-account.controller.js';
 
@@ -9,7 +9,8 @@ export function createAdminAccountRoutes(service, sessionService) {
   const router = Router();
   const controller = createAdminAccountController(service, sessionService);
   router.use(authenticate(sessionService));
-  const canRead = requirePermission(PERMISSIONS.ACCOUNT_READ);
+  // account.read: mọi tài khoản; chỉ có customer.read: controller giới hạn về tài khoản CUSTOMER.
+  const canRead = requireAnyPermission(PERMISSIONS.ACCOUNT_READ, PERMISSIONS.CUSTOMER_READ);
 
   router.get('/', canRead, controller.list);
   router.get('/:id', canRead, controller.detail);

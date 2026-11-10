@@ -27,3 +27,18 @@ export function toCategory(row) {
     updated_at: toIsoTimestamp(row.updated_at),
   };
 }
+
+// Một dịch vụ trong màn chi tiết danh mục; giá DECIMAL trả dạng chuỗi để không sai số.
+export function toCategoryService(row) {
+  return {
+    service_id: toId(row.service_id),
+    service_name: row.service_name,
+    base_price: String(row.base_price),
+    is_active: row.is_active,
+  };
+}
+
+// Chi tiết danh mục kèm danh sách dịch vụ thuộc danh mục (chỉ API GET /:id).
+export function toCategoryDetail(row, services) {
+  return { ...toCategory(row), services: services.map(toCategoryService) };
+}

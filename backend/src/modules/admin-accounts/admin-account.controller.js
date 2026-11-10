@@ -1,5 +1,10 @@
 import { asyncHandler } from '../../shared/utils/async-handler.js';
 import { success } from '../../shared/utils/response.js';
+import { hasPermission } from '../../shared/middlewares/authorize.js';
+import { PERMISSIONS } from '../../shared/constants/permissions.js';
+
+// Không có account.read (chỉ có customer.read) thì chỉ được xem tài khoản khách hàng.
+const readScope = (req) => ({ customersOnly: !hasPermission(req, PERMISSIONS.ACCOUNT_READ) });
 
 // Điều phối các thao tác quản trị tài khoản từ HTTP sang service.
 export function createAdminAccountController(service, sessionService) {
@@ -15,7 +20,7 @@ export function createAdminAccountController(service, sessionService) {
     }),
 
     list: asyncHandler(async (req, res) => {
-      const result = await service.listAccounts(req.query);
+      const result = await service.listAccounts(req.query, readScope(req));
       return success(res, {
         code: 'ACCOUNTS_RETRIEVED',
         message: 'Account list retrieved.',
@@ -33,7 +38,7 @@ export function createAdminAccountController(service, sessionService) {
     }),
 
     detail: asyncHandler(async (req, res) => {
-      const result = await service.getAccountDetail(req.params.id);
+      const result = await service.getAccountDetail(req.params.id, readScope(req));
       return success(res, {
         code: 'ACCOUNT_DETAIL_RETRIEVED',
         message: 'Account details retrieved.',

@@ -67,7 +67,8 @@ export function createAdminAccountService({
         }
       },
       // Lấy danh sách tài khoản có tìm kiếm, lọc theo vai trò/trạng thái và phân trang.
-      async listAccounts(query = {}) {
+      // customersOnly (chỉ có customer.read): luôn lọc role CUSTOMER; xin role khác -> 403.
+      async listAccounts(query = {}, { customersOnly = false } = {}) {
         const parsed = accountListSchema.safeParse(query);
         if (!parsed.success)
           throw new AppError(
@@ -79,6 +80,11 @@ export function createAdminAccountService({
               message: issue.message,
             })),
           );
+        if (customersOnly) {
+          if (parsed.data.role && parsed.data.role !== 'CUSTOMER')
+            throw new AppError(403, 'FORBIDDEN', 'You do not have permission to access this feature.');
+          parsed.data.role = 'CUSTOMER';
+        }
         const users = repository();
         const result = await users.listAccounts(parsed.data);
         return {
@@ -93,13 +99,15 @@ export function createAdminAccountService({
       },
 
       // Lấy chi tiết một tài khoản kèm hồ sơ và danh sách quyền.
-      async getAccountDetail(targetUserId) {
+      // customersOnly: tài khoản không phải CUSTOMER trả 404 như không tồn tại (không lộ nhân viên/ADMIN).
+      async getAccountDetail(targetUserId, { customersOnly = false } = {}) {
         const parsed = userIdSchema.safeParse(targetUserId);
         if (!parsed.success) throw new AppError(400, 'VALIDATION_ERROR', 'Invalid account ID.');
         const users = repository();
         const permissions = permissionRepository();
         const accountRow = await users.findAccountById(parsed.data);
-        if (!accountRow) throw new AppError(404, 'ACCOUNT_NOT_FOUND', 'Account not found.');
+        if (!accountRow || (customersOnly && accountRow.role_code !== 'CUSTOMER'))
+          throw new AppError(404, 'ACCOUNT_NOT_FOUND', 'Account not found.');
         const [profileRow, permissionRows] = await Promise.all([
           users.findProfileByUserId(parsed.data),
           permissions.findPermissionsByUserId(parsed.data),

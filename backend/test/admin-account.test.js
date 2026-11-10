@@ -261,14 +261,17 @@ test('MANAGER: chỉ tạo và xóa mềm (LOCKED/INACTIVE) role thấp hơn; x�
     },
     insertProfile: async () => {},
     findAccountById: async id => accounts.get(id) ?? null,
+    listAccounts: async filter => { listedRoles.push(filter.role); return { items: [], total: 0 }; },
   });
+  const listedRoles = [];
   const revoked = [];
   const sessionService = {
     authenticate: async token => ({ user_id: token[0], role: { role_code: accounts.get(token[0]).role_code } }),
     logoutAll: async id => revoked.push(id),
   };
   const service = createAdminAccountService({ transaction: work => work({}), repository, accountScope,
-    permissionRepository: () => ({ hasPermission: async (_id, code) => code === 'user.create' }) });
+    permissionRepository: () => ({ hasPermission: async (_id, code) => code === 'user.create',
+      findPermissionsByUserId: async () => [] }) });
   const app = express(); app.use(express.json());
   app.use('/admin/accounts', createAdminAccountRoutes(service, sessionService));
   app.use(notFound); app.use(errorHandler);
@@ -289,7 +292,12 @@ test('MANAGER: chỉ tạo và xóa mềm (LOCKED/INACTIVE) role thấp hơn; x�
     // Xóa cứng và các API quản trị khác vẫn chỉ ADMIN.
     assert.equal((await send('DELETE', '/4')).status, 403);
     assert.ok(accounts.has('4'));
-    for (const path of ['', '/4']) assert.equal((await send('GET', path)).status, 403, path);
+    // Xem: MANAGER chỉ có customer.read nên danh sách bị ép về CUSTOMER, tài khoản không phải khách trả 404.
+    assert.equal((await send('GET', '')).status, 200);
+    assert.deepEqual(listedRoles, ['CUSTOMER']);
+    assert.equal((await send('GET', '?role=TECHNICIAN')).status, 403);
+    assert.equal((await send('GET', '/4')).status, 404);
+    assert.equal((await send('GET', '/5')).status, 200);
     // Tạo tài khoản: chỉ OFFICE_STAFF/TECHNICIAN, không tạo ADMIN/MANAGER.
     const account = (username, role) => ({ username, email: username + '@example.test', password: 'Password123!',
       confirm_password: 'Password123!', full_name: 'Nhân sự ' + username, role });

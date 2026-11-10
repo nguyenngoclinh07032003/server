@@ -237,6 +237,12 @@ INSERT INTO hrmss.permission (permission_code, description, permission_id) VALUE
 ('visit.update.assigned', 'Update own assigned work', 32)
 ON CONFLICT DO NOTHING;
 
+-- 2b. customer.read (11/2026): xem danh sách/chi tiết tài khoản KHÁCH HÀNG qua /admin/accounts
+--     cho ADMIN, MANAGER, OFFICE_STAFF. Không ghi id cứng: id lấy từ bộ đếm (đã đẩy lên ở PHẦN 1).
+INSERT INTO hrmss.permission (permission_code, description) VALUES
+('customer.read', 'Read customer account list and detail (/admin/accounts, customers only)')
+ON CONFLICT DO NOTHING;
+
 -- 3. Vai trò gốc (DB mới: migration chạy trước seed). Trùng với seed_master_data_final.sql -> bỏ qua.
 INSERT INTO hrmss.role (role_id, role_code, role_name, description, is_internal) VALUES
 (1, 'CUSTOMER',     'Khách hàng',          'Khách hàng sử dụng ứng dụng di động để đặt và theo dõi dịch vụ sửa chữa', FALSE),
@@ -251,6 +257,9 @@ INSERT INTO hrmss.role_permission (role_id, permission_id)
 SELECT r.role_id, p.permission_id
 FROM (VALUES
   ('ADMIN', 'account.read'),
+  ('ADMIN', 'customer.read'),
+  ('MANAGER', 'customer.read'),
+  ('OFFICE_STAFF', 'customer.read'),
   ('ADMIN', 'account.delete'),
   ('ADMIN', 'user.read.all'),
   ('MANAGER', 'user.read.all'),
@@ -305,7 +314,7 @@ SELECT m.menu_key, m.type, m.title, m.path, m.icon, p.permission_id, m.sort_orde
 FROM (VALUES
   ('management', 'heading', 'Quản lý', NULL, NULL, NULL, 10, true),
   ('employees', 'item', 'Quản lý nhân viên', '/admin/employees', 'briefcase-business', 'user.read.all', 20, true),
-  ('customers', 'item', 'Quản lý khách hàng', '/admin/customers', 'contact', 'account.read', 30, true),
+  ('customers', 'item', 'Quản lý khách hàng', '/admin/customers', 'contact', 'customer.read', 30, true),
   ('services', 'item', 'Quản lý dịch vụ', '/admin/services', 'wrench', 'service.manage', 40, true),
   ('service-categories', 'item', 'Quản lý loại dịch vụ', '/admin/service-categories', 'folder-tree', 'category.manage', 50, true),
   ('system', 'heading', 'Hệ thống', NULL, NULL, NULL, 60, true),
@@ -315,5 +324,12 @@ FROM (VALUES
 LEFT JOIN hrmss.permission p ON p.permission_code = m.permission_code
 -- Đã có dòng menu: chỉ điền quyền khi còn trống (DB mới: lần chạy trước seed chưa có quyền gốc), không ghi đè chỉnh sửa trên web.
 ON CONFLICT (menu_key) DO UPDATE SET permission_id = COALESCE(hrmss.menu.permission_id, EXCLUDED.permission_id);
+
+-- 6. Mục "Quản lý khách hàng" chuyển từ account.read sang customer.read (MANAGER, OFFICE_STAFF cũng thấy).
+--    Chỉ đổi khi mục vẫn còn quyền mặc định cũ; ADMIN đã chỉnh quyền khác trên web thì giữ nguyên.
+UPDATE hrmss.menu m SET permission_id = c.permission_id
+FROM hrmss.permission c, hrmss.permission a
+WHERE m.menu_key = 'customers' AND c.permission_code = 'customer.read'
+  AND a.permission_code = 'account.read' AND m.permission_id = a.permission_id;
 
 COMMIT;
