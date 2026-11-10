@@ -28,7 +28,7 @@ Mọi đoạn mã do AI hỗ trợ sinh ra **chỉ được phép sử dụng** 
 | :--------------------- | :-------------------------------------- | :------------------------------------------------------------------------------ |
 | **Backend Runtime**    | **Node.js v20+ LTS**                    | 100% chuẩn **ES Modules (`import/export`)**, không dùng CommonJS `require()`.   |
 | **Web Framework**      | **Express.js v4/v5**                    | Tách router, controller, service, repository, middleware chuẩn mực.             |
-| **Database**           | **PostgreSQL 16**                       | Schema `hrmss`, 34 bảng quan hệ, toàn vẹn khóa ngoại (FK) và Check Constraints. |
+| **Database**           | **PostgreSQL 16**                       | Schema `hrmss`, 42 bảng quan hệ, toàn vẹn khóa ngoại (FK) và Check Constraints. |
 | **Caching & Session**  | **Redis 7 (Alpine)**                    | Dual-Token Session Family, lưu hash token SHA-256, Lua Script nguyên tử.        |
 | **Frontend Web**       | **React 18 + Vite + TypeScript**        | Tailwind CSS + Lucide Icons + Axios Interceptors + TanStack Query.              |
 | **Frontend Mobile**    | **Flutter / React Native (Expo)**       | Mobile App dành riêng cho Khách hàng (Customer) và Kỹ thuật viên (Technician).  |
@@ -49,7 +49,7 @@ flowchart TD
     Middlewares --> Controllers["Tầng 2: Controllers (Nhận HTTP Request, gọi Service, trả Response chuẩn)"]
     Controllers --> Services["Tầng 3: Services (Xử lý Business Logic, Quản lý Transaction ACID)"]
     Services --> Repositories["Tầng 4: Repositories (Truy vấn PostgreSQL schema hrmss, Redis Session)"]
-    Repositories --> DB[("PostgreSQL 16 (34 Bảng) & Redis 7")]
+    Repositories --> DB[("PostgreSQL 16 (42 Bảng) & Redis 7")]
 ```
 
 ### Quy tắc bất di bất dịch:
@@ -64,13 +64,14 @@ flowchart TD
 ## 4. LƯỢC ĐỒ CƠ SỞ DỮ LIỆU CHUẨN (DATABASE SOURCE OF TRUTH)
 
 - **Schema duy nhất**: `hrmss` (không dùng schema `public`).
-- **Tổng số bảng chuẩn**: **50 bảng**, định nghĩa trong [`database/schema.sql`](database/schema.sql) (nguồn duy nhất; dữ liệu mặc định ở [`database/seed.sql`](database/seed.sql)). Sửa schema: thêm phần idempotent ở cuối `schema.sql`, không tạo file migration riêng.
-- **5 Nhóm thực thể cốt lõi**:
+- **Tổng số bảng chuẩn**: **42 bảng**, định nghĩa trong [`database/schema.sql`](database/schema.sql) (nguồn duy nhất; dữ liệu mặc định ở [`database/seed.sql`](database/seed.sql)). Sửa schema: thêm phần idempotent ở cuối `schema.sql`, không tạo file migration riêng.
+- **6 Nhóm thực thể** (34 bảng nghiệp vụ gốc + 8 bảng bổ sung cho app/web = 42):
   1. _Định danh & Phân quyền_: `role`, `permission`, `role_permission`, `position`, `user_account`, `user_information`.
   2. _Khách hàng & Sổ địa chỉ_: `customer`, `service_address`.
   3. _Đội thợ & Vận hành_: `user_location_state` (GPS), `technician_specialty`, `technician_shift`, `technician_assignment`, `schedule_change_history`.
   4. _Đơn hàng & Hiện trường_: `service_category`, `service`, `service_request`, `service_request_service`, `repair_visit`, `diagnosis`, `material`, `material_usage`, `request_status_history`.
   5. _Nghiệm thu & Tài chính_: `quotation`, `quotation_item`, `repair_result_review`, `acceptance_record`, `invoice_record`, `payment`, `online_payment_transaction`, `collection_handover`, `collection_handover_item`, `receivable_follow_up`, `customer_review`, `attachment`.
+  6. _Bổ sung cho app & web_: `open_request_decline`, `repair_progress_update`, `notification`, `voucher`, `customer_voucher`, `loyalty_point_transaction`, `menu`, `service_image`.
 
 ---
 
@@ -95,7 +96,7 @@ Dựa trên đề xuất của nhóm tác giả _Perkins, Furze, Roe & MacVaugh 
 |      **Mức 1: No AI**       | Hoàn toàn không dùng AI                                       | • Thuật toán tính tiền công nợ & chiết khấu nhạy cảm<br/>• logic Deadlock Safeguard bảo vệ tài khoản Admin cuối                                 | Con người viết 100%, bảo vệ lý thuyết trước Hội đồng |
 |   **Mức 2: AI Planning**    | Dàn ý, gợi ý cấu trúc thư mục, thảo luận ý tưởng              | • Lập kế hoạch phân chia WBS 125 Use Case<br/>• Thiết kế kiến trúc 4 tầng Clean Architecture                                                    | Con người quyết định phạm vi và phân công            |
 | **Mức 3: AI Collaboration** | Người và AI cộng tác, AI gợi ý đoạn nhỏ, người đọc hiểu & sửa | • Viết Controller, Service, Repository nghiệp vụ<br/>• Thiết kế UI Components React & Mobile Flutter<br/>• Viết Test Cases và kịch bản kiểm thử | Con người review từng dòng, chạy test tự động        |
-|     **Mức 4: Full AI**      | AI sinh toàn bộ phần việc theo yêu cầu chi tiết               | • Sinh dữ liệu Seed Data giả lập (34 bảng PostgreSQL)<br/>• Tạo file cấu hình Docker Compose, Caddyfile                                         | Con người kiểm tra cú pháp, verify dữ liệu           |
+|     **Mức 4: Full AI**      | AI sinh toàn bộ phần việc theo yêu cầu chi tiết               | • Sinh dữ liệu Seed Data giả lập (42 bảng PostgreSQL)<br/>• Tạo file cấu hình Docker Compose, Caddyfile                                         | Con người kiểm tra cú pháp, verify dữ liệu           |
 |  **Mức 5: AI Exploration**  | Thử nghiệm so sánh công nghệ mới                              | • So sánh Redis Session vs JWT Opaque Token<br/>• Đánh giá thư viện biểu đồ và Leaflet GPS                                                      | Con người phân tích ưu/nhược trước khi chốt          |
 
 ---
@@ -111,7 +112,7 @@ Nhóm sinh viên thực hiện đề tài **HRMSS (SEP490_G81)** xin tuyên bố
 1. **Công cụ AI hỗ trợ**: Dự án có sử dụng các trợ lý AI (Google Gemini, Claude Code, GitHub Copilot) như một **Lập trình viên cộng sự (Pair Programmer)** nhằm tăng tốc độ phát triển và tối ưu hóa chất lượng mã nguồn.
 2. **Phạm vi hỗ trợ**:
    - AI hỗ trợ sinh cấu trúc mã nguồn khung (boilerplate), gợi ý các đoạn kiểm tra dữ liệu đầu vào (validation), sinh dữ liệu kiểm thử giả lập (mock seed data) và gợi ý kịch bản kiểm thử tự động.
-   - Toàn bộ nghiệp vụ cốt lõi, quy tắc điều phối thợ, cơ chế bảo mật xác thực phiên Redis và mô hình dữ liệu quan hệ 34 bảng đều do các thành viên nhóm nghiên cứu, thiết kế, kiểm tra và chịu trách nhiệm toàn diện.
+   - Toàn bộ nghiệp vụ cốt lõi, quy tắc điều phối thợ, cơ chế bảo mật xác thực phiên Redis và mô hình dữ liệu quan hệ 42 bảng đều do các thành viên nhóm nghiên cứu, thiết kế, kiểm tra và chịu trách nhiệm toàn diện.
 3. **Quy trình kiểm chứng**: 100% các đoạn mã do AI hỗ trợ đều phải vượt qua bộ kiểm thử tự động (Unit/Integration Test) của dự án, được kiểm duyệt qua Pull Request trên GitHub và vận hành thực tế trên môi trường máy chủ VPS.
 
 ---
