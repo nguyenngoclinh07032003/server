@@ -72,6 +72,12 @@ services:
       - CLOUDINARY_API_SECRET=${CLOUDINARY_API_SECRET:-}
       - UPLOAD_MAX_BYTES=${UPLOAD_MAX_BYTES:-5242880}
       - UPLOAD_DIR=/app/uploads
+      # Thanh toán: phí kiểm tra, tài khoản nhận VietQR, khóa HMAC webhook SePay (trống -> API tương ứng trả 503).
+      - INSPECTION_FEE_VND=${INSPECTION_FEE_VND:-0}
+      - VIETQR_BANK_BIN=${VIETQR_BANK_BIN:-}
+      - VIETQR_ACCOUNT_NO=${VIETQR_ACCOUNT_NO:-}
+      - VIETQR_ACCOUNT_NAME=${VIETQR_ACCOUNT_NAME:-}
+      - SEPAY_WEBHOOK_SECRET=${SEPAY_WEBHOOK_SECRET:-}
     # Ảnh dịch vụ lưu trên ổ VPS, giữ nguyên khi build lại/khởi động lại container.
     volumes:
       - uploads:/app/uploads
