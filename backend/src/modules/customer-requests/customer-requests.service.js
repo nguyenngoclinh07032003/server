@@ -2,6 +2,7 @@ import { logger } from '../../shared/utils/logger.js';
 import { AppError } from '../../shared/utils/app-error.js';
 import { withTransaction } from '../../db/transaction.js';
 import { sanitizeRichText, isSafeHttpUrl } from '../../shared/utils/security.js';
+import { isStorageKey, toMediaUrl } from '../../shared/utils/media-url.js';
 import { env } from '../../config/env.js';
 import { createCustomerRequestsRepository } from './customer-requests.repository.js';
 import {
@@ -503,8 +504,9 @@ export function createCustomerRequestsService({
         const loc = t.location;
         const locationFresh = loc?.location_sharing_enabled && loc.latitude != null
           && (!loc.location_session_expires_at || new Date(loc.location_session_expires_at) > new Date());
-        const avatar = t.profile?.ava_storage_reference && isSafeHttpUrl(t.profile.ava_storage_reference)
-          ? t.profile.ava_storage_reference : null;
+        // Avatar do server lưu (storage key) -> URL xem ảnh; link http(s) cũ giữ nguyên; giá trị khác bỏ.
+        const avatarRef = t.profile?.ava_storage_reference;
+        const avatar = isStorageKey(avatarRef) ? toMediaUrl(avatarRef) : isSafeHttpUrl(avatarRef) ? avatarRef : null;
         return {
           ...base,
           technician: {

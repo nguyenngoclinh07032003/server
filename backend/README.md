@@ -9,8 +9,8 @@ Repository dùng Sequelize và ánh xạ schema `hrmss`; không tự gọi sync/
 Tại root dự án (PostgreSQL và Redis đã chạy sẵn): `npm run dev`. Nếu cổng 5000 đang được dùng, dừng API cũ trước khi chạy thêm. Triển khai VPS bằng Docker: xem DEPLOY.md.
 
 ## Schema
-- database/hrmss.sql: baseline duy nhất của DB hrmss, 10 bảng (role, permission, role_permission, position, user_account, user_information, user_location_state, service_category, service, technician_specialty) kèm dữ liệu danh mục; không chứa tài khoản.
-- Chỉ chạy baseline vào DB trống. Thay đổi schema/dữ liệu tham chiếu sau này đặt trong database/migrations/*.sql và cập nhật baseline tương ứng. DB đang chạy cần áp `database/migrations/20261106_manager_account_permissions.sql` (cấp user.create, user.role.assign, user.update cho MANAGER).
+- `database/schema.sql`: nguồn duy nhất cho cấu trúc DB hrmss (50 bảng, mỗi bảng một model Sequelize). `database/seed.sql`: dữ liệu mặc định (vai trò, quyền, phân quyền, danh mục, dịch vụ); không chứa tài khoản.
+- Chạy `schema.sql` rồi `seed.sql`; cả hai idempotent, chạy lại an toàn trên DB đang có dữ liệu. Sửa schema: thêm phần mới ở cuối `schema.sql` (xem README gốc).
 - Tạo ADMIN đầu tiên: `npm run bootstrap:admin --workspace backend` với các biến BOOTSTRAP_USERNAME, BOOTSTRAP_EMAIL, BOOTSTRAP_FULL_NAME, BOOTSTRAP_PASSWORD.
 
 ## API đã có
@@ -58,9 +58,9 @@ Tại root dự án (PostgreSQL và Redis đã chạy sẵn): `npm run dev`. N�
 
 `/management/services`, `/admin/services` (alias của `/services`) và `/management/service-categories`, `/admin/service-categories` (alias của `/service-categories`) vẫn chạy tạm (deprecated), bắt buộc đăng nhập + service.manage/category.manage cho mọi API kể cả GET; sẽ xóa khi FE đã chuyển sang đường dẫn mới.
 
-Ảnh dịch vụ cần bảng `hrmss.service_image` (migration `database/migrations/20261115_service_image.sql`) và thư mục `UPLOAD_DIR` (mặc định `backend/uploads`; Docker gắn volume `uploads` vào `/app/uploads`).
+Ảnh dịch vụ cần bảng `hrmss.service_image` (trong `database/schema.sql`) và thư mục `UPLOAD_DIR` (mặc định `backend/uploads`; Docker gắn volume `uploads` vào `/app/uploads`).
 
-Vai trò và quyền hạn cố định theo dữ liệu tham chiếu trong `database/hrmss.sql`: `/roles`, `/permissions` chỉ cho đọc, không có API thêm/sửa/xóa. `POST /users` (tạo), `POST /users/:id/roles` (gán vai trò) và `DELETE /users/:id` (xóa mềm → LOCKED) cho ADMIN và MANAGER; MANAGER chỉ tạo/gán/khóa trong OFFICE_STAFF/TECHNICIAN/CUSTOMER (khi gán vai trò, cả role hiện tại lẫn role mới phải thuộc nhóm này), ngoài phạm vi → 403. Không ai tự khóa/vô hiệu hóa chính mình (409 CANNOT_LOCK_SELF). Khóa, xóa mềm và xóa cứng thu hồi phiên Redis trong cùng transaction: Redis lỗi thì rollback và trả 503. Xóa cứng chỉ ADMIN qua `DELETE /admin/accounts/:id`. `GET /users` chỉ trả trường cho bảng (id, username, email, fullName, phone, employeeCode, isActive, lastLoginAt, createdAt, roles); hồ sơ đầy đủ (đã che CCCD/ngân hàng theo vai trò) chỉ có ở `GET /users/:id`. `last_login_at` được ghi khi đăng nhập thành công. Các thao tác tạo nhân sự, khóa/xóa và đổi role trong `/users` dùng transaction. Khóa/xóa/đổi role bảo vệ ADMIN cuối cùng bằng khóa role ADMIN dùng chung với `/admin/accounts`. `employmentStatus` lọc cả danh sách tài khoản và tổng số kết quả theo hồ sơ phù hợp.
+Vai trò và quyền hạn cố định theo dữ liệu tham chiếu trong `database/seed.sql`: `/roles`, `/permissions` chỉ cho đọc, không có API thêm/sửa/xóa. `POST /users` (tạo), `POST /users/:id/roles` (gán vai trò) và `DELETE /users/:id` (xóa mềm → LOCKED) cho ADMIN và MANAGER; MANAGER chỉ tạo/gán/khóa trong OFFICE_STAFF/TECHNICIAN/CUSTOMER (khi gán vai trò, cả role hiện tại lẫn role mới phải thuộc nhóm này), ngoài phạm vi → 403. Không ai tự khóa/vô hiệu hóa chính mình (409 CANNOT_LOCK_SELF). Khóa, xóa mềm và xóa cứng thu hồi phiên Redis trong cùng transaction: Redis lỗi thì rollback và trả 503. Xóa cứng chỉ ADMIN qua `DELETE /admin/accounts/:id`. `GET /users` chỉ trả trường cho bảng (id, username, email, fullName, phone, employeeCode, isActive, lastLoginAt, createdAt, roles); hồ sơ đầy đủ (đã che CCCD/ngân hàng theo vai trò) chỉ có ở `GET /users/:id`. `last_login_at` được ghi khi đăng nhập thành công. Các thao tác tạo nhân sự, khóa/xóa và đổi role trong `/users` dùng transaction. Khóa/xóa/đổi role bảo vệ ADMIN cuối cùng bằng khóa role ADMIN dùng chung với `/admin/accounts`. `employmentStatus` lọc cả danh sách tài khoản và tổng số kết quả theo hồ sơ phù hợp.
 
 Login body: {"identifier":"<username hoặc email>","password":"<password>"}. Lấy data.access_token gửi Authorization: Bearer <token>.
 Signup body: username, email, password, confirm_password, full_name, phone (9–15 chữ số) và address (5–500 ký tự). Tạo nội bộ cho phép phone/address tùy chọn. API tạo nội bộ thêm role: ADMIN/MANAGER/OFFICE_STAFF/TECHNICIAN. Signup không nhận role/status. Password 8–64 ký tự, không trim. Account/profile cùng transaction; password async scrypt có salt, mapper không trả hash.
@@ -113,5 +113,5 @@ Sửa hồ sơ/đổi mật khẩu, đổi role, audit quản trị, FE và các
 - Trùng tên dịch vụ trong cùng danh mục: service chặn không phân biệt hoa thường; DB có thêm UNIQUE (category_id, service_name).
 - Khóa/vô hiệu hóa tài khoản thu hồi phiên; mở lại cần login mới. Transaction bảo vệ ADMIN hoạt động cuối cùng kể cả có yêu cầu đồng thời.
 - Logger JSON dùng giờ Việt Nam (+07:00), sự kiện phiên; không ghi mật khẩu/token/body. LOG_LEVEL=debug để theo dõi service.
-- `npm run test:full`: PostgreSQL/Redis local; tạo DB test riêng từ database/hrmss.sql và tự dọn. Không chạy với DB production.
+- `npm run test:full`: PostgreSQL/Redis local; tạo DB test riêng từ database/schema.sql + seed.sql và tự dọn. Không chạy với DB production.
 - Hướng dẫn Postman: backend/docs/POSTMAN.md; collection 44 request. Không export mật khẩu/token thật.

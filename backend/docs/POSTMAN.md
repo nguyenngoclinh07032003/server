@@ -17,7 +17,7 @@ Login/refresh chỉ trả data gồm access_token (JWT), expires_in (giây) và 
 Để thử hai khách hàng: tự đăng ký hai tài khoản với username/email khác nhau, login từng tài khoản rồi gọi profile bằng token tương ứng. Không có dữ liệu hay mật khẩu demo từ máy cũ được sao chép sang.
 Logger hiển thị giờ Việt Nam (+07:00). Body Signup dùng biến để bạn tự nhập; riêng request kiểm tra 409 cố ý gửi lại dữ liệu vừa đăng ký.
 
-Quản trị dịch vụ có collection riêng `HRMSS-Services.postman_collection.json` (20 request), dùng chung environment trên; cần DB tạo từ `database/hrmss.sql` và ít nhất một dịch vụ công khai. Collection kiểm tra 401/403, lọc/phân trang/tìm kiếm, tạo, trùng tên 409, giá âm 400, danh mục không tồn tại 404, cập nhật và bật/tắt. Mỗi lần chạy tạo 1 dịch vụ `Dịch vụ demo <run_id>`; không có API xóa cứng nên hãy tắt hoặc dọn thủ công sau buổi test.
+Quản trị dịch vụ có collection riêng `HRMSS-Services.postman_collection.json` (20 request), dùng chung environment trên; cần DB tạo từ `database/schema.sql` + `database/seed.sql` và ít nhất một dịch vụ công khai. Collection kiểm tra 401/403, lọc/phân trang/tìm kiếm, tạo, trùng tên 409, giá âm 400, danh mục không tồn tại 404, cập nhật và bật/tắt. Mỗi lần chạy tạo 1 dịch vụ `Dịch vụ demo <run_id>`; không có API xóa cứng nên hãy tắt hoặc dọn thủ công sau buổi test.
 
 Folder 03b kiểm tra danh sách/lọc, vai trò, chi tiết và khóa/mở TECHNICIAN demo vừa tạo; không thay đổi trạng thái ADMIN hoặc CUSTOMER có sẵn.
 

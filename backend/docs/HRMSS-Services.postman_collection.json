@@ -2,7 +2,7 @@
   "info": {
     "name": "HRMSS - Quản trị dịch vụ",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
-    "description": "Chạy từ trên xuống, 1 iteration, cần DB tạo từ database/hrmss.sql và ít nhất một dịch vụ công khai. Dùng chung environment HRMSS-Local; điền admin_password và customer_password. Collection tạo 1 dịch vụ demo tên \"Dịch vụ demo <run_id>\" và để ở trạng thái bật; không có API xóa cứng, hãy tắt hoặc dọn thủ công sau buổi test."
+    "description": "Chạy từ trên xuống, 1 iteration, cần DB tạo từ database/schema.sql + seed.sql và ít nhất một dịch vụ công khai. Dùng chung environment HRMSS-Local; điền admin_password và customer_password. Collection tạo 1 dịch vụ demo tên \"Dịch vụ demo <run_id>\" và để ở trạng thái bật; không có API xóa cứng, hãy tắt hoặc dọn thủ công sau buổi test."
   },
   "auth": {
     "type": "noauth"

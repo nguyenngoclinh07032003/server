@@ -35,10 +35,8 @@ Repo này chứa **Backend API** (Node.js + Express + PostgreSQL + Redis) cùng 
 │   ├── test/                              # Unit + integration tests
 │   └── docs/                              # Hướng dẫn chi tiết, Postman/Insomnia collections
 ├── database/
-│   ├── hrmss.sql                          # Baseline v1 (10 bảng) — được Docker nạp khi volume trống
-│   ├── hrmss_v2.sql                       # Baseline v2 (34 bảng) cho DB mới
-│   ├── hrmss_v2_migration_patch.sql       # Nâng cấp v1 → v2 (ALTER … IF NOT EXISTS)
-│   ├── migrations/                        # Migration bổ sung theo ngày (chạy theo thứ tự tên file)
+│   ├── schema.sql                         # Nguồn duy nhất cho cấu trúc DB (50 bảng), chạy lại an toàn
+│   ├── seed.sql                           # Dữ liệu mặc định (vai trò, quyền, danh mục, dịch vụ…), chạy sau schema.sql
 │   └── sync_appmobile_services_seed.sql   # Dữ liệu mẫu khớp appmobile — XÓA & nạp lại dữ liệu
 ├── docker-compose.yml                     # postgres + redis + backend
 └── DEPLOY.md                              # Hướng dẫn triển khai VPS từng bước
@@ -58,33 +56,38 @@ Các module hiện có trong `backend/src/modules/`: `auth`, `users`, `roles`, `
 
 ### 2. Khởi tạo database
 
-Schema hiện tại: **48 bảng** trong schema `hrmss` (PostgreSQL ≥ 15). Gồm 28 thực thể theo RP3 mục 3.2, 6 bảng hỗ trợ
-(`permission`, `role_permission`, `position`, `user_information`, `user_location_state`, `customer_review`)
-và 14 bảng cho app Khách hàng/Thợ: `open_request_decline`, `technician_reputation`, `technician_reputation_event`,
-`repair_progress_update`, `request_message`, `notification` (20261108) và `loyalty_tier`, `loyalty_point_transaction`,
+Schema hiện tại: **50 bảng** trong schema `hrmss` (PostgreSQL ≥ 15). Gồm 28 thực thể theo RP3 mục 3.2, 6 bảng hỗ trợ
+(`permission`, `role_permission`, `position`, `user_information`, `user_location_state`, `customer_review`),
+14 bảng cho app Khách hàng/Thợ: `open_request_decline`, `technician_reputation`, `technician_reputation_event`,
+`repair_progress_update`, `request_message`, `notification`, `loyalty_tier`, `loyalty_point_transaction`,
 `voucher`, `customer_voucher`, `customer_device`, `customer_favorite_service`, `commission_policy`,
-`user_device_token` (20261110).
+`user_device_token`, cùng `service_image` (ảnh dịch vụ) và `menu` (sidebar web động).
 
-Chạy **một file** [database/hrmss_full_setup_final.sql](database/hrmss_full_setup_final.sql) cho cả DB trống lẫn DB đang có
-dữ liệu (VPS). File gồm: cấu trúc baseline v2 → mọi migration → dữ liệu mặc định
-([database/seed_master_data_final.sql](database/seed_master_data_final.sql)).
+Hai file, chạy theo thứ tự, cho cả DB trống lẫn DB đang có dữ liệu (VPS):
+[database/schema.sql](database/schema.sql) (cấu trúc) → [database/seed.sql](database/seed.sql) (dữ liệu mặc định).
+Docker tự nạp hai file này khi volume postgres còn trống.
 
 - Đã có thì bỏ qua: bảng/cột `IF NOT EXISTS`, dữ liệu `ON CONFLICT DO NOTHING`. Không xóa, không ghi đè dòng nào.
-- Dữ liệu mặc định: 5 vai trò, 20 quyền, phân quyền, 8 chức danh, 7 danh mục + 28 dịch vụ + 18 vật tư (khớp appmobile),
-  4 hạng thành viên, 8 voucher, tỷ lệ thu nhập thợ.
+- Dữ liệu mặc định: 5 vai trò, 32 quyền, phân quyền, 8 chức danh, 7 danh mục + 28 dịch vụ + 18 vật tư (khớp appmobile),
+  4 hạng thành viên, 8 voucher, tỷ lệ thu nhập thợ. Ma trận phân quyền theo
+  [permissions.js](backend/src/shared/constants/permissions.js) chỉ được áp khi DB chưa có tài khoản nào, nên không ghi đè
+  phân quyền ADMIN đã chỉnh trên DB đang chạy.
 - **Không** nạp dữ liệu nghiệp vụ (tài khoản, khách hàng, địa chỉ, đơn, báo giá, thanh toán…): các bảng này
   sinh ra khi dùng chức năng (đăng ký, ADMIN tạo nhân viên, đặt đơn…).
 
 ```bash
 pg_dump -U <db_user> -d hrmss -n hrmss -F c -f hrmss_backup_$(date +%Y%m%d).dump   # DB có dữ liệu: sao lưu trước
-psql -U <db_user> -d hrmss -v ON_ERROR_STOP=1 -f database/hrmss_full_setup_final.sql
+psql -U <db_user> -d hrmss -v ON_ERROR_STOP=1 -f database/schema.sql
+psql -U <db_user> -d hrmss -v ON_ERROR_STOP=1 -f database/seed.sql
 npm run bootstrap:admin --workspace backend   # DB mới: tạo tài khoản ADMIN đầu tiên
 ```
 
 Dữ liệu demo (tài khoản `customer01`, `tech01`… và đơn mẫu) nằm riêng ở
 `database/sync_appmobile_services_seed.sql` — **file này XÓA toàn bộ đơn/báo giá/thanh toán**, chỉ dùng cho DB demo.
 
-| Migration | Nội dung |
+Các phần trong `schema.sql` (gộp từ migration cũ, theo thứ tự chạy):
+
+| Phần | Nội dung |
 |---|---|
 | `20261106_manager_account_permissions.sql` | Cấp `user.create`, `user.role.assign`, `user.update` cho MANAGER |
 | `20261106_service_category_type_icon.sql` | Cột `service_category.type_icon` (tên icon FE/app) |
@@ -96,17 +99,18 @@ Dữ liệu demo (tài khoản `customer01`, `tech01`… và đơn mẫu) nằm 
 | `20261111_append_only_logs.sql` | Chặn UPDATE/DELETE trực tiếp trên `technician_reputation_event`, `repair_progress_update`, `loyalty_point_transaction` (bảng nhật ký cộng dồn); vẫn cho FK cascade |
 | `20261112_service_category_lucide_icon.sql` | Đổi tên cột `type_icon` cũ thành `icon` (tên icon Lucide kebab-case, giữ giá trị), thêm `type_icon` mới (mã icon app, NULL) và `color_icon` (màu hex); DB đã có cột `icon` thì bỏ qua bước đổi tên |
 | `20261113_backfill_category_icon.sql` | DB có `icon` là mã app (`may-lanh`…) sau khi đổi tên: chuyển mã app về `type_icon`, đổi `icon` sang tên Lucide tương ứng; `icon` đã là tên Lucide thì giữ nguyên |
+| `20261115_service_image.sql` | Bảng `service_image` (gallery ảnh dịch vụ, tối đa 1 ảnh đại diện mỗi dịch vụ) |
+| `menu` | Bảng `menu` cho sidebar web động (dựng lại theo model; bản gốc 20261114 đã chạy tay trên VPS) |
 
-Sau khi thêm/sửa migration hoặc seed, ghép lại file setup: `node database/build_full_setup.mjs`.
-Mỗi bảng có đúng một model Sequelize trong [backend/src/db/sequelize.models.js](backend/src/db/sequelize.models.js) (48 bảng ↔ 48 model).
+Mỗi bảng có đúng một model Sequelize trong [backend/src/db/sequelize.models.js](backend/src/db/sequelize.models.js) (50 bảng ↔ 50 model).
 
-> ⚠️ **Thứ tự deploy:** chạy migration **trước**, rồi build lại backend **ngay** (`docker compose up -d --build backend`).
-> Code backend mới đọc cột tên mới; code cũ sẽ lỗi `column does not exist` sau migration `20261107`.
+> ⚠️ **Thứ tự deploy:** chạy `schema.sql` + `seed.sql` **trước**, rồi build lại backend **ngay** (`docker compose up -d --build backend`).
 >
 > ⚠️ `sync_appmobile_services_seed.sql` **xóa toàn bộ đơn, báo giá, thanh toán, danh mục, dịch vụ** rồi nạp dữ liệu mẫu — chỉ dùng cho DB dev/demo.
 >
-> Migration idempotent (chạy lại không lỗi), mỗi file nằm trong một transaction. Mọi thay đổi schema mới phải viết thành migration
-> trong `database/migrations/` (`ALTER … IF NOT EXISTS`, không `DROP TABLE`).
+> **Sửa schema:** thêm một PHẦN mới ở **cuối** `database/schema.sql`, viết idempotent (`ALTER … IF NOT EXISTS`, không `DROP TABLE`),
+> bọc trong `BEGIN; … COMMIT;`, thêm model tương ứng, rồi chạy lại `schema.sql` trên VPS. Không tạo file migration riêng;
+> lịch sử thay đổi xem bằng `git log -p database/schema.sql`.
 
 ### 3. Cấu hình môi trường
 
@@ -155,7 +159,7 @@ docker network create web      # chỉ cần một lần
 docker compose up -d --build
 ```
 
-Compose khởi động `hrmss-postgres`, `hrmss-redis`, `hrmss-backend`. Postgres tự nạp `database/hrmss.sql` (v1) khi volume còn trống; patch v2 và các migration cần áp thủ công theo mục 2. Postgres/Redis chỉ bind `127.0.0.1`, backend không mở cổng ra ngoài mà được Caddy gọi qua mạng `web`. Chi tiết triển khai VPS: [DEPLOY.md](DEPLOY.md).
+Compose khởi động `hrmss-postgres`, `hrmss-redis`, `hrmss-backend`. Postgres tự nạp `database/schema.sql` + `database/seed.sql` khi volume còn trống; DB đã có dữ liệu thì chạy lại hai file theo mục 2. Postgres/Redis chỉ bind `127.0.0.1`, backend không mở cổng ra ngoài mà được Caddy gọi qua mạng `web`. Chi tiết triển khai VPS: [DEPLOY.md](DEPLOY.md).
 
 ---
 

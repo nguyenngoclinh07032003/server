@@ -1,4 +1,17 @@
 -- ==============================================================================
+-- HRMSS (SEP490_G81) - DỮ LIỆU MẶC ĐỊNH
+--
+-- Chạy SAU database/schema.sql. Chỉ nạp dữ liệu danh mục hệ thống (vai trò, quyền, chức danh,
+-- danh mục, dịch vụ, vật tư); không nạp dữ liệu nghiệp vụ. Mọi INSERT dùng ON CONFLICT DO NOTHING.
+-- ADMIN đầu tiên: npm run bootstrap:admin --workspace backend
+-- ==============================================================================
+
+
+-- ==============================================================================
+-- PHẦN 1: Dữ liệu mặc định
+-- ==============================================================================
+
+-- ==============================================================================
 -- HRMSS (SEP490_G81) - DỮ LIỆU MẶC ĐỊNH (MASTER DATA)
 --
 -- Chỉ nạp dữ liệu danh mục hệ thống cần có sẵn để app/web chạy được:
@@ -10,7 +23,7 @@
 --
 -- An toàn với DB đang có dữ liệu: mọi INSERT dùng ON CONFLICT DO NOTHING (trùng khóa -> bỏ qua,
 -- không ghi đè, không xóa). Danh mục/dịch vụ/vật tư khớp appmobile/src/data.js (dbId 1..28, vật tư 1..18).
--- Chạy SAU toàn bộ database/migrations/*.sql.
+-- Chạy SAU database/schema.sql.
 -- ==============================================================================
 
 BEGIN;
@@ -171,5 +184,54 @@ BEGIN
     END IF;
   END LOOP;
 END $$;
+
+COMMIT;
+
+
+-- ==============================================================================
+-- PHẦN 2: Quyền RBAC theo API hiện tại
+-- ==============================================================================
+-- Thay cho migration 20261114_rbac_dynamic_menu.sql (đã chạy tay trên VPS, file không còn trong repo).
+-- Danh sách quyền và ma trận cấp quyền là bản sao của backend/src/shared/constants/permissions.js
+-- (PERMISSIONS, NEW_PERMISSION_DESCRIPTIONS, DEFAULT_GRANTS); test/permissions-catalog.test.js đối chiếu.
+--   * Mã quyền: ON CONFLICT DO NOTHING, chạy lại an toàn.
+--   * Ma trận cấp quyền: CHỈ áp khi DB chưa có tài khoản nào (DB mới). DB đang chạy (VPS) giữ nguyên
+--     phân quyền mà ADMIN đã chỉnh qua PUT /roles/:id/permissions, không cấp lại quyền đã bị thu hồi.
+BEGIN;
+
+INSERT INTO hrmss.permission (permission_code, description) VALUES
+  ('account.read', 'Read internal account list and detail (/admin/accounts)'),
+  ('account.delete', 'Hard delete accounts'),
+  ('user.manage', 'Edit accounts, change status, reset passwords (/users)'),
+  ('position.manage', 'Manage job positions'),
+  ('role.manage', 'Create, rename and delete roles'),
+  ('menu.manage', 'Manage the dynamic sidebar menu'),
+  ('service.manage', 'Manage services'),
+  ('category.manage', 'Manage service categories'),
+  ('specialty.read', 'List technicians matching a service'),
+  ('address.manage.own', 'Manage own service addresses'),
+  ('visit.update.assigned', 'Update own assigned work'),
+  ('attachment.upload', 'Upload and view own request/job photos')
+ON CONFLICT (permission_code) DO NOTHING;
+
+INSERT INTO hrmss.role_permission (role_id, permission_id)
+SELECT r.role_id, p.permission_id
+FROM (VALUES
+  ('ADMIN', 'account.read'), ('ADMIN', 'account.delete'), ('ADMIN', 'user.read.all'), ('MANAGER', 'user.read.all'),
+  ('ADMIN', 'user.create'), ('MANAGER', 'user.create'), ('ADMIN', 'user.update'), ('MANAGER', 'user.update'),
+  ('ADMIN', 'user.manage'), ('ADMIN', 'user.role.assign'), ('MANAGER', 'user.role.assign'), ('ADMIN', 'position.manage'),
+  ('ADMIN', 'role.read'), ('MANAGER', 'role.read'), ('OFFICE_STAFF', 'role.read'), ('TECHNICIAN', 'role.read'),
+  ('ADMIN', 'permission.read'), ('MANAGER', 'permission.read'), ('OFFICE_STAFF', 'permission.read'), ('TECHNICIAN', 'permission.read'),
+  ('ADMIN', 'role.manage'), ('ADMIN', 'role.permission.manage'), ('ADMIN', 'menu.manage'), ('ADMIN', 'service.manage'),
+  ('MANAGER', 'service.manage'), ('ADMIN', 'category.manage'), ('MANAGER', 'category.manage'), ('ADMIN', 'specialty.read'),
+  ('MANAGER', 'specialty.read'), ('OFFICE_STAFF', 'specialty.read'), ('ADMIN', 'specialty.manage'), ('CUSTOMER', 'request.read.own'),
+  ('ADMIN', 'request.read.own'), ('CUSTOMER', 'request.create.own'), ('ADMIN', 'request.create.own'), ('CUSTOMER', 'address.manage.own'),
+  ('TECHNICIAN', 'request.read.assigned'), ('TECHNICIAN', 'visit.update.assigned'), ('TECHNICIAN', 'location.update.own'), ('CUSTOMER', 'attachment.upload'),
+  ('TECHNICIAN', 'attachment.upload')
+) AS g(role_code, permission_code)
+JOIN hrmss.role r ON r.role_code = g.role_code
+JOIN hrmss.permission p ON p.permission_code = g.permission_code
+WHERE NOT EXISTS (SELECT 1 FROM hrmss.user_account)
+ON CONFLICT DO NOTHING;
 
 COMMIT;

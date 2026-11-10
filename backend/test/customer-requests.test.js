@@ -633,6 +633,12 @@ test('Customer requests: Theo dõi thợ: chỉ lộ vị trí khi đang đến,
     assert.deepEqual([onway.location.latitude, onway.location.longitude], [21.03, 105.78]);
     assert.equal(onway.technician.phone, '0912000000');
     assert.equal(onway.technician.avatar_url, null, 'không trả URL avatar không an toàn');
+    // Avatar upload lên server (storage key) đổi thành URL xem ảnh; link http(s) cũ trả nguyên.
+    fakeRepo.tracking.profile.ava_storage_reference = 'avatars/30/0f8fad5b-d9cb-469f-a165-70867728950e.webp';
+    assert.equal((await request('/1/tracking')).body.data.technician.avatar_url,
+      '/api/v1/media/avatars/30/0f8fad5b-d9cb-469f-a165-70867728950e.webp');
+    fakeRepo.tracking.profile.ava_storage_reference = 'https://cdn.example.test/a.png';
+    assert.equal((await request('/1/tracking')).body.data.technician.avatar_url, 'https://cdn.example.test/a.png');
     assert.equal(onway.technician.rating_average, 4.7);
     assert.equal(onway.technician.rating_count, 3);
 

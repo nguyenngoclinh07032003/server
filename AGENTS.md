@@ -64,7 +64,7 @@ flowchart TD
 ## 4. LƯỢC ĐỒ CƠ SỞ DỮ LIỆU CHUẨN (DATABASE SOURCE OF TRUTH)
 
 - **Schema duy nhất**: `hrmss` (không dùng schema `public`).
-- **Tổng số bảng chuẩn**: **34 bảng** (đã định nghĩa trong [`database/hrmss_v2.sql`](file:///c:/Users/xuank/Downloads/Đồ%20án%20SEP490/SEP490_G81/database/hrmss_v2.sql) và patch [`database/hrmss_v2_migration_patch.sql`](file:///c:/Users/xuank/Downloads/Đồ%20án%20SEP490/SEP490_G81/database/hrmss_v2_migration_patch.sql)).
+- **Tổng số bảng chuẩn**: **50 bảng**, định nghĩa trong [`database/schema.sql`](database/schema.sql) (nguồn duy nhất; dữ liệu mặc định ở [`database/seed.sql`](database/seed.sql)). Sửa schema: thêm phần idempotent ở cuối `schema.sql`, không tạo file migration riêng.
 - **5 Nhóm thực thể cốt lõi**:
   1. _Định danh & Phân quyền_: `role`, `permission`, `role_permission`, `position`, `user_account`, `user_information`.
   2. _Khách hàng & Sổ địa chỉ_: `customer`, `service_address`.

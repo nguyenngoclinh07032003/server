@@ -40,7 +40,10 @@ test('Admin APIs với Sequelize, phân quyền, thu hồi phiên và bảo vệ
     await admin.query(`CREATE DATABASE "${name}"`); created = true;
     const initializer = new pg.Client({ connectionString: url.href });
     await initializer.connect();
-    try { await initializer.query(await fs.readFile(new URL('../../database/hrmss.sql', import.meta.url), 'utf8')); }
+    try {
+      for (const file of ['schema.sql', 'seed.sql'])
+        await initializer.query(await fs.readFile(new URL('../../database/' + file, import.meta.url), 'utf8'));
+    }
     finally { await initializer.end(); }
     await db.connect();
     await client.connect();

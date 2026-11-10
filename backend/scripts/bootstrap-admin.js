@@ -16,13 +16,13 @@ try {
     // Hai lần bootstrap cùng khóa role ADMIN; lần sau đọc được ADMIN mà lần trước đã tạo.
     const { role: Role, user_account: Account } = getModels();
     const role = await Role.findOne({ where: { role_code: 'ADMIN' }, transaction: client, lock: client.LOCK.UPDATE });
-    if (!role) throw new Error('ADMIN role missing; apply database/hrmss.sql first.');
+    if (!role) throw new Error('ADMIN role missing; apply database/schema.sql and database/seed.sql first.');
     if (await Account.count({ where: { role_id: role.role_id }, transaction: client })) {
       throw new Error('ADMIN already exists. Use the authenticated account management API.');
     }
     const users = createUserRepository(client);
     const id = await users.insertAccount({username:input.username,email:input.email,passwordHash,roleCode:'ADMIN'});
-    if (!id) throw new Error('ADMIN role missing; apply database/hrmss.sql first.');
+    if (!id) throw new Error('ADMIN role missing; apply database/schema.sql and database/seed.sql first.');
     await users.insertProfile({userId:id,full_name:input.full_name,phone:null});
   });
   console.log('First ADMIN created. Password is not printed.');

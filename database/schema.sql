@@ -1,47 +1,33 @@
 -- ==============================================================================
--- HRMSS (SEP490_G81) - SCRIPT DATABASE HOÀN CHỈNH 48 BẢNG (PostgreSQL >= 15)
+-- HRMSS (SEP490_G81) - CẤU TRÚC DATABASE (PostgreSQL >= 15)
 --
--- Chạy được trên DB TRỐNG lẫn DB ĐANG CÓ DỮ LIỆU (VPS):
---   * Bảng/cột/ràng buộc đã có -> bỏ qua (IF NOT EXISTS); chạy lại nhiều lần vẫn an toàn.
---   * Dữ liệu mặc định trùng khóa -> bỏ qua (ON CONFLICT DO NOTHING), không ghi đè, không xóa dòng nào.
---   * KHÔNG nạp dữ liệu nghiệp vụ (tài khoản, khách hàng, đơn hàng, báo giá, thanh toán...):
---     các bảng này sinh ra khi người dùng thao tác chức năng trên app/web.
+-- Nguồn DUY NHẤT cho cấu trúc DB. Chạy TRƯỚC database/seed.sql.
 --
+-- Chạy được trên DB TRỐNG lẫn DB ĐANG CÓ DỮ LIỆU (VPS): mọi lệnh đều idempotent
+-- (IF NOT EXISTS, ADD COLUMN IF NOT EXISTS, đổi tên/ràng buộc có kiểm tra). Chạy lại nhiều lần vẫn an toàn.
 -- DB đang có dữ liệu: SAO LƯU trước khi chạy
 --   docker exec hrmss-postgres pg_dump -U postgres -d hrmss -n hrmss -F c -f /tmp/hrmss_backup.dump
 --
--- Cách chạy:  psql -U <db_user> -d hrmss -v ON_ERROR_STOP=1 -f database/hrmss_full_setup_final.sql
---             (VPS) docker exec -i hrmss-postgres psql -U postgres -d hrmss -v ON_ERROR_STOP=1 < database/hrmss_full_setup_final.sql
---             hoặc DBeaver: mở file -> Execute SQL Script (Alt + X).
--- DB mới: tạo ADMIN đầu tiên bằng  npm run bootstrap:admin --workspace backend
+-- Cách chạy:
+--   psql -U <db_user> -d hrmss -v ON_ERROR_STOP=1 -f database/schema.sql
+--   psql -U <db_user> -d hrmss -v ON_ERROR_STOP=1 -f database/seed.sql
+-- Docker tự nạp hai file này khi volume postgres còn trống (docker-compose.yml).
 --
--- File GHÉP TỰ ĐỘNG bằng `node database/build_full_setup.mjs`. Sửa file nguồn rồi chạy lại script,
--- KHÔNG sửa trực tiếp file này. Nguồn:
---   1. database/hrmss_v2.sql  -- Cấu trúc baseline v2 (chỉ phần CREATE, không dữ liệu mẫu)
---   2. database/migrations/20261106_manager_account_permissions.sql  -- Migration
---   3. database/migrations/20261106_service_category_type_icon.sql  -- Migration
---   4. database/migrations/20261107_align_schema_with_rp3.sql  -- Migration
---   5. database/migrations/20261108_appmobile_customer_technician.sql  -- Migration
---   6. database/migrations/20261109_backend_columns_for_v2_baseline.sql  -- Migration
---   7. database/migrations/20261109_merge_user_identity_columns.sql  -- Migration
---   8. database/migrations/20261110_appmobile_loyalty_voucher_device.sql  -- Migration
---   9. database/migrations/20261111_append_only_logs.sql  -- Migration
---   10. database/migrations/20261112_service_category_lucide_icon.sql  -- Migration
---   11. database/migrations/20261113_backfill_category_icon.sql  -- Migration
---   12. database/seed_master_data_final.sql  -- Dữ liệu mặc định (vai trò, quyền, chức danh, danh mục, dịch vụ, vật tư)
+-- SỬA SCHEMA: thêm một PHẦN mới ở CUỐI file này, viết idempotent (ALTER ... IF NOT EXISTS,
+-- không DROP TABLE), rồi chạy lại file trên VPS. Lịch sử thay đổi xem bằng git log database/schema.sql.
+-- Mỗi bảng phải có đúng một model trong backend/src/db/sequelize.models.js.
 -- ==============================================================================
 
 
 -- ==============================================================================
--- KHỐI 1/12: database/hrmss_v2.sql
--- Cấu trúc baseline v2 (chỉ phần CREATE, không dữ liệu mẫu)
+-- PHẦN 1: Cấu trúc gốc (v2)
 -- ==============================================================================
 
 -- ==============================================================================
 -- DỰ ÁN TỐT NGHIỆP: SEP490 - G81
 -- HỆ THỐNG QUẢN LÝ DỊCH VỤ SỬA CHỮA VÀ BẢO TRÌ TẠI NHÀ (HRMSS)
 -- Tệp kịch bản CSDL: database/hrmss_v2.sql (Phiên bản đầy đủ v2 chuẩn SRS)
---
+-- 
 -- Tài liệu căn cứ:
 -- 1. Report 1 (Project Introduction)
 -- 2. Report 3 (Software Requirement Specification - SRS v1.0)
@@ -256,18 +242,18 @@ CREATE TABLE IF NOT EXISTS hrmss.service_request (
     request_type VARCHAR(20) NOT NULL DEFAULT 'STANDARD' CHECK (request_type IN ('STANDARD', 'WARRANTY')),
     original_request_id BIGINT CHECK (original_request_id >= 0) REFERENCES hrmss.service_request(request_id),
     problem_description TEXT,
-
+    
     -- Dữ liệu đóng băng (Snapshots) theo chuẩn GBR-03:
     service_address_snapshot TEXT NOT NULL,
     contact_name_snapshot VARCHAR(200) NOT NULL,
     contact_phone_snapshot VARCHAR(30) NOT NULL,
-
+    
     preferred_time TIMESTAMP(0) WITHOUT TIME ZONE,
     request_status VARCHAR(40) NOT NULL DEFAULT 'RECEIVED' CHECK (request_status IN (
-        'RECEIVED', 'ASSIGNED', 'IN_PROGRESS',
-        'DIAGNOSED_PENDING_QUOTATION', 'READY_FOR_REPAIR',
-        'PENDING_REVIEW', 'READY_FOR_ACCEPTANCE',
-        'PENDING_PAYMENT', 'PARTIALLY_PAID_RECEIVABLE',
+        'RECEIVED', 'ASSIGNED', 'IN_PROGRESS', 
+        'DIAGNOSED_PENDING_QUOTATION', 'READY_FOR_REPAIR', 
+        'PENDING_REVIEW', 'READY_FOR_ACCEPTANCE', 
+        'PENDING_PAYMENT', 'PARTIALLY_PAID_RECEIVABLE', 
         'COMPLETED', 'CANCELLED_BY_CUSTOMER', 'CANCELLED_BY_STAFF'
     )),
     payment_due_date DATE,
@@ -503,10 +489,10 @@ CREATE TABLE IF NOT EXISTS hrmss.attachment (
     created_at TIMESTAMP(6) WITHOUT TIME ZONE NOT NULL DEFAULT (statement_timestamp() AT TIME ZONE 'UTC'),
     updated_at TIMESTAMP(6) WITHOUT TIME ZONE NOT NULL DEFAULT (statement_timestamp() AT TIME ZONE 'UTC'),
     CONSTRAINT ck_attachment_one_owner CHECK (
-        (request_id IS NOT NULL)::integer +
-        (diagnosis_id IS NOT NULL)::integer +
-        (visit_id IS NOT NULL)::integer +
-        (acceptance_id IS NOT NULL)::integer +
+        (request_id IS NOT NULL)::integer + 
+        (diagnosis_id IS NOT NULL)::integer + 
+        (visit_id IS NOT NULL)::integer + 
+        (acceptance_id IS NOT NULL)::integer + 
         (invoice_id IS NOT NULL)::integer = 1
     )
 );
@@ -606,9 +592,9 @@ DO $$
 DECLARE
     t text;
 BEGIN
-    FOR t IN
-        SELECT table_name
-        FROM information_schema.columns
+    FOR t IN 
+        SELECT table_name 
+        FROM information_schema.columns 
         WHERE table_schema = 'hrmss' AND column_name = 'updated_at'
     LOOP
         EXECUTE format('DROP TRIGGER IF EXISTS trg_set_updated_at ON hrmss.%I;', t);
@@ -618,10 +604,8 @@ END;
 $$;
 
 
-
 -- ==============================================================================
--- KHỐI 2/12: database/migrations/20261106_manager_account_permissions.sql
--- Migration
+-- PHẦN 2: 20261106_manager_account_permissions (migration cũ, đã gộp)
 -- ==============================================================================
 
 -- Cấp quyền quản lý tài khoản cho MANAGER để ma trận quyền khớp với API:
@@ -641,10 +625,8 @@ ON CONFLICT (role_id, permission_id) DO NOTHING;
 COMMIT;
 
 
-
 -- ==============================================================================
--- KHỐI 3/12: database/migrations/20261106_service_category_type_icon.sql
--- Migration
+-- PHẦN 3: 20261106_service_category_type_icon (migration cũ, đã gộp)
 -- ==============================================================================
 
 -- Thêm cột type_icon cho danh mục dịch vụ: lưu TÊN icon trong thư viện icon của FE (ví dụ "air-vent"),
@@ -657,10 +639,8 @@ ALTER TABLE hrmss.service_category ADD COLUMN IF NOT EXISTS type_icon character 
 COMMIT;
 
 
-
 -- ==============================================================================
--- KHỐI 4/12: database/migrations/20261107_align_schema_with_rp3.sql
--- Migration
+-- PHẦN 4: 20261107_align_schema_with_rp3 (migration cũ, đã gộp)
 -- ==============================================================================
 
 -- ==============================================================================
@@ -1004,10 +984,8 @@ END $$;
 COMMIT;
 
 
-
 -- ==============================================================================
--- KHỐI 5/12: database/migrations/20261108_appmobile_customer_technician.sql
--- Migration
+-- PHẦN 5: 20261108_appmobile_customer_technician (migration cũ, đã gộp)
 -- ==============================================================================
 
 -- ==============================================================================
@@ -1203,10 +1181,8 @@ CREATE TRIGGER trg_set_updated_at BEFORE UPDATE ON hrmss.technician_reputation
 COMMIT;
 
 
-
 -- ==============================================================================
--- KHỐI 6/12: database/migrations/20261109_backend_columns_for_v2_baseline.sql
--- Migration
+-- PHẦN 6: 20261109_backend_columns_for_v2_baseline (migration cũ, đã gộp)
 -- ==============================================================================
 
 -- ==============================================================================
@@ -1271,10 +1247,8 @@ END $$;
 COMMIT;
 
 
-
 -- ==============================================================================
--- KHỐI 7/12: database/migrations/20261109_merge_user_identity_columns.sql
--- Migration
+-- PHẦN 7: 20261109_merge_user_identity_columns (migration cũ, đã gộp)
 -- ==============================================================================
 
 -- ==============================================================================
@@ -1332,10 +1306,8 @@ ALTER TABLE hrmss.user_information DROP COLUMN IF EXISTS birth_date;
 COMMIT;
 
 
-
 -- ==============================================================================
--- KHỐI 8/12: database/migrations/20261110_appmobile_loyalty_voucher_device.sql
--- Migration
+-- PHẦN 8: 20261110_appmobile_loyalty_voucher_device (migration cũ, đã gộp)
 -- ==============================================================================
 
 -- ==============================================================================
@@ -1674,10 +1646,8 @@ END $$;
 COMMIT;
 
 
-
 -- ==============================================================================
--- KHỐI 9/12: database/migrations/20261111_append_only_logs.sql
--- Migration
+-- PHẦN 9: 20261111_append_only_logs (migration cũ, đã gộp)
 -- ==============================================================================
 
 -- ==============================================================================
@@ -1720,10 +1690,8 @@ END $$;
 COMMIT;
 
 
-
 -- ==============================================================================
--- KHỐI 10/12: database/migrations/20261112_service_category_lucide_icon.sql
--- Migration
+-- PHẦN 10: 20261112_service_category_lucide_icon (migration cũ, đã gộp)
 -- ==============================================================================
 
 -- Danh mục dịch vụ có 3 cột icon:
@@ -1755,10 +1723,8 @@ ALTER TABLE hrmss.service_category ADD COLUMN IF NOT EXISTS color_icon character
 COMMIT;
 
 
-
 -- ==============================================================================
--- KHỐI 11/12: database/migrations/20261113_backfill_category_icon.sql
--- Migration
+-- PHẦN 11: 20261113_backfill_category_icon (migration cũ, đã gộp)
 -- ==============================================================================
 
 -- Sau 20261112 (đổi type_icon cũ thành icon): DB nào có type_icon cũ là MÃ ICON CỦA APP (may-lanh, may-giat...)
@@ -1800,190 +1766,100 @@ WHERE icon IS NULL
 COMMIT;
 
 
-
 -- ==============================================================================
--- KHỐI 12/12: database/seed_master_data_final.sql
--- Dữ liệu mặc định (vai trò, quyền, chức danh, danh mục, dịch vụ, vật tư)
+-- PHẦN 12: 20261115_service_image (migration cũ, đã gộp)
 -- ==============================================================================
 
--- ==============================================================================
--- HRMSS (SEP490_G81) - DỮ LIỆU MẶC ĐỊNH (MASTER DATA)
---
--- Chỉ nạp dữ liệu danh mục hệ thống cần có sẵn để app/web chạy được:
---   role, permission, role_permission, position, service_category, service, material.
---   (loyalty_tier, voucher, commission_policy được nạp trong migration 20261110.)
--- KHÔNG nạp dữ liệu nghiệp vụ: user_account, customer, service_address, service_request,
---   báo giá, thanh toán... Các bảng này sinh ra khi người dùng thao tác chức năng
---   (đăng ký / ADMIN tạo nhân viên / đặt đơn...). ADMIN đầu tiên: npm run bootstrap:admin --workspace backend
---
--- An toàn với DB đang có dữ liệu: mọi INSERT dùng ON CONFLICT DO NOTHING (trùng khóa -> bỏ qua,
--- không ghi đè, không xóa). Danh mục/dịch vụ/vật tư khớp appmobile/src/data.js (dbId 1..28, vật tư 1..18).
--- Chạy SAU toàn bộ database/migrations/*.sql.
--- ==============================================================================
-
+-- Ảnh dịch vụ (gallery cho màn chi tiết dịch vụ).
+--   storage_key = đường dẫn tương đối trong thư mục UPLOAD_DIR trên VPS, vd "services/12/<uuid>.webp".
+--                 API trả URL xem ảnh dạng /api/v1/media/<storage_key>.
+--   Ảnh đã được nén về WebP ở tầng API trước khi lưu; mime_type/file_size/width/height là của file sau nén.
+--   is_primary  = ảnh đại diện; mỗi dịch vụ tối đa 1 ảnh đại diện (unique index một phần).
+--   sort_order  = thứ tự hiển thị trong gallery (nhỏ hiển thị trước).
+-- Dịch vụ không bị xóa cứng (chỉ đổi is_active) nên khóa ngoại để mặc định RESTRICT.
+-- Chỉ tạo mới, không đụng bảng có sẵn. Chạy lại nhiều lần không lỗi.
 BEGIN;
-SET LOCAL search_path = hrmss, public;
 
--- 1. Vai trò
-INSERT INTO hrmss.role (role_id, role_code, role_name, description, is_internal) VALUES
-(1, 'CUSTOMER',     'Khách hàng',          'Khách hàng sử dụng ứng dụng di động để đặt và theo dõi dịch vụ sửa chữa', FALSE),
-(2, 'TECHNICIAN',   'Kỹ thuật viên',       'Thợ sửa chữa tiếp nhận và thực hiện công việc tại nhà khách hàng', TRUE),
-(3, 'OFFICE_STAFF', 'Nhân viên văn phòng', 'Nhân viên tiếp nhận hotline, điều phối đơn, báo giá và quản lý thanh toán', TRUE),
-(4, 'MANAGER',      'Quản lý vận hành',    'Giám sát điều phối, theo dõi tiến độ công việc, công nợ và báo cáo', TRUE),
-(5, 'ADMIN',        'Quản trị viên',       'Quản trị hệ thống, danh mục, tài khoản nhân viên và cấu hình', TRUE)
-ON CONFLICT DO NOTHING;
+CREATE TABLE IF NOT EXISTS hrmss.service_image (
+    image_id bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+    service_id bigint NOT NULL REFERENCES hrmss.service (service_id),
+    storage_key character varying(255) NOT NULL,
+    original_file_name character varying(255),
+    mime_type character varying(50) NOT NULL,
+    file_size integer NOT NULL,
+    width integer,
+    height integer,
+    sort_order integer DEFAULT 0 NOT NULL,
+    is_primary boolean DEFAULT false NOT NULL,
+    uploaded_by bigint REFERENCES hrmss.user_account (user_id),
+    created_at timestamp(6) without time zone DEFAULT (statement_timestamp() AT TIME ZONE 'UTC'::text) NOT NULL,
+    CONSTRAINT service_image_storage_key_key UNIQUE (storage_key),
+    CONSTRAINT service_image_file_size_check CHECK (file_size > 0),
+    CONSTRAINT service_image_size_check CHECK ((width IS NULL OR width > 0) AND (height IS NULL OR height > 0)),
+    CONSTRAINT service_image_sort_order_check CHECK (sort_order >= 0)
+);
 
--- 2. Quyền
-INSERT INTO hrmss.permission (permission_id, permission_code, description) VALUES
-(1,  'profile.read.own',        'Read own profile'),
-(2,  'profile.update.own',      'Update own profile, excluding credentials/status/role'),
-(3,  'user.read.all',           'Read all accounts, excluding secrets'),
-(4,  'user.create',             'Create staff accounts'),
-(5,  'user.update',             'Manage account status and account fields'),
-(6,  'user.role.assign',        'Assign existing roles'),
-(7,  'role.read',               'Read roles'),
-(8,  'permission.read',         'Read permission catalog'),
-(9,  'role.permission.manage',  'Change role grants'),
-(10, 'location.update.own',     'Publish own position subject to consent and shift checks'),
-(11, 'location.read.all',       'View technician positions'),
-(12, 'specialty.manage',        'Manage technician specialties'),
-(13, 'shift.manage',            'Manage shifts'),
-(14, 'schedule.manage',         'Manage schedules and assignments'),
-(15, 'request.read.own',        'Read own customer requests'),
-(16, 'request.create.own',      'Submit own customer requests'),
-(17, 'request.update.assigned', 'Update work for assigned visits'),
-(18, 'request.read.assigned',   'Read details for assigned visits'),
-(19, 'request.manage',          'Manage all service requests'),
-(20, 'report.read',             'Read operational and financial reports')
-ON CONFLICT DO NOTHING;
-
--- 3. Gán quyền theo MÃ (không phụ thuộc id) — gồm cả quyền MANAGER của migration 20261106.
-INSERT INTO hrmss.role_permission (role_id, permission_id)
-SELECT r.role_id, p.permission_id
-FROM (VALUES
-  ('CUSTOMER', 'profile.read.own'), ('CUSTOMER', 'profile.update.own'),
-  ('CUSTOMER', 'request.read.own'), ('CUSTOMER', 'request.create.own'),
-  ('TECHNICIAN', 'profile.read.own'), ('TECHNICIAN', 'profile.update.own'), ('TECHNICIAN', 'location.update.own'),
-  ('TECHNICIAN', 'request.update.assigned'), ('TECHNICIAN', 'request.read.assigned'),
-  ('OFFICE_STAFF', 'profile.read.own'), ('OFFICE_STAFF', 'profile.update.own'),
-  ('OFFICE_STAFF', 'request.manage'), ('OFFICE_STAFF', 'report.read'),
-  ('MANAGER', 'profile.read.own'), ('MANAGER', 'profile.update.own'), ('MANAGER', 'user.read.all'),
-  ('MANAGER', 'user.create'), ('MANAGER', 'user.update'), ('MANAGER', 'user.role.assign'),
-  ('MANAGER', 'location.read.all'), ('MANAGER', 'shift.manage'), ('MANAGER', 'schedule.manage'),
-  ('MANAGER', 'request.manage'), ('MANAGER', 'report.read'),
-  ('ADMIN', 'profile.read.own'), ('ADMIN', 'profile.update.own'), ('ADMIN', 'user.read.all'),
-  ('ADMIN', 'user.create'), ('ADMIN', 'user.update'), ('ADMIN', 'user.role.assign'),
-  ('ADMIN', 'role.read'), ('ADMIN', 'permission.read'), ('ADMIN', 'role.permission.manage'),
-  ('ADMIN', 'specialty.manage')
-) AS g(role_code, permission_code)
-JOIN hrmss.role r ON r.role_code = g.role_code
-JOIN hrmss.permission p ON p.permission_code = g.permission_code
-ON CONFLICT DO NOTHING;
-
--- 4. Chức danh
-INSERT INTO hrmss."position" (position_id, name, description, default_salary, is_active) VALUES
-(1, 'Kỹ thuật viên Điện lạnh',        'Chuyên viên kỹ thuật sửa chữa bảo dưỡng điều hòa, tủ lạnh, máy làm mát', 9500000.00, TRUE),
-(2, 'Kỹ thuật viên Thiết bị gia dụng', 'Chuyên viên sửa chữa máy giặt, máy sấy, lò vi sóng, bếp từ', 9000000.00, TRUE),
-(3, 'Kỹ thuật viên Cấp thoát nước',    'Chuyên viên sửa chữa đường ống nước nóng lạnh, thiết bị vệ sinh', 8500000.00, TRUE),
-(4, 'Nhân viên Trực tổng đài & CSKH',  'Tiếp nhận yêu cầu dịch vụ qua Hotline/Zalo và hỗ trợ khách hàng', 7500000.00, TRUE),
-(5, 'Điều phối viên dịch vụ',          'Theo dõi lịch hẹn, phân công và sắp xếp thợ đến nhà khách hàng', 8000000.00, TRUE),
-(6, 'Kế toán dịch vụ & Công nợ',       'Đối soát thanh toán, theo dõi hóa đơn và công nợ khách hàng', 8500000.00, TRUE),
-(7, 'Trưởng phòng Vận hành',           'Quản lý toàn bộ tiến độ công việc, chất lượng dịch vụ và nhân sự thợ', 15000000.00, TRUE),
-(8, 'Quản trị viên Hệ thống',          'Quản trị kỹ thuật, phân quyền và giám sát hệ thống HRMSS', 16000000.00, TRUE)
-ON CONFLICT DO NOTHING;
-
--- 5. Danh mục dịch vụ (appmobile CATEGORIES; type_icon = mã icon của app, icon = tên icon Lucide)
-INSERT INTO hrmss.service_category (category_id, category_name, description, type_icon, icon, is_active) VALUES
-(1, 'Máy lạnh',               'Vệ sinh, sạc gas, sửa chữa và bảo dưỡng định kỳ máy lạnh treo tường, âm trần, tủ đứng', 'may-lanh', 'air-vent', TRUE),
-(2, 'Máy giặt/sấy',           'Vệ sinh lồng giặt cửa trên, cửa trước, sửa chữa và bảo dưỡng máy giặt quần áo', 'may-giat', 'washing-machine', TRUE),
-(3, 'Tủ lạnh',                'Vệ sinh, khử khuẩn và sửa chữa tủ lạnh gia đình, tủ lạnh side-by-side', 'tu-lanh', 'refrigerator', TRUE),
-(4, 'Máy nước nóng/Bồn nước', 'Vệ sinh bình nước nóng, bình năng lượng mặt trời và bồn nước sinh hoạt', 'nuoc-nong', 'heater', TRUE),
-(5, 'Máy hút mùi/khói',       'Vệ sinh lưới lọc mỡ và bảo dưỡng máy hút mùi nhà bếp', 'hut-mui', 'cooking-pot', TRUE),
-(6, 'Quạt điều hòa/nước',     'Vệ sinh quạt điều hòa hơi nước, quạt đứng và quạt treo tường', 'quat', 'fan', TRUE),
-(7, 'Máy lọc không khí',      'Vệ sinh màng lọc và bảo dưỡng máy lọc không khí gia đình', 'loc-khong-khi', 'wind', TRUE)
-ON CONFLICT DO NOTHING;
-
--- 6. Dịch vụ (appmobile SERVICES + REPAIR_SERVICES + LIFETIME_SERVICES, dbId 1..28).
--- Chỉ chèn khi danh mục tương ứng tồn tại (DB cũ có thể khác danh mục).
-INSERT INTO hrmss.service (service_id, category_id, service_name, description, base_price, is_active)
-SELECT v.service_id, v.category_id, v.service_name, v.description, v.base_price, TRUE
-FROM (VALUES
-  (1,  1, 'Vệ sinh máy lạnh từ 1-2.5 HP',                    'Mã App: vs-ml-1 | Giá cũ: 200.000đ | BH 60 ngày',            180000.00),
-  (2,  1, 'Vệ sinh Máy lạnh Âm Trần',                        'Mã App: vs-ml-am-tran | Giá cũ: 600.000đ | BH 60 ngày',      480000.00),
-  (3,  1, 'Sạc gas R410 - R32 (Inverter) máy lạnh 1HP...',   'Mã App: gas-410-1hp | BH 60 ngày',                           850000.00),
-  (4,  1, 'Vệ sinh Máy lạnh Tủ Đứng',                        'Mã App: vs-ml-tu-dung | Giá cũ: 600.000đ | BH 60 ngày',      480000.00),
-  (5,  1, 'Sạc gas R410 - R32 (Inverter) máy lạnh 2H...',    'Mã App: gas-410-2hp | BH 60 ngày',                           1150000.00),
-  (6,  1, 'Sạc gas R22 (Mono) máy lạnh 1-1.5 HP',            'Mã App: gas-r22-1hp | BH 60 ngày',                           700000.00),
-  (7,  1, 'Vệ sinh chuyên sâu máy lạnh treo tường 1-2,5 HP', 'Mã App: vs-ml-chuyen-sau | Giá cũ: 750.000đ | BH 60 ngày',   600000.00),
-  (8,  1, 'Sạc gas R22 (Mono) máy lạnh 2HP-2.5HP',           'Mã App: gas-r22-2hp | BH 60 ngày',                           850000.00),
-  (9,  2, 'Dịch Vụ Vệ Sinh Máy Giặt Cửa Trên',               'Mã App: vs-mg-tren | Giá cũ: 420.000đ | BH 60 ngày',         357000.00),
-  (10, 2, 'Dịch Vụ Vệ Sinh Máy Giặt Cửa Trước',              'Mã App: vs-mg-truoc | Giá cũ: 650.000đ | BH 60 ngày',        552500.00),
-  (11, 2, 'Dịch Vụ Vệ Sinh Máy Giặt Quần Áo',                'Mã App: vs-mg-quan-ao | Giá cũ: 420.000đ | BH 60 ngày',      357000.00),
-  (12, 3, 'Vệ sinh Tủ lạnh ≤ 300 lít',                       'Mã App: vs-tl-300 | Giá cũ: 275.000đ | BH 60 ngày',          247500.00),
-  (13, 3, 'Vệ sinh Tủ lạnh side-by-side',                    'Mã App: vs-tl-side | Giá cũ: 500.000đ | BH 60 ngày',         450000.00),
-  (14, 3, 'Vệ sinh Tủ lạnh > 300 lít',                       'Mã App: vs-tl-tren300 | Giá cũ: 350.000đ | BH 60 ngày',      315000.00),
-  (15, 4, 'Vệ sinh Bình nước nóng',                          'Mã App: vs-bnn | BH 60 ngày',                                250000.00),
-  (16, 4, 'Vệ sinh Bình năng lượng mặt trời ≤ 300 lít',      'Mã App: vs-nlmt-300 | BH 60 ngày',                           700000.00),
-  (17, 4, 'Vệ sinh Bình năng lượng mặt trời > 300 lít',      'Mã App: vs-nlmt-tren300 | BH 60 ngày',                       900000.00),
-  (18, 4, 'Vệ sinh bồn nước từ 2500 đến 5000 lít',           'Mã App: vs-bon-2500 | Giá cũ: 750.000đ | BH 60 ngày',        525000.00),
-  (19, 4, 'Vệ sinh bồn nước dưới 2500 lít',                  'Mã App: vs-bon-duoi | Giá cũ: 550.000đ | BH 60 ngày',        385000.00),
-  (20, 5, 'Vệ sinh Máy hút mùi',                             'Mã App: vs-hut-mui | BH 60 ngày',                            350000.00),
-  (21, 6, 'Vệ sinh Quạt điều hòa',                           'Mã App: vs-quat-dh | Giá cũ: 200.000đ | BH 60 ngày',         180000.00),
-  (22, 6, 'Vệ sinh Quạt đứng/treo tường',                    'Mã App: vs-quat-dung | BH 60 ngày',                          150000.00),
-  (23, 7, 'Vệ sinh Máy lọc không khí',                       'Mã App: vs-loc-kk | BH 60 ngày',                             250000.00),
-  (24, 1, 'Kiểm tra / sửa máy lạnh không lạnh',              'Mã App: sc-ml | Phí kiểm tra & chẩn đoán tại nhà | BH 60 ngày', 200000.00),
-  (25, 2, 'Kiểm tra / sửa máy giặt không vắt',               'Mã App: sc-mg | Phí kiểm tra & chẩn đoán tại nhà | BH 60 ngày', 200000.00),
-  (26, 3, 'Kiểm tra / sửa tủ lạnh kém lạnh',                 'Mã App: sc-tl | Phí kiểm tra & chẩn đoán tại nhà | BH 60 ngày', 200000.00),
-  (27, 1, 'Gói bảo dưỡng trọn đời máy lạnh treo tường',      'Mã App: td-ml | Gói bảo dưỡng định kỳ | BH 60 ngày',         1200000.00),
-  (28, 2, 'Gói bảo dưỡng trọn đời máy giặt',                 'Mã App: td-mg | Gói bảo dưỡng định kỳ | BH 60 ngày',         900000.00)
-) AS v(service_id, category_id, service_name, description, base_price)
-WHERE EXISTS (SELECT 1 FROM hrmss.service_category c WHERE c.category_id = v.category_id)
-ON CONFLICT DO NOTHING;
-
--- 7. Vật tư (appmobile MATERIALS, id 1..18)
-INSERT INTO hrmss.material (material_id, material_name, unit_of_measure) VALUES
-(1,  'Gas R32',                       'kg'),
-(2,  'Gas R410A',                     'kg'),
-(3,  'Gas R22',                       'kg'),
-(4,  'Tụ điện block máy lạnh',        'cái'),
-(5,  'Ống đồng + bảo ôn',             'm'),
-(6,  'Ống thoát nước',                'm'),
-(7,  'Van xả máy giặt',               'cái'),
-(8,  'Dây curoa máy giặt',            'sợi'),
-(9,  'Bơm xả máy giặt cửa trước',     'cái'),
-(10, 'Gioăng cửa tủ lạnh',            'bộ'),
-(11, 'Rơ-le khởi động tủ lạnh',       'cái'),
-(12, 'Cảm biến nhiệt tủ lạnh',        'cái'),
-(13, 'Thanh nhiệt bình nóng lạnh',    'cái'),
-(14, 'Thanh magie chống cặn',         'cái'),
-(15, 'Lưới lọc máy hút mùi',          'tấm'),
-(16, 'Màng lọc HEPA',                 'tấm'),
-(17, 'Dung dịch vệ sinh chuyên dụng', 'chai'),
-(18, 'Dây điện + CB',                 'bộ')
-ON CONFLICT DO NOTHING;
-
--- 8. Bộ đếm id: đẩy lên ít nhất bằng id lớn nhất (không bao giờ kéo lùi) để bản ghi tạo từ app không trùng id.
-DO $$
-DECLARE t record; seq text; mx bigint;
-BEGIN
-  FOR t IN SELECT * FROM (VALUES
-    ('role', 'role_id'), ('permission', 'permission_id'), ('position', 'position_id'),
-    ('service_category', 'category_id'), ('service', 'service_id'), ('material', 'material_id'),
-    ('voucher', 'voucher_id'), ('commission_policy', 'policy_id')) AS x(tbl, col)
-  LOOP
-    seq := pg_get_serial_sequence(format('hrmss.%I', t.tbl), t.col);
-    CONTINUE WHEN seq IS NULL;
-    EXECUTE format('SELECT max(%I) FROM hrmss.%I', t.col, t.tbl) INTO mx;
-    IF mx IS NOT NULL THEN
-      EXECUTE format('SELECT setval(%L, GREATEST(%s, (SELECT last_value FROM %s)))', seq, mx, seq);
-    END IF;
-  END LOOP;
-END $$;
+CREATE INDEX IF NOT EXISTS idx_service_image_service ON hrmss.service_image (service_id, sort_order, image_id);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_service_image_primary ON hrmss.service_image (service_id) WHERE is_primary;
 
 COMMIT;
 
 
 -- ==============================================================================
--- KIỂM TRA SAU KHI CHẠY (mong đợi 48 bảng)
+-- PHẦN 13: menu (sidebar web động)
+-- ==============================================================================
+-- Bảng này được tạo trên VPS bằng migration 20261114_rbac_dynamic_menu.sql (chạy tay, file không
+-- còn trong repo). DDL dưới đây khớp pg_dump -s -t hrmss.menu của DB VPS (2026-11-10).
+--   menu_key UNIQUE, path UNIQUE khi khác NULL (409 MENU_DUPLICATE);
+--   parent_id/permission_id FK RESTRICT (422 MENU_REFERENCE_INVALID; xóa mục còn con bị chặn).
+-- IF NOT EXISTS: DB đã có bảng menu (VPS) thì bỏ qua.
+BEGIN;
+
+CREATE TABLE IF NOT EXISTS hrmss.menu (
+    menu_id bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+    menu_key character varying(50) NOT NULL,
+    parent_id bigint REFERENCES hrmss.menu (menu_id) ON DELETE RESTRICT,
+    type character varying(20) DEFAULT 'item' NOT NULL,
+    title character varying(100),
+    path character varying(255),
+    icon character varying(100),
+    badge character varying(30),
+    badge_variant character varying(20) DEFAULT 'primary',
+    permission_id bigint REFERENCES hrmss.permission (permission_id) ON DELETE RESTRICT,
+    sort_order smallint DEFAULT 0 NOT NULL,
+    is_active boolean DEFAULT true NOT NULL,
+    is_external boolean DEFAULT false NOT NULL,
+    is_collapse boolean DEFAULT false NOT NULL,
+    collapse_title character varying(50),
+    expand_title character varying(50),
+    created_by bigint REFERENCES hrmss.user_account (user_id) ON DELETE SET NULL,
+    updated_by bigint REFERENCES hrmss.user_account (user_id) ON DELETE SET NULL,
+    created_at timestamp(6) without time zone DEFAULT (statement_timestamp() AT TIME ZONE 'UTC'::text) NOT NULL,
+    updated_at timestamp(6) without time zone DEFAULT (statement_timestamp() AT TIME ZONE 'UTC'::text) NOT NULL,
+    CONSTRAINT menu_menu_key_key UNIQUE (menu_key),
+    CONSTRAINT menu_collapse_has_no_path CHECK ((NOT is_collapse) OR (path IS NULL)),
+    CONSTRAINT menu_external_needs_path CHECK ((NOT is_external) OR (path IS NOT NULL)),
+    CONSTRAINT menu_item_has_title CHECK (type = 'separator' OR (title IS NOT NULL AND length(btrim(title)) > 0)),
+    CONSTRAINT menu_key_format CHECK (menu_key ~ '^[a-z0-9][a-z0-9_.-]{0,49}$'),
+    CONSTRAINT menu_nonitem_has_no_path CHECK (type = 'item' OR path IS NULL),
+    CONSTRAINT menu_not_self_parent CHECK (parent_id IS NULL OR parent_id <> menu_id),
+    CONSTRAINT menu_sort_order_check CHECK (sort_order >= 0),
+    CONSTRAINT menu_type_check CHECK (type IN ('item', 'heading', 'separator'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_menu_parent ON hrmss.menu (parent_id, sort_order);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_menu_path ON hrmss.menu (path) WHERE path IS NOT NULL;
+
+-- Vòng lặp trigger chung ở PHẦN 1/4 gắn trg_set_updated_at khi chạy lại; menu chỉ giữ trigger riêng như trên VPS.
+DROP TRIGGER IF EXISTS trg_set_updated_at ON hrmss.menu;
+DROP TRIGGER IF EXISTS trg_menu_updated_at ON hrmss.menu;
+CREATE TRIGGER trg_menu_updated_at BEFORE UPDATE ON hrmss.menu
+    FOR EACH ROW EXECUTE FUNCTION hrmss.hrmss_set_updated_at();
+
+COMMIT;
+
+
+-- ==============================================================================
+-- KIỂM TRA SAU KHI CHẠY (mong đợi 50 bảng = số model Sequelize)
 -- ==============================================================================
 SELECT count(*) AS so_bang FROM information_schema.tables WHERE table_schema = 'hrmss' AND table_type = 'BASE TABLE';

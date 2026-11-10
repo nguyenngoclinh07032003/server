@@ -5,7 +5,7 @@
  * NGUỒN DỮ LIỆU THẬT là bảng hrmss.role_permission (sửa được qua PUT /roles/:id/permissions).
  * File này chỉ là:
  *   - danh sách mã quyền để route khai báo (tránh gõ sai chuỗi),
- *   - bản sao của dữ liệu seed trong database/migrations/20261114_rbac_dynamic_menu.sql
+ *   - bản sao của dữ liệu seed trong database/seed.sql (phần "Quyền RBAC")
  *     (test/permissions-catalog.test.js đối chiếu hai bên phải khớp),
  *   - ma trận dự phòng khi sessionService được inject trong test không có permissionsFor().
  *
@@ -47,7 +47,7 @@ export const PERMISSIONS = Object.freeze({
   ATTACHMENT_UPLOAD: 'attachment.upload',
 });
 
-/** Mô tả cho các mã quyền mới do migration 20261114 thêm vào bảng hrmss.permission. */
+/** Mô tả cho các mã quyền thêm vào bảng hrmss.permission ở database/seed.sql (phần "Quyền RBAC"). */
 export const NEW_PERMISSION_DESCRIPTIONS = Object.freeze({
   'account.read': 'Read internal account list and detail (/admin/accounts)',
   'account.delete': 'Hard delete accounts',

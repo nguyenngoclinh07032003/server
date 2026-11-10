@@ -35,7 +35,8 @@ try {
   const database = new pg.Client({ ...connection, database: name });
   try {
     await database.connect();
-    await database.query(await fs.readFile(new URL('../../database/hrmss.sql', import.meta.url), 'utf8'));
+    for (const file of ['schema.sql', 'seed.sql'])
+      await database.query(await fs.readFile(new URL('../../database/' + file, import.meta.url), 'utf8'));
   } finally { await database.end(); }
   if (interrupted) throw new Error('TEST_INTERRUPTED');
 

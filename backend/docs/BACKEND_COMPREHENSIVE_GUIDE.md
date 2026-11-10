@@ -338,7 +338,7 @@ graph TB
   - Tách bước copy `package*.json` và chạy `npm install` trước để tận dụng **Docker Build Cache** (khi chỉ sửa code mà không cài thêm thư viện, việc build lại chỉ mất 1-2 giây).
 - **Docker Compose (`docker-compose.yml`)**: Điều phối 3 container chạy cùng lúc:
   1. `hrmss-backend`: Ứng dụng Node.js API (không mở cổng trực tiếp ra ngoài Internet).
-  2. `hrmss-postgres`: Cơ sở dữ liệu PostgreSQL. Khi bật lần đầu, tự động đọc file SQL `database/hrmss.sql` để tạo sẵn 10 bảng và dữ liệu danh mục. Cổng DB chỉ mở trên `127.0.0.1` của VPS, người ngoài không thể kết nối trực tiếp.
+  2. `hrmss-postgres`: Cơ sở dữ liệu PostgreSQL. Khi bật lần đầu, tự động đọc `database/schema.sql` + `database/seed.sql` để tạo sẵn 50 bảng và dữ liệu danh mục. Cổng DB chỉ mở trên `127.0.0.1` của VPS, người ngoài không thể kết nối trực tiếp.
   3. `hrmss-redis`: Bộ nhớ đệm và quản lý session trong RAM, lưu dữ liệu bền vững qua volume `redisdata`.
 
 ### 5.3. Cơ chế mạng trong Docker (Docker Networks)

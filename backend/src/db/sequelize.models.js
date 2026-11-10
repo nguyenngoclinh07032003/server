@@ -30,7 +30,7 @@ export function getModels(database = sequelize) {
     permission_id: id(),
     ...times,
   });
-  // Menu động cho sidebar web (migration 20261114_rbac_dynamic_menu.sql).
+  // Menu động cho sidebar web (bảng hrmss.menu trong database/schema.sql).
   const Menu = database.define("menu", {
     menu_id: id(true),
     menu_key: DataTypes.STRING(50),
