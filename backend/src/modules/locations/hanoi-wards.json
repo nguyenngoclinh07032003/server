@@ -1,0 +1,642 @@
+{
+  "source": "https://provinces.open-api.vn/api/v2/p/1?depth=2",
+  "legal_basis": "Nghị quyết 1656/NQ-UBTVQH15 (sắp xếp ĐVHC cấp xã của TP Hà Nội)",
+  "effective_from": "2025-07-01",
+  "fetched_at": "2026-11-10",
+  "province": {
+    "code": 1,
+    "name": "Thành phố Hà Nội"
+  },
+  "wards": [
+    {
+      "code": 4,
+      "name": "Phường Ba Đình",
+      "division_type": "phường"
+    },
+    {
+      "code": 8,
+      "name": "Phường Ngọc Hà",
+      "division_type": "phường"
+    },
+    {
+      "code": 25,
+      "name": "Phường Giảng Võ",
+      "division_type": "phường"
+    },
+    {
+      "code": 70,
+      "name": "Phường Hoàn Kiếm",
+      "division_type": "phường"
+    },
+    {
+      "code": 82,
+      "name": "Phường Cửa Nam",
+      "division_type": "phường"
+    },
+    {
+      "code": 91,
+      "name": "Phường Phú Thượng",
+      "division_type": "phường"
+    },
+    {
+      "code": 97,
+      "name": "Phường Hồng Hà",
+      "division_type": "phường"
+    },
+    {
+      "code": 103,
+      "name": "Phường Tây Hồ",
+      "division_type": "phường"
+    },
+    {
+      "code": 118,
+      "name": "Phường Bồ Đề",
+      "division_type": "phường"
+    },
+    {
+      "code": 127,
+      "name": "Phường Việt Hưng",
+      "division_type": "phường"
+    },
+    {
+      "code": 136,
+      "name": "Phường Phúc Lợi",
+      "division_type": "phường"
+    },
+    {
+      "code": 145,
+      "name": "Phường Long Biên",
+      "division_type": "phường"
+    },
+    {
+      "code": 160,
+      "name": "Phường Nghĩa Đô",
+      "division_type": "phường"
+    },
+    {
+      "code": 166,
+      "name": "Phường Cầu Giấy",
+      "division_type": "phường"
+    },
+    {
+      "code": 175,
+      "name": "Phường Yên Hòa",
+      "division_type": "phường"
+    },
+    {
+      "code": 190,
+      "name": "Phường Ô Chợ Dừa",
+      "division_type": "phường"
+    },
+    {
+      "code": 199,
+      "name": "Phường Láng",
+      "division_type": "phường"
+    },
+    {
+      "code": 226,
+      "name": "Phường Văn Miếu - Quốc Tử Giám",
+      "division_type": "phường"
+    },
+    {
+      "code": 229,
+      "name": "Phường Kim Liên",
+      "division_type": "phường"
+    },
+    {
+      "code": 235,
+      "name": "Phường Đống Đa",
+      "division_type": "phường"
+    },
+    {
+      "code": 256,
+      "name": "Phường Hai Bà Trưng",
+      "division_type": "phường"
+    },
+    {
+      "code": 283,
+      "name": "Phường Vĩnh Tuy",
+      "division_type": "phường"
+    },
+    {
+      "code": 292,
+      "name": "Phường Bạch Mai",
+      "division_type": "phường"
+    },
+    {
+      "code": 301,
+      "name": "Phường Vĩnh Hưng",
+      "division_type": "phường"
+    },
+    {
+      "code": 316,
+      "name": "Phường Định Công",
+      "division_type": "phường"
+    },
+    {
+      "code": 322,
+      "name": "Phường Tương Mai",
+      "division_type": "phường"
+    },
+    {
+      "code": 328,
+      "name": "Phường Lĩnh Nam",
+      "division_type": "phường"
+    },
+    {
+      "code": 331,
+      "name": "Phường Hoàng Mai",
+      "division_type": "phường"
+    },
+    {
+      "code": 337,
+      "name": "Phường Hoàng Liệt",
+      "division_type": "phường"
+    },
+    {
+      "code": 340,
+      "name": "Phường Yên Sở",
+      "division_type": "phường"
+    },
+    {
+      "code": 352,
+      "name": "Phường Phương Liệt",
+      "division_type": "phường"
+    },
+    {
+      "code": 364,
+      "name": "Phường Khương Đình",
+      "division_type": "phường"
+    },
+    {
+      "code": 367,
+      "name": "Phường Thanh Xuân",
+      "division_type": "phường"
+    },
+    {
+      "code": 376,
+      "name": "Xã Sóc Sơn",
+      "division_type": "xã"
+    },
+    {
+      "code": 382,
+      "name": "Xã Kim Anh",
+      "division_type": "xã"
+    },
+    {
+      "code": 385,
+      "name": "Xã Trung Giã",
+      "division_type": "xã"
+    },
+    {
+      "code": 430,
+      "name": "Xã Đa Phúc",
+      "division_type": "xã"
+    },
+    {
+      "code": 433,
+      "name": "Xã Nội Bài",
+      "division_type": "xã"
+    },
+    {
+      "code": 454,
+      "name": "Xã Đông Anh",
+      "division_type": "xã"
+    },
+    {
+      "code": 466,
+      "name": "Xã Phúc Thịnh",
+      "division_type": "xã"
+    },
+    {
+      "code": 475,
+      "name": "Xã Thư Lâm",
+      "division_type": "xã"
+    },
+    {
+      "code": 493,
+      "name": "Xã Thiên Lộc",
+      "division_type": "xã"
+    },
+    {
+      "code": 508,
+      "name": "Xã Vĩnh Thanh",
+      "division_type": "xã"
+    },
+    {
+      "code": 541,
+      "name": "Xã Phù Đổng",
+      "division_type": "xã"
+    },
+    {
+      "code": 562,
+      "name": "Xã Thuận An",
+      "division_type": "xã"
+    },
+    {
+      "code": 565,
+      "name": "Xã Gia Lâm",
+      "division_type": "xã"
+    },
+    {
+      "code": 577,
+      "name": "Xã Bát Tràng",
+      "division_type": "xã"
+    },
+    {
+      "code": 592,
+      "name": "Phường Từ Liêm",
+      "division_type": "phường"
+    },
+    {
+      "code": 598,
+      "name": "Phường Thượng Cát",
+      "division_type": "phường"
+    },
+    {
+      "code": 602,
+      "name": "Phường Đông Ngạc",
+      "division_type": "phường"
+    },
+    {
+      "code": 611,
+      "name": "Phường Xuân Đỉnh",
+      "division_type": "phường"
+    },
+    {
+      "code": 613,
+      "name": "Phường Tây Tựu",
+      "division_type": "phường"
+    },
+    {
+      "code": 619,
+      "name": "Phường Phú Diễn",
+      "division_type": "phường"
+    },
+    {
+      "code": 622,
+      "name": "Phường Xuân Phương",
+      "division_type": "phường"
+    },
+    {
+      "code": 634,
+      "name": "Phường Tây Mỗ",
+      "division_type": "phường"
+    },
+    {
+      "code": 637,
+      "name": "Phường Đại Mỗ",
+      "division_type": "phường"
+    },
+    {
+      "code": 640,
+      "name": "Xã Thanh Trì",
+      "division_type": "xã"
+    },
+    {
+      "code": 643,
+      "name": "Phường Thanh Liệt",
+      "division_type": "phường"
+    },
+    {
+      "code": 664,
+      "name": "Xã Đại Thanh",
+      "division_type": "xã"
+    },
+    {
+      "code": 679,
+      "name": "Xã Ngọc Hồi",
+      "division_type": "xã"
+    },
+    {
+      "code": 685,
+      "name": "Xã Nam Phù",
+      "division_type": "xã"
+    },
+    {
+      "code": 4930,
+      "name": "Xã Yên Xuân",
+      "division_type": "xã"
+    },
+    {
+      "code": 8974,
+      "name": "Xã Quang Minh",
+      "division_type": "xã"
+    },
+    {
+      "code": 8980,
+      "name": "Xã Yên Lãng",
+      "division_type": "xã"
+    },
+    {
+      "code": 8995,
+      "name": "Xã Tiến Thắng",
+      "division_type": "xã"
+    },
+    {
+      "code": 9022,
+      "name": "Xã Mê Linh",
+      "division_type": "xã"
+    },
+    {
+      "code": 9552,
+      "name": "Phường Kiến Hưng",
+      "division_type": "phường"
+    },
+    {
+      "code": 9556,
+      "name": "Phường Hà Đông",
+      "division_type": "phường"
+    },
+    {
+      "code": 9562,
+      "name": "Phường Yên Nghĩa",
+      "division_type": "phường"
+    },
+    {
+      "code": 9568,
+      "name": "Phường Phú Lương",
+      "division_type": "phường"
+    },
+    {
+      "code": 9574,
+      "name": "Phường Sơn Tây",
+      "division_type": "phường"
+    },
+    {
+      "code": 9604,
+      "name": "Phường Tùng Thiện",
+      "division_type": "phường"
+    },
+    {
+      "code": 9616,
+      "name": "Xã Đoài Phương",
+      "division_type": "xã"
+    },
+    {
+      "code": 9619,
+      "name": "Xã Quảng Oai",
+      "division_type": "xã"
+    },
+    {
+      "code": 9634,
+      "name": "Xã Cổ Đô",
+      "division_type": "xã"
+    },
+    {
+      "code": 9661,
+      "name": "Xã Minh Châu",
+      "division_type": "xã"
+    },
+    {
+      "code": 9664,
+      "name": "Xã Vật Lại",
+      "division_type": "xã"
+    },
+    {
+      "code": 9676,
+      "name": "Xã Bất Bạt",
+      "division_type": "xã"
+    },
+    {
+      "code": 9694,
+      "name": "Xã Suối Hai",
+      "division_type": "xã"
+    },
+    {
+      "code": 9700,
+      "name": "Xã Ba Vì",
+      "division_type": "xã"
+    },
+    {
+      "code": 9706,
+      "name": "Xã Yên Bài",
+      "division_type": "xã"
+    },
+    {
+      "code": 9715,
+      "name": "Xã Phúc Thọ",
+      "division_type": "xã"
+    },
+    {
+      "code": 9739,
+      "name": "Xã Phúc Lộc",
+      "division_type": "xã"
+    },
+    {
+      "code": 9772,
+      "name": "Xã Hát Môn",
+      "division_type": "xã"
+    },
+    {
+      "code": 9784,
+      "name": "Xã Đan Phượng",
+      "division_type": "xã"
+    },
+    {
+      "code": 9787,
+      "name": "Xã Liên Minh",
+      "division_type": "xã"
+    },
+    {
+      "code": 9817,
+      "name": "Xã Ô Diên",
+      "division_type": "xã"
+    },
+    {
+      "code": 9832,
+      "name": "Xã Hoài Đức",
+      "division_type": "xã"
+    },
+    {
+      "code": 9856,
+      "name": "Xã Dương Hòa",
+      "division_type": "xã"
+    },
+    {
+      "code": 9871,
+      "name": "Xã Sơn Đồng",
+      "division_type": "xã"
+    },
+    {
+      "code": 9877,
+      "name": "Xã An Khánh",
+      "division_type": "xã"
+    },
+    {
+      "code": 9886,
+      "name": "Phường Dương Nội",
+      "division_type": "phường"
+    },
+    {
+      "code": 9895,
+      "name": "Xã Quốc Oai",
+      "division_type": "xã"
+    },
+    {
+      "code": 9910,
+      "name": "Xã Kiều Phú",
+      "division_type": "xã"
+    },
+    {
+      "code": 9931,
+      "name": "Xã Hưng Đạo",
+      "division_type": "xã"
+    },
+    {
+      "code": 9952,
+      "name": "Xã Phú Cát",
+      "division_type": "xã"
+    },
+    {
+      "code": 9955,
+      "name": "Xã Thạch Thất",
+      "division_type": "xã"
+    },
+    {
+      "code": 9982,
+      "name": "Xã Hạ Bằng",
+      "division_type": "xã"
+    },
+    {
+      "code": 9988,
+      "name": "Xã Hòa Lạc",
+      "division_type": "xã"
+    },
+    {
+      "code": 10003,
+      "name": "Xã Tây Phương",
+      "division_type": "xã"
+    },
+    {
+      "code": 10015,
+      "name": "Phường Chương Mỹ",
+      "division_type": "phường"
+    },
+    {
+      "code": 10030,
+      "name": "Xã Phú Nghĩa",
+      "division_type": "xã"
+    },
+    {
+      "code": 10045,
+      "name": "Xã Xuân Mai",
+      "division_type": "xã"
+    },
+    {
+      "code": 10072,
+      "name": "Xã Quảng Bị",
+      "division_type": "xã"
+    },
+    {
+      "code": 10081,
+      "name": "Xã Trần Phú",
+      "division_type": "xã"
+    },
+    {
+      "code": 10096,
+      "name": "Xã Hòa Phú",
+      "division_type": "xã"
+    },
+    {
+      "code": 10114,
+      "name": "Xã Thanh Oai",
+      "division_type": "xã"
+    },
+    {
+      "code": 10126,
+      "name": "Xã Bình Minh",
+      "division_type": "xã"
+    },
+    {
+      "code": 10144,
+      "name": "Xã Tam Hưng",
+      "division_type": "xã"
+    },
+    {
+      "code": 10180,
+      "name": "Xã Dân Hòa",
+      "division_type": "xã"
+    },
+    {
+      "code": 10183,
+      "name": "Xã Thường Tín",
+      "division_type": "xã"
+    },
+    {
+      "code": 10210,
+      "name": "Xã Hồng Vân",
+      "division_type": "xã"
+    },
+    {
+      "code": 10231,
+      "name": "Xã Thượng Phúc",
+      "division_type": "xã"
+    },
+    {
+      "code": 10237,
+      "name": "Xã Chương Dương",
+      "division_type": "xã"
+    },
+    {
+      "code": 10273,
+      "name": "Xã Phú Xuyên",
+      "division_type": "xã"
+    },
+    {
+      "code": 10279,
+      "name": "Xã Phượng Dực",
+      "division_type": "xã"
+    },
+    {
+      "code": 10330,
+      "name": "Xã Chuyên Mỹ",
+      "division_type": "xã"
+    },
+    {
+      "code": 10342,
+      "name": "Xã Đại Xuyên",
+      "division_type": "xã"
+    },
+    {
+      "code": 10354,
+      "name": "Xã Vân Đình",
+      "division_type": "xã"
+    },
+    {
+      "code": 10369,
+      "name": "Xã Ứng Thiên",
+      "division_type": "xã"
+    },
+    {
+      "code": 10402,
+      "name": "Xã Ứng Hòa",
+      "division_type": "xã"
+    },
+    {
+      "code": 10417,
+      "name": "Xã Hòa Xá",
+      "division_type": "xã"
+    },
+    {
+      "code": 10441,
+      "name": "Xã Mỹ Đức",
+      "division_type": "xã"
+    },
+    {
+      "code": 10459,
+      "name": "Xã Phúc Sơn",
+      "division_type": "xã"
+    },
+    {
+      "code": 10465,
+      "name": "Xã Hồng Sơn",
+      "division_type": "xã"
+    },
+    {
+      "code": 10489,
+      "name": "Xã Hương Sơn",
+      "division_type": "xã"
+    }
+  ]
+}

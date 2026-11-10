@@ -12,7 +12,8 @@
     "test": "node --test",
     "bootstrap:admin": "node scripts/bootstrap-admin.js",
     "seed:local": "node scripts/seed-local.js",
-    "test:full": "node scripts/verify-isolated.js"
+    "test:full": "node scripts/verify-isolated.js",
+    "sync:hanoi-wards": "node scripts/sync-hanoi-wards.js"
   },
   "dependencies": {
     "cors": "^2.8.5",

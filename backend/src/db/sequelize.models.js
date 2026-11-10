@@ -176,6 +176,8 @@ export function getModels(database = sequelize) {
     contact_name: DataTypes.STRING(200),
     contact_phone: DataTypes.STRING(30),
     is_default: DataTypes.BOOLEAN,
+    // Mã phường/xã Hà Nội sau sáp nhập (migration 20261118); NULL = địa chỉ nhập tự do trước đó.
+    ward_code: DataTypes.INTEGER,
     ...times,
   });
 

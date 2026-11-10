@@ -98,7 +98,7 @@ export function createCustomerRequestsRepository(context) {
     findAddressById(addressId, customerId) {
       return ServiceAddress.findOne({
         ...options,
-        attributes: ['address_id', 'customer_id', 'address_text', 'contact_name', 'contact_phone', 'is_default'],
+        attributes: ['address_id', 'customer_id', 'address_text', 'contact_name', 'contact_phone', 'is_default', 'ward_code'],
         where: {
           address_id: addressId,
           customer_id: customerId,
@@ -110,7 +110,7 @@ export function createCustomerRequestsRepository(context) {
     listAddresses(customerId) {
       return ServiceAddress.findAll({
         ...options,
-        attributes: ['address_id', 'address_text', 'contact_name', 'contact_phone', 'is_default'],
+        attributes: ['address_id', 'address_text', 'contact_name', 'contact_phone', 'is_default', 'ward_code'],
         where: { customer_id: customerId },
         order: [['is_default', 'DESC'], ['address_id', 'DESC']],
         raw: true,
@@ -132,6 +132,7 @@ export function createCustomerRequestsRepository(context) {
           contact_name: addressData.contact_name,
           contact_phone: addressData.contact_phone,
           is_default: Boolean(addressData.is_default),
+          ward_code: addressData.ward_code ?? null,
         },
         { ...options }
       );
@@ -404,7 +405,7 @@ export function createCustomerRequestsRepository(context) {
       await ServiceAddress.update(fields, { ...options, where: { address_id: addressId, customer_id: customerId } });
       return ServiceAddress.findOne({
         ...options,
-        attributes: ['address_id', 'customer_id', 'address_text', 'contact_name', 'contact_phone', 'is_default'],
+        attributes: ['address_id', 'customer_id', 'address_text', 'contact_name', 'contact_phone', 'is_default', 'ward_code'],
         where: { address_id: addressId, customer_id: customerId },
         raw: true,
       });

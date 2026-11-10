@@ -49,6 +49,8 @@ const safeString = (max, label) =>
     .max(max, `${label} must be at most ${max} characters.`)
     .regex(/^[^<>]*$/, `${label} must not contain unsafe HTML characters.`);
 
+const wardCodeSchema = z.number({ invalid_type_error: 'ward_code must be a number.' }).int().positive('ward_code must be a positive integer.');
+
 export const requestIdParamSchema = z.object({
   id: positiveBigIntSchema,
 });
@@ -58,6 +60,8 @@ export const newAddressSchema = z.object({
   contact_name: safeString(200, 'Contact name').min(2, 'Contact name must be at least 2 characters.'),
   contact_phone: z.string().trim().regex(/^(0|\+84)[3|5|7|8|9][0-9]{8}$/, 'Invalid contact phone number.'),
   is_default: z.boolean().optional().default(false),
+  // Phường/xã Hà Nội sau sáp nhập (GET /locations/hanoi/wards). Khi có, address_text chỉ cần số nhà + đường.
+  ward_code: wardCodeSchema.optional().nullable(),
 });
 
 // Số lượng tối đa của một dịch vụ trong đơn (khớp chk_request_service_qty trong DB).
@@ -123,11 +127,15 @@ export const quotationDecisionSchema = z.object({
 
 // Sửa địa chỉ: gửi trường nào sửa trường đó.
 export const updateAddressSchema = z.object({
+  ward_code: wardCodeSchema.optional().nullable(),
   address_text: z.string().trim().min(5, 'Address must be at least 5 characters.').max(500, 'Address must be at most 500 characters.').optional(),
   contact_name: safeString(200, 'Contact name').min(2, 'Contact name must be at least 2 characters.').optional(),
   contact_phone: z.string().trim().regex(/^(0|\+84)[3|5|7|8|9][0-9]{8}$/, 'Invalid contact phone number.').optional(),
   is_default: z.boolean().optional(),
-}).strict().refine((d) => Object.keys(d).length > 0, { message: 'No information to update.' });
+}).strict().refine((d) => Object.keys(d).length > 0, { message: 'No information to update.' })
+  // Đổi phường/xã thì gửi kèm số nhà + đường để ghép lại địa chỉ đầy đủ.
+  .refine((d) => d.ward_code === undefined || d.address_text !== undefined,
+    { message: 'Send address_text together with ward_code.', path: ['address_text'] });
 
 export const addressIdParamSchema = z.object({ id: positiveBigIntSchema });
 

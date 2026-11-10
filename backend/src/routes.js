@@ -29,6 +29,7 @@ import { createPaymentWebhookRoutes } from "./modules/billing/payments.routes.js
 import { createBillingService } from "./modules/billing/billing.service.js";
 import { createOfficeReviewsRoutes } from "./modules/office-reviews/office-reviews.routes.js";
 import { createOfficeReviewsService } from "./modules/office-reviews/office-reviews.service.js";
+import { createLocationsRoutes } from "./modules/locations/locations.routes.js";
 import { authenticate } from "./shared/middlewares/authenticate.js";
 import { requirePermission } from "./shared/middlewares/authorize.js";
 import { PERMISSIONS } from "./shared/constants/permissions.js";
@@ -102,6 +103,9 @@ export function createRoutes(
   router.use("/office/requests", createOfficePaymentRoutes(billingService, sessionService));
   // Webhook ngân hàng (SePay) báo tiền về - xác thực bằng chữ ký HMAC, không dùng phiên đăng nhập.
   router.use("/payments", createPaymentWebhookRoutes(billingService));
+
+  // Khu vực phục vụ: 126 phường/xã Hà Nội sau sáp nhập (công khai, chỉ đọc).
+  router.use("/locations", createLocationsRoutes());
 
   // #4 Ảnh đính kèm (Khách & Thợ - Mobile App), lưu Cloudinary chế độ riêng tư
   router.use("/uploads", createUploadsRoutes(uploadsService, sessionService));
