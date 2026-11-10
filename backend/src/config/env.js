@@ -36,6 +36,8 @@ const schema = z.object({
   VIETQR_BANK_BIN: z.string().regex(/^\d{6}$/, 'Bank BIN must be 6 digits').optional().or(z.literal('')).default(''),
   VIETQR_ACCOUNT_NO: z.string().regex(/^\d{6,19}$/, 'Account number must be 6-19 digits').optional().or(z.literal('')).default(''),
   VIETQR_ACCOUNT_NAME: z.string().max(100).optional().default(''),
+  // Khóa HMAC-SHA256 của webhook SePay (tạo ở bước Bảo mật khi thêm webhook). Trống -> webhook trả 503.
+  SEPAY_WEBHOOK_SECRET: z.string().optional().default(''),
   SMTP_HOST: z.string().optional().default('smtp.gmail.com'),
   SMTP_PORT: z.coerce.number().int().default(587),
   SMTP_SECURE: z.coerce.boolean().default(false),

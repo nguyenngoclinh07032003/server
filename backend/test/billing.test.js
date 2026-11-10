@@ -13,11 +13,15 @@ const pendingFormulas = Object.fromEntries(['orderGoods', 'comboDiscount', 'vouc
   'lateDiscount', 'amountDue', 'pointsForCompletedOrder'].map((n) => [n, () => notImplemented(n)]));
 import { noopNotifier } from '../src/modules/notifications/notifications.notifier.js';
 import { AppError } from '../src/shared/utils/app-error.js';
+import { signSepay } from '../src/modules/billing/sepay-signature.js';
+
+const SEPAY_SECRET = 'test-sepay-secret-0123456789abcdef';
 
 const ACCOUNTS = {
   C1: { user_id: 10, username: 'customer01', role: { role_code: 'CUSTOMER' }, permissions: ['request.read.own', 'request.create.own'] },
   C2: { user_id: 11, username: 'customer02', role: { role_code: 'CUSTOMER' }, permissions: ['request.read.own', 'request.create.own'] },
   T1: { user_id: 40, username: 'tech01', role: { role_code: 'TECHNICIAN' }, permissions: ['request.read.assigned'] },
+  S1: { user_id: 3, username: 'staff01', role: { role_code: 'OFFICE_STAFF' }, permissions: ['request.manage'] },
 };
 const sessionService = {
   async authenticate(token) {
@@ -72,6 +76,8 @@ function fakeRepo() {
     async listApprovedQuotations() { return []; },
     async updateRequest(id, f) { Object.assign(state.requests.find((r) => String(r.request_id) === String(id)), f); },
     async listPayments(id) { return state.payments.filter((p) => String(p.request_id) === String(id)); },
+    async findPaymentById(id) { return state.payments.find((p) => Number(p.payment_id) === Number(id)) ?? null; },
+    async findPaymentByReference(ref) { return state.payments.find((p) => p.transaction_reference === ref) ?? null; },
     async insertPayment(f) { const p = { payment_id: nextPayment++, created_at: new Date(), ...f }; state.payments.push(p); return p; },
     async updatePayment(id, f) { Object.assign(state.payments.find((p) => p.payment_id === id), f); },
     async findOnlineTxnByPayment(pid) { return state.online.find((t) => t.payment_id === pid) ?? null; },
@@ -91,18 +97,28 @@ function fakeRepo() {
 async function start(repo, opts = {}) {
   const billingService = createBillingService({
     transaction: (w) => w({}), repository: () => repo, notifier: noopNotifier, formulas: fakeFormulas,
-    vietqr: { bin: '970422', accountNo: '0123456789', accountName: 'HRMSS DEMO' }, ...opts,
+    vietqr: { bin: '970422', accountNo: '0123456789', accountName: 'HRMSS DEMO' }, sepayWebhookSecret: SEPAY_SECRET, ...opts,
   });
   const server = createApp({ sessionService, billingService }).listen(0, '127.0.0.1');
   await once(server, 'listening');
   const root = `http://127.0.0.1:${server.address().port}/api/v1`;
   const base = `${root}/customer/requests`;
   const call = async (token, method, path, body) => {
-    const r = await fetch((path.startsWith('/technician') ? root : base) + path, { method, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    const url = (path.startsWith('/technician') || path.startsWith('/office') ? root : base) + path;
+    const r = await fetch(url, { method, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
       body: body === undefined ? undefined : JSON.stringify(body) });
     return { status: r.status, body: await r.json() };
   };
-  return { server, call };
+  // Gửi webhook giống SePay: body gốc + X-SePay-Timestamp + X-SePay-Signature (HMAC-SHA256).
+  const webhook = async (payload, { secret = SEPAY_SECRET, ts = Math.floor(Date.now() / 1000), tamper = false } = {}) => {
+    const rawBody = JSON.stringify(payload);
+    const signature = signSepay(secret, String(ts), Buffer.from(rawBody));
+    const r = await fetch(`${root}/payments/sepay/webhook`, { method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-SePay-Timestamp': String(ts), 'X-SePay-Signature': signature },
+      body: tamper ? rawBody.replace('300000', '999999') : rawBody });
+    return { status: r.status, body: await r.json() };
+  };
+  return { server, call, webhook };
 }
 
 test('Hóa đơn: khách xem được đơn của mình, không xem đơn người khác; chưa có công thức -> 501', async () => {
@@ -126,27 +142,80 @@ test('Hóa đơn: khách xem được đơn của mình, không xem đơn ngư�
   } finally { real.server.close(); }
 });
 
-test('Thanh toán VietQR: tạo giao dịch chờ (lấy lại khi gọi lần 2), khách xác nhận -> đã trả đủ', async () => {
+// Giao dịch mẫu đúng định dạng webhook SePay (docs.sepay.vn).
+const sepayTx = (id) => ({id: id, gateway: 'MBBank', transactionDate: '2026-11-10 10:00:00', accountNumber: '0123456789', code: 'HRMSS1', content: 'HRMSS1 chuyen tien', transferType: 'in', transferAmount: 300000, referenceCode: 'FT26314000001'});
+const tx = (id, extra = {}) => ({ ...sepayTx(id), ...extra });
+
+test('VietQR + SePay: mã HRMSS<id>, khách không tự xác nhận chuyển khoản, webhook có chữ ký mới ghi nhận tiền', async () => {
   const repo = fakeRepo();
-  const { server, call } = await start(repo);
+  const { server, call, webhook } = await start(repo);
   try {
     assert.equal((await call('C1', 'POST', '/6/payments/vietqr')).status, 409, 'đơn chưa đến bước thanh toán');
     const qr = await call('C1', 'POST', '/5/payments/vietqr');
     assert.equal(qr.status, 201);
     assert.equal(qr.body.data.amount, 300000);
-    assert.equal(qr.body.data.transfer_content, 'REQ51');
-    assert.match(qr.body.data.qr_image_url, /^https:\/\/img\.vietqr\.io\/image\/970422-0123456789-compact2\.png\?amount=300000/);
+    assert.equal(qr.body.data.transfer_content, 'HRMSS1');
+    assert.match(qr.body.data.qr_image_url, /^https:\/\/img\.vietqr\.io\/image\/970422-0123456789-compact2\.png\?amount=300000&addInfo=HRMSS1/);
     assert.equal((await call('C1', 'POST', '/5/payments/vietqr')).body.data.payment_id, qr.body.data.payment_id, 'không tạo trùng');
-    assert.equal(repo.state.requests[0].preferred_payment_method, 'BANK_TRANSFER');
     assert.equal((await call('C1', 'PATCH', '/5/payment-method', { method: 'CASH' })).status, 409, 'đang chờ chuyển khoản');
 
-    const paid = await call('C1', 'POST', '/5/payments/confirm', { method: 'BANK_TRANSFER' });
-    assert.equal(paid.status, 200);
-    assert.equal(paid.body.data.payment_status, 'PAID');
-    assert.equal(repo.state.payments.length, 1);
+    const self = await call('C1', 'POST', '/5/payments/confirm', { method: 'BANK_TRANSFER' });
+    assert.equal(self.status, 409, 'khách không tự xác nhận chuyển khoản');
+    assert.equal(self.body.code, 'BANK_TRANSFER_AUTO_CONFIRMED');
+
+    // Chữ ký sai / hết hạn / body bị sửa -> 401, không ghi gì.
+    assert.equal((await webhook(tx(9001), { secret: 'sai-khoa' })).status, 401);
+    assert.equal((await webhook(tx(9001), { ts: Math.floor(Date.now() / 1000) - 600 })).status, 401, 'quá 5 phút');
+    assert.equal((await webhook(tx(9001), { tamper: true })).status, 401, 'body bị sửa');
+    assert.equal(repo.state.payments[0].payment_status, 'PENDING');
+
+    // Các giao dịch không được tính tiền nhưng vẫn trả 200 success để SePay không gửi lại.
+    const cases = [
+      [tx(9002, { transferType: 'out' }), 'IGNORED_OUTGOING'],
+      [tx(9003, { accountNumber: '9999999999' }), 'IGNORED_OTHER_ACCOUNT'],
+      [tx(9004, { code: null, content: 'chuyen tien sua may' }), 'NO_PAYMENT_CODE'],
+      [tx(9005, { code: 'HRMSS77', content: 'HRMSS77' }), 'UNKNOWN_PAYMENT'],
+      [tx(9006, { transferAmount: 200000 }), 'UNDERPAID'],
+    ];
+    for (const [payload, expected] of cases) {
+      const r = await webhook(payload);
+      assert.equal(r.status, 200);
+      assert.deepEqual([r.body.success, r.body.result], [true, expected]);
+    }
+    assert.equal(repo.state.payments[0].payment_status, 'PENDING', 'chưa ghi nhận tiền');
+
+    // Mã nằm lẫn trong nội dung ngân hàng tự thêm chữ -> vẫn nhận ra.
+    const ok = await webhook(tx(9007, { code: null, content: 'MBVCB.123456.HRMSS1.NGUYEN VAN AN CT' }));
+    assert.deepEqual([ok.status, ok.body.result, ok.body.payment_id], [200, 'CONFIRMED', 1]);
+    assert.equal(repo.state.payments[0].payment_status, 'CONFIRMED');
+    assert.equal(repo.state.payments[0].transaction_reference, 'SEPAY-9007');
     assert.equal(repo.state.online[0].transaction_status, 'SUCCESS');
-    assert.equal((await call('C1', 'POST', '/5/payments/confirm', { method: 'CASH' })).status, 409, 'đã trả đủ');
+    assert.equal((await webhook(tx(9007, { code: null, content: 'MBVCB.123456.HRMSS1.NGUYEN VAN AN CT' }))).body.result, 'DUPLICATE', 'SePay gửi lại');
+    assert.equal((await webhook(tx(9008))).body.result, 'ALREADY_PAID');
+    assert.equal((await call('C1', 'GET', '/5/bill')).body.data.payment_status, 'PAID');
     assert.equal((await call('C1', 'POST', '/5/payments/confirm', { method: 'CARD' })).status, 400);
+  } finally { server.close(); }
+});
+
+test('SePay chưa cấu hình khóa -> 503; văn phòng xác nhận tay khi webhook lỗi; khách/thợ không dùng được API văn phòng', async () => {
+  const repo = fakeRepo();
+  const noKey = await start(repo, { sepayWebhookSecret: '' });
+  try {
+    assert.equal((await noKey.webhook(tx(1))).status, 503);
+  } finally { noKey.server.close(); }
+
+  const repo2 = fakeRepo();
+  const { server, call } = await start(repo2);
+  try {
+    await call('C1', 'POST', '/5/payments/vietqr');
+    assert.equal((await call('C1', 'POST', '/office/requests/5/payments/confirm', { method: 'BANK_TRANSFER' })).status, 403);
+    assert.equal((await call('T1', 'POST', '/office/requests/5/payments/confirm', { method: 'BANK_TRANSFER' })).status, 403);
+    const office = await call('S1', 'POST', '/office/requests/5/payments/confirm', { method: 'BANK_TRANSFER', note: 'Khách ghi sai nội dung, đã đối soát sao kê' });
+    assert.equal(office.status, 200);
+    assert.equal(office.body.data.payment_status, 'PAID');
+    assert.equal(repo2.state.payments[0].received_by, 3);
+    assert.equal((await call('S1', 'POST', '/office/requests/5/payments/confirm', { method: 'CASH' })).status, 409, 'đã trả đủ');
+    assert.equal((await call('S1', 'POST', '/office/requests/999/payments/confirm', { method: 'CASH' })).status, 404);
   } finally { server.close(); }
 });
 

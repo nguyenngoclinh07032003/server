@@ -13,6 +13,31 @@ const log = logger.child('Billing');
 const idSchema = z.object({ id: z.coerce.number().int().positive() });
 // App chỉ có 2 cách trả: tiền mặt hoặc chuyển khoản VietQR (appmobile/src/constants/data.js PAYMENT_METHODS).
 const methodSchema = z.object({ method: z.enum(['CASH', 'BANK_TRANSFER']) }).strict();
+// Văn phòng xác nhận tay.
+const officeConfirmSchema = z.object({
+  method: z.enum(['CASH', 'BANK_TRANSFER']),
+  note: z.string().trim().max(500, 'Note must be at most 500 characters.').optional().nullable(),
+}).strict();
+// Payload webhook SePay (docs.sepay.vn/tich-hop-webhooks.html). Giữ các trường khác (passthrough).
+const sepayPayloadSchema = z.object({
+  id: z.union([z.number().int().positive(), z.string().regex(/^\d{1,20}$/)]),
+  gateway: z.string().max(100).nullish(),
+  accountNumber: z.union([z.string(), z.number()]).nullish(),
+  code: z.string().max(100).nullish(),
+  content: z.string().max(1000).nullish(),
+  transferType: z.enum(['in', 'out']),
+  transferAmount: z.coerce.number().nonnegative(),
+  referenceCode: z.string().max(100).nullish(),
+}).passthrough();
+
+// Mã thanh toán in trong QR và nội dung chuyển khoản: HRMSS + payment_id (cấu hình tiền tố trên SePay).
+export const PAYMENT_CODE_PREFIX = 'HRMSS';
+const PAYMENT_CODE_RE = /HRMSS(\d{1,18})/;
+// Lấy payment_id từ mã SePay nhận diện được hoặc từ nội dung chuyển khoản (ngân hàng có thể thêm chữ trước/sau, đổi hoa thường).
+export function extractPaymentId(text) {
+  const m = String(text ?? '').toUpperCase().replace(/[^A-Z0-9]+/g, ' ').replace(/HRMSS (\d)/g, 'HRMSS$1').match(PAYMENT_CODE_RE);
+  return m ? Number(m[1]) : null;
+}
 
 // Đơn ở các trạng thái này mới có số tiền chốt để trả (app cho trả khi đang sửa hoặc đã xong).
 // Như app (confirmPayment cho phép khi repairing / pending_review / done).
@@ -159,6 +184,8 @@ export function createBillingService({
   notifier = defaultNotifier,
   vietqr = { bin: env.VIETQR_BANK_BIN, accountNo: env.VIETQR_ACCOUNT_NO, accountName: env.VIETQR_ACCOUNT_NAME },
   now = () => new Date(),
+  // Khóa HMAC webhook SePay (route payments.routes.js đọc từ đây; test truyền khóa riêng).
+  sepayWebhookSecret = env.SEPAY_WEBHOOK_SECRET,
 } = {}) {
   // Chống IDOR: đơn phải thuộc khách của phiên đăng nhập.
   async function ownRequest(repo, userId, rawId, { forUpdate = false } = {}) {
@@ -202,6 +229,8 @@ export function createBillingService({
   }
 
   return {
+    sepayWebhookSecret,
+
     // GET /technician/jobs/:id/bill — thợ xem hóa đơn việc của mình (đang làm hoặc đã xong) để biết số tiền mặt cần thu.
     // Phân công bị hủy (trả việc / đổi thợ) không còn xem được. Không trả danh sách giao dịch chi tiết của khách.
     async getTechnicianBill(technicianId, rawAssignmentId) {
@@ -271,12 +300,13 @@ export function createBillingService({
           });
           txn = await repo.insertOnlineTxn({
             payment_id: payment.payment_id, request_id: request.request_id, provider: 'VIETQR',
-            provider_transaction_reference: `${request.request_code}-${payment.payment_id}`,
+            // Mã thanh toán = nội dung chuyển khoản: tiền tố HRMSS + payment_id (khớp "Cấu hình mã thanh toán" trên SePay).
+            provider_transaction_reference: `${PAYMENT_CODE_PREFIX}${payment.payment_id}`,
             requested_amount: remaining, transaction_status: 'INITIATED', initiated_at: now(),
           });
           await repo.updateRequest(request.request_id, { preferred_payment_method: 'BANK_TRANSFER' });
         }
-        const content = txn.provider_transaction_reference.replace(/[^A-Za-z0-9]/g, '');
+        const content = txn.provider_transaction_reference;
         return {
           payment_id: Number(payment.payment_id), amount: money(payment.amount),
           bank_bin: vietqr.bin, account_no: vietqr.accountNo, account_name: vietqr.accountName || null,
@@ -292,8 +322,8 @@ export function createBillingService({
       return result;
     },
 
-    // POST /customer/requests/:id/payments/confirm — app: nút "Tôi đã thanh toán" (tiền mặt hoặc chuyển khoản).
-    // Giống app hiện tại: khách tự xác nhận. Khi có webhook ngân hàng thật, nên đổi sang xác nhận từ webhook.
+    // POST /customer/requests/:id/payments/confirm — app: nút "Tôi đã thanh toán tiền mặt".
+    // Chuyển khoản KHÔNG do khách tự xác nhận: ghi nhận khi SePay báo tiền về (webhook) hoặc văn phòng xác nhận tay.
     async confirmPayment(userId, rawId, input) {
       const { method } = parse(methodSchema, input, 'Invalid payment method.');
       const result = await transaction(async (client) => {
@@ -301,27 +331,104 @@ export function createBillingService({
         const ops = createBillingOps(repo, { formulas, inspectionFee });
         const request = await ownRequest(repo, userId, rawId, { forUpdate: true });
         const { state, remaining } = await payable(repo, request, ops);
-        const at = now();
-        if (method === 'BANK_TRANSFER' && state.pending) {
-          await repo.updatePayment(state.pending.payment_id, { payment_status: 'CONFIRMED', paid_at: at });
-          const txn = await repo.findOnlineTxnByPayment(state.pending.payment_id);
-          if (txn) await repo.updateOnlineTxn(txn.online_transaction_id, { transaction_status: 'SUCCESS', confirmed_at: at });
-        } else {
-          if (state.pending) throw new AppError(409, 'PAYMENT_IN_PROGRESS', 'A bank transfer is awaiting confirmation.');
-          await repo.insertPayment({
-            request_id: request.request_id, amount: remaining, payment_method: method,
-            payment_channel: method === 'CASH' ? 'DIRECT' : 'ONLINE', payment_status: 'CONFIRMED', paid_at: at,
-            recorded_by: userId, notes: 'Khách xác nhận đã thanh toán trên app',
-          });
+        if (method === 'BANK_TRANSFER') {
+          throw new AppError(409, 'BANK_TRANSFER_AUTO_CONFIRMED',
+            'Bank transfers are confirmed automatically when the money arrives. Please wait a moment.');
         }
+        if (state.pending) throw new AppError(409, 'PAYMENT_IN_PROGRESS', 'A bank transfer is awaiting confirmation.');
+        await repo.insertPayment({
+          request_id: request.request_id, amount: remaining, payment_method: 'CASH', payment_channel: 'DIRECT',
+          payment_status: 'CONFIRMED', paid_at: now(), recorded_by: userId, notes: 'Khách xác nhận đã trả tiền mặt trên app',
+        });
         await notifier(client).requestTechnicians(request.request_id, {
           type: 'PAYMENT_CONFIRMED', icon: '💰', title: `Đơn ${request.request_code} đã thanh toán`,
-          body: method === 'CASH' ? 'Khách xác nhận đã trả tiền mặt.' : 'Khách xác nhận đã chuyển khoản.',
+          body: 'Khách xác nhận đã trả tiền mặt.',
         });
         return summary(request, await ops.bill(request), await ops.paymentState(request.request_id));
       });
       log.operation('UPDATE', 'payment', { action: 'confirm', serviceRequestId: result.request_id });
       return result;
     },
+
+    // POST /payments/sepay/webhook — SePay báo có giao dịch (chữ ký HMAC đã kiểm ở route).
+    // Luôn trả kết quả để SePay nhận 200 {success:true}; chỉ ghi nhận tiền khi: tiền VÀO, đúng tài khoản nhận,
+    // mã HRMSS<payment_id> khớp khoản đang chờ, đủ số tiền, chưa xử lý giao dịch SePay này (chống gửi lại).
+    async handleSepayWebhook(input) {
+      const tx = parse(sepayPayloadSchema, input, 'Invalid SePay payload.');
+      const result = await transaction(async (client) => {
+        const repo = repository(client);
+        if (tx.transferType !== 'in') return { result: 'IGNORED_OUTGOING' };
+        if (vietqr.accountNo && tx.accountNumber != null && String(tx.accountNumber) !== String(vietqr.accountNo)) {
+          return { result: 'IGNORED_OTHER_ACCOUNT' };
+        }
+        const reference = `SEPAY-${tx.id}`;
+        if (await repo.findPaymentByReference(reference)) return { result: 'DUPLICATE' };
+        const paymentId = extractPaymentId(tx.code) ?? extractPaymentId(tx.content);
+        if (!paymentId) return { result: 'NO_PAYMENT_CODE' };
+        const payment = await repo.findPaymentById(paymentId, { forUpdate: true });
+        if (!payment || payment.payment_method !== 'BANK_TRANSFER') return { result: 'UNKNOWN_PAYMENT' };
+        if (payment.payment_status === 'CONFIRMED') return { result: 'ALREADY_PAID', payment_id: paymentId };
+        if (payment.payment_status !== 'PENDING') return { result: 'PAYMENT_NOT_PENDING', payment_id: paymentId };
+        if (Number(tx.transferAmount) < money(payment.amount)) {
+          log.warn('SePay transfer below the requested amount', { paymentId, serviceRequestId: Number(payment.request_id) });
+          return { result: 'UNDERPAID', payment_id: paymentId };
+        }
+        const note = ['SePay #' + tx.id, tx.referenceCode, tx.gateway].filter(Boolean).join(' · ');
+        await confirmTransfer(repo, client, payment, {
+          reference, by: null, note, customerBody: 'HRMSS đã nhận được tiền chuyển khoản của bạn. Cảm ơn bạn!',
+        });
+        return { result: 'CONFIRMED', payment_id: paymentId };
+      });
+      log.operation('UPDATE', 'payment', { action: 'sepay_' + result.result.toLowerCase(), paymentId: result.payment_id });
+      return result;
+    },
+
+    // POST /office/requests/:id/payments/confirm — văn phòng đối soát tay (webhook lỗi, khách ghi sai nội dung, nộp tiền mặt).
+    async officeConfirmPayment(staffId, rawId, input) {
+      const data = parse(officeConfirmSchema, input, 'Invalid payment confirmation.');
+      const { id } = parse(idSchema, { id: rawId }, 'Invalid request ID.');
+      const result = await transaction(async (client) => {
+        const repo = repository(client);
+        const ops = createBillingOps(repo, { formulas, inspectionFee });
+        const request = await repo.findRequest(id, { forUpdate: true });
+        if (!request) throw new AppError(404, 'REQUEST_NOT_FOUND', 'Request not found.');
+        const { state, remaining } = await payable(repo, request, ops);
+        const note = 'Văn phòng xác nhận' + (data.note ? ': ' + data.note : '');
+        if (state.pending && data.method === 'BANK_TRANSFER') {
+          await confirmTransfer(repo, client, state.pending, { reference: null, by: staffId, note,
+            customerBody: 'Văn phòng HRMSS đã xác nhận nhận được tiền chuyển khoản của bạn.' });
+        } else {
+          if (state.pending) throw new AppError(409, 'PAYMENT_IN_PROGRESS', 'A bank transfer is awaiting confirmation.');
+          await repo.insertPayment({
+            request_id: request.request_id, amount: remaining, payment_method: data.method,
+            payment_channel: data.method === 'CASH' ? 'DIRECT' : 'ONLINE', payment_status: 'CONFIRMED', paid_at: now(),
+            recorded_by: staffId, received_by: staffId, notes: note,
+          });
+          await notifier(client).requestCustomer(request.request_id, {
+            type: 'PAYMENT_RECEIVED', icon: '💰', title: `Đã nhận thanh toán đơn ${request.request_code}`,
+            body: 'Văn phòng HRMSS đã xác nhận thanh toán của bạn.',
+          });
+        }
+        return summary(request, await ops.bill(request), await ops.paymentState(request.request_id));
+      });
+      log.operation('UPDATE', 'payment', { action: 'office_confirm', serviceRequestId: result.request_id });
+      return result;
+    },
   };
+
+  // Ghi nhận khoản chuyển khoản đang chờ: payment CONFIRMED + giao dịch online SUCCESS + báo khách.
+  async function confirmTransfer(repo, client, payment, { reference, by, note, customerBody }) {
+    const at = now();
+    await repo.updatePayment(payment.payment_id, {
+      payment_status: 'CONFIRMED', paid_at: at, notes: note,
+      ...(reference ? { transaction_reference: reference } : {}),
+      ...(by ? { received_by: by } : {}),
+    });
+    const txn = await repo.findOnlineTxnByPayment(payment.payment_id);
+    if (txn) await repo.updateOnlineTxn(txn.online_transaction_id, { transaction_status: 'SUCCESS', confirmed_at: at });
+    const request = await repo.findRequest(payment.request_id);
+    await notifier(client).requestCustomer(payment.request_id, {
+      type: 'PAYMENT_RECEIVED', icon: '💰', title: ('Đã nhận thanh toán đơn ' + (request?.request_code ?? '')).trim(), body: customerBody,
+    });
+  }
 }

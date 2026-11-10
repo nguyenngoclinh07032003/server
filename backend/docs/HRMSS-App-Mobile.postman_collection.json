@@ -2,7 +2,7 @@
   "info": {
     "name": "HRMSS - App Mobile (Khách, Thợ & bước Văn phòng)",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
-    "description": "Luồng API của app mobile (bản app 1b7ae52: thợ nộp biên bản -> văn phòng nghiệm thu; bảo hành qua văn phòng thẩm định). Chạy TUẦN TỰ 1 lần trên DB vừa dựng từ database/hrmss_full_setup_final.sql (dữ liệu mẫu: customer01/02, tech01/03, staff01, đơn REQ-DEMO-0001..0006, voucher DIEM20KDEMO01, mật khẩu Hrmss@2026). Chạy lần 2 thì dựng lại DB. Số tiền theo công thức app (backend/src/shared/pricing/formulas.js). Chỉ dùng DB local/test."
+    "description": "Luồng API của app mobile (bản app 1b7ae52: thợ nộp biên bản -> văn phòng nghiệm thu; bảo hành qua văn phòng thẩm định). Chạy TUẦN TỰ 1 lần trên DB vừa dựng từ database/hrmss_full_setup_final.sql (dữ liệu mẫu: customer01/02, tech01/03, staff01, đơn REQ-DEMO-0001..0006, voucher DIEM20KDEMO01, mật khẩu Hrmss@2026). Chạy lần 2 thì dựng lại DB. Số tiền theo công thức app (backend/src/shared/pricing/formulas.js). Backend chạy local cần VIETQR_BANK_BIN/VIETQR_ACCOUNT_NO và SEPAY_WEBHOOK_SECRET trùng biến vietqr_account / sepay_secret của environment. Chỉ dùng DB local/test."
   },
   "variable": [
     {
@@ -47,6 +47,22 @@
     },
     {
       "key": "w_job",
+      "value": ""
+    },
+    {
+      "key": "transfer_content",
+      "value": ""
+    },
+    {
+      "key": "sepay_body",
+      "value": ""
+    },
+    {
+      "key": "sepay_ts",
+      "value": ""
+    },
+    {
+      "key": "sepay_sig",
       "value": ""
     }
   ],
@@ -804,7 +820,7 @@
       ]
     },
     {
-      "name": "04 - Khách: hóa đơn & VietQR (REQ-DEMO-0005)",
+      "name": "04 - Khách: VietQR + SePay webhook báo tiền về (REQ-DEMO-0005)",
       "item": [
         {
           "name": "Hóa đơn",
@@ -838,7 +854,7 @@
           }
         },
         {
-          "name": "Tạo mã VietQR (503 nếu chưa cấu hình VIETQR_*)",
+          "name": "Tạo mã VietQR (backend cần VIETQR_* )",
           "event": [
             {
               "listen": "test",
@@ -846,9 +862,11 @@
                 "type": "text/javascript",
                 "exec": [
                   "const body = pm.response.json() || {};",
-                  "pm.test('201 hoặc 503 VIETQR_NOT_CONFIGURED', () => pm.expect([201, 503]).to.include(pm.response.code));",
-                  "if (pm.response.code === 201) { pm.test('QR đúng số tiền, ảnh SVG', () => { pm.expect(body.data.amount).to.eql(190000); pm.expect(body.data.qr_image_format).to.eql('svg'); }); }",
-                  "pm.collectionVariables.set('pay_method', pm.response.code === 201 ? 'BANK_TRANSFER' : 'CASH');"
+                  "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+                  "pm.test(\"Đúng số tiền\", () => pm.expect(body.data.amount).to.eql(190000));",
+                  "pm.test(\"Ảnh QR là SVG\", () => pm.expect(body.data.qr_image_format).to.eql(\"svg\"));",
+                  "pm.test('Nội dung chuyển khoản HRMSS<payment_id>', () => pm.expect(body.data.transfer_content).to.eql('HRMSS' + body.data.payment_id));",
+                  "pm.collectionVariables.set('transfer_content', body.data.transfer_content);"
                 ]
               }
             }
@@ -869,7 +887,214 @@
           }
         },
         {
-          "name": "Khách xác nhận đã thanh toán",
+          "name": "Khách tự bấm đã chuyển khoản -> 409 (chờ ngân hàng báo)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('HTTP 409', () => pm.response.to.have.status(409));",
+                  "pm.test(\"Mã lỗi\", () => pm.expect(body.code).to.eql(\"BANK_TRANSFER_AUTO_CONFIRMED\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{cust_token}}"
+              }
+            ],
+            "url": "{{base_url}}/customer/requests/5/payments/confirm",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"method\": \"BANK_TRANSFER\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "SePay webhook - sai chữ ký -> 401",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const ts = String(Math.floor(Date.now() / 1000));",
+                  "const body = JSON.stringify({ id: 7001, gateway: 'MBBank', transactionDate: '2026-11-10 10:00:00', accountNumber: pm.environment.get('vietqr_account'), code: pm.collectionVariables.get('transfer_content'), content: pm.collectionVariables.get('transfer_content') + ' chuyen tien', transferType: 'in', transferAmount: 190000, referenceCode: 'FT7001' });",
+                  "const secret = \"sai-khoa-bi-mat\";",
+                  "pm.collectionVariables.set('sepay_body', body); pm.collectionVariables.set('sepay_ts', ts);",
+                  "pm.collectionVariables.set('sepay_sig', 'sha256=' + CryptoJS.HmacSHA256(ts + '.' + body, secret).toString(CryptoJS.enc.Hex));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('HTTP 401', () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-SePay-Timestamp",
+                "value": "{{sepay_ts}}"
+              },
+              {
+                "key": "X-SePay-Signature",
+                "value": "{{sepay_sig}}"
+              }
+            ],
+            "url": "{{base_url}}/payments/sepay/webhook",
+            "body": {
+              "mode": "raw",
+              "raw": "{{sepay_body}}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "SePay webhook - tiền về đủ -> đã thanh toán",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const ts = String(Math.floor(Date.now() / 1000));",
+                  "const body = JSON.stringify({ id: 7002, gateway: 'MBBank', transactionDate: '2026-11-10 10:00:00', accountNumber: pm.environment.get('vietqr_account'), code: pm.collectionVariables.get('transfer_content'), content: pm.collectionVariables.get('transfer_content') + ' chuyen tien', transferType: 'in', transferAmount: 190000, referenceCode: 'FT7002' });",
+                  "const secret = pm.environment.get('sepay_secret');",
+                  "pm.collectionVariables.set('sepay_body', body); pm.collectionVariables.set('sepay_ts', ts);",
+                  "pm.collectionVariables.set('sepay_sig', 'sha256=' + CryptoJS.HmacSHA256(ts + '.' + body, secret).toString(CryptoJS.enc.Hex));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test(\"success\", () => pm.expect(body.success).to.eql(true));",
+                  "pm.test(\"Kết quả\", () => pm.expect(body.result).to.eql(\"CONFIRMED\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-SePay-Timestamp",
+                "value": "{{sepay_ts}}"
+              },
+              {
+                "key": "X-SePay-Signature",
+                "value": "{{sepay_sig}}"
+              }
+            ],
+            "url": "{{base_url}}/payments/sepay/webhook",
+            "body": {
+              "mode": "raw",
+              "raw": "{{sepay_body}}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "SePay gửi lại cùng giao dịch -> bỏ qua",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const ts = String(Math.floor(Date.now() / 1000));",
+                  "const body = JSON.stringify({ id: 7002, gateway: 'MBBank', transactionDate: '2026-11-10 10:00:00', accountNumber: pm.environment.get('vietqr_account'), code: pm.collectionVariables.get('transfer_content'), content: pm.collectionVariables.get('transfer_content') + ' chuyen tien', transferType: 'in', transferAmount: 190000, referenceCode: 'FT7002' });",
+                  "const secret = pm.environment.get('sepay_secret');",
+                  "pm.collectionVariables.set('sepay_body', body); pm.collectionVariables.set('sepay_ts', ts);",
+                  "pm.collectionVariables.set('sepay_sig', 'sha256=' + CryptoJS.HmacSHA256(ts + '.' + body, secret).toString(CryptoJS.enc.Hex));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test(\"Kết quả\", () => pm.expect(body.result).to.eql(\"DUPLICATE\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-SePay-Timestamp",
+                "value": "{{sepay_ts}}"
+              },
+              {
+                "key": "X-SePay-Signature",
+                "value": "{{sepay_sig}}"
+              }
+            ],
+            "url": "{{base_url}}/payments/sepay/webhook",
+            "body": {
+              "mode": "raw",
+              "raw": "{{sepay_body}}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Hóa đơn sau khi tiền về",
           "event": [
             {
               "listen": "test",
@@ -884,7 +1109,7 @@
             }
           ],
           "request": {
-            "method": "POST",
+            "method": "GET",
             "header": [
               {
                 "key": "Content-Type",
@@ -895,55 +1120,7 @@
                 "value": "Bearer {{cust_token}}"
               }
             ],
-            "url": "{{base_url}}/customer/requests/5/payments/confirm",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"method\": \"{{pay_method}}\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          }
-        },
-        {
-          "name": "Trả lần 2 -> 409",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "const body = pm.response.json() || {};",
-                  "pm.test('HTTP 409', () => pm.response.to.have.status(409));",
-                  "pm.test(\"Mã lỗi\", () => pm.expect(body.code).to.eql(\"ALREADY_PAID\"));"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              },
-              {
-                "key": "Authorization",
-                "value": "Bearer {{cust_token}}"
-              }
-            ],
-            "url": "{{base_url}}/customer/requests/5/payments/confirm",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"method\": \"CASH\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
+            "url": "{{base_url}}/customer/requests/5/bill"
           }
         }
       ]
