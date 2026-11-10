@@ -15,11 +15,21 @@ import { createTechnicianSpecialtyRoutes, createServiceTechnicianRoutes } from "
 import { createTechnicianSpecialtyService } from "./modules/technician-specialties/technician-specialty.service.js";
 import { createCustomerRequestsRoutes, createCustomerAddressRoutes } from "./modules/customer-requests/customer-requests.routes.js";
 import { createCustomerRequestsService } from "./modules/customer-requests/customer-requests.service.js";
-import { createTechnicianJobsRoutes } from "./modules/technician-jobs/technician-jobs.routes.js";
+import { createTechnicianJobsRoutes, createTechnicianProfileRoutes } from "./modules/technician-jobs/technician-jobs.routes.js";
 import { createTechnicianJobsService } from "./modules/technician-jobs/technician-jobs.service.js";
 import { createUploadsRoutes } from "./modules/uploads/uploads.routes.js";
 import { createUploadsService } from "./modules/uploads/uploads.service.js";
+import { createNotificationsRoutes } from "./modules/notifications/notifications.routes.js";
+import { createNotificationsService } from "./modules/notifications/notifications.service.js";
+import { createLoyaltyRoutes, createVoucherRoutes } from "./modules/loyalty/loyalty.routes.js";
+import { createLoyaltyService } from "./modules/loyalty/loyalty.service.js";
 import { createMenuRoutes } from "./modules/menus/menu.routes.js";
+import { createCustomerBillingRoutes, createTechnicianBillingRoutes, createOfficePaymentRoutes } from "./modules/billing/billing.routes.js";
+import { createPaymentWebhookRoutes } from "./modules/billing/payments.routes.js";
+import { createBillingService } from "./modules/billing/billing.service.js";
+import { createOfficeReviewsRoutes } from "./modules/office-reviews/office-reviews.routes.js";
+import { createOfficeReviewsService } from "./modules/office-reviews/office-reviews.service.js";
+import { createLocationsRoutes } from "./modules/locations/locations.routes.js";
 import { authenticate } from "./shared/middlewares/authenticate.js";
 import { requirePermission } from "./shared/middlewares/authorize.js";
 import { PERMISSIONS } from "./shared/constants/permissions.js";
@@ -36,6 +46,10 @@ export function createRoutes(
   customerRequestsService = createCustomerRequestsService(),
   technicianJobsService = createTechnicianJobsService(),
   uploadsService = createUploadsService(),
+  notificationsService = createNotificationsService(),
+  loyaltyService = createLoyaltyService(),
+  billingService = createBillingService(),
+  officeReviewsService = createOfficeReviewsService(),
 ) {
   const router = Router();
   const serviceCatalogController = createServiceCatalogController(serviceCatalogService);
@@ -56,6 +70,8 @@ export function createRoutes(
   router.use("/services", createServiceTechnicianRoutes(technicianSpecialtyService, sessionService));
 
   // #2 Phân hệ Khách hàng tạo & quản lý đơn sửa chữa (Customer Requests - Mobile App)
+  // Hóa đơn & thanh toán của đơn: /customer/requests/:id/bill, /payment-method, /payments/vietqr, /payments/confirm.
+  router.use("/customer/requests", createCustomerBillingRoutes(billingService, sessionService));
   router.use(
     "/customer/requests",
     createCustomerRequestsRoutes(customerRequestsService, sessionService),
@@ -70,13 +86,36 @@ export function createRoutes(
   );
 
   // #3 Phân hệ Thợ nhận việc & thao tác hiện trường (Technician Jobs - Mobile App)
+  // Hóa đơn của việc (số tiền mặt cần thu): /technician/jobs/:id/bill.
+  router.use("/technician/jobs", createTechnicianBillingRoutes(billingService, sessionService));
   router.use(
     "/technician/jobs",
     createTechnicianJobsRoutes(technicianJobsService, sessionService),
   );
+  router.use(
+    "/technician/profile",
+    createTechnicianProfileRoutes(technicianJobsService, sessionService),
+  );
+
+  // #3b Văn phòng: nghiệm thu biên bản thợ nộp (WF2), thẩm định yêu cầu bảo hành (WF4).
+  router.use("/office/requests", createOfficeReviewsRoutes(officeReviewsService, sessionService));
+  // Văn phòng xác nhận thanh toán tay: POST /office/requests/:id/payments/confirm.
+  router.use("/office/requests", createOfficePaymentRoutes(billingService, sessionService));
+  // Webhook ngân hàng (SePay) báo tiền về - xác thực bằng chữ ký HMAC, không dùng phiên đăng nhập.
+  router.use("/payments", createPaymentWebhookRoutes(billingService));
+
+  // Khu vực phục vụ: 126 phường/xã Hà Nội sau sáp nhập (công khai, chỉ đọc).
+  router.use("/locations", createLocationsRoutes());
 
   // #4 Ảnh đính kèm (Khách & Thợ - Mobile App), lưu Cloudinary chế độ riêng tư
   router.use("/uploads", createUploadsRoutes(uploadsService, sessionService));
+
+  // #5 Thông báo trong app & chat khách ↔ thợ theo đơn (Mobile App)
+  router.use("/notifications", createNotificationsRoutes(notificationsService, sessionService));
+
+  // #6 Điểm thưởng, hạng thành viên, ví voucher & đổi điểm (Khách - Mobile App)
+  router.use("/customer/loyalty", createLoyaltyRoutes(loyaltyService, sessionService));
+  router.use("/customer/vouchers", createVoucherRoutes(loyaltyService, sessionService));
 
   // Tuyến Roles & Permissions (Cài đặt vai trò và quyền hạn RBAC)
   router.use("/roles", createRoleRoutes(undefined, sessionService));

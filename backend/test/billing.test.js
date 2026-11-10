@@ -1,0 +1,353 @@
+// Hóa đơn & thanh toán của khách, hoàn thành đơn (điểm, bảo hành), thu tiền mặt của thợ.
+// Công thức tiền là AIAS mức 1 (nhóm tự viết): ở đây dùng BỘ CÔNG THỨC GIẢ trả số cố định
+// chỉ để kiểm tra luồng API (ai được gọi, ghi gì vào DB), không kiểm tra cách tính tiền.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { createApp } from '../src/app.js';
+import { createBillingService, createBillingOps } from '../src/modules/billing/billing.service.js';
+import { notImplemented } from '../src/shared/pricing/formulas.js';
+
+// Bộ công thức "chưa viết": kiểm tra cơ chế dự phòng khi một công thức còn thiếu (501, bỏ qua cộng điểm...).
+const pendingFormulas = Object.fromEntries(['orderGoods', 'comboDiscount', 'voucherDiscount', 'tierPartDiscount',
+  'lateDiscount', 'amountDue', 'pointsForCompletedOrder'].map((n) => [n, () => notImplemented(n)]));
+import { noopNotifier } from '../src/modules/notifications/notifications.notifier.js';
+import { AppError } from '../src/shared/utils/app-error.js';
+import { signSepay } from '../src/modules/billing/sepay-signature.js';
+
+const SEPAY_SECRET = 'test-sepay-secret-0123456789abcdef';
+
+const ACCOUNTS = {
+  C1: { user_id: 10, username: 'customer01', role: { role_code: 'CUSTOMER' }, permissions: ['request.read.own', 'request.create.own'] },
+  C2: { user_id: 11, username: 'customer02', role: { role_code: 'CUSTOMER' }, permissions: ['request.read.own', 'request.create.own'] },
+  T1: { user_id: 40, username: 'tech01', role: { role_code: 'TECHNICIAN' }, permissions: ['request.read.assigned'] },
+  S1: { user_id: 3, username: 'staff01', role: { role_code: 'OFFICE_STAFF' }, permissions: ['request.manage'] },
+};
+const sessionService = {
+  async authenticate(token) {
+    const s = ACCOUNTS[token];
+    if (!s) throw new AppError(401, 'UNAUTHENTICATED', 'Vui lòng đăng nhập.');
+    return s;
+  },
+};
+
+// Bộ công thức giả: amount_due = 300.000đ cố định, điểm = 30 (đơn bảo hành 0đ / 0 điểm).
+const fakeFormulas = {
+  tierPartDiscount: () => 0,
+  lateDiscount: () => 0,
+  amountDue: (i) => (i.request_type === 'WARRANTY' ? 0 : 300000),
+  pointsForCompletedOrder: (i) => (i.request_type === 'WARRANTY' ? 0 : 30),
+};
+
+function fakeRepo() {
+  const state = {
+    customers: [{ customer_id: 1, user_id: 10 }, { customer_id: 2, user_id: 11 }],
+    requests: [
+      { request_id: 5, request_code: 'REQ-5', customer_id: 1, request_type: 'STANDARD', request_status: 'COMPLETED',
+        preferred_payment_method: 'CASH', goods_amount: '300000', product_discount_amount: '0', combo_discount_amount: '0',
+        voucher_discount_amount: '0', tier_part_discount_percent: '0', late_compensation_percent: '0', warranty_days: 60 },
+      { request_id: 6, request_code: 'REQ-6', customer_id: 1, request_type: 'STANDARD', request_status: 'RECEIVED',
+        preferred_payment_method: 'CASH', customer_voucher_id: 9 },
+      { request_id: 7, request_code: 'BH-7', customer_id: 1, request_type: 'WARRANTY', request_status: 'COMPLETED', warranty_days: null },
+    ],
+    payments: [], online: [], points: [],
+    wallet: [
+      { customer_voucher_id: 9, customer_id: 1, voucher_id: 3, voucher_code: 'DIEM20KAAA111', voucher_status: 'USED', used_request_id: 6, used_at: new Date() },
+      { customer_voucher_id: 10, customer_id: 1, voucher_id: 3, voucher_code: 'DIEM20KBBB222', voucher_status: 'AVAILABLE', expires_at: new Date('2099-01-01') },
+      { customer_voucher_id: 11, customer_id: 2, voucher_id: 3, voucher_code: 'DIEM20KCCC333', voucher_status: 'AVAILABLE' },
+      { customer_voucher_id: 12, customer_id: 1, voucher_id: 3, voucher_code: 'DIEM20KDDD444', voucher_status: 'AVAILABLE', expires_at: new Date('2020-01-01') },
+    ],
+    templates: [
+      { voucher_id: 1, voucher_source: 'PUBLIC', voucher_code: 'THO20', is_active: true, discount_amount: '20000', min_order_amount: '150000' },
+      { voucher_id: 3, voucher_source: 'REDEEM', voucher_code: null, code_prefix: 'DIEM20K', is_active: true, discount_amount: '20000', min_order_amount: '0' },
+    ],
+  };
+  let nextPayment = 1;
+  return {
+    state,
+    async findRequest(id) { return state.requests.find((r) => String(r.request_id) === String(id)) ?? null; },
+    async findAssignmentRequest(id) {
+      const jobs = { 500: { assignment_id: 500, technician_id: 40, assignment_status: 'ENDED', request_id: 5 },
+        501: { assignment_id: 501, technician_id: 41, assignment_status: 'ACTIVE', request_id: 5 },
+        502: { assignment_id: 502, technician_id: 40, assignment_status: 'CANCELLED', request_id: 5 } };
+      return jobs[id] ?? null;
+    },
+    async findCustomerByUser(uid) { return state.customers.find((c) => String(c.user_id) === String(uid)) ?? null; },
+    async listApprovedQuotations() { return []; },
+    async updateRequest(id, f) { Object.assign(state.requests.find((r) => String(r.request_id) === String(id)), f); },
+    async listPayments(id) { return state.payments.filter((p) => String(p.request_id) === String(id)); },
+    async findPaymentById(id) { return state.payments.find((p) => Number(p.payment_id) === Number(id)) ?? null; },
+    async findPaymentByReference(ref) { return state.payments.find((p) => p.transaction_reference === ref) ?? null; },
+    async insertPayment(f) { const p = { payment_id: nextPayment++, created_at: new Date(), ...f }; state.payments.push(p); return p; },
+    async updatePayment(id, f) { Object.assign(state.payments.find((p) => p.payment_id === id), f); },
+    async findOnlineTxnByPayment(pid) { return state.online.find((t) => t.payment_id === pid) ?? null; },
+    async insertOnlineTxn(f) { const t = { online_transaction_id: state.online.length + 1, ...f }; state.online.push(t); return t; },
+    async updateOnlineTxn(id, f) { Object.assign(state.online.find((t) => t.online_transaction_id === id), f); },
+    async hasPointTransaction(rid, reason) { return state.points.some((p) => p.request_id === rid && p.reason_type === reason); },
+    async insertPointTransaction(f) { state.points.push(f); },
+    async findWalletVoucher(id) { return state.wallet.find((w) => w.customer_voucher_id === id) ?? null; },
+    async updateWalletVoucher(id, f) { Object.assign(state.wallet.find((w) => w.customer_voucher_id === id), f); },
+    async findWalletVoucherByCode(code) { return state.wallet.find((w) => w.voucher_code === code) ?? null; },
+    async findVoucherTemplate(where) {
+      return state.templates.find((t) => Object.entries(where).every(([k, v]) => t[k] === v)) ?? null;
+    },
+  };
+}
+
+async function start(repo, opts = {}) {
+  const billingService = createBillingService({
+    transaction: (w) => w({}), repository: () => repo, notifier: noopNotifier, formulas: fakeFormulas,
+    vietqr: { bin: '970422', accountNo: '0123456789', accountName: 'HRMSS DEMO' }, sepayWebhookSecret: SEPAY_SECRET, ...opts,
+  });
+  const server = createApp({ sessionService, billingService }).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const root = `http://127.0.0.1:${server.address().port}/api/v1`;
+  const base = `${root}/customer/requests`;
+  const call = async (token, method, path, body) => {
+    const url = (path.startsWith('/technician') || path.startsWith('/office') ? root : base) + path;
+    const r = await fetch(url, { method, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body) });
+    return { status: r.status, body: await r.json() };
+  };
+  // Gửi webhook giống SePay: body gốc + X-SePay-Timestamp + X-SePay-Signature (HMAC-SHA256).
+  const webhook = async (payload, { secret = SEPAY_SECRET, ts = Math.floor(Date.now() / 1000), tamper = false } = {}) => {
+    const rawBody = JSON.stringify(payload);
+    const signature = signSepay(secret, String(ts), Buffer.from(rawBody));
+    const r = await fetch(`${root}/payments/sepay/webhook`, { method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-SePay-Timestamp': String(ts), 'X-SePay-Signature': signature },
+      body: tamper ? rawBody.replace('300000', '999999') : rawBody });
+    return { status: r.status, body: await r.json() };
+  };
+  return { server, call, webhook };
+}
+
+test('Hóa đơn: khách xem được đơn của mình, không xem đơn người khác; chưa có công thức -> 501', async () => {
+  const repo = fakeRepo();
+  const { server, call } = await start(repo);
+  try {
+    const bill = await call('C1', 'GET', '/5/bill');
+    assert.equal(bill.status, 200);
+    assert.equal(bill.body.data.bill.amount_due, 300000);
+    assert.equal(bill.body.data.payment_status, 'UNPAID');
+    assert.equal((await call('C2', 'GET', '/5/bill')).status, 404, 'chống IDOR');
+    assert.equal((await call('T1', 'GET', '/5/bill')).status, 403);
+    assert.equal((await call('C1', 'GET', '/abc/bill')).status, 400);
+  } finally { server.close(); }
+
+  const real = await start(fakeRepo(), { formulas: pendingFormulas });
+  try {
+    const r = await real.call('C1', 'GET', '/5/bill');
+    assert.equal(r.status, 501);
+    assert.equal(r.body.code, 'FORMULA_NOT_IMPLEMENTED');
+  } finally { real.server.close(); }
+});
+
+// Giao dịch mẫu đúng định dạng webhook SePay (docs.sepay.vn).
+const sepayTx = (id) => ({id: id, gateway: 'MBBank', transactionDate: '2026-11-10 10:00:00', accountNumber: '0123456789', code: 'HRMSS1', content: 'HRMSS1 chuyen tien', transferType: 'in', transferAmount: 300000, referenceCode: 'FT26314000001'});
+const tx = (id, extra = {}) => ({ ...sepayTx(id), ...extra });
+
+test('VietQR + SePay: mã HRMSS<id>, khách không tự xác nhận chuyển khoản, webhook có chữ ký mới ghi nhận tiền', async () => {
+  const repo = fakeRepo();
+  const { server, call, webhook } = await start(repo);
+  try {
+    assert.equal((await call('C1', 'POST', '/6/payments/vietqr')).status, 409, 'đơn chưa đến bước thanh toán');
+    const qr = await call('C1', 'POST', '/5/payments/vietqr');
+    assert.equal(qr.status, 201);
+    assert.equal(qr.body.data.amount, 300000);
+    assert.equal(qr.body.data.transfer_content, 'HRMSS1');
+    assert.match(qr.body.data.qr_image_url, /^https:\/\/img\.vietqr\.io\/image\/970422-0123456789-compact2\.png\?amount=300000&addInfo=HRMSS1/);
+    assert.equal((await call('C1', 'POST', '/5/payments/vietqr')).body.data.payment_id, qr.body.data.payment_id, 'không tạo trùng');
+    assert.equal((await call('C1', 'PATCH', '/5/payment-method', { method: 'CASH' })).status, 409, 'đang chờ chuyển khoản');
+
+    const self = await call('C1', 'POST', '/5/payments/confirm', { method: 'BANK_TRANSFER' });
+    assert.equal(self.status, 409, 'khách không tự xác nhận chuyển khoản');
+    assert.equal(self.body.code, 'BANK_TRANSFER_AUTO_CONFIRMED');
+
+    // Chữ ký sai / hết hạn / body bị sửa -> 401, không ghi gì.
+    assert.equal((await webhook(tx(9001), { secret: 'sai-khoa' })).status, 401);
+    assert.equal((await webhook(tx(9001), { ts: Math.floor(Date.now() / 1000) - 600 })).status, 401, 'quá 5 phút');
+    assert.equal((await webhook(tx(9001), { tamper: true })).status, 401, 'body bị sửa');
+    assert.equal(repo.state.payments[0].payment_status, 'PENDING');
+
+    // Các giao dịch không được tính tiền nhưng vẫn trả 200 success để SePay không gửi lại.
+    const cases = [
+      [tx(9002, { transferType: 'out' }), 'IGNORED_OUTGOING'],
+      [tx(9003, { accountNumber: '9999999999' }), 'IGNORED_OTHER_ACCOUNT'],
+      [tx(9004, { code: null, content: 'chuyen tien sua may' }), 'NO_PAYMENT_CODE'],
+      [tx(9005, { code: 'HRMSS77', content: 'HRMSS77' }), 'UNKNOWN_PAYMENT'],
+    ];
+    for (const [payload, expected] of cases) {
+      const r = await webhook(payload);
+      assert.equal(r.status, 200);
+      assert.deepEqual([r.body.success, r.body.result], [true, expected]);
+    }
+    assert.equal(repo.state.payments[0].payment_status, 'PENDING', 'chưa ghi nhận tiền');
+
+    // Mã nằm lẫn trong nội dung ngân hàng tự thêm chữ -> vẫn nhận ra.
+    const ok = await webhook(tx(9007, { code: null, content: 'MBVCB.123456.HRMSS1.NGUYEN VAN AN CT' }));
+    assert.deepEqual([ok.status, ok.body.result, ok.body.payment_id], [200, 'CONFIRMED', 1]);
+    assert.equal(repo.state.payments[0].payment_status, 'CONFIRMED');
+    assert.equal(repo.state.payments[0].transaction_reference, 'SEPAY-9007');
+    assert.equal(repo.state.online[0].transaction_status, 'SUCCESS');
+    assert.equal((await webhook(tx(9007, { code: null, content: 'MBVCB.123456.HRMSS1.NGUYEN VAN AN CT' }))).body.result, 'DUPLICATE', 'SePay gửi lại');
+    assert.equal((await webhook(tx(9008))).body.result, 'ALREADY_PAID');
+    assert.equal((await call('C1', 'GET', '/5/bill')).body.data.payment_status, 'PAID');
+    assert.equal((await call('C1', 'POST', '/5/payments/confirm', { method: 'CARD' })).status, 400);
+  } finally { server.close(); }
+});
+
+test('SePay chuyển thiếu -> ghi nhận một phần, tạo mã mới cho phần còn lại; chuyển dư -> ghi dư để văn phòng hoàn', async () => {
+  const repo = fakeRepo();
+  const { server, call, webhook } = await start(repo);
+  try {
+    await call('C1', 'POST', '/5/payments/vietqr');
+    const partial = await webhook(tx(9101, { transferAmount: 200000 }));
+    assert.deepEqual([partial.body.result, partial.body.received_amount, partial.body.requested_amount], ['PARTIAL', 200000, 300000]);
+    assert.equal(repo.state.payments[0].amount, 200000, 'ghi đúng số thực nhận');
+    let bill = (await call('C1', 'GET', '/5/bill')).body.data;
+    assert.deepEqual([bill.payment_status, bill.paid_amount, bill.remaining_amount], ['PARTIALLY_PAID', 200000, 100000]);
+
+    const qr2 = await call('C1', 'POST', '/5/payments/vietqr');
+    assert.equal(qr2.status, 201);
+    assert.deepEqual([qr2.body.data.amount, qr2.body.data.transfer_content], [100000, 'HRMSS2'], 'mã mới cho phần còn lại');
+    const rest = await webhook(tx(9102, { code: 'HRMSS2', content: 'HRMSS2', transferAmount: 100000 }));
+    assert.equal(rest.body.result, 'CONFIRMED');
+    bill = (await call('C1', 'GET', '/5/bill')).body.data;
+    assert.deepEqual([bill.payment_status, bill.paid_amount, bill.remaining_amount, bill.overpaid_amount], ['PAID', 300000, 0, 0]);
+  } finally { server.close(); }
+
+  const repo2 = fakeRepo();
+  const s2 = await start(repo2);
+  try {
+    await s2.call('C1', 'POST', '/5/payments/vietqr');
+    const over = await s2.webhook(tx(9201, { transferAmount: 350000 }));
+    assert.equal(over.body.result, 'OVERPAID');
+    assert.match(repo2.state.payments[0].notes, /chuyển dư/);
+    const bill = (await s2.call('C1', 'GET', '/5/bill')).body.data;
+    assert.deepEqual([bill.payment_status, bill.overpaid_amount], ['PAID', 50000]);
+    assert.equal((await s2.webhook(tx(9202, { transferAmount: 0 }))).body.result, 'ALREADY_PAID');
+  } finally { s2.server.close(); }
+});
+
+test('SePay chưa cấu hình khóa -> 503; văn phòng xác nhận tay khi webhook lỗi; khách/thợ không dùng được API văn phòng', async () => {
+  const repo = fakeRepo();
+  const noKey = await start(repo, { sepayWebhookSecret: '' });
+  try {
+    assert.equal((await noKey.webhook(tx(1))).status, 503);
+  } finally { noKey.server.close(); }
+
+  const repo2 = fakeRepo();
+  const { server, call } = await start(repo2);
+  try {
+    await call('C1', 'POST', '/5/payments/vietqr');
+    assert.equal((await call('C1', 'POST', '/office/requests/5/payments/confirm', { method: 'BANK_TRANSFER' })).status, 403);
+    assert.equal((await call('T1', 'POST', '/office/requests/5/payments/confirm', { method: 'BANK_TRANSFER' })).status, 403);
+    const office = await call('S1', 'POST', '/office/requests/5/payments/confirm', { method: 'BANK_TRANSFER', note: 'Khách ghi sai nội dung, đã đối soát sao kê' });
+    assert.equal(office.status, 200);
+    assert.equal(office.body.data.payment_status, 'PAID');
+    assert.equal(repo2.state.payments[0].received_by, 3);
+    assert.equal((await call('S1', 'POST', '/office/requests/5/payments/confirm', { method: 'CASH' })).status, 409, 'đã trả đủ');
+    assert.equal((await call('S1', 'POST', '/office/requests/999/payments/confirm', { method: 'CASH' })).status, 404);
+  } finally { server.close(); }
+});
+
+test('Thanh toán tiền mặt: khách xác nhận; chưa cấu hình VietQR -> 503; đơn bảo hành không phải trả', async () => {
+  const repo = fakeRepo();
+  const { server, call } = await start(repo, { vietqr: { bin: '', accountNo: '' } });
+  try {
+    assert.equal((await call('C1', 'POST', '/5/payments/vietqr')).status, 503);
+    const cash = await call('C1', 'POST', '/5/payments/confirm', { method: 'CASH' });
+    assert.equal(cash.status, 200);
+    assert.equal(repo.state.payments[0].payment_channel, 'DIRECT');
+    assert.equal(repo.state.payments[0].payment_status, 'CONFIRMED');
+    const warranty = await call('C1', 'GET', '/7/bill');
+    assert.equal(warranty.body.data.payment_status, 'NOTHING_TO_PAY');
+    assert.equal((await call('C1', 'POST', '/7/payments/confirm', { method: 'CASH' })).status, 409);
+  } finally { server.close(); }
+});
+
+test('Hoàn thành đơn: bảo hành theo số ngày chụp lúc đặt, cộng điểm 1 lần; chưa có công thức vẫn hoàn thành', async () => {
+  const repo = fakeRepo();
+  const ops = createBillingOps(repo, { formulas: fakeFormulas, inspectionFee: 0 });
+  const done = await ops.onCompleted(5, 40, new Date('2026-11-09T15:00:00Z'));
+  assert.deepEqual(done, { warranty_start_date: '2026-11-09', warranty_end_date: '2027-01-08', points_awarded: 30, points_pending_formula: false });
+  assert.equal(repo.state.points.length, 1);
+  assert.equal(repo.state.points[0].reason_type, 'ORDER_COMPLETED');
+  assert.equal((await ops.onCompleted(5, 40)).points_awarded, 0, 'không cộng lần 2');
+  assert.equal(repo.state.points.length, 1);
+
+  const repo2 = fakeRepo();
+  const pending = await createBillingOps(repo2, { formulas: pendingFormulas }).onCompleted(5, 40, new Date('2026-11-09T00:00:00Z'));
+  assert.equal(pending.points_awarded, null);
+  assert.equal(pending.points_pending_formula, true);
+  assert.equal(pending.warranty_end_date, '2027-01-08', 'bảo hành vẫn ghi');
+  assert.equal(repo2.state.points.length, 0);
+});
+
+test('Thợ thu tiền mặt khi hoàn thành; khách đã chọn VietQR thì từ chối; trả voucher về ví khi hủy đơn', async () => {
+  const repo = fakeRepo();
+  const ops = createBillingOps(repo, { formulas: fakeFormulas });
+  assert.deepEqual(await ops.recordCashByTechnician(5, 40), { amount: 300000 });
+  assert.equal(repo.state.payments[0].received_by, 40);
+  assert.deepEqual(await ops.recordCashByTechnician(5, 40), { amount: 0 }, 'đã thu đủ');
+  repo.state.requests[0].preferred_payment_method = 'BANK_TRANSFER';
+  await assert.rejects(() => ops.recordCashByTechnician(5, 40), (e) => e.code === 'CUSTOMER_PAYS_BY_QR');
+
+  assert.equal(await ops.releaseWalletVoucher(6), true);
+  assert.equal(repo.state.wallet[0].voucher_status, 'AVAILABLE');
+  assert.equal(await ops.releaseWalletVoucher(6), false, 'không trả 2 lần');
+});
+
+test('Voucher lúc đặt đơn: mã ví của chính khách / mã công khai; mã người khác, hết hạn, chưa đủ điều kiện bị chặn', async () => {
+  const bookingFormulas = {
+    ...fakeFormulas,
+    orderGoods: (lines) => ({ goods_amount: lines.reduce((a, l) => a + l.price * l.qty, 0), product_discount_amount: 0 }),
+    comboDiscount: () => ({ amount: 0, label: null }),
+    voucherDiscount: (v, subtotal) => (subtotal >= Number(v.min_order_amount) ? Number(v.discount_amount) : 0),
+    amountDue: (i) => i.booked_amount - i.voucher_discount,
+  };
+  const repo = fakeRepo();
+  const ops = createBillingOps(repo, { formulas: bookingFormulas });
+  const lines = [{ price: 180000, qty: 1 }];
+
+  const wallet = await ops.bookingPricing(lines, 'diem20kbbb222', 1);
+  assert.equal(wallet.voucher.wallet.customer_voucher_id, 10);
+  assert.equal(wallet.amounts.voucher_discount_amount, 20000);
+  assert.equal(wallet.amounts.estimated_total, 160000);
+  await ops.consumeWalletVoucher(wallet.voucher.wallet, 99);
+  assert.equal(repo.state.wallet[1].voucher_status, 'USED');
+  assert.equal(repo.state.wallet[1].used_request_id, 99);
+
+  const pub = await ops.bookingPricing(lines, 'THO20', 1);
+  assert.equal(pub.voucher.wallet, null);
+  assert.equal(pub.amounts.voucher_discount_amount, 20000);
+
+  const code = (p) => p.then(() => 'OK', (e) => e.code);
+  assert.equal(await code(ops.bookingPricing(lines, 'DIEM20KCCC333', 1)), 'VOUCHER_NOT_FOUND', 'mã của khách khác');
+  assert.equal(await code(ops.bookingPricing(lines, 'DIEM20KDDD444', 1)), 'VOUCHER_EXPIRED');
+  assert.equal(await code(ops.bookingPricing(lines, 'DIEM20KBBB222', 1)), 'VOUCHER_NOT_AVAILABLE', 'đã dùng');
+  assert.equal(await code(ops.bookingPricing([{ price: 100000, qty: 1 }], 'THO20', 1)), 'VOUCHER_NOT_APPLICABLE');
+  assert.equal(await code(ops.bookingPricing(lines, 'KHONGCO', 1)), 'VOUCHER_NOT_FOUND');
+
+  // Chưa có công thức: không voucher -> vẫn đặt được (pricing_pending); có voucher -> 501.
+  const pending = createBillingOps(fakeRepo(), { formulas: pendingFormulas });
+  assert.deepEqual(await pending.bookingPricing(lines, null, 1), { amounts: null, voucher: null, pricing_pending: true });
+  assert.equal(await code(pending.bookingPricing(lines, 'THO20', 1)), 'FORMULA_NOT_IMPLEMENTED');
+});
+
+test('Hóa đơn của thợ: chỉ việc của mình (kể cả đã xong), biết số tiền mặt cần thu; khách chọn VietQR thì không thu', async () => {
+  const repo = fakeRepo();
+  const { server, call } = await start(repo);
+  try {
+    const own = await call('T1', 'GET', '/technician/jobs/500/bill');
+    assert.equal(own.status, 200);
+    assert.equal(own.body.data.assignment_id, 500);
+    assert.equal(own.body.data.cash_to_collect, 300000);
+    assert.equal('payments' in own.body.data, false, 'không lộ giao dịch của khách');
+    assert.equal((await call('T1', 'GET', '/technician/jobs/501/bill')).status, 404, 'việc của thợ khác');
+    assert.equal((await call('T1', 'GET', '/technician/jobs/502/bill')).status, 404, 'phân công đã hủy');
+    assert.equal((await call('C1', 'GET', '/technician/jobs/500/bill')).status, 403);
+    repo.state.requests[0].preferred_payment_method = 'BANK_TRANSFER';
+    assert.equal((await call('T1', 'GET', '/technician/jobs/500/bill')).body.data.cash_to_collect, 0);
+  } finally { server.close(); }
+});

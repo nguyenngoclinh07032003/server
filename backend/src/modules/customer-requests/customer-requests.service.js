@@ -5,6 +5,11 @@ import { sanitizeRichText, isSafeHttpUrl } from '../../shared/utils/security.js'
 import { isStorageKey, toMediaUrl } from '../../shared/utils/media-url.js';
 import { env } from '../../config/env.js';
 import { createCustomerRequestsRepository } from './customer-requests.repository.js';
+import { tierForPoints, REVIEW_BONUS_POINTS } from '../../shared/constants/loyalty.js';
+import { notifier as defaultNotifier } from '../notifications/notifications.notifier.js';
+import { createBillingOps } from '../billing/billing.service.js';
+import { createBillingRepository } from '../billing/billing.repository.js';
+import { normalizeServiceAddress, findHanoiWard } from '../locations/locations.service.js';
 import {
   toCustomerRequestSummary,
   toCustomerRequestDetail,
@@ -17,6 +22,7 @@ import {
   newAddressSchema,
   quotationDecisionSchema,
   customerReviewSchema,
+  warrantyRequestSchema,
   MAX_SERVICE_QUANTITY,
   updateAddressSchema,
   addressIdParamSchema,
@@ -31,7 +37,18 @@ const toAddressDto = (a) => ({
   contact_name: a.contact_name,
   contact_phone: a.contact_phone,
   is_default: Boolean(a.is_default),
+  ward_code: a.ward_code == null ? null : Number(a.ward_code),
+  ward_name: a.ward_code == null ? null : (findHanoiWard(a.ward_code)?.name ?? null),
 });
+
+// Chỉ phục vụ Hà Nội: ghép "<số nhà, đường>, <Phường/Xã>, Thành phố Hà Nội" và chặn địa chỉ ngoài vùng.
+const prepareAddress = (data) => {
+  const { address_text, ward_code } = normalizeServiceAddress(data);
+  return { ...data, address_text: sanitizeRichText(address_text), ward_code };
+};
+
+// Khách không tự hủy đơn khi còn ≤ 1 giờ tới giờ hẹn (khớp app).
+const CANCEL_CUTOFF_MS = 60 * 60 * 1000;
 
 function parseOrThrow(schema, input, message, fallbackField) {
   const parsed = schema.safeParse(input);
@@ -53,6 +70,9 @@ export function createCustomerRequestsService({
   transaction = withTransaction,
   repository = createCustomerRequestsRepository,
   inspectionFee = env.INSPECTION_FEE_VND,
+  notifier = defaultNotifier,
+  // Voucher, tiền lúc đặt, trả voucher về ví (module billing, cùng transaction).
+  billing = (client) => createBillingOps(createBillingRepository(client)),
 } = {}) {
   return {
       async createRequest(userId, input) {
@@ -91,7 +111,7 @@ export function createCustomerRequestsService({
             contactName = existing.contact_name || customer.customer_name;
             contactPhone = existing.contact_phone || customer.phone;
           } else if (data.new_address) {
-            const createdAddr = await repo.createAddress(customer.customer_id, data.new_address);
+            const createdAddr = await repo.createAddress(customer.customer_id, prepareAddress(data.new_address));
             addressText = createdAddr.address_text;
             contactName = createdAddr.contact_name;
             contactPhone = createdAddr.contact_phone;
@@ -135,25 +155,28 @@ export function createCustomerRequestsService({
             };
           });
 
-          // 4. Thiết bị phải thuộc chính khách này (chống IDOR).
-          if (data.device_id) {
-            const device = await repo.findDeviceById(data.device_id, customer.customer_id);
-            if (!device) {
-              throw new AppError(404, 'DEVICE_NOT_FOUND', 'Selected device not found.');
-            }
-          }
+          // 4. Chụp hạng thành viên lúc đặt: số ngày bảo hành & % giảm vật tư theo hạng.
+          const tier = tierForPoints(customer.lifetime_points ?? 0);
 
-          // 5. Chụp hạng thành viên lúc đặt: số ngày bảo hành & % giảm vật tư theo hạng.
-          const tier = await repo.findTierForPoints(customer.lifetime_points ?? 0);
+          // 4b. Tiền lúc đặt + voucher (công thức ở shared/pricing/formulas.js, nhóm tự viết - AIAS mức 1).
+          const ops = billing(client);
+          const pricing = await ops.bookingPricing(
+            snapshotItems.map((s) => ({ price: Number(s.selected_price), qty: s.quantity })),
+            data.voucher_code, customer.customer_id,
+          );
+          // DB (chk_request_booking): một nguồn voucher - voucher_id cho mã công khai, customer_voucher_id cho mã trong ví.
+          const voucherFields = pricing.voucher ? {
+            voucher_id: pricing.voucher.wallet ? null : pricing.voucher.template.voucher_id,
+            customer_voucher_id: pricing.voucher.wallet?.customer_voucher_id ?? null,
+            voucher_code_snapshot: pricing.voucher.wallet?.voucher_code ?? pricing.voucher.template.voucher_code,
+          } : {};
 
-          // 6. Sinh mã yêu cầu độc nhất
+          // 5. Sinh mã yêu cầu độc nhất
           const requestCode = `REQ-${Date.now().toString().slice(-6)}${Math.floor(1000 + Math.random() * 9000)}`;
           const preferredTime = data.preferred_time ? new Date(data.preferred_time) : null;
           const preferredTimeEnd = data.preferred_time_end ? new Date(data.preferred_time_end) : null;
 
-          // 7. Lưu Service Request, Visit #1 và Lịch sử trạng thái.
-          // Tiền giảm (giá cũ, combo, voucher) và estimated_total CHƯA ghi ở đây:
-          // công thức tính tiền thuộc AIAS Mức 1 (AGENTS.md) — thành viên nhóm tự viết, DB để mặc định 0.
+          // 6. Lưu Service Request, Visit #1 và Lịch sử trạng thái (kèm tiền lúc đặt nếu đã có công thức).
           const requestId = await repo.insertServiceRequest({
             request: {
               request_code: requestCode,
@@ -167,13 +190,14 @@ export function createCustomerRequestsService({
               preferred_time: preferredTime,
               preferred_time_end: preferredTimeEnd,
               site_condition: data.site_condition ?? null,
-              device_id: data.device_id ?? null,
               preferred_payment_method: data.preferred_payment_method ?? null,
               preferred_technician_code: data.preferred_technician_code || null,
               customer_tier_code: tier?.tier_code ?? null,
               warranty_days: tier?.warranty_days ?? null,
               tier_part_discount_percent: tier?.part_discount_percent ?? 0,
               request_status: 'RECEIVED',
+              ...(pricing.amounts ?? {}),
+              ...voucherFields,
             },
             items: snapshotItems,
             visit: {
@@ -190,11 +214,90 @@ export function createCustomerRequestsService({
             },
           });
 
+          if (pricing.voucher?.wallet) await ops.consumeWalletVoucher(pricing.voucher.wallet, requestId);
+
           const created = await repo.findRequestById(requestId, { customerId: customer.customer_id });
-          return { request: toCustomerRequestDetail(created) };
+          return { request: toCustomerRequestDetail(created), pricing_pending: pricing.pricing_pending };
         });
         log.operation('CREATE', 'service_request', { serviceRequestId: result.request?.request_id, status: result.request?.request_status });
         return result;
+      },
+
+      // Yêu cầu bảo hành (app: requestWarranty / warrantyInfo). Điều kiện giống app:
+      // đơn thường của chính khách, đã COMPLETED, còn trong số ngày bảo hành chụp lúc đặt, chưa có đơn bảo hành đang mở.
+      // Tạo đơn WARRANTY trỏ về đơn gốc, giữ địa chỉ và dịch vụ của đơn gốc, giá 0đ.
+      async requestWarranty(userId, rawRequestId, input) {
+        const { id: originalId } = parseOrThrow(requestIdParamSchema, { id: rawRequestId }, 'Invalid request ID.', 'params');
+        const data = parseOrThrow(warrantyRequestSchema, input ?? {}, 'Invalid warranty data.', 'body');
+
+        return transaction(async (client) => {
+          const repo = repository(client);
+          const customer = await repo.findOrCreateCustomer(userId);
+          const original = await repo.findRequestById(originalId, { customerId: customer.customer_id });
+          if (!original) throw new AppError(404, 'REQUEST_NOT_FOUND', 'Repair request not found.');
+          if (original.request_type === 'WARRANTY')
+            throw new AppError(409, 'NOT_WARRANTABLE', 'This is a warranty request; request warranty on the original request.');
+          if (original.request_status !== 'COMPLETED')
+            throw new AppError(409, 'WARRANTY_NOT_STARTED', 'Warranty only starts once the request is completed.');
+
+          const open = await repo.findOpenWarrantyOf(original.request_id);
+          if (open) {
+            throw new AppError(409, 'WARRANTY_ALREADY_OPEN', `Warranty request ${open.request_code} is already in progress.`,
+              [{ field: 'request_id', message: String(open.request_id) }]);
+          }
+
+          // Ngày bắt đầu: warranty_start_date (văn phòng ghi khi nghiệm thu) hoặc lúc đơn chuyển COMPLETED.
+          const completedAt = [...(original.status_history || [])].reverse().find((h) => h.new_status === 'COMPLETED')?.changed_at;
+          const start = original.warranty_start_date ? new Date(`${original.warranty_start_date}T00:00:00Z`) : (completedAt ? new Date(completedAt) : null);
+          if (!start) throw new AppError(409, 'WARRANTY_NOT_STARTED', 'The warranty start date of this request is unknown.');
+          const days = original.warranty_days ?? tierForPoints(customer.lifetime_points ?? 0).warranty_days;
+          const until = original.warranty_end_date
+            ? new Date(`${original.warranty_end_date}T23:59:59Z`)
+            : new Date(start.getTime() + days * 86400000);
+          if (until <= new Date())
+            throw new AppError(409, 'WARRANTY_EXPIRED', `The ${days}-day warranty of this request has expired.`);
+
+          const requestCode = `BH-${Date.now().toString().slice(-6)}${Math.floor(1000 + Math.random() * 9000)}`;
+          const note = data.note ? sanitizeRichText(data.note) : null;
+          const requestId = await repo.insertServiceRequest({
+            request: {
+              request_code: requestCode,
+              customer_id: customer.customer_id,
+              created_by: userId,
+              request_type: 'WARRANTY',
+              original_request_id: original.request_id,
+              problem_description: note || `Yêu cầu bảo hành cho đơn ${original.request_code}`,
+              service_address_snapshot: original.service_address_snapshot,
+              contact_name_snapshot: original.contact_name_snapshot,
+              contact_phone_snapshot: original.contact_phone_snapshot,
+              site_condition: original.site_condition ?? null,
+              // App WF4: văn phòng thẩm định hồ sơ trước, duyệt xong mới mở cho thợ (POST /office/requests/:id/warranty-decision).
+              request_status: 'WARRANTY_PENDING',
+            },
+            // Bảo hành miễn phí: chỉ giữ tên dịch vụ để thợ biết làm gì.
+            items: (original.items || []).map((it) => ({
+              service_id: it.service_id,
+              service_name_snapshot: it.service_name_snapshot,
+              selected_price: 0,
+              quantity: it.quantity || 1,
+              notes: 'Bảo hành',
+            })),
+            visit: { visit_number: 1, scheduled_start: null, scheduled_end: null, visit_status: 'SCHEDULED' },
+            history: {
+              changed_by: userId,
+              previous_status: null,
+              new_status: 'WARRANTY_PENDING',
+              reason: `Khách yêu cầu bảo hành đơn ${original.request_code}`,
+            },
+          });
+          await notifier(client).users([userId], {
+            type: 'WARRANTY_REQUESTED', icon: '🛡️', title: `Đã gửi yêu cầu bảo hành ${requestCode}`,
+            body: `Văn phòng HRMSS đang đối soát hồ sơ theo lịch sử đơn ${original.request_code}.`,
+          }, requestId);
+
+          const created = await repo.findRequestById(requestId, { customerId: customer.customer_id });
+          return { request: toCustomerRequestDetail(created), warranty_until: until.toISOString() };
+        });
       },
 
       // Sổ địa chỉ (SUC-010): khách chỉ thấy và thêm địa chỉ của chính mình.
@@ -213,9 +316,7 @@ export function createCustomerRequestsService({
         const result = await transaction(async (client) => {
           const repo = repository(client);
           const customer = await repo.findOrCreateCustomer(userId, data.contact_phone || '');
-          const created = await repo.createAddress(customer.customer_id, {
-            ...data, address_text: sanitizeRichText(data.address_text),
-          });
+          const created = await repo.createAddress(customer.customer_id, prepareAddress(data));
           return { address: toAddressDto(created) };
         });
         log.operation('CREATE', 'service_address', { addressId: result.address?.address_id });
@@ -315,7 +416,7 @@ export function createCustomerRequestsService({
             throw new AppError(403, 'FORBIDDEN', 'You do not have permission to cancel this request.');
           }
 
-          if (!['RECEIVED', 'ASSIGNED'].includes(request.request_status)) {
+          if (!['RECEIVED', 'ASSIGNED', 'WARRANTY_PENDING'].includes(request.request_status)) {
             throw new AppError(
               409,
               'CANNOT_CANCEL',
@@ -323,6 +424,22 @@ export function createCustomerRequestsService({
             );
           }
 
+          // Như app (techPolicy.getCancellationWindowStatus): còn ≤ 1 giờ tới giờ hẹn (hoặc đã qua giờ hẹn)
+          // thì khách không tự hủy được, phải gọi hotline.
+          if (request.preferred_time) {
+            const msLeft = new Date(request.preferred_time).getTime() - Date.now();
+            if (msLeft <= CANCEL_CUTOFF_MS) {
+              const minsLeft = Math.max(0, Math.floor(msLeft / 60000));
+              throw new AppError(409, 'CANCEL_TOO_LATE', msLeft <= 0
+                ? 'The appointment time has passed; you cannot cancel this request yourself. Please call the hotline.'
+                : `Only ${minsLeft} minutes until the appointment. Requests cannot be cancelled within 1 hour of the appointment; please call the hotline.`);
+            }
+          }
+
+          await notifier(client).requestTechnicians(requestId, {
+            type: 'REQUEST_CANCELLED', icon: '✖️', title: `Khách đã hủy đơn ${request.request_code}`,
+            body: sanitizeRichText(reason).slice(0, 200),
+          });
           await repo.cancelRequest({
             requestId,
             customerId: customer.customer_id,
@@ -330,9 +447,11 @@ export function createCustomerRequestsService({
             reason: sanitizeRichText(reason),
             previousStatus: request.request_status,
           });
+          // App: hủy đơn thì voucher trong ví được trả lại.
+          const voucherReturned = await billing(client).releaseWalletVoucher(requestId);
 
           const updated = await repo.findRequestById(requestId, { customerId: customer.customer_id });
-          return { request: toCustomerRequestDetail(updated) };
+          return { request: toCustomerRequestDetail(updated), voucher_returned: voucherReturned };
         });
         log.operation('UPDATE', 'service_request', { action: 'cancel', serviceRequestId: requestId, status: result.request?.request_status });
         return result;
@@ -380,6 +499,18 @@ export function createCustomerRequestsService({
             throw new AppError(409, 'INVALID_REQUEST_STATE', 'The request is not awaiting quotation approval.');
           }
 
+          // Báo thợ đang phụ trách (trước khi từ chối làm đóng phân công).
+          await notifier(client).requestTechnicians(requestId, {
+            type: decision === 'APPROVED' ? 'QUOTATION_APPROVED' : decision === 'REVISE' ? 'QUOTATION_REVISION' : 'QUOTATION_REJECTED',
+            icon: decision === 'APPROVED' ? '✅' : decision === 'REVISE' ? '🔄' : '❌',
+            title: decision === 'APPROVED'
+              ? `Khách đã duyệt báo giá · ${request.request_code}`
+              : decision === 'REVISE' ? `Khách yêu cầu báo giá lại · ${request.request_code}` : `Khách từ chối báo giá · ${request.request_code}`,
+            body: decision === 'APPROVED'
+              ? (isPreVisit ? 'Bạn có thể xuất phát đến nhà khách.' : 'Bắt đầu thực hiện sửa chữa.')
+              : (cleanReason || (decision === 'REVISE' ? 'Vui lòng trao đổi với khách và gửi lại báo giá.' : 'The request has been cancelled.')),
+          });
+
           // Yêu cầu báo giá lại: không đổi trạng thái đơn, thợ gửi báo giá mới.
           if (decision === 'REVISE') {
             await repo.requestQuotationRevision({
@@ -418,11 +549,14 @@ export function createCustomerRequestsService({
             historyReason,
             cancelVisits: !isApproved,
           });
+          // App: từ chối báo giá (đơn hủy) thì voucher trong ví được trả lại.
+          const voucherReturned = isApproved ? false : await billing(client).releaseWalletVoucher(requestId);
 
           const updated = await repo.findRequestById(requestId, { customerId: customer.customer_id });
           return {
             request: toCustomerRequestDetail(updated),
             inspection_fee: fee.toFixed(2),
+            voucher_returned: voucherReturned,
           };
         });
         log.operation('UPDATE', 'quotation', { action: decision.toLowerCase(), serviceRequestId: requestId, status: result.request?.request_status, inspectionFee: result.inspection_fee });
@@ -464,17 +598,35 @@ export function createCustomerRequestsService({
             throw new AppError(409, 'REVIEW_ALREADY_EXISTS', 'This request has already been reviewed.');
           }
 
+          // Gắn đánh giá cho thợ đã làm đơn để tính điểm sao trung bình của thợ.
+          const technicianId = repo.findLatestTechnicianId ? await repo.findLatestTechnicianId(requestId) : null;
+          if (technicianId) {
+            await notifier(client).users([technicianId], {
+              type: 'REVIEW_RECEIVED', icon: '⭐', title: `Khách đánh giá ${data.rating}★ · ${request.request_code}`,
+              body: data.review_text ? sanitizeRichText(data.review_text).slice(0, 200) : 'Không có nhận xét.',
+            }, requestId);
+          }
           await repo.insertReview({
             requestId,
             customerId: customer.customer_id,
-            // Gắn đánh giá cho thợ đã làm đơn để tính điểm sao trung bình của thợ.
-            technicianId: repo.findLatestTechnicianId ? await repo.findLatestTechnicianId(requestId) : null,
+            technicianId,
             rating: data.rating,
             reviewText: data.review_text ? sanitizeRichText(data.review_text) : null,
             punctualityRating: data.punctuality_rating ?? null,
             attitudeRating: data.attitude_rating ?? null,
             expertiseRating: data.expertise_rating ?? null,
           });
+          // +20 điểm như app; mỗi đơn chỉ 1 lần (đã chặn đánh giá trùng ở trên + unique index trong DB).
+          if (repo.insertPointTransaction) {
+            await repo.insertPointTransaction({
+              customer_id: customer.customer_id,
+              reason_type: 'REVIEW',
+              points_delta: REVIEW_BONUS_POINTS,
+              title: `Đánh giá đơn ${request.request_code}`,
+              request_id: requestId,
+              created_by: userId,
+            });
+          }
 
           const updated = await repo.findRequestById(requestId, { customerId: customer.customer_id });
           return { request: toCustomerRequestDetail(updated) };
@@ -483,18 +635,15 @@ export function createCustomerRequestsService({
         return result;
       },
 
-      // Theo dõi thợ của đơn: thông tin thợ, mốc hành trình, vị trí (chỉ khi đang đến), tiến độ, mã QR của khách.
+      // Theo dõi thợ của đơn: thông tin thợ, mốc hành trình, vị trí (chỉ khi đang đến), tiến độ.
       async getTracking(userId, rawRequestId) {
         const { id: requestId } = parseOrThrow(requestIdParamSchema, { id: rawRequestId }, 'Invalid request ID.', 'params');
         const repo = repository();
         const request = await ownRequest(repo, userId, requestId);
         const t = await repo.findTracking(requestId);
-        const isOpen = !['COMPLETED', 'CANCELLED_BY_CUSTOMER', 'CANCELLED_BY_STAFF'].includes(request.request_status);
         const base = {
           request_id: safeIdOut(request.request_id),
           request_status: request.request_status,
-          // Mã khách đưa thợ quét khi đến nhà (POST /technician/jobs/:id/verify-qr).
-          customer_qr_code: isOpen ? `HRMSS:${String(request.contact_phone_snapshot || '').replace(/\D/g, '')}` : null,
         };
         if (!t) return { ...base, technician: null, journey: null, location: null, progress: [] };
 
@@ -507,6 +656,7 @@ export function createCustomerRequestsService({
         // Avatar do server lưu (storage key) -> URL xem ảnh; link http(s) cũ giữ nguyên; giá trị khác bỏ.
         const avatarRef = t.profile?.ava_storage_reference;
         const avatar = isStorageKey(avatarRef) ? toMediaUrl(avatarRef) : isSafeHttpUrl(avatarRef) ? avatarRef : null;
+        const ratingCount = Number(t.rating?.count || 0);
         return {
           ...base,
           technician: {
@@ -515,9 +665,10 @@ export function createCustomerRequestsService({
             // Chỉ lộ SĐT thợ khi thợ còn đang phục vụ đơn này.
             phone: active ? (t.profile?.phone ?? null) : null,
             avatar_url: avatar,
-            reputation_score: t.reputation?.reputation_score ?? 100,
             rating_average: t.rating?.avg != null ? Math.round(Number(t.rating.avg) * 10) / 10 : null,
-            rating_count: Number(t.rating?.count || 0),
+            rating_count: ratingCount,
+            // "% Hài lòng" như app: số đánh giá 5 sao / tổng đánh giá; chưa có đánh giá = null.
+            satisfaction_percent: ratingCount ? Math.round((Number(t.rating?.five_star || 0) / ratingCount) * 100) : null,
           },
           journey: {
             assignment_status: a.assignment_status,
@@ -526,7 +677,6 @@ export function createCustomerRequestsService({
             arrived_at: toIsoOut(a.arrived_at),
             started_at: toIsoOut(a.started_at),
             completed_at: toIsoOut(a.completed_at),
-            customer_qr_verified_at: toIsoOut(a.customer_qr_verified_at),
             on_the_way: onTheWay,
           },
           // Vị trí trực tiếp chỉ trả khi thợ đang trên đường tới nhà khách.
@@ -591,7 +741,11 @@ export function createCustomerRequestsService({
           const existing = customer && await repo.findAddressById(addressId, customer.customer_id);
           if (!existing) throw new AppError(404, 'ADDRESS_NOT_FOUND', 'Address not found.');
           const fields = { ...data };
-          if (fields.address_text) fields.address_text = sanitizeRichText(fields.address_text);
+          if (fields.address_text !== undefined) {
+            // Chỉ sửa số nhà/đường thì giữ phường/xã đang lưu.
+            const wardCode = data.ward_code !== undefined ? data.ward_code : existing.ward_code;
+            Object.assign(fields, prepareAddress({ address_text: fields.address_text, ward_code: wardCode ?? null }));
+          }
           const updated = await repo.updateAddress(addressId, customer.customer_id, fields);
           return { address: toAddressDto(updated) };
         });

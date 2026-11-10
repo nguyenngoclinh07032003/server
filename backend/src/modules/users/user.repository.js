@@ -138,6 +138,17 @@ export function createUserRepository(context) {
         { ...options, where: { user_id: userId }, fields: ['last_login_at'] },
       );
     },
+    // (App) Số đơn còn đang xử lý của khách gắn với tài khoản: chặn tự xóa tài khoản khi còn đơn mở.
+    async countOpenCustomerRequests(userId) {
+      const [rows] = await database.query(
+        `SELECT count(*)::int AS n FROM hrmss.service_request r
+           JOIN hrmss.customer c ON c.customer_id = r.customer_id
+          WHERE c.user_id = :userId
+            AND r.request_status NOT IN ('COMPLETED', 'CANCELLED_BY_CUSTOMER', 'CANCELLED_BY_STAFF')`,
+        { ...options, replacements: { userId } },
+      );
+      return Number(rows?.[0]?.n ?? 0);
+    },
     // Xóa cứng tài khoản; user_information và user_location_state bị xóa theo ON DELETE CASCADE.
     async deleteAccount(userId) {
       return Account.destroy({ ...options, where: { user_id: userId } });

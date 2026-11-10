@@ -187,6 +187,11 @@ export function createSessionRepository({ client = redis, connect = connectRedis
       return allowAttempt(prefix + 'signup-attempt:' + hash, 10, 3600);
     },
 
+    // Thao tác nhạy cảm của người đã đăng nhập, đếm theo tài khoản (key chỉ gồm tên thao tác + user_id).
+    allowUserAction(action, userId, limit, windowSeconds) {
+      return allowAttempt(prefix + 'user-action:' + action + ':' + userId, limit, windowSeconds);
+    },
+
     // Quên mật khẩu: 5 lần yêu cầu mã/IP và 3 lần/tài khoản trong 15 phút để chặn spam email.
     allowPasswordResetRequest(ipHash) {
       return allowAttempt(prefix + 'reset-request-ip:' + ipHash, 5, 900);

@@ -4,6 +4,7 @@ import { createSessionController } from './session.controller.js';
 import { authenticate, authenticateIfBearer } from '../../shared/middlewares/authenticate.js';
 import { checkAuthOrigin } from './refresh-cookie.js';
 import { asyncHandler } from '../../shared/utils/async-handler.js';
+import { limitUserAction } from '../../shared/middlewares/rate-limit.js';
 
 // Khai báo tuyến xác thực, kiểm tra Origin và phiên trước khi gọi controller.
 export function createAuthRoutes(service, sessionService) {
@@ -25,7 +26,9 @@ export function createAuthRoutes(service, sessionService) {
   router.get('/profile', authenticate(sessionService), session.profile);
   router.get('/me', authenticate(sessionService), session.me);
   router.patch('/me/profile', authenticate(sessionService), controller.updateProfile);
-  router.post('/change-password', authenticate(sessionService), controller.changePassword);
+  router.post('/change-password', authenticate(sessionService), limitUserAction(sessionService, 'change-password'), controller.changePassword);
+  // (App) Khách tự xóa tài khoản (xóa mềm), cần nhập lại mật khẩu.
+  router.delete('/me', authenticate(sessionService), limitUserAction(sessionService, 'delete-account'), controller.deleteOwnAccount);
   // Quên mật khẩu (không cần đăng nhập): gửi mã OTP qua email rồi đặt mật khẩu mới bằng mã đó.
   router.post('/forgot-password', checkAuthOrigin, session.forgotPassword);
   router.post('/reset-password', checkAuthOrigin, session.resetPassword);
@@ -40,6 +43,13 @@ export function createAuthRoutes(service, sessionService) {
   // Có Bearer thì xác thực Bearer; nếu không có thì controller dùng refresh cookie đã kiểm tra Origin.
   router.post('/logout', checkAuthOrigin, authenticateIfBearer(sessionService), session.logout);
   router.post('/logout-all', checkAuthOrigin, authenticate(sessionService), session.logoutAll);
+
+  // (App mobile) Ứng dụng native không gửi cookie/Origin: refresh token đi trong body, không đặt cookie.
+  // Phiên Redis, xoay vòng refresh token, phát hiện dùng lại token và giới hạn đăng nhập dùng chung với web.
+  // Có Origin thì vẫn phải nằm trong CORS_ORIGIN (checkAuthOrigin).
+  router.post('/mobile/login', checkAuthOrigin, session.mobileLogin);
+  router.post('/mobile/refresh', checkAuthOrigin, session.mobileRefresh);
+  router.post('/mobile/logout', checkAuthOrigin, session.mobileLogout);
 
   return router;
 }

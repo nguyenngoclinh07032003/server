@@ -16,12 +16,10 @@ export function createCustomerRequestsRepository(context) {
     customer_review: CustomerReview,
     user_information: Profile,
     user_account: Account,
-    customer_device: CustomerDevice,
-    loyalty_tier: LoyaltyTier,
     technician_assignment: Assignment,
-    technician_reputation: Reputation,
     user_location_state: LocationState,
     repair_progress_update: ProgressUpdate,
+    loyalty_point_transaction: PointTxn,
   } = models;
 
   // Đóng mọi phân công còn ACTIVE của đơn (khách hủy / từ chối báo giá) để thợ không thao tác tiếp.
@@ -100,7 +98,7 @@ export function createCustomerRequestsRepository(context) {
     findAddressById(addressId, customerId) {
       return ServiceAddress.findOne({
         ...options,
-        attributes: ['address_id', 'customer_id', 'address_text', 'contact_name', 'contact_phone', 'is_default'],
+        attributes: ['address_id', 'customer_id', 'address_text', 'contact_name', 'contact_phone', 'is_default', 'ward_code'],
         where: {
           address_id: addressId,
           customer_id: customerId,
@@ -112,7 +110,7 @@ export function createCustomerRequestsRepository(context) {
     listAddresses(customerId) {
       return ServiceAddress.findAll({
         ...options,
-        attributes: ['address_id', 'address_text', 'contact_name', 'contact_phone', 'is_default'],
+        attributes: ['address_id', 'address_text', 'contact_name', 'contact_phone', 'is_default', 'ward_code'],
         where: { customer_id: customerId },
         order: [['is_default', 'DESC'], ['address_id', 'DESC']],
         raw: true,
@@ -134,31 +132,11 @@ export function createCustomerRequestsRepository(context) {
           contact_name: addressData.contact_name,
           contact_phone: addressData.contact_phone,
           is_default: Boolean(addressData.is_default),
+          ward_code: addressData.ward_code ?? null,
         },
         { ...options }
       );
       return created.get({ plain: true });
-    },
-
-    // Chỉ trả thiết bị còn dùng của đúng khách (đối chiếu customer_id, chống IDOR).
-    findDeviceById(deviceId, customerId) {
-      return CustomerDevice.findOne({
-        ...options,
-        attributes: ['device_id', 'customer_id', 'category_id'],
-        where: { device_id: deviceId, customer_id: customerId, is_active: true },
-        raw: true,
-      });
-    },
-
-    // Hạng cao nhất mà điểm tích lũy trọn đời đã đạt.
-    findTierForPoints(lifetimePoints) {
-      return LoyaltyTier.findOne({
-        ...options,
-        attributes: ['tier_code', 'warranty_days', 'part_discount_percent'],
-        where: { is_active: true, min_lifetime_points: { [Op.lte]: Math.max(0, Number(lifetimePoints) || 0) } },
-        order: [['min_lifetime_points', 'DESC']],
-        raw: true,
-      });
     },
 
     findActiveServicesByIds(serviceIds) {
@@ -294,6 +272,20 @@ export function createCustomerRequestsRepository(context) {
       return found ? found.get({ plain: true }) : null;
     },
 
+    // Đơn bảo hành còn đang xử lý của một đơn gốc (chặn gửi trùng).
+    findOpenWarrantyOf(originalRequestId) {
+      return ServiceRequest.findOne({
+        ...options,
+        attributes: ['request_id', 'request_code'],
+        where: {
+          original_request_id: originalRequestId,
+          request_type: 'WARRANTY',
+          request_status: { [Op.notIn]: ['COMPLETED', 'CANCELLED_BY_CUSTOMER', 'CANCELLED_BY_STAFF'] },
+        },
+        raw: true,
+      });
+    },
+
     async cancelRequest({ requestId, customerId, changedBy, reason, previousStatus = 'RECEIVED' }) {
       await endActiveAssignments(requestId, `Khách hàng hủy đơn: ${reason}`);
       await ServiceRequest.update(
@@ -413,7 +405,7 @@ export function createCustomerRequestsRepository(context) {
       await ServiceAddress.update(fields, { ...options, where: { address_id: addressId, customer_id: customerId } });
       return ServiceAddress.findOne({
         ...options,
-        attributes: ['address_id', 'customer_id', 'address_text', 'contact_name', 'contact_phone', 'is_default'],
+        attributes: ['address_id', 'customer_id', 'address_text', 'contact_name', 'contact_phone', 'is_default', 'ward_code'],
         where: { address_id: addressId, customer_id: customerId },
         raw: true,
       });
@@ -436,7 +428,7 @@ export function createCustomerRequestsRepository(context) {
     },
 
     // ---- Theo dõi thợ ----
-    // Phân công gần nhất của đơn (ưu tiên đang ACTIVE), kèm hồ sơ thợ, uy tín, vị trí, tiến độ.
+    // Phân công gần nhất của đơn (ưu tiên đang ACTIVE), kèm hồ sơ thợ, đánh giá, vị trí, tiến độ.
     async findTracking(requestId) {
       const visits = await RepairVisit.findAll({ ...options, attributes: ['visit_id'], where: { request_id: requestId }, raw: true });
       if (!visits.length) return null;
@@ -450,9 +442,9 @@ export function createCustomerRequestsRepository(context) {
       const assignment = assignments.find((a) => a.assignment_status === 'ACTIVE') || assignments[0];
       if (!assignment) return null;
       const techId = assignment.technician_id;
-      const [profile, reputation, location, progress, rating] = await Promise.all([
+      const { fn, col, literal } = CustomerReview.sequelize;
+      const [profile, location, progress, rating] = await Promise.all([
         Profile.findOne({ ...options, attributes: ['full_name', 'phone', 'ava_storage_reference'], where: { user_id: techId }, raw: true }),
-        Reputation.findOne({ ...options, attributes: ['reputation_score'], where: { technician_id: techId }, raw: true }),
         LocationState.unscoped().findOne({ ...options, where: { user_id: techId }, raw: true }),
         ProgressUpdate.findAll({
           ...options, attributes: ['progress_percent', 'note', 'recorded_at'],
@@ -460,12 +452,16 @@ export function createCustomerRequestsRepository(context) {
         }),
         CustomerReview.findOne({
           ...options,
-          attributes: [[CustomerReview.sequelize.fn('AVG', CustomerReview.sequelize.col('rating')), 'avg'], [CustomerReview.sequelize.fn('COUNT', CustomerReview.sequelize.col('review_id')), 'count']],
+          attributes: [
+            [fn('AVG', col('rating')), 'avg'],
+            [fn('COUNT', col('review_id')), 'count'],
+            [fn('COUNT', literal('CASE WHEN rating = 5 THEN 1 END')), 'five_star'],
+          ],
           where: { technician_id: techId },
           raw: true,
         }),
       ]);
-      return { assignment, profile, reputation, location, progress, rating };
+      return { assignment, profile, location, progress, rating };
     },
 
     // Thợ thực hiện đơn (phân công gần nhất), dùng để gắn đánh giá cho đúng thợ.
@@ -478,6 +474,11 @@ export function createCustomerRequestsRepository(context) {
         order: [['assignment_id', 'DESC']], raw: true,
       });
       return a?.technician_id ?? null;
+    },
+
+    // Sổ điểm (chỉ thêm dòng); trigger trg_apply_point_transaction cộng vào customer.points / lifetime_points.
+    async insertPointTransaction(fields) {
+      await PointTxn.create(fields, { ...options });
     },
 
     async findReviewByRequestId(requestId) {

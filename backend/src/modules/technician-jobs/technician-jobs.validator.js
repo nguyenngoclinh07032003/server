@@ -26,6 +26,10 @@ export const completeVisitSchema = z.object({
   work_performed: text(2000, 'Work performed').min(5, 'Work description must be at least 5 characters.'),
   testing_result: text(1000, 'Testing result').optional().nullable(),
   handover_result: text(1000, 'Handover result').optional().nullable(),
+  // Các mục an toàn thợ đã xác nhận (app: SAFETY_CHECKLIST_ITEMS), lưu vào repair_visit.safety_checklist.
+  safety_checklist: z.array(text(200, 'Safety checklist item').min(1)).max(20, 'At most 20 checklist items.').optional(),
+  // Thợ đã thu tiền mặt khi bàn giao (app: completeJob(paid)); bị từ chối nếu khách đã chọn VietQR.
+  cash_collected: z.boolean().optional(),
 }).strict();
 
 export const materialUsageSchema = z.object({
@@ -51,13 +55,20 @@ export const submitQuotationSchema = z.object({
   items: z.array(quotationItemInputSchema).min(1, 'A quotation must have at least 1 item.').max(20),
 }).strict();
 
-// ---- Hành trình & uy tín (appmobile store.js / techPolicy.js) ----
-export const onlineSchema = z.object({
-  is_online: z.boolean({ message: 'is_online must be true or false.' }),
-}).strict();
-
+// ---- Hành trình, từ chối / trả việc ----
 export const reasonSchema = z.object({
   reason: text(500, 'Reason').optional().nullable(),
+}).strict();
+
+// Thợ kết luận ngoài bảo hành (app: rejectWarrantyAsOutOfWarranty).
+export const outOfWarrantySchema = z.object({
+  reason: text(500, 'Out-of-warranty reason').min(5, 'Reason must be at least 5 characters.'),
+}).strict();
+
+// Thợ hẹn tái khám (app: requestFollowUp).
+export const followUpSchema = z.object({
+  reason: text(500, 'Follow-up reason').min(3, 'Reason must be at least 3 characters.'),
+  remaining_work: text(1000, 'Remaining work').optional().nullable(),
 }).strict();
 
 export const releaseSchema = z.object({
@@ -70,13 +81,23 @@ export const arriveSchema = z.object({
   location_accuracy: z.coerce.number().min(0).max(10000).default(15),
 }).strict();
 
-export const verifyQrSchema = z.object({
-  qr_code: z.string().trim().min(4, 'Invalid QR code.').max(100, 'Invalid QR code.'),
+// Cập nhật tiến độ (addProgress) hoặc chỉ ghi chú sửa chữa (addRepairNote): cần ít nhất % hoặc ghi chú.
+// Không gửi % thì giữ % gần nhất của lần sửa.
+export const progressSchema = z.object({
+  progress_percent: z.coerce.number().int().min(0, 'Progress must be between 0 and 100.').max(100, 'Progress must be between 0 and 100.').optional(),
+  note: text(1000, 'Progress note').optional().nullable(),
+}).strict().refine((d) => d.progress_percent !== undefined || (d.note && d.note.length > 0), {
+  message: 'Provide a progress percentage or a note.', path: ['note'],
+});
+
+// Khu vực nhận việc của thợ (app: techProfile.area). Tên/SĐT sửa qua /auth/me/profile.
+export const workAreaSchema = z.object({
+  work_area: text(200, 'Work area').min(2, 'Work area must be at least 2 characters.'),
 }).strict();
 
-export const progressSchema = z.object({
-  progress_percent: z.coerce.number().int().min(0, 'Progress must be between 0 and 100.').max(100, 'Progress must be between 0 and 100.'),
-  note: text(1000, 'Progress note').optional().nullable(),
+export const reviewListQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(50).default(20),
 }).strict();
 
 export const materialUsageParamsSchema = z.object({ id: idSchema, usageId: idSchema });

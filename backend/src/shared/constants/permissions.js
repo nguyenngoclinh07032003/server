@@ -45,6 +45,8 @@ export const PERMISSIONS = Object.freeze({
   LOCATION_UPDATE_OWN: 'location.update.own',
   // Ảnh hiện trường / ảnh đơn (khách + thợ)
   ATTACHMENT_UPLOAD: 'attachment.upload',
+  // Văn phòng: nghiệm thu đơn, thẩm định bảo hành (/office/requests). Mã có sẵn trong seed gốc.
+  REQUEST_MANAGE: 'request.manage',
 });
 
 /** Mô tả cho các mã quyền thêm vào bảng hrmss.permission ở database/seed.sql (phần "Quyền RBAC"). */
@@ -123,6 +125,7 @@ export const DEFAULT_GRANTS = Object.freeze({
   [P.VISIT_UPDATE_ASSIGNED]: ['TECHNICIAN'],
   [P.LOCATION_UPDATE_OWN]: ['TECHNICIAN'],
   [P.ATTACHMENT_UPLOAD]: ['CUSTOMER', 'TECHNICIAN'],
+  [P.REQUEST_MANAGE]: ['ADMIN', 'MANAGER', 'OFFICE_STAFF'],
 });
 
 /** Quyền mặc định của một role theo ma trận trên (đã sắp xếp). */

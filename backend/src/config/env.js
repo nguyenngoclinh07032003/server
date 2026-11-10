@@ -32,6 +32,12 @@ const schema = z.object({
   REDIS_PASSWORD: z.string().optional(),
   REDIS_URL: z.string().url().refine(v => /^rediss?:\/\//.test(v), 'Expected redis:// or rediss://').default('redis://127.0.0.1:6379'),
   INSPECTION_FEE_VND: z.coerce.number().int().min(0).default(0),
+  // Tài khoản nhận chuyển khoản VietQR (app hiển thị QR). Để trống -> API tạo QR trả 503 VIETQR_NOT_CONFIGURED.
+  VIETQR_BANK_BIN: z.string().regex(/^\d{6}$/, 'Bank BIN must be 6 digits').optional().or(z.literal('')).default(''),
+  VIETQR_ACCOUNT_NO: z.string().regex(/^\d{6,19}$/, 'Account number must be 6-19 digits').optional().or(z.literal('')).default(''),
+  VIETQR_ACCOUNT_NAME: z.string().max(100).optional().default(''),
+  // Khóa HMAC-SHA256 của webhook SePay (tạo ở bước Bảo mật khi thêm webhook). Trống -> webhook trả 503.
+  SEPAY_WEBHOOK_SECRET: z.string().optional().default(''),
   SMTP_HOST: z.string().optional().default('smtp.gmail.com'),
   SMTP_PORT: z.coerce.number().int().default(587),
   SMTP_SECURE: z.coerce.boolean().default(false),

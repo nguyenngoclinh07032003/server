@@ -1,0 +1,1810 @@
+{
+  "info": {
+    "name": "HRMSS - App Mobile (Khách, Thợ & bước Văn phòng)",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Luồng API của app mobile (bản app 1b7ae52: thợ nộp biên bản -> văn phòng nghiệm thu; bảo hành qua văn phòng thẩm định). Chạy TUẦN TỰ 1 lần trên DB vừa dựng từ database/schema.sql + seed.sql + seed_demo_data.sql (dữ liệu mẫu: customer01/02, tech01/03, staff01, đơn REQ-DEMO-0001..0006, voucher DIEM20KDEMO01, mật khẩu Hrmss@2026). Chạy lần 2 thì dựng lại DB. Số tiền theo công thức app (backend/src/shared/pricing/formulas.js). Backend chạy local cần VIETQR_BANK_BIN/VIETQR_ACCOUNT_NO và SEPAY_WEBHOOK_SECRET trùng biến vietqr_account / sepay_secret của environment. Chỉ dùng DB local/test."
+  },
+  "variable": [
+    {
+      "key": "cust_token",
+      "value": ""
+    },
+    {
+      "key": "cust_refresh",
+      "value": ""
+    },
+    {
+      "key": "cust2_token",
+      "value": ""
+    },
+    {
+      "key": "tech_token",
+      "value": ""
+    },
+    {
+      "key": "tech3_token",
+      "value": ""
+    },
+    {
+      "key": "staff_token",
+      "value": ""
+    },
+    {
+      "key": "new_request_id",
+      "value": ""
+    },
+    {
+      "key": "pay_method",
+      "value": ""
+    },
+    {
+      "key": "tomorrow",
+      "value": ""
+    },
+    {
+      "key": "warranty_id",
+      "value": ""
+    },
+    {
+      "key": "w_job",
+      "value": ""
+    },
+    {
+      "key": "transfer_content",
+      "value": ""
+    },
+    {
+      "key": "sepay_body",
+      "value": ""
+    },
+    {
+      "key": "sepay_ts",
+      "value": ""
+    },
+    {
+      "key": "sepay_sig",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "00 - Đăng nhập app (mobile session)",
+      "item": [
+        {
+          "name": "customer01 - Đăng nhập app",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Có access + refresh token, không đặt cookie', () => { pm.expect(body.data.access_token).to.be.a('string'); pm.expect(body.data.refresh_token).to.match(/^[a-f0-9]{64}$/); pm.expect(pm.response.headers.get('Set-Cookie')).to.eql(undefined); });",
+                  "pm.collectionVariables.set('cust_token', body.data.access_token);",
+                  "pm.collectionVariables.set('cust_refresh', body.data.refresh_token);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/auth/mobile/login",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"identifier\": \"{{customer_identifier}}\",\n  \"password\": \"{{demo_password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "customer02 - Đăng nhập app",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Có access + refresh token, không đặt cookie', () => { pm.expect(body.data.access_token).to.be.a('string'); pm.expect(body.data.refresh_token).to.match(/^[a-f0-9]{64}$/); pm.expect(pm.response.headers.get('Set-Cookie')).to.eql(undefined); });",
+                  "pm.collectionVariables.set('cust2_token', body.data.access_token);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/auth/mobile/login",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"identifier\": \"{{customer2_identifier}}\",\n  \"password\": \"{{demo_password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "tech01 - Đăng nhập app",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Có access + refresh token, không đặt cookie', () => { pm.expect(body.data.access_token).to.be.a('string'); pm.expect(body.data.refresh_token).to.match(/^[a-f0-9]{64}$/); pm.expect(pm.response.headers.get('Set-Cookie')).to.eql(undefined); });",
+                  "pm.collectionVariables.set('tech_token', body.data.access_token);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/auth/mobile/login",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"identifier\": \"{{tech_identifier}}\",\n  \"password\": \"{{demo_password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "tech03 - Đăng nhập app",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Có access + refresh token, không đặt cookie', () => { pm.expect(body.data.access_token).to.be.a('string'); pm.expect(body.data.refresh_token).to.match(/^[a-f0-9]{64}$/); pm.expect(pm.response.headers.get('Set-Cookie')).to.eql(undefined); });",
+                  "pm.collectionVariables.set('tech3_token', body.data.access_token);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/auth/mobile/login",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"identifier\": \"{{tech3_identifier}}\",\n  \"password\": \"{{demo_password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "staff01 (văn phòng) - Đăng nhập app",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Có access + refresh token, không đặt cookie', () => { pm.expect(body.data.access_token).to.be.a('string'); pm.expect(body.data.refresh_token).to.match(/^[a-f0-9]{64}$/); pm.expect(pm.response.headers.get('Set-Cookie')).to.eql(undefined); });",
+                  "pm.collectionVariables.set('staff_token', body.data.access_token);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/auth/mobile/login",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"identifier\": \"{{staff_identifier}}\",\n  \"password\": \"{{demo_password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "customer01 - Làm mới token (xoay vòng)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Refresh token mới khác token cũ', () => pm.expect(body.data.refresh_token).to.not.eql(pm.collectionVariables.get('cust_refresh')));",
+                  "pm.collectionVariables.set('cust_token', body.data.access_token); pm.collectionVariables.set('cust_refresh', body.data.refresh_token);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/auth/mobile/refresh",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refresh_token\": \"{{cust_refresh}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Sai mật khẩu -> 401",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('HTTP 401', () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/auth/mobile/login",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"identifier\": \"{{customer_identifier}}\",\n  \"password\": \"sai-mat-khau\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "01 - Khách: dịch vụ, điểm, voucher",
+      "item": [
+        {
+          "name": "Danh sách dịch vụ (mã app 79..122)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Có dịch vụ 80 và 91 app dùng', () => { const s = JSON.stringify(body.data); pm.expect(s).to.include('80'); pm.expect(s).to.include('91'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/services"
+          }
+        },
+        {
+          "name": "Điểm & hạng",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test(\"customer01 có 70 điểm\", () => pm.expect(body.data.points).to.eql(70));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{cust_token}}"
+              }
+            ],
+            "url": "{{base_url}}/customer/loyalty"
+          }
+        },
+        {
+          "name": "Ví voucher",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Có DIEM20KDEMO01', () => pm.expect(JSON.stringify(body.data)).to.include('DIEM20KDEMO01'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{cust_token}}"
+              }
+            ],
+            "url": "{{base_url}}/customer/vouchers"
+          }
+        },
+        {
+          "name": "Danh sách ưu đãi",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{cust_token}}"
+              }
+            ],
+            "url": "{{base_url}}/customer/vouchers/catalog"
+          }
+        },
+        {
+          "name": "Phường/xã Hà Nội sau sáp nhập (không cần token)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test(\"Tìm không dấu ra đúng 1 phường\", () => pm.expect(body.data.items.map(w => w.name)).to.eql([\"Phường Cầu Giấy\"]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/locations/hanoi/wards?q=cau giay"
+          }
+        },
+        {
+          "name": "Thêm địa chỉ theo phường/xã",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+                  "pm.test(\"Ghép địa chỉ đầy đủ\", () => pm.expect(body.data.address.address_text).to.eql(\"Số 12 ngõ 45 Trần Duy Hưng, Phường Cầu Giấy, Thành phố Hà Nội\"));",
+                  "pm.test(\"Trả tên phường\", () => pm.expect(body.data.address.ward_name).to.eql(\"Phường Cầu Giấy\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{cust_token}}"
+              }
+            ],
+            "url": "{{base_url}}/customer/addresses",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"address_text\": \"Số 12 ngõ 45 Trần Duy Hưng\",\n  \"ward_code\": 166,\n  \"contact_name\": \"Nguyễn Văn An\",\n  \"contact_phone\": \"0900000007\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Địa chỉ ngoài Hà Nội -> 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('HTTP 400', () => pm.response.to.have.status(400));",
+                  "pm.test(\"Mã lỗi\", () => pm.expect(body.code).to.eql(\"ADDRESS_OUTSIDE_SERVICE_AREA\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{cust_token}}"
+              }
+            ],
+            "url": "{{base_url}}/customer/addresses",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"address_text\": \"456 Lê Lợi, Quận 1, TP. Hồ Chí Minh\",\n  \"contact_name\": \"Nguyễn Văn An\",\n  \"contact_phone\": \"0900000007\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "02 - Khách: đặt đơn kèm voucher, hủy trả voucher",
+      "item": [
+        {
+          "name": "Đặt 2 × vệ sinh máy lạnh + voucher ví",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const t = new Date(Date.now() + 26 * 3600e3); t.setUTCMinutes(0, 0, 0);",
+                  "pm.collectionVariables.set('tomorrow', t.toISOString());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+                  "pm.test(\"Tổng = 360.000 − combo 18.000 − voucher 20.000\", () => pm.expect(Number(body.data.request.estimated_total)).to.eql(322000));",
+                  "pm.collectionVariables.set('new_request_id', body.data.request.request_id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{cust_token}}"
+              }
+            ],
+            "url": "{{base_url}}/customer/requests",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"service_address_id\": 1,\n  \"preferred_time\": \"{{tomorrow}}\",\n  \"site_condition\": \"chung-cu\",\n  \"preferred_payment_method\": \"CASH\",\n  \"items\": [\n    {\n      \"service_id\": 80,\n      \"quantity\": 2\n    }\n  ],\n  \"voucher_code\": \"DIEM20KDEMO01\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Dùng lại voucher vừa dùng -> 409",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('HTTP 409', () => pm.response.to.have.status(409));",
+                  "pm.test(\"Mã lỗi\", () => pm.expect(body.code).to.eql(\"VOUCHER_NOT_AVAILABLE\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{cust_token}}"
+              }
+            ],
+            "url": "{{base_url}}/customer/requests",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"service_address_id\": 1,\n  \"items\": [\n    {\n      \"service_id\": 80,\n      \"quantity\": 1\n    }\n  ],\n  \"voucher_code\": \"DIEM20KDEMO01\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Hủy đơn -> voucher về ví",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test(\"voucher_returned\", () => pm.expect(body.data.voucher_returned).to.eql(true));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{cust_token}}"
+              }
+            ],
+            "url": "{{base_url}}/customer/requests/{{new_request_id}}/cancel",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Đổi lịch khác\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "03 - Thợ nộp biên bản -> văn phòng nghiệm thu (REQ-DEMO-0004)",
+      "item": [
+        {
+          "name": "Việc của tôi",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tech_token}}"
+              }
+            ],
+            "url": "{{base_url}}/technician/jobs"
+          }
+        },
+        {
+          "name": "Hóa đơn việc 3 - tiền mặt cần thu",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test(\"Báo giá 370.000 (250k công + 120k rơ-le)\", () => pm.expect(body.data.cash_to_collect).to.eql(370000));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tech_token}}"
+              }
+            ],
+            "url": "{{base_url}}/technician/jobs/3/bill"
+          }
+        },
+        {
+          "name": "Thợ nộp biên bản + đã thu tiền mặt",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test(\"Chờ văn phòng nghiệm thu (WF2)\", () => pm.expect(body.data.completion.request_status).to.eql(\"PENDING_REVIEW\"));",
+                  "pm.test(\"Ghi khoản tiền mặt\", () => pm.expect(body.data.completion.cash_recorded_amount).to.eql(370000));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tech_token}}"
+              }
+            ],
+            "url": "{{base_url}}/technician/jobs/3/complete",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"work_performed\": \"Thay rơ-le khởi động, chạy thử ổn định\",\n  \"safety_checklist\": [\n    \"Ngắt điện trước khi tháo máy\",\n    \"Dọn sạch khu vực làm việc\"\n  ],\n  \"cash_collected\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Khách không tự nghiệm thu được -> 403",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('HTTP 403', () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{cust2_token}}"
+              }
+            ],
+            "url": "{{base_url}}/office/requests/4/acceptance",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"decision\": \"APPROVED\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Văn phòng: hàng chờ có REQ-DEMO-0004",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Có đơn 4', () => pm.expect(body.data.items.map((i) => i.request_id)).to.include(4));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{staff_token}}"
+              }
+            ],
+            "url": "{{base_url}}/office/requests?status=PENDING_REVIEW"
+          }
+        },
+        {
+          "name": "Văn phòng nghiệm thu đạt",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test(\"Đơn hoàn thành\", () => pm.expect(body.data.request_status).to.eql(\"COMPLETED\"));",
+                  "pm.test(\"Cộng 37 điểm (370.000 / 10.000)\", () => pm.expect(body.data.completion.points_awarded).to.eql(37));",
+                  "pm.test('Có ngày hết bảo hành', () => pm.expect(body.data.completion.warranty_end_date).to.match(/^\\d{4}-\\d{2}-\\d{2}$/));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{staff_token}}"
+              }
+            ],
+            "url": "{{base_url}}/office/requests/4/acceptance",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"decision\": \"APPROVED\",\n  \"note\": \"Ảnh sau sửa đạt chuẩn\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "customer02 xem hóa đơn -> đã trả",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test(\"payment_status\", () => pm.expect(body.data.payment_status).to.eql(\"PAID\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{cust2_token}}"
+              }
+            ],
+            "url": "{{base_url}}/customer/requests/4/bill"
+          }
+        }
+      ]
+    },
+    {
+      "name": "04 - Khách: VietQR + SePay webhook báo tiền về (REQ-DEMO-0005)",
+      "item": [
+        {
+          "name": "Hóa đơn",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test(\"2 × 100.000 − combo 10.000\", () => pm.expect(body.data.bill.amount_due).to.eql(190000));",
+                  "pm.test(\"Chưa trả\", () => pm.expect(body.data.payment_status).to.eql(\"UNPAID\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{cust_token}}"
+              }
+            ],
+            "url": "{{base_url}}/customer/requests/5/bill"
+          }
+        },
+        {
+          "name": "Tạo mã VietQR (backend cần VIETQR_* )",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+                  "pm.test(\"Đúng số tiền\", () => pm.expect(body.data.amount).to.eql(190000));",
+                  "pm.test(\"Ảnh QR là SVG\", () => pm.expect(body.data.qr_image_format).to.eql(\"svg\"));",
+                  "pm.test('Nội dung chuyển khoản HRMSS<payment_id>', () => pm.expect(body.data.transfer_content).to.eql('HRMSS' + body.data.payment_id));",
+                  "pm.collectionVariables.set('transfer_content', body.data.transfer_content);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{cust_token}}"
+              }
+            ],
+            "url": "{{base_url}}/customer/requests/5/payments/vietqr"
+          }
+        },
+        {
+          "name": "Khách tự bấm đã chuyển khoản -> 409 (chờ ngân hàng báo)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('HTTP 409', () => pm.response.to.have.status(409));",
+                  "pm.test(\"Mã lỗi\", () => pm.expect(body.code).to.eql(\"BANK_TRANSFER_AUTO_CONFIRMED\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{cust_token}}"
+              }
+            ],
+            "url": "{{base_url}}/customer/requests/5/payments/confirm",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"method\": \"BANK_TRANSFER\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "SePay webhook - sai chữ ký -> 401",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const ts = String(Math.floor(Date.now() / 1000));",
+                  "const body = JSON.stringify({ id: 7001, gateway: 'MBBank', transactionDate: '2026-11-10 10:00:00', accountNumber: pm.environment.get('vietqr_account'), code: pm.collectionVariables.get('transfer_content'), content: pm.collectionVariables.get('transfer_content') + ' chuyen tien', transferType: 'in', transferAmount: 190000, referenceCode: 'FT7001' });",
+                  "const secret = \"sai-khoa-bi-mat\";",
+                  "pm.collectionVariables.set('sepay_body', body); pm.collectionVariables.set('sepay_ts', ts);",
+                  "pm.collectionVariables.set('sepay_sig', 'sha256=' + CryptoJS.HmacSHA256(ts + '.' + body, secret).toString(CryptoJS.enc.Hex));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('HTTP 401', () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-SePay-Timestamp",
+                "value": "{{sepay_ts}}"
+              },
+              {
+                "key": "X-SePay-Signature",
+                "value": "{{sepay_sig}}"
+              }
+            ],
+            "url": "{{base_url}}/payments/sepay/webhook",
+            "body": {
+              "mode": "raw",
+              "raw": "{{sepay_body}}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "SePay webhook - tiền về đủ -> đã thanh toán",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const ts = String(Math.floor(Date.now() / 1000));",
+                  "const body = JSON.stringify({ id: 7002, gateway: 'MBBank', transactionDate: '2026-11-10 10:00:00', accountNumber: pm.environment.get('vietqr_account'), code: pm.collectionVariables.get('transfer_content'), content: pm.collectionVariables.get('transfer_content') + ' chuyen tien', transferType: 'in', transferAmount: 190000, referenceCode: 'FT7002' });",
+                  "const secret = pm.environment.get('sepay_secret');",
+                  "pm.collectionVariables.set('sepay_body', body); pm.collectionVariables.set('sepay_ts', ts);",
+                  "pm.collectionVariables.set('sepay_sig', 'sha256=' + CryptoJS.HmacSHA256(ts + '.' + body, secret).toString(CryptoJS.enc.Hex));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test(\"success\", () => pm.expect(body.success).to.eql(true));",
+                  "pm.test(\"Kết quả\", () => pm.expect(body.result).to.eql(\"CONFIRMED\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-SePay-Timestamp",
+                "value": "{{sepay_ts}}"
+              },
+              {
+                "key": "X-SePay-Signature",
+                "value": "{{sepay_sig}}"
+              }
+            ],
+            "url": "{{base_url}}/payments/sepay/webhook",
+            "body": {
+              "mode": "raw",
+              "raw": "{{sepay_body}}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "SePay gửi lại cùng giao dịch -> bỏ qua",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const ts = String(Math.floor(Date.now() / 1000));",
+                  "const body = JSON.stringify({ id: 7002, gateway: 'MBBank', transactionDate: '2026-11-10 10:00:00', accountNumber: pm.environment.get('vietqr_account'), code: pm.collectionVariables.get('transfer_content'), content: pm.collectionVariables.get('transfer_content') + ' chuyen tien', transferType: 'in', transferAmount: 190000, referenceCode: 'FT7002' });",
+                  "const secret = pm.environment.get('sepay_secret');",
+                  "pm.collectionVariables.set('sepay_body', body); pm.collectionVariables.set('sepay_ts', ts);",
+                  "pm.collectionVariables.set('sepay_sig', 'sha256=' + CryptoJS.HmacSHA256(ts + '.' + body, secret).toString(CryptoJS.enc.Hex));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test(\"Kết quả\", () => pm.expect(body.result).to.eql(\"DUPLICATE\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-SePay-Timestamp",
+                "value": "{{sepay_ts}}"
+              },
+              {
+                "key": "X-SePay-Signature",
+                "value": "{{sepay_sig}}"
+              }
+            ],
+            "url": "{{base_url}}/payments/sepay/webhook",
+            "body": {
+              "mode": "raw",
+              "raw": "{{sepay_body}}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Hóa đơn sau khi tiền về",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test(\"Đã trả đủ\", () => pm.expect(body.data.payment_status).to.eql(\"PAID\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{cust_token}}"
+              }
+            ],
+            "url": "{{base_url}}/customer/requests/5/bill"
+          }
+        }
+      ]
+    },
+    {
+      "name": "05 - Phân quyền & chống IDOR",
+      "item": [
+        {
+          "name": "customer02 xem hóa đơn của customer01 -> 404",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('HTTP 404', () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{cust2_token}}"
+              }
+            ],
+            "url": "{{base_url}}/customer/requests/5/bill"
+          }
+        },
+        {
+          "name": "Thợ gọi API của khách -> 403",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('HTTP 403', () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tech_token}}"
+              }
+            ],
+            "url": "{{base_url}}/customer/requests/5/bill"
+          }
+        },
+        {
+          "name": "Thợ gọi API văn phòng -> 403",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('HTTP 403', () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tech_token}}"
+              }
+            ],
+            "url": "{{base_url}}/office/requests"
+          }
+        },
+        {
+          "name": "Không đăng nhập -> 401",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('HTTP 401', () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base_url}}/customer/loyalty"
+          }
+        },
+        {
+          "name": "Thợ xem hóa đơn việc không phải của mình -> 404",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('HTTP 404', () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tech_token}}"
+              }
+            ],
+            "url": "{{base_url}}/technician/jobs/1/bill"
+          }
+        }
+      ]
+    },
+    {
+      "name": "06 - Thông báo",
+      "item": [
+        {
+          "name": "Thông báo của customer02",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Có thông báo nghiệm thu', () => pm.expect(JSON.stringify(body.data)).to.include('REQUEST_COMPLETED'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{cust2_token}}"
+              }
+            ],
+            "url": "{{base_url}}/notifications"
+          }
+        }
+      ]
+    },
+    {
+      "name": "07 - Bảo hành: thẩm định -> thợ nhận -> ngoài bảo hành -> báo giá có phí (từ REQ-DEMO-0005)",
+      "item": [
+        {
+          "name": "Khách yêu cầu bảo hành",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+                  "pm.test(\"Chờ văn phòng thẩm định\", () => pm.expect(body.data.request.request_status).to.eql(\"WARRANTY_PENDING\"));",
+                  "pm.collectionVariables.set('warranty_id', body.data.request.request_id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{cust_token}}"
+              }
+            ],
+            "url": "{{base_url}}/customer/requests/5/warranty",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"note\": \"Quạt kêu to sau khi vệ sinh\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Thợ chưa thấy đơn khi chưa thẩm định",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Không có đơn bảo hành', () => { const id = Number(pm.collectionVariables.get('warranty_id')); const list = body.data.items || body.data; pm.expect((Array.isArray(list) ? list : []).some((x) => Number(x.request_id) === id)).to.eql(false); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tech3_token}}"
+              }
+            ],
+            "url": "{{base_url}}/technician/jobs/open-requests"
+          }
+        },
+        {
+          "name": "Văn phòng duyệt bảo hành",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test(\"Mở cho thợ\", () => pm.expect(body.data.request_status).to.eql(\"RECEIVED\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{staff_token}}"
+              }
+            ],
+            "url": "{{base_url}}/office/requests/{{warranty_id}}/warranty-decision",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"decision\": \"APPROVED\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "tech03 nhận đơn bảo hành",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('w_job', body.data.job.assignment_id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tech3_token}}"
+              }
+            ],
+            "url": "{{base_url}}/technician/jobs/open-requests/{{warranty_id}}/accept"
+          }
+        },
+        {
+          "name": "Xuất phát",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tech3_token}}"
+              }
+            ],
+            "url": "{{base_url}}/technician/jobs/{{w_job}}/travel"
+          }
+        },
+        {
+          "name": "Đến nơi",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tech3_token}}"
+              }
+            ],
+            "url": "{{base_url}}/technician/jobs/{{w_job}}/arrive",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"latitude\": 21.018,\n  \"longitude\": 105.807,\n  \"location_accuracy\": 10\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Ngoài bảo hành (rơi vỡ)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test(\"Đánh dấu ngoài bảo hành\", () => pm.expect(body.data.job.request.out_of_warranty).to.eql(true));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tech3_token}}"
+              }
+            ],
+            "url": "{{base_url}}/technician/jobs/{{w_job}}/out-of-warranty",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Vỏ quạt nứt do rơi, không thuộc phạm vi bảo hành\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Gửi báo giá có phí",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('HTTP 201', () => pm.response.to.have.status(201));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tech3_token}}"
+              }
+            ],
+            "url": "{{base_url}}/technician/jobs/{{w_job}}/quotation",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"quotation_type\": \"SUPPLEMENTAL\",\n  \"items\": [\n    {\n      \"item_type\": \"LABOR\",\n      \"description_snapshot\": \"Thay vỏ quạt\",\n      \"quantity\": 1,\n      \"unit_price\": 150000\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Khách duyệt báo giá",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{cust_token}}"
+              }
+            ],
+            "url": "{{base_url}}/customer/requests/{{warranty_id}}/quotation-decision",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"decision\": \"APPROVED\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Hóa đơn bảo hành ngoài phạm vi phải trả tiền",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test(\"Phải trả 150.000\", () => pm.expect(body.data.bill.amount_due).to.eql(150000));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{cust_token}}"
+              }
+            ],
+            "url": "{{base_url}}/customer/requests/{{warranty_id}}/bill"
+          }
+        },
+        {
+          "name": "Thợ hẹn tái khám",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test(\"Lưu lý do\", () => pm.expect(body.data.follow_up_reason).to.eql(\"Chờ vỏ quạt từ kho\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tech3_token}}"
+              }
+            ],
+            "url": "{{base_url}}/technician/jobs/{{w_job}}/follow-up",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Chờ vỏ quạt từ kho\",\n  \"remaining_work\": \"Lắp vỏ mới\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

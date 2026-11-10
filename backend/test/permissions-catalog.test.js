@@ -12,10 +12,10 @@ import { requirePermission } from '../src/shared/middlewares/authorize.js';
 import { authenticate } from '../src/shared/middlewares/authenticate.js';
 import { errorHandler } from '../src/shared/middlewares/error-handler.js';
 
-// database/seed.sql: phần dữ liệu mặc định (baseline) + phần "Quyền RBAC" (migration) sao từ permissions.js.
+// database/seed.sql: phần dữ liệu mặc định (baseline) + phần RBAC (20261114_rbac_dynamic_menu, gộp từ migration cũ).
 const seed = readFileSync(new URL('../../database/seed.sql', import.meta.url), 'utf8');
-const rbacStart = seed.indexOf('-- PHẦN 2: Quyền RBAC');
-assert.ok(rbacStart > 0, 'database/seed.sql thiếu phần "Quyền RBAC"');
+const rbacStart = seed.indexOf('-- PHẦN 2: 20261114_rbac_dynamic_menu');
+assert.ok(rbacStart > 0, 'database/seed.sql thiếu phần 20261114_rbac_dynamic_menu');
 const baseline = seed.slice(0, rbacStart);
 const migration = seed.slice(rbacStart);
 

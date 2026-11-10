@@ -51,6 +51,23 @@ export function createUploadsRepository(context) {
       return Boolean(row);
     },
 
+    // Thợ còn đang làm (ACTIVE) lần sửa này thì mới được sửa/xóa ảnh của mình.
+    async technicianActiveOnVisit(technicianId, visitId) {
+      const row = await Assignment.findOne({
+        ...options, attributes: ['assignment_id'],
+        where: { technician_id: technicianId, visit_id: visitId, assignment_status: 'ACTIVE' }, raw: true,
+      });
+      return Boolean(row);
+    },
+
+    async updateDescription(attachmentId, description) {
+      await Attachment.update({ description }, { ...options, where: { attachment_id: attachmentId } });
+    },
+
+    async deleteAttachment(attachmentId) {
+      await Attachment.destroy({ ...options, where: { attachment_id: attachmentId } });
+    },
+
     countAttachments({ requestId, visitId }) {
       return Attachment.count({ ...options, where: requestId ? { request_id: requestId } : { visit_id: visitId } });
     },

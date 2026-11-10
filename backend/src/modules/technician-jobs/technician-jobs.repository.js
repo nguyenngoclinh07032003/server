@@ -16,10 +16,15 @@ export function createTechnicianJobsRepository(context) {
     quotation: Quotation,
     quotation_item: QuotationItem,
     user_location_state: LocationState,
-    technician_reputation: Reputation,
-    technician_reputation_event: ReputationEvent,
     open_request_decline: Decline,
     repair_progress_update: ProgressUpdate,
+    customer_review: Review,
+    notification: Notification,
+    user_information: Profile,
+    service: Service,
+    technician_specialty: Specialty,
+    voucher: Voucher,
+    customer_voucher: CustomerVoucher,
   } = models;
 
   const includeVisit = (withDetails = true) => ({
@@ -28,7 +33,8 @@ export function createTechnicianJobsRepository(context) {
     required: true,
     attributes: [
       'visit_id', 'request_id', 'visit_number', 'visit_status',
-      'scheduled_start', 'scheduled_end', 'work_performed', 'testing_result', 'handover_result',
+      'scheduled_start', 'scheduled_end', 'work_performed', 'testing_result', 'handover_result', 'safety_checklist',
+      'follow_up_reason', 'remaining_work',
     ],
     include: [
       {
@@ -39,7 +45,7 @@ export function createTechnicianJobsRepository(context) {
           'request_id', 'request_code', 'request_status', 'problem_description',
           'preferred_time', 'preferred_time_end', 'site_condition', 'preferred_payment_method',
           'service_address_snapshot', 'contact_name_snapshot', 'contact_phone_snapshot',
-          'late_minutes', 'late_tier',
+          'late_minutes', 'late_tier', 'request_type', 'out_of_warranty_at', 'out_of_warranty_reason',
         ],
         include: [
           {
@@ -134,9 +140,58 @@ export function createTechnicianJobsRepository(context) {
           },
         ],
         order: [['request_id', 'DESC']],
-        limit: 50,
+        limit: 200,
       });
       return rows.map((r) => r.get({ plain: true }));
+    },
+
+    // ---- Voucher bồi thường / xin lỗi phát vào ví khách của đơn ----
+    findActiveVoucherTemplate(codePrefix) {
+      return Voucher.findOne({
+        ...options,
+        attributes: ['voucher_id', 'code_prefix', 'label', 'discount_amount', 'discount_percent', 'max_discount_amount', 'valid_days'],
+        where: { code_prefix: codePrefix, is_active: true },
+        raw: true,
+      });
+    },
+
+    async customerIdOfRequest(requestId) {
+      const row = await Request.findOne({ ...options, attributes: ['customer_id'], where: { request_id: requestId }, raw: true });
+      return row?.customer_id ?? null;
+    },
+
+    // Đơn đã được phát mẫu voucher này chưa (mỗi đơn mỗi loại 1 lần).
+    async hasIssuedVoucher(requestId, voucherId) {
+      return (await CustomerVoucher.count({ ...options, where: { source_request_id: requestId, voucher_id: voucherId } })) > 0;
+    },
+
+    async walletCodeExists(code) {
+      return (await CustomerVoucher.count({ ...options, where: { voucher_code: code } })) > 0;
+    },
+
+    async insertWalletVoucher(fields) {
+      const row = await CustomerVoucher.create(fields, { ...options });
+      return row.get({ plain: true });
+    },
+
+    // Danh mục thợ có chuyên môn (ADMIN gán ở web). Rỗng = chưa gán.
+    async technicianCategoryIds(technicianId) {
+      const rows = await Specialty.findAll({ ...options, attributes: ['category_id'], where: { technician_id: technicianId }, raw: true });
+      return rows.map((r) => String(r.category_id));
+    },
+
+    // service_id -> category_id của các dịch vụ trong đơn.
+    async serviceCategoryMap(serviceIds) {
+      if (!serviceIds.length) return new Map();
+      const rows = await Service.findAll({
+        ...options, attributes: ['service_id', 'category_id'], where: { service_id: { [Op.in]: serviceIds } }, raw: true,
+      });
+      return new Map(rows.map((r) => [String(r.service_id), String(r.category_id)]));
+    },
+
+    findRequestServiceIds(requestId) {
+      return RequestService.findAll({ ...options, attributes: ['service_id'], where: { request_id: requestId }, raw: true })
+        .then((rows) => rows.map((r) => String(r.service_id)));
     },
 
     async acceptOpenRequest({ technicianId, requestId }) {
@@ -296,29 +351,43 @@ export function createTechnicianJobsRepository(context) {
       return createdQuote.get({ plain: true });
     },
 
-    // ---- Uy tín, trực tuyến, từ chối đơn ----
-    findReputation(technicianId) {
-      return Reputation.findOne({ ...options, where: { technician_id: technicianId }, raw: true });
+    // ---- Giới hạn việc, từ chối đơn ----
+    // ---- Khu vực làm việc của thợ (user_information.work_area) ----
+    findWorkArea(technicianId) {
+      return Profile.findOne({ ...options, attributes: ['user_id', 'work_area'], where: { user_id: technicianId }, raw: true });
     },
 
-    async setOnline(technicianId, isOnline) {
-      await Reputation.upsert({ technician_id: technicianId, is_online: Boolean(isOnline) }, { ...options });
+    async updateWorkArea(technicianId, workArea) {
+      const [count] = await Profile.update({ work_area: workArea }, { ...options, where: { user_id: technicianId }, fields: ['work_area'] });
+      return count;
     },
 
-    listReputationEvents(technicianId, limit = 20) {
-      return ReputationEvent.findAll({
+    // ---- Đánh giá khách dành cho thợ ----
+    async reviewStats(technicianId) {
+      const { fn, col, literal } = Review.sequelize;
+      return Review.findOne({
         ...options,
-        attributes: ['event_id', 'request_id', 'assignment_id', 'event_type', 'severity', 'score_delta', 'minutes_late', 'lock_until', 'reason', 'occurred_at'],
+        attributes: [
+          [fn('AVG', col('rating')), 'avg'],
+          [fn('COUNT', col('review_id')), 'count'],
+          [fn('COUNT', literal('CASE WHEN rating = 5 THEN 1 END')), 'five_star'],
+        ],
         where: { technician_id: technicianId },
-        order: [['occurred_at', 'DESC'], ['event_id', 'DESC']],
-        limit,
         raw: true,
       });
     },
 
-    // Trigger trg_apply_reputation_event cập nhật điểm, khóa và bộ đếm.
-    async insertReputationEvent(fields) {
-      await ReputationEvent.create(fields, { ...options });
+    // Chỉ đánh giá gắn với chính thợ này; không trả thông tin cá nhân của khách.
+    async listReviews(technicianId, { page, limit }) {
+      const { rows, count } = await Review.findAndCountAll({
+        ...options,
+        attributes: ['review_id', 'request_id', 'rating', 'review_text', 'punctuality_rating', 'attitude_rating', 'expertise_rating', 'created_at'],
+        where: { technician_id: technicianId },
+        include: [{ model: Request, as: 'request', attributes: ['request_code'], required: false }],
+        order: [['created_at', 'DESC'], ['review_id', 'DESC']],
+        limit, offset: (page - 1) * limit, raw: true, nest: true,
+      });
+      return { rows, count };
     },
 
     countActiveJobs(technicianId) {
@@ -341,6 +410,24 @@ export function createTechnicianJobsRepository(context) {
     },
 
     // ---- Tiến độ & vật tư ----
+    async lastProgressPercent(visitId) {
+      const row = await ProgressUpdate.findOne({
+        ...options, attributes: ['progress_percent'], where: { visit_id: visitId },
+        order: [['recorded_at', 'DESC'], ['progress_id', 'DESC']], raw: true,
+      });
+      return row ? Number(row.progress_percent) : 0;
+    },
+
+    // Lần nhắc duyệt báo giá gần nhất của đơn (chống spam thông báo cho khách).
+    async lastQuoteReminderAt(requestId) {
+      const row = await Notification.findOne({
+        ...options, attributes: ['created_at'],
+        where: { request_id: requestId, notification_type: 'QUOTE_REMINDER' },
+        order: [['created_at', 'DESC']], raw: true,
+      });
+      return row?.created_at ?? null;
+    },
+
     async insertProgress({ visitId, assignmentId, recordedBy, percent, note }) {
       const created = await ProgressUpdate.create(
         { visit_id: visitId, assignment_id: assignmentId, recorded_by: recordedBy, progress_percent: percent, note },

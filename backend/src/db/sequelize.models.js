@@ -109,9 +109,6 @@ export function getModels(database = sequelize) {
       location_received_at: DataTypes.DATE,
       location_session_expires_at: DataTypes.DATE,
       location_state_version: DataTypes.BIGINT,
-      // Thợ bật/tắt trực tuyến để nhận việc (app Thợ: setTechOnline).
-      is_online: DataTypes.BOOLEAN,
-      online_changed_at: DataTypes.DATE,
       ...times,
     },
     { defaultScope: { attributes: ["user_id", "created_at", "updated_at"] } },
@@ -179,6 +176,8 @@ export function getModels(database = sequelize) {
     contact_name: DataTypes.STRING(200),
     contact_phone: DataTypes.STRING(30),
     is_default: DataTypes.BOOLEAN,
+    // Mã phường/xã Hà Nội sau sáp nhập (migration 20261118); NULL = địa chỉ nhập tự do trước đó.
+    ward_code: DataTypes.INTEGER,
     ...times,
   });
 
@@ -204,7 +203,6 @@ export function getModels(database = sequelize) {
     // Màn "Xác nhận đặt lịch" của app (migration 20261110).
     preferred_time_end: DataTypes.DATE,
     site_condition: DataTypes.STRING(30),
-    device_id: DataTypes.BIGINT,
     preferred_technician_code: DataTypes.STRING(50),
     preferred_payment_method: DataTypes.STRING(40),
     goods_amount: DataTypes.DECIMAL(15, 2),
@@ -223,6 +221,9 @@ export function getModels(database = sequelize) {
     late_tier: DataTypes.STRING(10),
     late_compensation_percent: DataTypes.DECIMAL(5, 2),
     late_compensation_max: DataTypes.DECIMAL(15, 2),
+    // Đơn bảo hành thợ xác định ngoài bảo hành (migration 20261117) -> tính tiền như đơn thường.
+    out_of_warranty_at: DataTypes.DATE,
+    out_of_warranty_reason: DataTypes.TEXT,
     ...times,
   });
   const ServiceRequestService = database.define("service_request_service", {
@@ -291,13 +292,12 @@ export function getModels(database = sequelize) {
     // MANAGER = Manager phân công; SELF_ACCEPT = thợ tự nhận đơn được mở trên app.
     assignment_source: DataTypes.STRING(20),
     end_reason: DataTypes.TEXT,
-    // Hành trình từng thợ: xuất phát -> đến nơi (check-in GPS) -> quét QR khách.
+    // Hành trình từng thợ: xuất phát -> đến nơi (check-in GPS).
     travel_started_at: DataTypes.DATE,
     arrived_at: DataTypes.DATE,
     check_in_latitude: DataTypes.DECIMAL(10, 7),
     check_in_longitude: DataTypes.DECIMAL(10, 7),
     check_in_accuracy: DataTypes.DECIMAL(10, 2),
-    customer_qr_verified_at: DataTypes.DATE,
     ...times,
   });
   const Diagnosis = database.define("diagnosis", {
@@ -503,40 +503,13 @@ export function getModels(database = sequelize) {
     ...times,
   });
 
-  // App Khách hàng & Thợ: giao việc 2 chế độ, uy tín, tiến độ, chat, thông báo
+  // App Khách hàng & Thợ: giao việc 2 chế độ, tiến độ, thông báo
   const OpenRequestDecline = database.define("open_request_decline", {
     request_id: id(),
     technician_id: id(),
     reason: DataTypes.TEXT,
     declined_at: DataTypes.DATE,
   });
-  // reputation_score/locked_until/các bộ đếm do trigger từ technician_reputation_event cập nhật; không ghi tay.
-  const TechnicianReputation = database.define("technician_reputation", {
-    technician_id: id(),
-    reputation_score: DataTypes.SMALLINT,
-    locked_until: DataTypes.DATE,
-    cancel_after_accept_count: DataTypes.INTEGER,
-    late_arrival_count: DataTypes.INTEGER,
-    is_online: DataTypes.BOOLEAN,
-    ...times,
-  });
-  const TechnicianReputationEvent = database.define(
-    "technician_reputation_event",
-    {
-      event_id: id(true),
-      technician_id: DataTypes.BIGINT,
-      request_id: DataTypes.BIGINT,
-      assignment_id: DataTypes.BIGINT,
-      event_type: DataTypes.STRING(30),
-      severity: DataTypes.STRING(20),
-      score_delta: DataTypes.SMALLINT,
-      minutes_late: DataTypes.INTEGER,
-      lock_until: DataTypes.DATE,
-      reason: DataTypes.TEXT,
-      recorded_by: DataTypes.BIGINT,
-      occurred_at: DataTypes.DATE,
-    },
-  );
   const RepairProgressUpdate = database.define("repair_progress_update", {
     progress_id: id(true),
     visit_id: DataTypes.BIGINT,
@@ -545,15 +518,6 @@ export function getModels(database = sequelize) {
     progress_percent: DataTypes.SMALLINT,
     note: DataTypes.TEXT,
     recorded_at: DataTypes.DATE,
-  });
-  const RequestMessage = database.define("request_message", {
-    message_id: id(true),
-    request_id: DataTypes.BIGINT,
-    sender_id: DataTypes.BIGINT,
-    sender_role: DataTypes.STRING(20),
-    message_text: DataTypes.STRING(400),
-    sent_at: DataTypes.DATE,
-    read_at: DataTypes.DATE,
   });
   const Notification = database.define("notification", {
     notification_id: id(true),
@@ -568,17 +532,7 @@ export function getModels(database = sequelize) {
     read_at: DataTypes.DATE,
   });
 
-  // Hạng thành viên, điểm, voucher, thiết bị, yêu thích, thu nhập thợ, push token (migration 20261110)
-  const LoyaltyTier = database.define("loyalty_tier", {
-    tier_code: { type: DataTypes.STRING(20), primaryKey: true },
-    tier_name: DataTypes.STRING(100),
-    min_lifetime_points: DataTypes.INTEGER,
-    warranty_days: DataTypes.INTEGER,
-    part_discount_percent: DataTypes.DECIMAL(5, 2),
-    summary: DataTypes.TEXT,
-    is_active: DataTypes.BOOLEAN,
-    ...times,
-  });
+  // Điểm và voucher (migration 20261110)
   // PUBLIC có voucher_code; REDEEM / LATE_COMPENSATION / APOLOGY là mẫu có code_prefix để phát mã vào ví.
   const Voucher = database.define("voucher", {
     voucher_id: id(true),
@@ -620,44 +574,6 @@ export function getModels(database = sequelize) {
     customer_voucher_id: DataTypes.BIGINT,
     created_by: DataTypes.BIGINT,
     created_at: DataTypes.DATE,
-  });
-  const CustomerDevice = database.define("customer_device", {
-    device_id: id(true),
-    customer_id: DataTypes.BIGINT,
-    category_id: DataTypes.BIGINT,
-    brand: DataTypes.STRING(200),
-    room: DataTypes.STRING(100),
-    serial_number: DataTypes.STRING(100),
-    hrmss_invoice_code: DataTypes.STRING(50),
-    is_hrmss_purchased: DataTypes.BOOLEAN,
-    purchased_at: DataTypes.DATEONLY,
-    warranty_until: DataTypes.DATEONLY,
-    last_service_at: DataTypes.DATE,
-    is_active: DataTypes.BOOLEAN,
-    ...times,
-  });
-  const CustomerFavoriteService = database.define("customer_favorite_service", {
-    customer_id: id(),
-    service_id: id(),
-    created_at: DataTypes.DATE,
-  });
-  const CommissionPolicy = database.define("commission_policy", {
-    policy_id: id(true),
-    labor_share_percent: DataTypes.DECIMAL(5, 2),
-    material_commission_percent: DataTypes.DECIMAL(5, 2),
-    effective_from: DataTypes.DATEONLY,
-    notes: DataTypes.TEXT,
-    created_by: DataTypes.BIGINT,
-    created_at: DataTypes.DATE,
-  });
-  const UserDeviceToken = database.define("user_device_token", {
-    device_token_id: id(true),
-    user_id: DataTypes.BIGINT,
-    push_token: DataTypes.STRING(255),
-    platform: DataTypes.STRING(10),
-    is_active: DataTypes.BOOLEAN,
-    created_at: DataTypes.DATE,
-    last_seen_at: DataTypes.DATE,
   });
 
   TechnicianAssignment.belongsTo(RepairVisit, {
@@ -922,18 +838,6 @@ export function getModels(database = sequelize) {
     as: "declines",
     foreignKey: "request_id",
   });
-  UserAccount.hasOne(TechnicianReputation, {
-    as: "reputation",
-    foreignKey: "technician_id",
-  });
-  TechnicianReputation.belongsTo(UserAccount, {
-    as: "technician",
-    foreignKey: "technician_id",
-  });
-  TechnicianReputationEvent.belongsTo(UserAccount, {
-    as: "technician",
-    foreignKey: "technician_id",
-  });
   RepairVisit.hasMany(RepairProgressUpdate, {
     as: "progress_updates",
     foreignKey: "visit_id",
@@ -941,18 +845,6 @@ export function getModels(database = sequelize) {
   RepairProgressUpdate.belongsTo(RepairVisit, {
     as: "visit",
     foreignKey: "visit_id",
-  });
-  ServiceRequest.hasMany(RequestMessage, {
-    as: "messages",
-    foreignKey: "request_id",
-  });
-  RequestMessage.belongsTo(ServiceRequest, {
-    as: "request",
-    foreignKey: "request_id",
-  });
-  RequestMessage.belongsTo(UserAccount, {
-    as: "sender",
-    foreignKey: "sender_id",
   });
   Notification.belongsTo(UserAccount, {
     as: "recipient",
@@ -963,10 +855,6 @@ export function getModels(database = sequelize) {
     foreignKey: "request_id",
   });
 
-  // Hạng hiện tại của khách tính từ customer.lifetime_points (không có FK); đơn chụp hạng lúc đặt.
-  ServiceRequest.belongsTo(LoyaltyTier, { as: "tier", foreignKey: "customer_tier_code", targetKey: "tier_code" });
-  ServiceRequest.belongsTo(CustomerDevice, { as: "device", foreignKey: "device_id" });
-  CustomerDevice.hasMany(ServiceRequest, { as: "requests", foreignKey: "device_id" });
   ServiceRequest.belongsTo(Voucher, { as: "voucher", foreignKey: "voucher_id" });
   ServiceRequest.belongsTo(CustomerVoucher, { as: "wallet_voucher", foreignKey: "customer_voucher_id" });
   Customer.hasMany(CustomerVoucher, { as: "vouchers", foreignKey: "customer_id" });
@@ -976,17 +864,6 @@ export function getModels(database = sequelize) {
   LoyaltyPointTransaction.belongsTo(Customer, { as: "customer", foreignKey: "customer_id" });
   LoyaltyPointTransaction.belongsTo(ServiceRequest, { as: "request", foreignKey: "request_id" });
   LoyaltyPointTransaction.belongsTo(CustomerVoucher, { as: "wallet_voucher", foreignKey: "customer_voucher_id" });
-  Customer.hasMany(CustomerDevice, { as: "devices", foreignKey: "customer_id" });
-  CustomerDevice.belongsTo(Customer, { as: "customer", foreignKey: "customer_id" });
-  CustomerDevice.belongsTo(ServiceCategory, { as: "category", foreignKey: "category_id" });
-  Customer.belongsToMany(Service, {
-    as: "favorite_services",
-    through: CustomerFavoriteService,
-    foreignKey: "customer_id",
-    otherKey: "service_id",
-  });
-  UserAccount.hasMany(UserDeviceToken, { as: "device_tokens", foreignKey: "user_id" });
-  UserDeviceToken.belongsTo(UserAccount, { as: "user", foreignKey: "user_id" });
 
   const models = {
     role: Role,
@@ -1025,20 +902,12 @@ export function getModels(database = sequelize) {
     collection_handover_item: CollectionHandoverItem,
     receivable_follow_up: ReceivableFollowUp,
     open_request_decline: OpenRequestDecline,
-    technician_reputation: TechnicianReputation,
-    technician_reputation_event: TechnicianReputationEvent,
     repair_progress_update: RepairProgressUpdate,
-    request_message: RequestMessage,
     notification: Notification,
-    loyalty_tier: LoyaltyTier,
     voucher: Voucher,
     customer_voucher: CustomerVoucher,
     loyalty_point_transaction: LoyaltyPointTransaction,
-    customer_device: CustomerDevice,
-    customer_favorite_service: CustomerFavoriteService,
     service_image: ServiceImage,
-    commission_policy: CommissionPolicy,
-    user_device_token: UserDeviceToken,
   };
   registry.set(database, models);
   return models;

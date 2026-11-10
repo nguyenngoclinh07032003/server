@@ -33,6 +33,13 @@ export function createAuthController(service, sessionService) {
       });
     }),
 
+    // (App) Khách tự xóa tài khoản.
+    deleteOwnAccount: asyncHandler(async (req, res) => {
+      const result = await service.deleteOwnAccount(req.auth.account.user_id, req.body, sessionService);
+      clearRefreshCookie(res);
+      return success(res, { code: 'ACCOUNT_DELETED', message: 'Account deleted.', data: result });
+    }),
+
     emailVerificationStatus: asyncHandler(async (req, res) => {
       const result = await service.getEmailVerificationStatus(req.auth.account.user_id);
       return success(res, {

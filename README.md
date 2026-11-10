@@ -35,9 +35,9 @@ Repo này chứa **Backend API** (Node.js + Express + PostgreSQL + Redis) cùng 
 │   ├── test/                              # Unit + integration tests
 │   └── docs/                              # Hướng dẫn chi tiết, Postman/Insomnia collections
 ├── database/
-│   ├── schema.sql                         # Nguồn duy nhất cho cấu trúc DB (50 bảng), chạy lại an toàn
-│   ├── seed.sql                           # Dữ liệu mặc định (vai trò, quyền, danh mục, dịch vụ…), chạy sau schema.sql
-│   └── sync_appmobile_services_seed.sql   # Dữ liệu mẫu khớp appmobile — XÓA & nạp lại dữ liệu
+│   ├── schema.sql                         # Nguồn duy nhất cho cấu trúc DB (42 bảng), chạy lại an toàn
+│   ├── seed.sql                           # Dữ liệu mặc định (vai trò, quyền, menu, danh mục, dịch vụ…), chạy sau schema.sql
+│   └── seed_demo_data.sql                 # Dữ liệu mẫu giả lập cho DB thử — tự dừng nếu DB đã có tài khoản thật
 ├── docker-compose.yml                     # postgres + redis + backend
 └── DEPLOY.md                              # Hướng dẫn triển khai VPS từng bước
 ```
@@ -56,24 +56,25 @@ Các module hiện có trong `backend/src/modules/`: `auth`, `users`, `roles`, `
 
 ### 2. Khởi tạo database
 
-Schema hiện tại: **50 bảng** trong schema `hrmss` (PostgreSQL ≥ 15). Gồm 28 thực thể theo RP3 mục 3.2, 6 bảng hỗ trợ
-(`permission`, `role_permission`, `position`, `user_information`, `user_location_state`, `customer_review`),
-14 bảng cho app Khách hàng/Thợ: `open_request_decline`, `technician_reputation`, `technician_reputation_event`,
-`repair_progress_update`, `request_message`, `notification`, `loyalty_tier`, `loyalty_point_transaction`,
-`voucher`, `customer_voucher`, `customer_device`, `customer_favorite_service`, `commission_policy`,
-`user_device_token`, cùng `service_image` (ảnh dịch vụ) và `menu` (sidebar web động).
+Schema hiện tại: **42 bảng** trong schema `hrmss` (PostgreSQL ≥ 15). Gồm 28 thực thể theo RP3 mục 3.2, 6 bảng hỗ trợ
+(`permission`, `role_permission`, `position`, `user_information`, `user_location_state`, `customer_review`)
+và 6 bảng cho app Khách hàng/Thợ: `open_request_decline`, `repair_progress_update`, `notification`,
+`loyalty_point_transaction`, `voucher`, `customer_voucher`, cộng bảng `menu` (sidebar web theo quyền) và `service_image` (ảnh dịch vụ). Hạng thành viên và tỷ lệ thu nhập thợ là hằng số trong
+[backend/src/shared/constants/loyalty.js](backend/src/shared/constants/loyalty.js) (khớp app), không lưu bảng.
 
 Hai file, chạy theo thứ tự, cho cả DB trống lẫn DB đang có dữ liệu (VPS):
 [database/schema.sql](database/schema.sql) (cấu trúc) → [database/seed.sql](database/seed.sql) (dữ liệu mặc định).
 Docker tự nạp hai file này khi volume postgres còn trống.
 
-- Đã có thì bỏ qua: bảng/cột `IF NOT EXISTS`, dữ liệu `ON CONFLICT DO NOTHING`. Không xóa, không ghi đè dòng nào.
-- Dữ liệu mặc định: 5 vai trò, 32 quyền, phân quyền, 8 chức danh, 7 danh mục + 28 dịch vụ + 18 vật tư (khớp appmobile),
-  4 hạng thành viên, 8 voucher, tỷ lệ thu nhập thợ. Ma trận phân quyền theo
-  [permissions.js](backend/src/shared/constants/permissions.js) chỉ được áp khi DB chưa có tài khoản nào, nên không ghi đè
-  phân quyền ADMIN đã chỉnh trên DB đang chạy.
-- **Không** nạp dữ liệu nghiệp vụ (tài khoản, khách hàng, địa chỉ, đơn, báo giá, thanh toán…): các bảng này
-  sinh ra khi dùng chức năng (đăng ký, ADMIN tạo nhân viên, đặt đơn…).
+- Đã có thì bỏ qua: bảng/cột `IF NOT EXISTS`, dữ liệu `ON CONFLICT DO NOTHING`, không ghi đè dòng nào.
+- **Có xóa** 8 bảng và 4 cột app không còn dùng (phần 20261114_drop_unused_app_tables, 20261115_drop_reputation_device trong `schema.sql`): dữ liệu trong đó mất hẳn, **backup trước khi chạy trên VPS**.
+- Dữ liệu mặc định: 5 vai trò, quyền + ma trận role → quyền (= `DEFAULT_GRANTS` trong code), 8 dòng menu, 8 chức danh, 8 danh mục + **15 dịch vụ đúng mã app gửi lên
+  (`service_id` 79..122)** + 18 vật tư, 9 voucher.
+- **Dữ liệu mẫu (tùy chọn, chỉ DB local/test, 100% giả):** [database/seed_demo_data.sql](database/seed_demo_data.sql), chạy sau `seed.sql`.
+  8 tài khoản đủ 5 role, mật khẩu chung `Hrmss@2026` —
+  `admin`, `manager01`, `staff01`, `tech01`..`tech03`, `customer01`, `customer02`; 3 khách, 6 đơn ở 6 trạng thái
+  (chờ thợ, đang đến, chờ duyệt báo giá, đang sửa, đã xong có đánh giá, đã hủy), báo giá, điểm, voucher, thông báo.
+  DB đã có tài khoản thật (VPS) thì file này **tự dừng và rollback**, không ghi gì.
 
 ```bash
 pg_dump -U <db_user> -d hrmss -n hrmss -F c -f hrmss_backup_$(date +%Y%m%d).dump   # DB có dữ liệu: sao lưu trước
@@ -82,8 +83,7 @@ psql -U <db_user> -d hrmss -v ON_ERROR_STOP=1 -f database/seed.sql
 npm run bootstrap:admin --workspace backend   # DB mới: tạo tài khoản ADMIN đầu tiên
 ```
 
-Dữ liệu demo (tài khoản `customer01`, `tech01`… và đơn mẫu) nằm riêng ở
-`database/sync_appmobile_services_seed.sql` — **file này XÓA toàn bộ đơn/báo giá/thanh toán**, chỉ dùng cho DB demo.
+DBeaver: tạo DB trống → mở lần lượt `database/schema.sql`, `database/seed.sql` → **Alt + X** (Execute SQL Script, không dùng Ctrl+Enter).
 
 Các phần trong `schema.sql` (gộp từ migration cũ, theo thứ tự chạy):
 
@@ -92,21 +92,24 @@ Các phần trong `schema.sql` (gộp từ migration cũ, theo thứ tự chạy
 | `20261106_manager_account_permissions.sql` | Cấp `user.create`, `user.role.assign`, `user.update` cho MANAGER |
 | `20261106_service_category_type_icon.sql` | Cột `service_category.type_icon` (tên icon FE/app) |
 | `20261107_align_schema_with_rp3.sql` | Đồng bộ RP3 3.2/3.3: đổi tên cột (`assigned_at`, `ended_at`, `decided_at`, `paid_at`, `old_start/old_end`…), kế hoạch & hoàn thành riêng từng thợ, đề nghị kéo dài, ca `AVAILABLE/UNAVAILABLE/CANCELLED`, 1 địa chỉ mặc định, 1 báo giá INITIAL, bảo hành trỏ đơn STANDARD cùng khách |
-| `20261108_appmobile_customer_technician.sql` | Giao việc 2 chế độ (Manager / thợ tự nhận đơn được mở), uy tín thợ, chat, thông báo, tiến độ, hành trình & check-in, checklist an toàn |
+| `20261108_appmobile_customer_technician.sql` | Giao việc 2 chế độ (Manager / thợ tự nhận đơn được mở), từ chối đơn, thông báo, tiến độ, hành trình & check-in, checklist an toàn |
 | `20261109_backend_columns_for_v2_baseline.sql` | Bổ sung cột backend đang dùng mà baseline v2 thiếu (`employee_code`, `email_verified`, hồ sơ nhân sự `department`, `hire_date`, `id_card_number`, `bank_account`…) |
-| `20261110_appmobile_loyalty_voucher_device.sql` | Phần còn lại của appmobile: hạng thành viên & sổ điểm, voucher & ví voucher, thiết bị của khách, dịch vụ yêu thích, dữ liệu màn đặt lịch (khung giờ, loại nhà, số lượng, giảm giá, voucher), số ngày bảo hành theo hạng, bồi thường đến muộn, thợ trực tuyến, tỷ lệ thu nhập thợ, push token, báo giá "yêu cầu sửa", phương thức thanh toán của app |
+| `20261110_appmobile_loyalty_voucher_device.sql` | Phần còn lại của appmobile: sổ điểm, voucher & ví voucher, dữ liệu màn đặt lịch (khung giờ, loại nhà, số lượng, giảm giá, voucher), hạng & số ngày bảo hành chụp vào đơn, bồi thường đến muộn, khu vực của thợ, báo giá "yêu cầu sửa", phương thức thanh toán của app |
 | `20261109_merge_user_identity_columns.sql` | Gộp `national_id` → `id_card_number`, `birth_date` → `date_of_birth` rồi **xoá 2 cột trùng** (ngoại lệ duy nhất của quy tắc "không xóa"); dừng và rollback nếu 2 cột có giá trị khác nhau |
-| `20261111_append_only_logs.sql` | Chặn UPDATE/DELETE trực tiếp trên `technician_reputation_event`, `repair_progress_update`, `loyalty_point_transaction` (bảng nhật ký cộng dồn); vẫn cho FK cascade |
+| `20261111_append_only_logs.sql` | Chặn UPDATE/DELETE trực tiếp trên `repair_progress_update`, `loyalty_point_transaction` (bảng nhật ký cộng dồn); vẫn cho FK cascade |
 | `20261112_service_category_lucide_icon.sql` | Đổi tên cột `type_icon` cũ thành `icon` (tên icon Lucide kebab-case, giữ giá trị), thêm `type_icon` mới (mã icon app, NULL) và `color_icon` (màu hex); DB đã có cột `icon` thì bỏ qua bước đổi tên |
 | `20261113_backfill_category_icon.sql` | DB có `icon` là mã app (`may-lanh`…) sau khi đổi tên: chuyển mã app về `type_icon`, đổi `icon` sang tên Lucide tương ứng; `icon` đã là tên Lucide thì giữ nguyên |
+| `20261114_drop_unused_app_tables.sql` | Tối ưu theo app mới nhất (48 → 43 bảng): bỏ `request_message` (app bỏ chat), `customer_favorite_service`, `user_device_token`, `loyalty_tier`, `commission_policy` (2 bảng cuối thành hằng số); `service_request.customer_tier_code` đổi khóa ngoại thành CHECK mã hạng. **Có xóa bảng — backup trước khi chạy** |
+| `20261114_rbac_dynamic_menu.sql` | Phân quyền theo mã quyền: bảng `menu` (sidebar web), 11 mã quyền mới + `visit.update.assigned` (thiếu thì thợ bị 403, khách không sửa được địa chỉ, không tải ảnh), ma trận mặc định role → quyền (= `DEFAULT_GRANTS` trong code), 8 dòng menu. Dữ liệu lấy từ bản xuất DB VPS 09/11/2026, gắn theo **mã** không theo id. Chỉ thêm; `seed.sql` chạy lại phần này sau dữ liệu mặc định |
+| `20261115_drop_reputation_device.sql` | Theo app mới nhất (43 → 40 bảng): bỏ `technician_reputation`, `technician_reputation_event` (app bỏ điểm uy tín, khóa thợ, nút trực tuyến; % hài lòng tính từ `customer_review`), `customer_device` (app bỏ màn thiết bị) và các cột đi kèm `service_request.device_id`, `technician_assignment.customer_qr_verified_at`, `user_location_state.is_online` / `online_changed_at`. **Có xóa bảng — backup trước khi chạy** |
 | `20261115_service_image.sql` | Bảng `service_image` (gallery ảnh dịch vụ, tối đa 1 ảnh đại diện mỗi dịch vụ) |
-| `menu` | Bảng `menu` cho sidebar web động (dựng lại theo model; bản gốc 20261114 đã chạy tay trên VPS) |
+| `20261116_apology_voucher_20k.sql` | Thêm mẫu voucher `XINLOI20` (xin lỗi 20.000đ khi thợ trả việc sát giờ hẹn, khớp app); chỉ insert, trùng thì bỏ qua |
+| `20261117_warranty_review_acceptance.sql` | Theo app 1b7ae52: thêm trạng thái `WARRANTY_PENDING` (văn phòng thẩm định bảo hành) và `OUT_OF_WARRANTY` (thợ xác định ngoài bảo hành), cột `out_of_warranty_at` / `out_of_warranty_reason` (đơn bảo hành ngoài phạm vi tính tiền như đơn thường). Chỉ thêm |
+| `20261118_service_address_ward.sql` | Khu vực phục vụ chỉ Hà Nội (126 phường/xã sau sáp nhập): cột `service_address.ward_code`, danh sách hợp lệ ở `backend/src/modules/locations/hanoi-wards.json`. Chỉ thêm cột |
 
-Mỗi bảng có đúng một model Sequelize trong [backend/src/db/sequelize.models.js](backend/src/db/sequelize.models.js) (50 bảng ↔ 50 model).
+Mỗi bảng có đúng một model Sequelize trong [backend/src/db/sequelize.models.js](backend/src/db/sequelize.models.js) (42 bảng ↔ 42 model).
 
 > ⚠️ **Thứ tự deploy:** chạy `schema.sql` + `seed.sql` **trước**, rồi build lại backend **ngay** (`docker compose up -d --build backend`).
->
-> ⚠️ `sync_appmobile_services_seed.sql` **xóa toàn bộ đơn, báo giá, thanh toán, danh mục, dịch vụ** rồi nạp dữ liệu mẫu — chỉ dùng cho DB dev/demo.
 >
 > **Sửa schema:** thêm một PHẦN mới ở **cuối** `database/schema.sql`, viết idempotent (`ALTER … IF NOT EXISTS`, không `DROP TABLE`),
 > bọc trong `BEGIN; … COMMIT;`, thêm model tương ứng, rồi chạy lại `schema.sql` trên VPS. Không tạo file migration riêng;
@@ -129,6 +132,9 @@ Sửa `backend/.env` cho phù hợp máy bạn. Các biến chính (được val
 | `REFRESH_COOKIE_SECURE` / `REFRESH_COOKIE_SAME_SITE` | – / `lax` | Production bắt buộc Secure |
 | `SMTP_HOST` / `SMTP_PORT` / `SMTP_SECURE` / `SMTP_USER` / `SMTP_PASS` / `SMTP_FROM` | Gmail SMTP | Bỏ trống `SMTP_USER/PASS` thì việc gửi email được mô phỏng (dev) |
 | `LOG_LEVEL` | `info` | `debug` để theo dõi service |
+| `INSPECTION_FEE_VND` | `0` | Phí kiểm tra khi khách từ chối báo giá sau khi thợ đã đến |
+| `SEPAY_WEBHOOK_SECRET` | trống | Khóa HMAC-SHA256 của webhook SePay (bước Bảo mật khi thêm webhook). Trống → `POST /payments/sepay/webhook` trả 503 |
+| `VIETQR_BANK_BIN` / `VIETQR_ACCOUNT_NO` / `VIETQR_ACCOUNT_NAME` | trống | Tài khoản nhận chuyển khoản VietQR (BIN 6 số, vd. MB Bank `970422`). Trống → API tạo QR trả 503 |
 
 > 🔒 Không commit `.env` hay mật khẩu thật.
 
@@ -175,14 +181,25 @@ Lỗi trả thêm `errors`, `data: null` với mã HTTP 400 / 401 / 403 / 404 / 
 
 | Nhóm | Prefix | Mô tả ngắn |
 |---|---|---|
-| Xác thực | `/auth` | signup, login, refresh, logout, logout-all, me/profile, đổi mật khẩu, xác thực email OTP |
+| Xác thực | `/auth` | signup, login, refresh, logout, logout-all, me/profile, đổi mật khẩu, xác thực email OTP, khách tự xóa tài khoản (`DELETE /me`) |
+| Xác thực app mobile | `/auth/mobile/login`, `/mobile/refresh`, `/mobile/logout` | Như web nhưng refresh token đi trong body (app native không có cookie); xoay vòng token, dùng lại token cũ → thu hồi cả phiên |
 | Người dùng | `/users` | Hồ sơ của tôi; quản lý nhân sự, vị trí, vai trò (ADMIN/MANAGER) |
 | Tài khoản quản trị | `/admin/accounts`, `/settings` | Tạo/khóa/xóa tài khoản nội bộ, danh sách role |
 | Vai trò & quyền | `/roles`, `/permissions` | Chỉ đọc |
 | Dịch vụ | `/services`, `/admin/services`, `/admin/service-categories` | Danh mục công khai + CRUD quản trị |
 | Chuyên môn thợ | `/admin/technicians/:user_id/specialties` | Gán danh mục chuyên môn cho thợ |
-| Khách hàng | `/customer/requests`, `/customer/addresses` | Tạo/xem/hủy đơn, duyệt báo giá, đánh giá, sổ địa chỉ |
-| Thợ | `/technician/jobs` | Nhận đơn mở, cập nhật GPS, bắt đầu, chẩn đoán, báo giá, vật tư, hoàn thành |
+| Khách hàng | `/customer/requests`, `/customer/addresses` | Tạo đơn (kèm `voucher_code`), xem/sửa/hủy đơn, theo dõi thợ, duyệt báo giá, đánh giá (+20 điểm), bảo hành (`POST /:id/warranty`), sổ địa chỉ |
+| Hóa đơn & thanh toán | `/customer/requests/:id/bill`, `/:id/payment-method`, `/:id/payments/vietqr`, `/:id/payments/confirm` | Hóa đơn chi tiết + tình trạng trả tiền; đổi tiền mặt ↔ VietQR; tạo mã VietQR (nội dung `HRMSS<payment_id>`, ảnh SVG); khách chỉ tự xác nhận **tiền mặt** |
+| Tiền về (SePay) | `POST /payments/sepay/webhook` | SePay gọi khi tài khoản nhận tiền có giao dịch; xác thực HMAC-SHA256 (`X-SePay-Signature`, `X-SePay-Timestamp`, lệch ≤ 5 phút). Khớp mã `HRMSS<id>` + đủ tiền + đúng tài khoản → đã thanh toán; chống xử lý trùng theo `id` của SePay. Văn phòng xác nhận tay: `POST /office/requests/:id/payments/confirm` |
+| Điểm & voucher | `/customer/loyalty`, `/customer/vouchers` | Điểm, hạng, sổ điểm; ví voucher, danh sách ưu đãi (`/catalog`), đổi điểm (`POST /redeem`) |
+| Thợ | `/technician/jobs`, `/technician/profile` | Nhận / từ chối đơn mở (lọc theo chuyên môn), GPS, đi / đến nơi (tự phát voucher đến muộn), chẩn đoán, báo giá, nhắc duyệt báo giá, vật tư, tiến độ, trả việc, nộp biên bản (`PENDING_REVIEW`, chờ văn phòng nghiệm thu; thu tiền mặt), ngoài bảo hành (`/:id/out-of-warranty`), hẹn tái khám (`/:id/follow-up`), hóa đơn của việc (`/:id/bill`), đánh giá của mình, khu vực làm việc |
+| Văn phòng | `/office/requests` (quyền `request.manage`) | Hàng chờ; nghiệm thu biên bản thợ nộp (`POST /:id/acceptance` → `COMPLETED`, bảo hành, cộng điểm); thẩm định bảo hành (`POST /:id/warranty-decision`) |
+| Thông báo & ảnh | `/notifications`, `/uploads` | Hộp thông báo trong app; ảnh trước/sau, ảnh chẩn đoán |
+
+**Tiền & điểm:** server là nơi tính duy nhất, trong [backend/src/shared/pricing/formulas.js](backend/src/shared/pricing/formulas.js)
+(7 hàm chép nguyên văn từ code app của nhóm — combo, voucher, giảm vật tư theo hạng, bồi thường muộn, số tiền phải trả,
+điểm 10.000đ = 1). Đổi luật tiền thì đổi cả app và file này; [backend/test/pricing-formulas.test.js](backend/test/pricing-formulas.test.js)
+đối chiếu trực tiếp với code app.
 
 **Xác thực:** `POST /auth/login` với `{"identifier": "<username|email>", "password": "..."}` → dùng `data.access_token` trong header `Authorization: Bearer <token>`. Access token sống 15 phút; refresh qua cookie HttpOnly `hrmss_refresh` (`POST /auth/refresh`, cần header `Origin` hợp lệ).
 
@@ -199,7 +216,8 @@ npm run test:full    # tạo DB test riêng trên PostgreSQL/Redis local, chạy
 
 - Integration test PostgreSQL chỉ chạy khi đặt `PG_TEST_DATABASE_URL` trỏ tới **DB test riêng**.
 - Test phiên Redis thật: đặt `REDIS_SESSION_TEST=1`.
-- ⚠️ Không bao giờ trỏ test vào DB đang làm việc hoặc production.
+- ⚠️ Không bao giờ trỏ test vào DB đang làm việc hoặc production. Test tích hợp dùng pool kết nối theo `DB_*` trong
+  `backend/.env`; nếu `.env` trỏ tunnel VPS (cổng `15432`) thì phải ghi đè `DB_HOST`/`DB_PORT`/`DB_NAME` sang DB test trước khi chạy.
 
 Theo quy ước nhóm, toàn bộ test phải pass trước khi commit.
 
