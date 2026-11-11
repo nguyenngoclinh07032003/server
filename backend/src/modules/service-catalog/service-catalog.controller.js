@@ -31,8 +31,8 @@ export function createServiceCatalogController(service) {
     });
   });
 
-  // Người có service.manage xem bản quản trị (gồm dịch vụ đã ẩn), còn lại xem bản công khai.
-  const canManage = (req) => hasPermission(req, PERMISSIONS.SERVICE_MANAGE);
+  // Người có service.read hoặc service.manage xem bản quản trị (gồm dịch vụ đã ẩn), còn lại xem bản công khai.
+  const canViewAll = (req) => hasPermission(req, PERMISSIONS.SERVICE_READ, PERMISSIONS.SERVICE_MANAGE);
 
   return {
     publicList,
@@ -40,7 +40,7 @@ export function createServiceCatalogController(service) {
     publicProcedure,
 
     list: asyncHandler(async (req, res, next) => {
-      if (!canManage(req)) return publicList(req, res, next);
+      if (!canViewAll(req)) return publicList(req, res, next);
       const result = await service.listServices(req.query);
       return success(res, {
         code: 'SERVICES_RETRIEVED',
@@ -50,7 +50,7 @@ export function createServiceCatalogController(service) {
     }),
 
     detail: asyncHandler(async (req, res, next) => {
-      if (!canManage(req)) return publicDetail(req, res, next);
+      if (!canViewAll(req)) return publicDetail(req, res, next);
       const result = await service.getServiceDetail(req.params.id);
       return success(res, {
         code: 'SERVICE_DETAIL_RETRIEVED',

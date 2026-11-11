@@ -4,6 +4,7 @@ import { noopNotifier } from '../src/modules/notifications/notifications.notifie
 import { createTechnicianJobsService } from '../src/modules/technician-jobs/technician-jobs.service.js';
 import { newAddressSchema, updateAddressSchema } from '../src/modules/customer-requests/customer-requests.validator.js';
 import { distanceMeters } from '../src/shared/utils/geo.js';
+import { noopDispatch } from '../src/modules/dispatch/dispatch.service.js';
 
 // Nhà khách ở Hoàn Kiếm; 0,001 độ vĩ ≈ 111 m.
 const HOME = { latitude: 21.0285, longitude: 105.8542 };
@@ -28,7 +29,7 @@ function fakeRepo(location = HOME) {
   };
 }
 
-const serviceFor = (repo, checkInRadiusM = 200) => createTechnicianJobsService({
+const serviceFor = (repo, checkInRadiusM = 200) => createTechnicianJobsService({ dispatch: noopDispatch,
   transaction: (work) => work({}), repository: () => repo, notifier: noopNotifier, checkInRadiusM,
 });
 

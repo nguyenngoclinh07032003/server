@@ -11,6 +11,7 @@ import { createBillingOps } from '../billing/billing.service.js';
 import { createBillingRepository } from '../billing/billing.repository.js';
 import { normalizeServiceAddress, findHanoiWard } from '../locations/locations.service.js';
 import { toGeoPoint } from '../../shared/utils/geo.js';
+import { defaultDispatch } from '../dispatch/dispatch.service.js';
 import {
   toCustomerRequestSummary,
   toCustomerRequestDetail,
@@ -131,6 +132,8 @@ export function createCustomerRequestsService({
   notifier = defaultNotifier,
   // Voucher, tiền lúc đặt, trả voucher về ví (module billing, cùng transaction).
   billing = (client) => createBillingOps(createBillingRepository(client)),
+  // Tự gán thợ ngay khi đặt đơn (module dispatch); không gán được thì mở cho thợ tự nhận.
+  dispatch = defaultDispatch,
 } = {}) {
   // Dòng dịch vụ + tiền lúc đặt (combo, voucher; công thức ở shared/pricing/formulas.js, nhóm tự viết - AIAS mức 1).
   // Dùng chung cho đặt đơn và xem trước tiền để hai số luôn khớp.
@@ -262,8 +265,12 @@ export function createCustomerRequestsService({
 
           if (pricing.voucher?.wallet) await billing(client).consumeWalletVoucher(pricing.voucher.wallet, requestId);
 
+          const assignment = await dispatch(client).autoAssign(requestId, { actorId: userId });
           const created = await repo.findRequestById(requestId, { customerId: customer.customer_id });
-          return { request: toCustomerRequestDetail(created), pricing_pending: pricing.pricing_pending };
+          return {
+            request: toCustomerRequestDetail(created), pricing_pending: pricing.pricing_pending,
+            dispatch: { auto_assigned: assignment.assigned, opened_to_market: assignment.opened_to_market },
+          };
         });
         log.operation('CREATE', 'service_request', { serviceRequestId: result.request?.request_id, status: result.request?.request_status });
         return result;

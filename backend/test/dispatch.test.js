@@ -1,0 +1,197 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { createApp } from '../src/app.js';
+import { rankCandidates, INELIGIBLE } from '../src/modules/dispatch/dispatch.policy.js';
+import { createDispatchOps, createDispatchService, noopDispatch } from '../src/modules/dispatch/dispatch.service.js';
+import { createTechnicianJobsService } from '../src/modules/technician-jobs/technician-jobs.service.js';
+import { noopNotifier } from '../src/modules/notifications/notifications.notifier.js';
+
+// Một dòng ứng viên như dispatch.repository.candidateRows trả về (mặc định: đủ điều kiện, chưa có việc).
+const row = (id, extra = {}) => ({
+  user_id: id, full_name: `Thợ ${id}`, employee_code: `T${id}`, accepting: true, specialty_ok: true,
+  active_jobs: 0, time_conflict: false, declined: false, rating_avg: null, last_assigned_at: null, preferred: false,
+  request_lat: '21.0285', request_lng: '105.8542', tech_lat: null, tech_lng: null, ...extra,
+});
+
+test('Dispatch: chấm điểm và lý do không đủ điều kiện', () => {
+  const ranked = rankCandidates([
+    row(1, { active_jobs: 2 }),
+    row(2, { active_jobs: 0, rating_avg: 5, tech_lat: '21.0290', tech_lng: '105.8542' }),
+    row(3, { accepting: false }),
+    row(4, { specialty_ok: false, time_conflict: true }),
+    row(5, { active_jobs: 3 }),
+    row(6, { declined: true }),
+  ]);
+  // Đủ điều kiện trước (theo điểm); thợ không đủ điều kiện vẫn xếp theo điểm để văn phòng xem.
+  assert.deepEqual(ranked.map((c) => c.technician_id), [2, 1, 3, 4, 6, 5]);
+  assert.equal(ranked[0].eligible, true);
+  assert.equal(ranked[0].distance_m, 56);
+  // 0,4 × 1 (không việc) + 0,35 × (1 - 56/20000) + 0,25 × 1 (5 sao)
+  assert.equal(ranked[0].score, 0.999);
+  // Thiếu tọa độ / chưa có sao -> điểm trung bình 0,5.
+  assert.equal(ranked[1].score, Math.round((0.4 / 3 + 0.35 * 0.5 + 0.25 * 0.5) * 1000) / 1000);
+  assert.deepEqual(ranked.find((c) => c.technician_id === 4).reasons, [INELIGIBLE.SPECIALTY_MISMATCH, INELIGIBLE.TIME_CONFLICT]);
+  assert.deepEqual(ranked.find((c) => c.technician_id === 5).reasons, [INELIGIBLE.MAX_ACTIVE_JOBS]);
+  // Văn phòng được bỏ qua việc thợ từng từ chối đơn.
+  assert.equal(rankCandidates([row(6, { declined: true })], { ignore: [INELIGIBLE.DECLINED] })[0].eligible, true);
+});
+
+test('Dispatch: thợ khách chỉ định được ưu tiên nếu đủ điều kiện, không thì xếp như thường', () => {
+  const ranked = rankCandidates([row(1, { rating_avg: 5 }), row(2, { preferred: true, active_jobs: 2 })]);
+  assert.equal(ranked[0].technician_id, 2);
+  const busy = rankCandidates([row(1), row(2, { preferred: true, active_jobs: 3 })]);
+  assert.equal(busy[0].technician_id, 1);
+});
+
+// Repository giả cho phần tự gán.
+function fakeRepo({ status = 'RECEIVED', rows = [], counts = {} } = {}) {
+  const calls = { assignments: [], opened: [], locks: [] };
+  return {
+    calls,
+    async findRequest(id) { return { request_id: id, request_code: 'REQ-9', request_status: status }; },
+    async candidateRows() { return rows; },
+    async lockTechnician(id) { calls.locks.push(id); },
+    async countActiveJobs(id) { return counts[id] ?? 0; },
+    async createAssignment(a) { calls.assignments.push(a); return 77; },
+    async openToMarket(id) { calls.opened.push(id); },
+  };
+}
+const fakeNotify = (sent) => ({
+  async users(ids, n) { sent.push(['users', ids.map(String).sort().join(','), n.type]); },
+  async requestCustomer(id, n) { sent.push(['customer', String(id), n.type]); },
+});
+
+test('Dispatch: tự gán thợ điểm cao nhất; thợ vừa đủ 3 việc (sau khi khóa) bị bỏ qua', async () => {
+  const sent = [];
+  const repo = fakeRepo({ rows: [row(1, { rating_avg: 5 }), row(2)], counts: { 1: 3 } });
+  const result = await createDispatchOps({ repo, notify: fakeNotify(sent) }).autoAssign('9', { actorId: '57' });
+  assert.deepEqual(result, { assigned: true, opened_to_market: false, technician_id: 2, assignment_id: 77, preferred: false });
+  assert.deepEqual(repo.calls.locks, [1, 2]);
+  const a = repo.calls.assignments[0];
+  assert.deepEqual([a.technicianId, a.assignedBy, a.source, a.changedBy], [2, 2, 'SYSTEM', '57']);
+  assert.deepEqual(sent, [['users', '2', 'JOB_ASSIGNED'], ['customer', '9', 'TECH_ASSIGNED']]);
+});
+
+test('Dispatch: không ai đủ điều kiện -> mở cho thợ tự nhận, chỉ báo thợ đúng chuyên môn đang nhận việc', async () => {
+  const sent = [];
+  const repo = fakeRepo({ rows: [
+    row(1, { active_jobs: 3 }), row(2, { time_conflict: true }),
+    row(3, { accepting: false }), row(4, { specialty_ok: false }), row(5, { declined: true }),
+  ] });
+  const result = await createDispatchOps({ repo, notify: fakeNotify(sent) }).autoAssign('9', { actorId: '57' });
+  assert.deepEqual(result, { assigned: false, opened_to_market: true });
+  assert.deepEqual(repo.calls.opened, ['9']);
+  assert.deepEqual(sent, [['users', '1,2', 'NEW_OPEN_REQUEST']]);
+  // Đơn không còn chờ thợ: không làm gì.
+  const done = fakeRepo({ status: 'ASSIGNED', rows: [row(1)] });
+  assert.deepEqual(await createDispatchOps({ repo: done, notify: fakeNotify([]) }).autoAssign('9', { actorId: '57' }), { assigned: false, opened_to_market: false });
+  assert.equal(done.calls.assignments.length, 0);
+});
+
+// ---- API văn phòng ----
+const tokens = { STAFF: 'e5'.repeat(32), TECH: 'f6'.repeat(32) };
+const sessionService = {
+  async authenticate(t) {
+    if (t === tokens.STAFF) return { user_id: '30', role: { role_code: 'OFFICE_STAFF' } };
+    if (t === tokens.TECH) return { user_id: '54', role: { role_code: 'TECHNICIAN' } };
+    throw Object.assign(new Error('x'), { status: 401, code: 'UNAUTHENTICATED' });
+  },
+};
+
+function officeRepo({ status = 'RECEIVED', active = null, rows = [row(54), row(55, { declined: true }), row(56, { specialty_ok: false })] } = {}) {
+  const state = { assignments: [], ended: [], status };
+  return {
+    state,
+    async findRequest(id) { return String(id) === '9' ? { request_id: '9', request_code: 'REQ-9', request_status: state.status } : null; },
+    async candidateRows() { return rows; },
+    async findActiveAssignment() { return active; },
+    async lockTechnician() {},
+    async countActiveJobs() { return 0; },
+    async endAssignment(id, reason) { state.ended.push([id, reason]); },
+    async createAssignment(a) { state.assignments.push(a); state.status = 'ASSIGNED'; return 88; },
+  };
+}
+
+async function startOffice(repo, sent = []) {
+  const dispatchService = createDispatchService({ transaction: (w) => w({}), repository: () => repo, notifier: () => fakeNotify(sent) });
+  const server = createApp({ sessionService, dispatchService }).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const base = `http://127.0.0.1:${server.address().port}/api/v1/office/requests`;
+  const call = async (path, { method = 'GET', token = tokens.STAFF, body } = {}) => {
+    const r = await fetch(base + path, { method, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: body && JSON.stringify(body) });
+    return { status: r.status, body: await r.json() };
+  };
+  return { server, call };
+}
+
+test('Văn phòng: xem thợ phù hợp và gán thợ (MANAGER); thợ không đủ điều kiện bị chặn kèm lý do', async () => {
+  const sent = [];
+  const repo = officeRepo();
+  const { server, call } = await startOffice(repo, sent);
+  try {
+    assert.equal((await call('/9/candidates', { token: tokens.TECH })).status, 403);
+    const list = await call('/9/candidates');
+    assert.equal(list.status, 200);
+    assert.deepEqual(list.body.data.candidates.map((c) => [c.technician_id, c.eligible]), [[54, true], [55, false], [56, false]]);
+    assert.equal('last_assigned_at' in list.body.data.candidates[0], false);
+    assert.equal((await call('/999/candidates')).status, 404);
+
+    const bad = await call('/9/assign', { method: 'POST', body: { technician_id: 56 } });
+    assert.equal(bad.status, 409);
+    assert.equal(bad.body.code, 'TECHNICIAN_NOT_ELIGIBLE');
+    assert.deepEqual(bad.body.errors, [{ field: 'technician_id', message: 'SPECIALTY_MISMATCH' }]);
+    assert.equal((await call('/9/assign', { method: 'POST', body: { technician_id: 999 } })).body.code, 'TECHNICIAN_NOT_FOUND');
+    assert.equal((await call('/9/assign', { method: 'POST', body: {} })).status, 400);
+
+    // Thợ 55 từng từ chối đơn nhưng văn phòng vẫn gán được.
+    const ok = await call('/9/assign', { method: 'POST', body: { technician_id: 55 } });
+    assert.equal(ok.status, 200);
+    assert.deepEqual(ok.body.data, { request_id: 9, request_status: 'ASSIGNED', assignment_id: 88, technician_id: 55, assignment_source: 'MANAGER', reassigned: false });
+    const a = repo.state.assignments[0];
+    assert.deepEqual([a.technicianId, a.assignedBy, a.source, a.from], ['55', '30', 'MANAGER', 'RECEIVED']);
+    assert.deepEqual(sent, [['users', '55', 'JOB_ASSIGNED'], ['customer', '9', 'TECH_ASSIGNED']]);
+  } finally { server.close(); }
+});
+
+test('Văn phòng: đổi thợ khi thợ cũ chưa xuất phát; đã xuất phát / trùng thợ / sai trạng thái bị chặn', async () => {
+  const sent = [];
+  const repo = officeRepo({ status: 'ASSIGNED', active: { assignment_id: 5, technician_id: '56', travel_started_at: null, visit: { visit_status: 'SCHEDULED' } } });
+  const { server, call } = await startOffice(repo, sent);
+  try {
+    const ok = await call('/9/assign', { method: 'POST', body: { technician_id: 54 } });
+    assert.equal(ok.status, 200);
+    assert.equal(ok.body.data.reassigned, true);
+    assert.deepEqual(repo.state.ended, [[5, 'Văn phòng đổi thợ']]);
+    assert.equal(repo.state.assignments[0].from, 'ASSIGNED');
+    assert.deepEqual(sent[0], ['users', '56', 'JOB_REASSIGNED']);
+  } finally { server.close(); }
+
+  const cases = [
+    [{ assignment_id: 5, technician_id: '54', travel_started_at: null, visit: { visit_status: 'SCHEDULED' } }, 'ASSIGNED', 'ALREADY_ASSIGNED'],
+    [{ assignment_id: 5, technician_id: '56', travel_started_at: new Date(), visit: { visit_status: 'SCHEDULED' } }, 'ASSIGNED', 'CANNOT_REASSIGN'],
+    [null, 'IN_PROGRESS', 'INVALID_REQUEST_STATE'],
+  ];
+  for (const [active, status, code] of cases) {
+    const { server: s, call: c } = await startOffice(officeRepo({ status, active }));
+    try {
+      const r = await c('/9/assign', { method: 'POST', body: { technician_id: 54 } });
+      assert.deepEqual([r.status, r.body.code], [409, code]);
+    } finally { s.close(); }
+  }
+});
+
+test('Thợ bật / tắt nhận việc; đang tắt thì không tự nhận đơn được', async () => {
+  const profile = { work_area: 'Cầu Giấy', is_accepting_jobs: true };
+  const repo = {
+    async findWorkArea() { return profile; },
+    async updateAvailability(_id, v) { profile.is_accepting_jobs = v; return 1; },
+    async countActiveJobs() { return 0; },
+    async acceptOpenRequest() { throw new Error('không được gọi khi đang tắt nhận việc'); },
+  };
+  const service = createTechnicianJobsService({ dispatch: noopDispatch, transaction: (w) => w({}), repository: () => repo, notifier: noopNotifier });
+  assert.deepEqual(await service.getWorkArea('54'), { work_area: 'Cầu Giấy', is_accepting_jobs: true });
+  assert.deepEqual(await service.updateAvailability('54', { is_accepting_jobs: false }), { is_accepting_jobs: false });
+  await assert.rejects(service.updateAvailability('54', { is_accepting_jobs: 'no' }), (e) => e.status === 400);
+  await assert.rejects(service.acceptOpenRequest('54', '9'), (e) => e.status === 409 && e.code === 'NOT_ACCEPTING_JOBS');
+});

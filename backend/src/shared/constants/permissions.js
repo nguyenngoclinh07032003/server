@@ -35,6 +35,9 @@ export const PERMISSIONS = Object.freeze({
   // Danh mục dịch vụ, chuyên môn thợ
   SERVICE_MANAGE: 'service.manage',
   CATEGORY_MANAGE: 'category.manage',
+  // Chỉ xem dịch vụ / danh mục bản quản trị (gồm mục đã ẩn); không tạo/sửa/bật tắt.
+  SERVICE_READ: 'service.read',
+  CATEGORY_READ: 'category.read',
   SPECIALTY_READ: 'specialty.read',
   SPECIALTY_MANAGE: 'specialty.manage',
   // App khách hàng
@@ -119,6 +122,8 @@ export const DEFAULT_GRANTS = Object.freeze({
   [P.MENU_MANAGE]: ['ADMIN'],
   [P.SERVICE_MANAGE]: ['ADMIN', 'MANAGER'],
   [P.CATEGORY_MANAGE]: ['ADMIN', 'MANAGER'],
+  [P.SERVICE_READ]: STAFF,
+  [P.CATEGORY_READ]: STAFF,
   [P.SPECIALTY_READ]: ['ADMIN', 'MANAGER', 'OFFICE_STAFF'],
   [P.SPECIALTY_MANAGE]: ['ADMIN'],
   [P.REQUEST_READ_OWN]: ['CUSTOMER', 'ADMIN'],

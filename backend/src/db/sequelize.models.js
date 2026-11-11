@@ -95,6 +95,8 @@ export function getModels(database = sequelize) {
     notes: DataTypes.TEXT,
     // Khu vực làm việc của thợ (app Thợ: techProfile.area).
     work_area: DataTypes.STRING(200),
+    // Thợ bật / tắt nhận việc (schema PHẦN 23); tắt thì không được tự gán, không nhận thông báo việc mới.
+    is_accepting_jobs: DataTypes.BOOLEAN,
     ...times,
   });
   const UserLocationState = database.define(

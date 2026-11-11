@@ -5,6 +5,7 @@ import { once } from 'node:events';
 import { createApp } from '../src/app.js';
 import { createCustomerRequestsService } from '../src/modules/customer-requests/customer-requests.service.js';
 import { errorHandler } from '../src/shared/middlewares/error-handler.js';
+import { noopDispatch } from '../src/modules/dispatch/dispatch.service.js';
 
 const tokens = {
   CUSTOMER_1: 'c1'.repeat(32),
@@ -245,7 +246,7 @@ async function startServer(customerRequestsService) {
 
 function setup() {
   const fakeRepo = createFakeRepository();
-  const service = createCustomerRequestsService({
+  const service = createCustomerRequestsService({ dispatch: noopDispatch,
     transaction: async (work) => work({}),
     repository: () => fakeRepo,
     notifier: noopNotifier,

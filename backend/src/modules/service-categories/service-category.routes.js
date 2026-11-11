@@ -4,7 +4,7 @@ import { requirePermission } from '../../shared/middlewares/authorize.js';
 import { PERMISSIONS } from '../../shared/constants/permissions.js';
 import { createServiceCategoryController } from './service-category.controller.js';
 
-// /service-categories: xem công khai (người có category.manage thấy cả danh mục đã ẩn); tạo/sửa/bật tắt cần category.manage.
+// /service-categories: xem công khai (người có category.read hoặc category.manage thấy cả danh mục đã ẩn); tạo/sửa/bật tắt cần category.manage.
 export function createServiceCategoryRoutes(service, sessionService) {
   const router = Router();
   const controller = createServiceCategoryController(service);

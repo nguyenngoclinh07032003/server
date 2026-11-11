@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { authenticate, authenticateOptional } from '../../shared/middlewares/authenticate.js';
-import { requirePermission } from '../../shared/middlewares/authorize.js';
+import { requireAnyPermission, requirePermission } from '../../shared/middlewares/authorize.js';
 import { multipartFiles, optionalMultipartJson } from '../../shared/middlewares/multipart-upload.js';
 import { PERMISSIONS } from '../../shared/constants/permissions.js';
 import { env } from '../../config/env.js';
@@ -9,8 +9,8 @@ import { createServiceCatalogController } from './service-catalog.controller.js'
 const MAX_IMAGES_PER_REQUEST = 5;
 const MAX_EXCEL_BYTES = 10 * 1024 * 1024;
 
-// /services: xem công khai (người có service.manage thấy cả dịch vụ đã ẩn);
-// tạo/sửa/bật tắt, ảnh và import/export Excel cần service.manage.
+// /services: xem công khai (người có service.read hoặc service.manage thấy cả dịch vụ đã ẩn);
+// export Excel cần service.read hoặc service.manage; tạo/sửa/bật tắt, ảnh và import Excel cần service.manage.
 export function createServiceCatalogRoutes(service, sessionService, { maxImageBytes = env.UPLOAD_MAX_BYTES } = {}) {
   const router = Router();
   const controller = createServiceCatalogController(service);
@@ -18,7 +18,9 @@ export function createServiceCatalogRoutes(service, sessionService, { maxImageBy
   const manage = [authenticate(sessionService), requirePermission(PERMISSIONS.SERVICE_MANAGE)];
 
   // Khai báo /export, /import trước /:id để không bị hiểu là ID dịch vụ.
-  router.get('/export', ...manage, controller.exportExcel);
+  // Export là thao tác xem: service.read hoặc service.manage đều được.
+  router.get('/export', authenticate(sessionService),
+    requireAnyPermission(PERMISSIONS.SERVICE_READ, PERMISSIONS.SERVICE_MANAGE), controller.exportExcel);
   router.post('/import', ...manage, multipartFiles({ field: 'file', maxFiles: 1, maxBytes: MAX_EXCEL_BYTES }), controller.importExcel);
 
   router.get('/', viewer, controller.list);

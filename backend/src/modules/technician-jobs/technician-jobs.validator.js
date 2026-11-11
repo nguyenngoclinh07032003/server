@@ -95,6 +95,11 @@ export const workAreaSchema = z.object({
   work_area: text(200, 'Work area').min(2, 'Work area must be at least 2 characters.'),
 }).strict();
 
+// Thợ bật / tắt nhận việc (PATCH /technician/profile/availability).
+export const availabilitySchema = z.object({
+  is_accepting_jobs: z.boolean({ invalid_type_error: 'is_accepting_jobs must be true or false.', required_error: 'is_accepting_jobs is required.' }),
+}).strict();
+
 export const reviewListQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(50).default(20),

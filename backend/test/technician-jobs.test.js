@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { createApp } from '../src/app.js';
 import { createTechnicianJobsService } from '../src/modules/technician-jobs/technician-jobs.service.js';
+import { noopDispatch } from '../src/modules/dispatch/dispatch.service.js';
 
 const tokens = { TECH_A: 'a1'.repeat(32), TECH_B: 'b2'.repeat(32), CUSTOMER: 'c3'.repeat(32) };
 
@@ -98,7 +99,7 @@ async function start(repo) {
       throw Object.assign(new Error('x'), { status: 401, code: 'UNAUTHENTICATED' });
     },
   };
-  const technicianJobsService = createTechnicianJobsService({ transaction: (w) => w({}), repository: () => repo, notifier: noopNotifier, billing: () => ({ async onCompleted() { return { warranty_start_date: '2026-11-09', warranty_end_date: '2027-01-08', points_awarded: 0, points_pending_formula: false }; }, async recordCashByTechnician() { return { amount: 0 }; } }) });
+  const technicianJobsService = createTechnicianJobsService({ dispatch: noopDispatch, transaction: (w) => w({}), repository: () => repo, notifier: noopNotifier, billing: () => ({ async onCompleted() { return { warranty_start_date: '2026-11-09', warranty_end_date: '2027-01-08', points_awarded: 0, points_pending_formula: false }; }, async recordCashByTechnician() { return { amount: 0 }; } }) });
   const server = createApp({ sessionService, technicianJobsService }).listen(0, '127.0.0.1');
   await once(server, 'listening');
   const base = `http://127.0.0.1:${server.address().port}/api/v1/technician/jobs`;

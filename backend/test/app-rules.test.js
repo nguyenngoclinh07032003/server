@@ -9,6 +9,7 @@ import { noopNotifier } from '../src/modules/notifications/notifications.notifie
 import { createCustomerRequestsService } from '../src/modules/customer-requests/customer-requests.service.js';
 import { createTechnicianJobsService } from '../src/modules/technician-jobs/technician-jobs.service.js';
 import { createLoyaltyService } from '../src/modules/loyalty/loyalty.service.js';
+import { noopDispatch } from '../src/modules/dispatch/dispatch.service.js';
 
 const DAY = 86400000;
 const T = { C1: 'c1'.repeat(32), C2: 'c2'.repeat(32), TECH: 'b1'.repeat(32), TECH2: 'b2'.repeat(32) };
@@ -52,7 +53,7 @@ test('Đơn mở: thợ có chuyên môn chỉ thấy / nhận đơn mà MỌI d
     async acceptOpenRequest({ requestId }) { accepted = String(requestId); return '500'; },
     async findJob() { return null; },
   };
-  const technicianJobsService = createTechnicianJobsService({ transaction: noTx, repository: () => repo, notifier: noopNotifier });
+  const technicianJobsService = createTechnicianJobsService({ dispatch: noopDispatch, transaction: noTx, repository: () => repo, notifier: noopNotifier });
   const { server, call } = await start({ technicianJobsService });
   try {
     const mine = (await call('GET', '/technician/jobs/open-requests', undefined, T.TECH)).body.data.items.map((r) => r.request_code);
@@ -81,7 +82,7 @@ test('Hủy đơn: còn ≤ 1 giờ tới giờ hẹn hoặc đã qua giờ hẹ
     },
     async cancelRequest({ requestId }) { cancelled.push(String(requestId)); },
   };
-  const customerRequestsService = createCustomerRequestsService({ transaction: noTx, repository: () => repo, notifier: noopNotifier, billing: () => ({ async bookingPricing() { return { amounts: null, voucher: null, pricing_pending: true }; }, async consumeWalletVoucher() {}, async releaseWalletVoucher() { return false; } }) });
+  const customerRequestsService = createCustomerRequestsService({ dispatch: noopDispatch, transaction: noTx, repository: () => repo, notifier: noopNotifier, billing: () => ({ async bookingPricing() { return { amounts: null, voucher: null, pricing_pending: true }; }, async consumeWalletVoucher() {}, async releaseWalletVoucher() { return false; } }) });
   const { server, call } = await start({ customerRequestsService });
   const cancel = (id) => call('PATCH', `/customer/requests/${id}/cancel`, { reason: 'Bận việc đột xuất' }, T.C1);
   try {
@@ -116,7 +117,7 @@ test('Trả việc sát giờ hẹn: phát XINLOI20; trả việc trong 15 phút
       async insertWalletVoucher(f) { wallet.push(f); return f; },
     };
   };
-  const run = (repo) => createTechnicianJobsService({ transaction: noTx, repository: () => repo, notifier: noopNotifier })
+  const run = (repo) => createTechnicianJobsService({ dispatch: noopDispatch, transaction: noTx, repository: () => repo, notifier: noopNotifier })
     .releaseJob('30', '500', { reason: 'Có việc gấp' });
 
   const near = await run(mkRepo(5 * 60000, 60 * 60000));

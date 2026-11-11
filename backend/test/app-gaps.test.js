@@ -9,6 +9,7 @@ import { noopNotifier } from '../src/modules/notifications/notifications.notifie
 import { createCustomerRequestsService } from '../src/modules/customer-requests/customer-requests.service.js';
 import { createTechnicianJobsService } from '../src/modules/technician-jobs/technician-jobs.service.js';
 import { createUploadsService } from '../src/modules/uploads/uploads.service.js';
+import { noopDispatch } from '../src/modules/dispatch/dispatch.service.js';
 
 const DAY = 86400000;
 const T = { C1: 'c1'.repeat(32), C2: 'c2'.repeat(32), TECH: 'b1'.repeat(32), TECH2: 'b2'.repeat(32) };
@@ -72,7 +73,7 @@ function warrantyRepo() {
 
 test('Bảo hành: tạo đơn WARRANTY 0đ trỏ đơn gốc; chặn đơn chưa xong, hết hạn, đã có bảo hành đang mở, đơn người khác', async () => {
   const repo = warrantyRepo();
-  const customerRequestsService = createCustomerRequestsService({ transaction: noTx, repository: () => repo, notifier: noopNotifier, billing: () => ({ async bookingPricing() { return { amounts: null, voucher: null, pricing_pending: true }; }, async consumeWalletVoucher() {}, async releaseWalletVoucher() { return false; } }) });
+  const customerRequestsService = createCustomerRequestsService({ dispatch: noopDispatch, transaction: noTx, repository: () => repo, notifier: noopNotifier, billing: () => ({ async bookingPricing() { return { amounts: null, voucher: null, pricing_pending: true }; }, async consumeWalletVoucher() {}, async releaseWalletVoucher() { return false; } }) });
   const { server, call } = await start({ customerRequestsService });
   const warranty = (id, body = {}, token = T.C1) => call('POST', `/customer/requests/${id}/warranty`, body, token);
   try {
@@ -135,7 +136,7 @@ test('Thợ: đánh giá của mình, nhắc duyệt báo giá (chống spam), g
   const repo = techRepo();
   const sent = [];
   const notifier = () => ({ async users() {}, async requestTechnicians() {}, async requestCustomer(_r, n) { sent.push(n); if (n.type === 'QUOTE_REMINDER') repo.state.reminders.push(new Date()); } });
-  const technicianJobsService = createTechnicianJobsService({ transaction: noTx, repository: () => repo, notifier, billing: () => ({ async onCompleted() { return { warranty_start_date: '2026-11-09', warranty_end_date: '2027-01-08', points_awarded: 0, points_pending_formula: false }; }, async recordCashByTechnician() { return { amount: 0 }; } }) });
+  const technicianJobsService = createTechnicianJobsService({ dispatch: noopDispatch, transaction: noTx, repository: () => repo, notifier, billing: () => ({ async onCompleted() { return { warranty_start_date: '2026-11-09', warranty_end_date: '2027-01-08', points_awarded: 0, points_pending_formula: false }; }, async recordCashByTechnician() { return { amount: 0 }; } }) });
   const { server, call } = await start({ technicianJobsService });
   const tech = (method, path, body, token = T.TECH) => call(method, path, body, token);
   try {

@@ -33,8 +33,10 @@ import { createLocationsRoutes } from "./modules/locations/locations.routes.js";
 import { createPublicMaterialsRoutes } from "./modules/materials/materials.routes.js";
 import { createAppConfigRoutes } from "./modules/app-config/app-config.routes.js";
 import { createServiceReviewsRoutes } from "./modules/service-reviews/service-reviews.routes.js";
+import { createDispatchRoutes } from "./modules/dispatch/dispatch.routes.js";
+import { createDispatchService } from "./modules/dispatch/dispatch.service.js";
 import { authenticate } from "./shared/middlewares/authenticate.js";
-import { requirePermission } from "./shared/middlewares/authorize.js";
+import { requireAnyPermission, requirePermission } from "./shared/middlewares/authorize.js";
 import { PERMISSIONS } from "./shared/constants/permissions.js";
 import { Router } from "express";
 
@@ -53,6 +55,7 @@ export function createRoutes(
   loyaltyService = createLoyaltyService(),
   billingService = createBillingService(),
   officeReviewsService = createOfficeReviewsService(),
+  dispatchService = createDispatchService(),
 ) {
   const router = Router();
   const serviceCatalogController = createServiceCatalogController(serviceCatalogService);
@@ -105,6 +108,8 @@ export function createRoutes(
   router.use("/office/requests", createOfficeReviewsRoutes(officeReviewsService, sessionService));
   // Văn phòng xác nhận thanh toán tay: POST /office/requests/:id/payments/confirm.
   router.use("/office/requests", createOfficePaymentRoutes(billingService, sessionService));
+  // Văn phòng xem thợ phù hợp, gán / đổi thợ: GET /office/requests/:id/candidates, POST /office/requests/:id/assign.
+  router.use("/office/requests", createDispatchRoutes(dispatchService, sessionService));
   // Webhook ngân hàng (SePay) báo tiền về - xác thực bằng chữ ký HMAC, không dùng phiên đăng nhập.
   router.use("/payments", createPaymentWebhookRoutes(billingService));
 
@@ -143,12 +148,20 @@ export function createRoutes(
     createAdminAccountRoutes(adminAccountService, sessionService),
   );
   // Alias cũ (deprecated) của /services và /service-categories, sẽ xóa khi FE đã chuyển sang đường dẫn mới.
-  // Giữ guard cũ: mọi thao tác, kể cả xem, đều cần đăng nhập và quyền quản lý.
-  const manageOnly = (code) => [authenticate(sessionService), requirePermission(code)];
-  router.use(["/management/services", "/admin/services"], ...manageOnly(PERMISSIONS.SERVICE_MANAGE), serviceCatalogRoutes);
+  // Mọi thao tác đều cần đăng nhập; xem (GET) cần quyền đọc hoặc quản lý, ghi cần quyền quản lý.
+  const staffOnly = (readCode, manageCode) => {
+    const canRead = requireAnyPermission(readCode, manageCode);
+    const canManage = requirePermission(manageCode);
+    return [authenticate(sessionService), (req, res, next) => (req.method === "GET" ? canRead : canManage)(req, res, next)];
+  };
+  router.use(
+    ["/management/services", "/admin/services"],
+    ...staffOnly(PERMISSIONS.SERVICE_READ, PERMISSIONS.SERVICE_MANAGE),
+    serviceCatalogRoutes,
+  );
   router.use(
     ["/management/service-categories", "/admin/service-categories"],
-    ...manageOnly(PERMISSIONS.CATEGORY_MANAGE),
+    ...staffOnly(PERMISSIONS.CATEGORY_READ, PERMISSIONS.CATEGORY_MANAGE),
     serviceCategoryRoutes,
   );
   router.use(

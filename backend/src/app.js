@@ -23,6 +23,7 @@ export function createApp({
   loyaltyService,
   billingService,
   officeReviewsService,
+  dispatchService,
   mediaDir = env.UPLOAD_DIR,
 } = {}) {
   const app = express();
@@ -82,6 +83,7 @@ export function createApp({
       loyaltyService,
       billingService,
       officeReviewsService,
+      dispatchService,
     ),
   );
   app.use(notFound);

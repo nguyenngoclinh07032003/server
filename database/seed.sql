@@ -347,6 +347,13 @@ INSERT INTO hrmss.permission (permission_code, description) VALUES
 ('customer.read', 'Read customer account list and detail (/admin/accounts, customers only)')
 ON CONFLICT DO NOTHING;
 
+-- 2c. service.read / category.read (11/2026): chỉ xem dịch vụ và danh mục (bản quản trị, gồm mục đã ẩn)
+--     cho mọi nhân viên (ADMIN, MANAGER, OFFICE_STAFF, TECHNICIAN). Tạo/sửa vẫn cần *.manage.
+INSERT INTO hrmss.permission (permission_code, description) VALUES
+('service.read', 'Read service list and detail, including hidden services (no create/update)'),
+('category.read', 'Read service category list and detail, including hidden categories (no create/update)')
+ON CONFLICT DO NOTHING;
+
 -- 3. Vai trò gốc (DB mới: migration chạy trước seed). Trùng với seed_master_data_final.sql -> bỏ qua.
 INSERT INTO hrmss.role (role_id, role_code, role_name, description, is_internal) VALUES
 (1, 'CUSTOMER',     'Khách hàng',          'Khách hàng sử dụng ứng dụng di động để đặt và theo dõi dịch vụ sửa chữa', FALSE),
@@ -390,6 +397,14 @@ FROM (VALUES
   ('MANAGER', 'service.manage'),
   ('ADMIN', 'category.manage'),
   ('MANAGER', 'category.manage'),
+  ('ADMIN', 'service.read'),
+  ('MANAGER', 'service.read'),
+  ('OFFICE_STAFF', 'service.read'),
+  ('TECHNICIAN', 'service.read'),
+  ('ADMIN', 'category.read'),
+  ('MANAGER', 'category.read'),
+  ('OFFICE_STAFF', 'category.read'),
+  ('TECHNICIAN', 'category.read'),
   ('ADMIN', 'specialty.read'),
   ('MANAGER', 'specialty.read'),
   ('OFFICE_STAFF', 'specialty.read'),
@@ -419,8 +434,8 @@ FROM (VALUES
   ('management', 'heading', 'Quản lý', NULL, NULL, NULL, 10, true),
   ('employees', 'item', 'Quản lý nhân viên', '/admin/employees', 'briefcase-business', 'user.read.all', 20, true),
   ('customers', 'item', 'Quản lý khách hàng', '/admin/customers', 'contact', 'customer.read', 30, true),
-  ('services', 'item', 'Quản lý dịch vụ', '/admin/services', 'wrench', 'service.manage', 40, true),
-  ('service-categories', 'item', 'Quản lý loại dịch vụ', '/admin/service-categories', 'folder-tree', 'category.manage', 50, true),
+  ('services', 'item', 'Quản lý dịch vụ', '/admin/services', 'wrench', 'service.read', 40, true),
+  ('service-categories', 'item', 'Quản lý loại dịch vụ', '/admin/service-categories', 'folder-tree', 'category.read', 50, true),
   ('system', 'heading', 'Hệ thống', NULL, NULL, NULL, 60, true),
   ('roles', 'item', 'Vai trò & quyền', '/admin/roles', 'shield-check', 'role.read', 70, false),
   ('menus', 'item', 'Quản lý menu', '/admin/menus', 'list-tree', 'menu.manage', 80, false)
@@ -435,5 +450,14 @@ UPDATE hrmss.menu m SET permission_id = c.permission_id
 FROM hrmss.permission c, hrmss.permission a
 WHERE m.menu_key = 'customers' AND c.permission_code = 'customer.read'
   AND a.permission_code = 'account.read' AND m.permission_id = a.permission_id;
+
+-- 7. Mục "Quản lý dịch vụ" / "Quản lý loại dịch vụ" chuyển từ *.manage sang *.read (nhân viên chỉ xem cũng thấy).
+--    Chỉ đổi khi mục vẫn còn quyền mặc định cũ; ADMIN đã chỉnh quyền khác trên web thì giữ nguyên.
+UPDATE hrmss.menu m SET permission_id = r.permission_id
+FROM (VALUES ('services', 'service.read', 'service.manage'),
+             ('service-categories', 'category.read', 'category.manage')) AS x(menu_key, read_code, manage_code)
+JOIN hrmss.permission r ON r.permission_code = x.read_code
+JOIN hrmss.permission o ON o.permission_code = x.manage_code
+WHERE m.menu_key = x.menu_key AND m.permission_id = o.permission_id;
 
 COMMIT;

@@ -76,12 +76,19 @@ async function startServer() {
   return { fake, server, request };
 }
 
-test('Danh mục: chỉ ADMIN/MANAGER đã đăng nhập được thao tác', async () => {
+test('Danh mục: nhân viên có category.read được xem, chỉ ADMIN/MANAGER được ghi', async () => {
   const { server, request } = await startServer();
   try {
     assert.equal((await request('', { role: null })).status, 401);
+    // CUSTOMER: không xem, không ghi. OFFICE_STAFF/TECHNICIAN có category.read: xem được, ghi 403.
     for (const role of ['CUSTOMER', 'OFFICE_STAFF', 'TECHNICIAN']) {
-      for (const [path, method, body] of [['', 'GET'], ['/1', 'GET'], ['', 'POST', {}], ['/1', 'PATCH', {}], ['/1/status', 'PATCH', {}]]) {
+      if (role !== 'CUSTOMER') {
+        assert.equal((await request('', { role })).status, 200, role);
+        assert.equal((await request('/1', { role })).status, 200, role);
+      }
+      const cases = [['', 'POST', {}], ['/1', 'PATCH', {}], ['/1/status', 'PATCH', {}]];
+      if (role === 'CUSTOMER') cases.unshift(['', 'GET'], ['/1', 'GET']);
+      for (const [path, method, body] of cases) {
         const res = await request(path, { method, role, body });
         assert.equal(res.status, 403, `${role} ${method} ${path}`);
       }
@@ -233,11 +240,11 @@ test('Danh mục: lỗi UNIQUE ở DB khi hai request cùng tạo trả 409', as
   await assert.rejects(service.createCategory({ category_name: 'Mới' }), { status: 409, code: 'CATEGORY_NAME_CONFLICT' });
 });
 
-test('/service-categories: khách chỉ thấy danh mục đang bật; người có category.manage thấy cả danh mục đã ẩn', async () => {
+test('/service-categories: khách chỉ thấy danh mục đang bật; người có category.read/category.manage thấy cả danh mục đã ẩn', async () => {
   const { server, request } = await startServer();
   const get = (path, role) => request(path, { role, prefix: '/service-categories' });
   try {
-    for (const role of [null, 'CUSTOMER', 'OFFICE_STAFF', 'TECHNICIAN']) {
+    for (const role of [null, 'CUSTOMER']) {
       const list = await get('', role);
       assert.equal(list.status, 200, String(role));
       assert.deepEqual(list.body.data.items.map((c) => c.category_id), [2, 1]);
@@ -249,13 +256,17 @@ test('/service-categories: khách chỉ thấy danh mục đang bật; người 
       // Khách chỉ thấy dịch vụ đang bật của danh mục.
       assert.deepEqual(detail.body.data.category.services.map((s) => s.service_id), [10], String(role));
     }
-    for (const role of ['ADMIN', 'MANAGER']) {
+    for (const role of ['ADMIN', 'MANAGER', 'OFFICE_STAFF', 'TECHNICIAN']) {
       assert.deepEqual((await get('', role)).body.data.items.map((c) => c.category_id), [3, 2, 1]);
       assert.equal((await get('/3', role)).body.data.category.is_active, false);
     }
     const body = { category_name: 'Điện nước' };
     assert.equal((await request('', { method: 'POST', role: null, body, prefix: '/service-categories' })).status, 401);
-    assert.equal((await request('', { method: 'POST', role: 'OFFICE_STAFF', body, prefix: '/service-categories' })).status, 403);
+    // category.read chỉ xem: OFFICE_STAFF/TECHNICIAN không tạo/sửa được.
+    for (const role of ['OFFICE_STAFF', 'TECHNICIAN']) {
+      assert.equal((await request('', { method: 'POST', role, body, prefix: '/service-categories' })).status, 403, role);
+      assert.equal((await request('/1', { method: 'PATCH', role, body, prefix: '/service-categories' })).status, 403, role);
+    }
     assert.equal((await request('', { method: 'POST', role: 'MANAGER', body, prefix: '/service-categories' })).status, 201);
   } finally {
     server.close();

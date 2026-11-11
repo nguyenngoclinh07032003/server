@@ -421,9 +421,9 @@ Frontend gọi 1 lần khi load trang Settings hoặc khi khởi tạo ứng d�
 
 #### 7. Quản trị dịch vụ (Service Management)
 Dùng chung đường dẫn `/services` cho khách và nội bộ:
-- `GET /services`, `GET /services/:id`: **không cần token**. Gửi kèm `Authorization: Bearer <token>` của người có quyền `service.manage` (mặc định **ADMIN**, **MANAGER**) thì nhận bản quản trị: có phân trang/lọc, **gồm cả dịch vụ đã ẩn** và dịch vụ thuộc danh mục đã tắt. Người khác (khách, CUSTOMER, OFFICE_STAFF, TECHNICIAN) nhận bản công khai như mục 1. Token hết hạn/sai ở 2 API này không lỗi 401 mà được xem như khách.
-- Mọi API ghi (`POST`, `PATCH`, `DELETE`, ảnh, import/export) cần `service.manage`: không token → `401 UNAUTHENTICATED`; thiếu quyền → `403 FORBIDDEN`. Không có API xóa cứng dịch vụ; dùng bật/tắt.
-> Đường dẫn cũ `/management/services` và `/admin/services` vẫn chạy tạm (deprecated, sẽ xóa), vẫn bắt buộc đăng nhập + `service.manage` cho mọi API; FE chuyển sang `/services`.
+- `GET /services`, `GET /services/:id`: **không cần token**. Gửi kèm `Authorization: Bearer <token>` của người có quyền `service.read` (chỉ xem, mặc định mọi nhân viên: **ADMIN**, **MANAGER**, **OFFICE_STAFF**, **TECHNICIAN**) hoặc `service.manage` thì nhận bản quản trị: có phân trang/lọc, **gồm cả dịch vụ đã ẩn** và dịch vụ thuộc danh mục đã tắt. Người khác (khách, CUSTOMER) nhận bản công khai như mục 1. Token hết hạn/sai ở 2 API này không lỗi 401 mà được xem như khách.
+- Export Excel (`GET /services/export`) cần `service.read` hoặc `service.manage`. Mọi API ghi (`POST`, `PATCH`, `DELETE`, ảnh, import) cần `service.manage` (mặc định **ADMIN**, **MANAGER**); chỉ có `service.read` → ẩn nút tạo/sửa/bật tắt/import, vẫn hiện nút export. Mục menu `services` đã đổi sang `service.read`: không token → `401 UNAUTHENTICATED`; thiếu quyền → `403 FORBIDDEN`. Không có API xóa cứng dịch vụ; dùng bật/tắt.
+> Đường dẫn cũ `/management/services` và `/admin/services` vẫn chạy tạm (deprecated, sẽ xóa), vẫn bắt buộc đăng nhập; GET cần `service.read` hoặc `service.manage`, ghi cần `service.manage`; FE chuyển sang `/services`.
 
 **Item trong danh sách** `GET /services` bản quản trị (không có `description`, `created_at`):
 ```json
@@ -514,14 +514,14 @@ Dùng chung đường dẫn `/services` cho khách và nội bộ:
 
 #### 8. Quản trị danh mục dịch vụ (Service Categories)
 Đường dẫn `/service-categories`, cùng quy tắc với mục 7:
-- `GET /service-categories`, `GET /service-categories/:id`: **không cần token**; chỉ thấy danh mục đang bật (lọc `is_active=false` bị bỏ qua, danh mục đã tắt trả `404 CATEGORY_NOT_FOUND`). Người có quyền `category.manage` (mặc định **ADMIN**, **MANAGER**) gửi token thì thấy cả danh mục đã ẩn.
-- `POST`/`PATCH` cần `category.manage` (401 nếu chưa đăng nhập, 403 nếu thiếu quyền). Không có API xóa cứng; "xóa" = xóa mềm bằng `PATCH /:id/status` với `{ "is_active": false }`.
-> Đường dẫn cũ `/management/service-categories` và `/admin/service-categories` vẫn chạy tạm (deprecated, sẽ xóa), vẫn bắt buộc đăng nhập + `category.manage`; FE chuyển sang `/service-categories`.
+- `GET /service-categories`, `GET /service-categories/:id`: **không cần token**; chỉ thấy danh mục đang bật (lọc `is_active=false` bị bỏ qua, danh mục đã tắt trả `404 CATEGORY_NOT_FOUND`). Người có quyền `category.read` (chỉ xem, mặc định mọi nhân viên) hoặc `category.manage` gửi token thì thấy cả danh mục đã ẩn.
+- `POST`/`PATCH` cần `category.manage` (mặc định **ADMIN**, **MANAGER**; chỉ có `category.read` → ẩn nút tạo/sửa/bật tắt; mục menu `service-categories` đã đổi sang `category.read`) (401 nếu chưa đăng nhập, 403 nếu thiếu quyền). Không có API xóa cứng; "xóa" = xóa mềm bằng `PATCH /:id/status` với `{ "is_active": false }`.
+> Đường dẫn cũ `/management/service-categories` và `/admin/service-categories` vẫn chạy tạm (deprecated, sẽ xóa), vẫn bắt buộc đăng nhập; GET cần `category.read` hoặc `category.manage`, ghi cần `category.manage`; FE chuyển sang `/service-categories`.
 
 | Method | Endpoint | Body / Query | Thành công |
 |---|---|---|---|
 | GET | `/service-categories` | `page` (mặc định 1), `limit` (1–100, mặc định 20), `search` (tên/mô tả), `is_active` (`true`/`false`; bỏ trống = cả hai) | 200 `CATEGORIES_RETRIEVED`, `data: { items, pagination }`. Item: `{ category_id, category_name, type_icon, icon, color_icon, is_active, updated_at }` |
-| GET | `/service-categories/:id` | – | 200 `CATEGORY_DETAIL_RETRIEVED`, `data: { category }`; `category` có thêm `services: [{ service_id, service_name, base_price (chuỗi), is_active }]` (sắp theo `service_id`). Khách/người không có `category.manage` chỉ thấy dịch vụ đang bật; người có quyền thấy cả dịch vụ đã tắt. Tạo/sửa/bật tắt **không** trả `services` |
+| GET | `/service-categories/:id` | – | 200 `CATEGORY_DETAIL_RETRIEVED`, `data: { category }`; `category` có thêm `services: [{ service_id, service_name, base_price (chuỗi), is_active }]` (sắp theo `service_id`). Khách/người không có `category.read`/`category.manage` chỉ thấy dịch vụ đang bật; người có quyền thấy cả dịch vụ đã tắt. Tạo/sửa/bật tắt **không** trả `services` |
 | POST | `/service-categories` | `{ "category_name": "Điều hòa", "description": "..." (tùy chọn), "type_icon": "may-lanh" (tùy chọn), "icon": "air-vent" (tùy chọn), "color_icon": "#1e88e5" (tùy chọn), "is_active": true (tùy chọn) }` | 201 `CATEGORY_CREATED`, `data: { category }` |
 | PATCH | `/service-categories/:id` | Ít nhất một trong `category_name`, `description` (null để xóa), `type_icon`, `icon`, `color_icon` (null hoặc `""` để xóa), `is_active` | 200 `CATEGORY_UPDATED`, `data: { category }` |
 | PATCH | `/service-categories/:id/status` | `{ "is_active": false }` | 200 `CATEGORY_STATUS_UPDATED`, `data: { category }` |
@@ -567,6 +567,34 @@ Response:
 ```
 * BE lấy `category_id` của dịch vụ rồi tìm thợ được gán danh mục đó trong `technician_specialty`; chỉ trả tài khoản role `TECHNICIAN`, `account_status = ACTIVE`, hồ sơ nhân sự `employment_status = active`. Không suy ra chuyên môn từ tên dịch vụ.
 * Danh mục chưa có thợ → `technicians: []`. ID sai → `400 VALIDATION_ERROR`; dịch vụ không tồn tại, đang tắt hoặc thuộc danh mục đang tắt → `404 SERVICE_NOT_FOUND`.
+
+#### Phân công thợ cho đơn (OFFICE_STAFF / MANAGER / ADMIN — quyền `request.manage`)
+
+Khách đặt đơn → hệ thống **tự gán thợ** phù hợp. Không gán được thì đơn chờ ở `RECEIVED` (mở cho thợ tự nhận) — màn hàng chờ văn phòng nên có nút **"Gán thợ"**.
+Đơn đã có thợ nhưng thợ **chưa xuất phát** cũng gán lại được (**"Đổi thợ"**).
+
+1. Danh sách thợ phù hợp: `GET /office/requests/:id/candidates` → 200 `CANDIDATES_RETRIEVED`
+```json
+{
+  "request_id": 12, "request_status": "RECEIVED",
+  "candidates": [
+    { "technician_id": 54, "full_name": "Nguyễn Văn A", "employee_code": "TH01", "eligible": true, "reasons": [],
+      "preferred": false, "active_jobs": 1, "distance_m": 1250, "rating_average": 4.8, "score": 0.812 },
+    { "technician_id": 55, "full_name": "Trần Văn B", "employee_code": "TH02", "eligible": false, "reasons": ["TIME_CONFLICT"],
+      "preferred": false, "active_jobs": 2, "distance_m": null, "rating_average": null, "score": 0.442 }
+  ]
+}
+```
+* Đã xếp sẵn: thợ đủ điều kiện trước, thợ khách chỉ định (`preferred`), điểm cao. Hiện thợ `eligible: false` mờ đi kèm lý do.
+* `reasons` → nhãn hiển thị: `NOT_ACCEPTING_JOBS` "Đang tắt nhận việc", `SPECIALTY_MISMATCH` "Không đúng chuyên môn", `MAX_ACTIVE_JOBS` "Đang giữ đủ 3 việc", `TIME_CONFLICT` "Trùng giờ hẹn", `DECLINED` "Đã từ chối đơn" (văn phòng vẫn gán được).
+* `distance_m: null` = thợ không chia sẻ vị trí hoặc đơn chưa có tọa độ; `rating_average: null` = chưa có đánh giá.
+
+2. Gán / đổi thợ: `POST /office/requests/:id/assign` body `{ "technician_id": 54 }` → 200 `TECHNICIAN_ASSIGNED`
+```json
+{ "request_id": 12, "request_status": "ASSIGNED", "assignment_id": 31, "technician_id": 54, "assignment_source": "MANAGER", "reassigned": false }
+```
+* `reassigned: true` = đã đổi từ thợ cũ (thợ cũ nhận thông báo). Thợ mới và khách nhận thông báo.
+* Lỗi: `404 REQUEST_NOT_FOUND` / `TECHNICIAN_NOT_FOUND`; `409 TECHNICIAN_NOT_ELIGIBLE` (`errors[].message` là mã lý do như trên); `409 ALREADY_ASSIGNED` (đúng thợ đang giữ đơn); `409 CANNOT_REASSIGN` (thợ đã xuất phát / đang làm); `409 INVALID_REQUEST_STATE` (đơn không ở `RECEIVED` / `ASSIGNED`); `409 REQUEST_NOT_AVAILABLE` (thợ khác vừa nhận); `403` thiếu quyền.
 
 ---
 

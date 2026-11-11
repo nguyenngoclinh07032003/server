@@ -5,6 +5,7 @@ import { createApp } from '../src/app.js';
 import { createLocationsService, normalizeServiceAddress, findHanoiWard } from '../src/modules/locations/locations.service.js';
 import { createCustomerRequestsService } from '../src/modules/customer-requests/customer-requests.service.js';
 import { noopNotifier } from '../src/modules/notifications/notifications.notifier.js';
+import { noopDispatch } from '../src/modules/dispatch/dispatch.service.js';
 
 const CUSTOMER = 'c1'.repeat(32);
 
@@ -73,7 +74,7 @@ async function start(repo) {
       throw Object.assign(new Error('Unauthorized'), { status: 401, code: 'UNAUTHENTICATED' });
     },
   };
-  const customerRequestsService = createCustomerRequestsService({
+  const customerRequestsService = createCustomerRequestsService({ dispatch: noopDispatch,
     transaction: async (work) => work({}),
     repository: () => repo,
     notifier: noopNotifier,

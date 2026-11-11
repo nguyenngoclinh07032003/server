@@ -135,15 +135,22 @@ function setup() {
   return { fake, service, uploadDir };
 }
 
-test('Management services: chỉ ADMIN/MANAGER đã đăng nhập được thao tác; alias /admin/services vẫn chạy', async () => {
+test('Management services: nhân viên có service.read được xem, chỉ ADMIN/MANAGER được ghi; alias /admin/services vẫn chạy', async () => {
   const { service } = setup();
   const { server, request } = await startServer(service);
   try {
     const anonymous = await request('', { role: null });
     assert.equal(anonymous.status, 401);
     assert.equal(anonymous.body.code, 'UNAUTHENTICATED');
+    // CUSTOMER: không xem, không ghi. OFFICE_STAFF/TECHNICIAN có service.read: xem được, ghi 403.
     for (const role of ['CUSTOMER', 'OFFICE_STAFF', 'TECHNICIAN']) {
-      for (const [path, method, body] of [['', 'GET'], ['/1', 'GET'], ['', 'POST', {}], ['/1', 'PATCH', {}], ['/1/status', 'PATCH', {}]]) {
+      if (role !== 'CUSTOMER') {
+        assert.equal((await request('', { role })).status, 200, role);
+        assert.equal((await request('/1', { role })).status, 200, role);
+      }
+      const cases = [['', 'POST', {}], ['/1', 'PATCH', {}], ['/1/status', 'PATCH', {}]];
+      if (role === 'CUSTOMER') cases.unshift(['', 'GET'], ['/1', 'GET']);
+      for (const [path, method, body] of cases) {
         const res = await request(path, { method, role, body });
         assert.equal(res.status, 403, `${role} ${method} ${path}`);
         assert.equal(res.body.code, 'FORBIDDEN');
@@ -161,6 +168,7 @@ test('Management services: chỉ ADMIN/MANAGER đã đăng nhập được thao 
     // Alias cũ (deprecated) dùng chung router và guard.
     assert.equal((await request('', { role, prefix: '/admin/services' })).status, 200);
     assert.equal((await request('', { role: 'CUSTOMER', prefix: '/admin/services' })).status, 403);
+    assert.equal((await request('', { role: 'OFFICE_STAFF', prefix: '/admin/services' })).status, 200);
   } finally {
     server.close();
   }
@@ -477,13 +485,13 @@ test('Public services: xem chi tiết chỉ với dịch vụ đang bật thuộ
   }
 });
 
-test('/services: khách xem bản công khai; người có service.manage thấy cả dịch vụ đã ẩn; ghi cần service.manage', async () => {
+test('/services: khách xem bản công khai; người có service.read/service.manage thấy cả dịch vụ đã ẩn; ghi cần service.manage', async () => {
   const { service } = setup();
   const { server, request } = await startServer(service);
   const get = (path, role) => request(path, { role, prefix: '/services' });
   try {
-    // Khách, CUSTOMER, nhân viên không có service.manage, token sai: đều chỉ thấy dịch vụ đang bật.
-    for (const role of [null, 'CUSTOMER', 'OFFICE_STAFF', 'TECHNICIAN']) {
+    // Khách, CUSTOMER: chỉ thấy dịch vụ đang bật.
+    for (const role of [null, 'CUSTOMER']) {
       const list = await get('', role);
       assert.equal(list.status, 200, String(role));
       assert.equal(list.body.code, 'SERVICE_CATALOG');
@@ -496,8 +504,8 @@ test('/services: khách xem bản công khai; người có service.manage thấy
     });
     assert.equal(stale.status, 200);
 
-    // ADMIN/MANAGER: bản quản trị có phân trang, gồm dịch vụ đã ẩn và dịch vụ thuộc danh mục đã tắt.
-    for (const role of ['ADMIN', 'MANAGER']) {
+    // Nhân viên (service.read hoặc service.manage): bản quản trị có phân trang, gồm dịch vụ đã ẩn và dịch vụ thuộc danh mục đã tắt.
+    for (const role of ['ADMIN', 'MANAGER', 'OFFICE_STAFF', 'TECHNICIAN']) {
       const list = await get('', role);
       assert.equal(list.body.code, 'SERVICES_RETRIEVED');
       assert.deepEqual(list.body.data.items.map((s) => s.service_id), [4, 3, 2, 1]);
@@ -719,8 +727,12 @@ test('Excel: export kèm ảnh, import tạo/sửa + ảnh cột new_images, l�
     const png = await makePng(400, 300);
     await upload(origin, '/services/1/images', { files: [{ buffer: png, name: 'a.png' }] });
 
-    // Export: chỉ người có service.manage; gồm cả dịch vụ đã ẩn.
+    // Export: người có service.read hoặc service.manage; gồm cả dịch vụ đã ẩn.
     assert.equal((await request('/export', { role: 'CUSTOMER', prefix: '/services' })).status, 403);
+    const staffExport = await fetch(origin + '/services/export', { headers: { Authorization: `Bearer ${tokens.OFFICE_STAFF}` } });
+    assert.equal(staffExport.status, 200);
+    // Chỉ xem: không import được.
+    assert.equal((await importFile(origin, Buffer.from('x'), 'OFFICE_STAFF')).status, 403);
     assert.equal((await request('/export', { role: null, prefix: '/services' })).status, 401);
     const exported = await fetch(origin + '/services/export', { headers: { Authorization: `Bearer ${tokens.MANAGER}` } });
     assert.equal(exported.status, 200);

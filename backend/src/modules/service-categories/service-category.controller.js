@@ -5,8 +5,8 @@ import { PERMISSIONS } from '../../shared/constants/permissions.js';
 
 // Điều phối các thao tác danh mục dịch vụ từ HTTP sang service.
 export function createServiceCategoryController(service) {
-  // Chỉ người có category.manage mới thấy danh mục đã ẩn.
-  const visibility = (req) => ({ includeHidden: hasPermission(req, PERMISSIONS.CATEGORY_MANAGE) });
+  // Chỉ người có category.read hoặc category.manage mới thấy danh mục đã ẩn.
+  const visibility = (req) => ({ includeHidden: hasPermission(req, PERMISSIONS.CATEGORY_READ, PERMISSIONS.CATEGORY_MANAGE) });
 
   return {
     list: asyncHandler(async (req, res) => {

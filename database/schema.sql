@@ -2136,6 +2136,35 @@ COMMIT;
 
 
 -- ==============================================================================
+-- PHẦN 23: 20261111_dispatch (tự động phân việc, văn phòng gán thợ, thợ bật/tắt nhận việc)
+-- ==============================================================================
+
+-- Đặt đơn / thợ trả việc / duyệt bảo hành -> hệ thống tự gán thợ phù hợp (assignment_source = 'SYSTEM').
+-- Không gán được -> mở đơn cho thợ tự nhận (service_request.opened_to_technicians_at, cột đã có từ PHẦN 5).
+-- Văn phòng gán / đổi thợ -> assignment_source = 'MANAGER' (đã có). Chỉ thêm cột / sửa ràng buộc. Chạy lại an toàn.
+BEGIN;
+
+-- Thợ tắt nhận việc: không được tự gán, không nhận thông báo việc mới, không tự nhận đơn.
+ALTER TABLE hrmss.user_information ADD COLUMN IF NOT EXISTS is_accepting_jobs BOOLEAN NOT NULL DEFAULT TRUE;
+
+ALTER TABLE hrmss.technician_assignment DROP CONSTRAINT IF EXISTS chk_assignment_source;
+ALTER TABLE hrmss.technician_assignment ADD CONSTRAINT chk_assignment_source CHECK (
+  assignment_source IN ('MANAGER', 'SELF_ACCEPT', 'SYSTEM')
+  -- Thợ tự nhận / hệ thống gán: assigned_by = chính thợ; văn phòng gán: assigned_by = nhân viên.
+  AND (assignment_source = 'MANAGER' OR assigned_by = technician_id));
+
+-- Chợ việc chỉ còn hiện đơn đã mở (opened_to_technicians_at). Đơn đang chờ nhận từ trước PHẦN này
+-- được mở sẵn để thợ vẫn thấy (chỉ đổi đơn RECEIVED chưa có giá trị).
+UPDATE hrmss.service_request SET opened_to_technicians_at = created_at
+WHERE request_status = 'RECEIVED' AND opened_to_technicians_at IS NULL;
+
+CREATE INDEX IF NOT EXISTS ix_request_open_market ON hrmss.service_request (request_id DESC)
+  WHERE request_status = 'RECEIVED' AND opened_to_technicians_at IS NOT NULL;
+
+COMMIT;
+
+
+-- ==============================================================================
 -- KIỂM TRA SAU KHI CHẠY (mong đợi 44 bảng)
 -- ==============================================================================
 SELECT count(*) AS so_bang FROM information_schema.tables WHERE table_schema = 'hrmss' AND table_type = 'BASE TABLE';

@@ -8,6 +8,7 @@ import { createRealtimeHub } from '../src/shared/realtime/realtime-hub.js';
 import { createNotifier } from '../src/modules/notifications/notifications.notifier.js';
 import { createTechnicianJobsService } from '../src/modules/technician-jobs/technician-jobs.service.js';
 import { noopNotifier } from '../src/modules/notifications/notifications.notifier.js';
+import { noopDispatch } from '../src/modules/dispatch/dispatch.service.js';
 
 const CUSTOMER = 'c3'.repeat(32);
 const OTHER = 'd4'.repeat(32);
@@ -139,7 +140,7 @@ test('Realtime: vị trí thợ chỉ phát cho đơn thợ đang trên đườn
       return { location_sharing_enabled: sharingEnabled, latitude: sharingEnabled ? latitude : null };
     },
   };
-  const service = createTechnicianJobsService({ transaction: (w) => w({}), repository: () => repo, notifier: noopNotifier, realtime });
+  const service = createTechnicianJobsService({ dispatch: noopDispatch, transaction: (w) => w({}), repository: () => repo, notifier: noopNotifier, realtime });
   await service.updateLocation('54', { latitude: 21.03, longitude: 105.85 });
   assert.deepEqual(sent, [['9', 'technician:location', 21.03]]);
   await service.updateLocation('54', { latitude: 21.03, longitude: 105.85, location_sharing_enabled: false });

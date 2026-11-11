@@ -18,6 +18,7 @@ import {
   progressSchema,
   reviewListQuerySchema,
   workAreaSchema,
+  availabilitySchema,
   materialUsageParamsSchema,
   materialQuantitySchema,
   outOfWarrantySchema,
@@ -30,6 +31,7 @@ import { generateWalletCode } from '../../shared/utils/voucher-code.js';
 import { toGeoPoint, distanceMeters } from '../../shared/utils/geo.js';
 import { env } from '../../config/env.js';
 import { realtimeHub } from '../../shared/realtime/realtime-hub.js';
+import { defaultDispatch, techAssignedNotice } from '../dispatch/dispatch.service.js';
 import { toId } from '../../shared/utils/format.js';
 import { notifier as defaultNotifier } from '../notifications/notifications.notifier.js';
 import { createBillingOps } from '../billing/billing.service.js';
@@ -126,6 +128,8 @@ export function createTechnicianJobsService({
   billing = defaultBilling,
   checkInRadiusM = env.CHECKIN_RADIUS_M,
   realtime = realtimeHub,
+  // Tự gán thợ khác khi thợ trả việc (module dispatch).
+  dispatch = defaultDispatch,
 } = {}) {
   // Khóa phân công và chặn IDOR: thợ chỉ thao tác trên việc ACTIVE của chính mình.
   async function lockOwnActiveJob(repo, technicianId, rawId) {
@@ -364,7 +368,9 @@ export function createTechnicianJobsService({
             body: `Mã ${apology.code} (${apology.template.label}) đã vào ví voucher của bạn.`,
           });
         }
-        return { release: { severity: assess.severity, label: assess.label, apology_voucher_issued: Boolean(apology) } };
+        // Đơn về RECEIVED -> hệ thống tự gán thợ khác (bỏ qua thợ vừa trả nhờ open_request_decline); không ai -> mở cho thợ tự nhận.
+        const redispatch = await dispatch(client).autoAssign(job.visit.request_id, { actorId: technicianId });
+        return { release: { severity: assess.severity, label: assess.label, apology_voucher_issued: Boolean(apology), reassigned: redispatch.assigned } };
       });
       log.operation('UPDATE', 'technician_assignment', { action: 'release', assignmentId: Number(rawId), severity: result.release.severity });
       return result;
@@ -372,7 +378,16 @@ export function createTechnicianJobsService({
 
     async getWorkArea(technicianId) {
       const row = await repository().findWorkArea(technicianId);
-      return { work_area: row?.work_area ?? null };
+      return { work_area: row?.work_area ?? null, is_accepting_jobs: row?.is_accepting_jobs ?? true };
+    },
+
+    // Thợ bật / tắt nhận việc: tắt thì không được tự gán, không nhận thông báo việc mới, không tự nhận đơn.
+    async updateAvailability(technicianId, input) {
+      const { is_accepting_jobs: value } = parseOrThrow(availabilitySchema, input, 'Invalid data.');
+      if (!await repository().updateAvailability(technicianId, value))
+        throw new AppError(404, 'PROFILE_NOT_FOUND', 'Technician profile not found.');
+      log.operation('UPDATE', 'user_information', { action: value ? 'accepting_jobs_on' : 'accepting_jobs_off' });
+      return { is_accepting_jobs: value };
     },
 
     async updateWorkArea(technicianId, input) {
@@ -726,6 +741,9 @@ export function createTechnicianJobsService({
         if (repo.countActiveJobs && await repo.countActiveJobs(technicianId) >= TECH_POLICY.maxActiveJobs) {
           throw new AppError(409, 'TOO_MANY_ACTIVE_JOBS', `You already hold the maximum of ${TECH_POLICY.maxActiveJobs} jobs. Complete or release a job before accepting more.`);
         }
+        if ((await repo.findWorkArea?.(technicianId))?.is_accepting_jobs === false) {
+          throw new AppError(409, 'NOT_ACCEPTING_JOBS', 'Turn on job availability before accepting requests.');
+        }
         // Không cho nhận đơn ngoài chuyên môn bằng cách gọi thẳng API (danh sách đã ẩn đơn này).
         const filter = await specialtyFilter(repo, technicianId);
         if (filter && !(await filter([await repo.findRequestServiceIds(requestId)]))[0]) {
@@ -736,10 +754,7 @@ export function createTechnicianJobsService({
           throw new AppError(409, 'REQUEST_NOT_AVAILABLE', 'The request is no longer awaiting acceptance or has already been accepted by a technician.');
         }
         const accepted = await repo.findJob(assignmentId);
-        await notifier(client).requestCustomer(requestId, {
-          type: 'TECH_ASSIGNED', icon: '🧑‍🔧', title: `Đã có thợ nhận đơn · ${accepted?.visit?.request?.request_code ?? ''}`.trim(),
-          body: 'Thợ sẽ liên hệ và đến đúng khung giờ hẹn.',
-        });
+        await notifier(client).requestCustomer(requestId, techAssignedNotice(accepted?.visit?.request?.request_code));
         return { job: toTechnicianJob(accepted) };
       });
       log.operation('CREATE', 'technician_assignment', { action: 'accept_open_request', serviceRequestId: requestId });

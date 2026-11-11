@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createCustomerRequestsService } from '../src/modules/customer-requests/customer-requests.service.js';
 import { createBillingOps } from '../src/modules/billing/billing.service.js';
+import { noopDispatch } from '../src/modules/dispatch/dispatch.service.js';
 
 // Fake tối thiểu: 2 dịch vụ đang bán, voucher công khai THO20 (giảm 20.000đ cho đơn từ 150.000đ).
 function build() {
@@ -23,7 +24,7 @@ function build() {
         : null;
     },
   };
-  const service = createCustomerRequestsService({
+  const service = createCustomerRequestsService({ dispatch: noopDispatch,
     transaction: (work) => work({}), repository: () => repo, billing: () => createBillingOps(billingRepo),
   });
   return { service, writes };

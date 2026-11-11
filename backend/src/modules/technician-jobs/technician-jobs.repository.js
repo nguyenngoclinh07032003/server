@@ -1,5 +1,6 @@
 import { Op, Transaction } from 'sequelize';
 import { ormContext } from '../../db/orm-context.js';
+import { createDispatchRepository } from '../dispatch/dispatch.repository.js';
 
 // Truy vấn việc được giao cho thợ; mọi SQL của phân hệ Technician nằm ở tầng này.
 export function createTechnicianJobsRepository(context) {
@@ -128,7 +129,8 @@ export function createTechnicianJobsRepository(context) {
 
     // Đơn chờ nhận; bỏ các đơn thợ này đã từ chối (open_request_decline).
     async listOpenRequests(technicianId = null) {
-      const where = { request_status: 'RECEIVED' };
+      // Chỉ đơn đã mở cho thợ tự nhận (hệ thống không tự gán được / văn phòng chưa gán).
+      const where = { request_status: 'RECEIVED', opened_to_technicians_at: { [Op.ne]: null } };
       if (technicianId) {
         const declined = await Decline.findAll({ ...options, attributes: ['request_id'], where: { technician_id: technicianId }, raw: true });
         if (declined.length) where.request_id = { [Op.notIn]: declined.map((d) => d.request_id) };
@@ -204,66 +206,13 @@ export function createTechnicianJobsRepository(context) {
         .then((rows) => rows.map((r) => String(r.service_id)));
     },
 
-    async acceptOpenRequest({ technicianId, requestId }) {
-      const reqRow = await Request.findOne({
-        ...options,
-        where: { request_id: requestId },
-        ...(options.transaction ? { lock: { level: Transaction.LOCK.UPDATE, of: Request } } : {}),
+    // Thợ tự nhận đơn đã mở cho thợ (opened_to_technicians_at): dùng chung hàm tạo phân công với hệ thống / văn phòng.
+    acceptOpenRequest({ technicianId, requestId }) {
+      const note = 'Kỹ thuật viên nhận việc trên ứng dụng Thợ HRMSS';
+      return createDispatchRepository(context).createAssignment({
+        requestId, technicianId, assignedBy: technicianId, source: 'SELF_ACCEPT', changedBy: technicianId, requireOpen: true,
+        note, reason: note,
       });
-      if (!reqRow || reqRow.request_status !== 'RECEIVED') return null;
-
-      let visitRow = await Visit.findOne({
-        ...options,
-        where: { request_id: requestId },
-        order: [['visit_number', 'ASC']],
-      });
-      if (!visitRow) {
-        visitRow = await Visit.create(
-          {
-            request_id: requestId,
-            visit_number: 1,
-            scheduled_start: reqRow.preferred_time || new Date(),
-            visit_status: 'SCHEDULED',
-          },
-          { ...options }
-        );
-      }
-
-      const existingActive = await Assignment.findOne({
-        ...options,
-        where: { visit_id: visitRow.visit_id, assignment_status: 'ACTIVE' },
-      });
-      if (existingActive) return null;
-
-      const createdAssignment = await Assignment.create(
-        {
-          visit_id: visitRow.visit_id,
-          technician_id: technicianId,
-          assigned_by: technicianId,
-          assigned_at: new Date(),
-          assignment_source: 'SELF_ACCEPT',
-          assignment_status: 'ACTIVE',
-          notes: 'Kỹ thuật viên nhận việc trên ứng dụng Thợ HRMSS',
-        },
-        { ...options }
-      );
-
-      await Request.update(
-        { request_status: 'ASSIGNED' },
-        { ...options, where: { request_id: requestId } }
-      );
-      await History.create(
-        {
-          request_id: requestId,
-          changed_by: technicianId,
-          previous_status: 'RECEIVED',
-          new_status: 'ASSIGNED',
-          reason: 'Kỹ thuật viên nhận việc trên ứng dụng Thợ HRMSS',
-        },
-        { ...options }
-      );
-
-      return createdAssignment.assignment_id;
     },
 
     // Khóa dòng đơn của phân công TRƯỚC khi khóa phân công: cùng thứ tự với phía khách
@@ -380,7 +329,12 @@ export function createTechnicianJobsRepository(context) {
     // ---- Giới hạn việc, từ chối đơn ----
     // ---- Khu vực làm việc của thợ (user_information.work_area) ----
     findWorkArea(technicianId) {
-      return Profile.findOne({ ...options, attributes: ['user_id', 'work_area'], where: { user_id: technicianId }, raw: true });
+      return Profile.findOne({ ...options, attributes: ['user_id', 'work_area', 'is_accepting_jobs'], where: { user_id: technicianId }, raw: true });
+    },
+
+    async updateAvailability(technicianId, isAcceptingJobs) {
+      const [count] = await Profile.update({ is_accepting_jobs: isAcceptingJobs }, { ...options, where: { user_id: technicianId }, fields: ['is_accepting_jobs'] });
+      return count;
     },
 
     async updateWorkArea(technicianId, workArea) {

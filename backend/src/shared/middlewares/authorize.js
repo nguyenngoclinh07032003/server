@@ -54,8 +54,9 @@ export function requireAnyPermission(...codes) {
 }
 
 // Kiểm tra quyền không chặn request: dùng cho API công khai trả thêm dữ liệu nội bộ khi có quyền.
-export function hasPermission(req, code) {
-  return Boolean(req.auth?.account && req.auth.permissions?.has(code));
+// Truyền nhiều mã: chỉ cần có MỘT mã (OR), như requireAnyPermission.
+export function hasPermission(req, ...codes) {
+  return Boolean(req.auth?.account && codes.some((code) => req.auth.permissions?.has(code)));
 }
 
 /**

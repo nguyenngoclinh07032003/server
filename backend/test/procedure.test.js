@@ -6,6 +6,7 @@ import { noopNotifier } from '../src/modules/notifications/notifications.notifie
 import { createTechnicianJobsService } from '../src/modules/technician-jobs/technician-jobs.service.js';
 import { createServiceCatalogService } from '../src/modules/service-catalog/service-catalog.service.js';
 import { toProcedure } from '../src/modules/customer-requests/customer-requests.mapper.js';
+import { noopDispatch } from '../src/modules/dispatch/dispatch.service.js';
 
 const TECH = 'a1'.repeat(32);
 
@@ -59,7 +60,7 @@ async function start(repo) {
       throw Object.assign(new Error('x'), { status: 401, code: 'UNAUTHENTICATED' });
     },
   };
-  const technicianJobsService = createTechnicianJobsService({
+  const technicianJobsService = createTechnicianJobsService({ dispatch: noopDispatch,
     transaction: (w) => w({}), repository: () => repo, notifier: noopNotifier,
     billing: () => ({ async recordCashByTechnician() { return { amount: 0 }; } }),
   });

@@ -66,7 +66,7 @@ export function createTechnicianJobsRoutes(service, sessionService) {
   return router;
 }
 
-// GET/PATCH /technician/profile: khu vực làm việc của chính thợ (quyền chỉ vai trò thợ có).
+// GET/PATCH /technician/profile: khu vực làm việc của chính thợ; PATCH /technician/profile/availability: bật / tắt nhận việc.
 export function createTechnicianProfileRoutes(service, sessionService) {
   const router = Router();
   router.use(authenticate(sessionService));
@@ -74,6 +74,8 @@ export function createTechnicianProfileRoutes(service, sessionService) {
   const me = (req) => req.auth.account.user_id;
   router.get('/', asyncHandler(async (req, res) =>
     success(res, { code: 'TECHNICIAN_PROFILE_RETRIEVED', message: 'Technician profile retrieved.', data: await service.getWorkArea(me(req)) })));
+  router.patch('/availability', requirePermission(PERMISSIONS.VISIT_UPDATE_ASSIGNED), asyncHandler(async (req, res) =>
+    success(res, { code: 'AVAILABILITY_UPDATED', message: 'Job availability updated.', data: await service.updateAvailability(me(req), req.body) })));
   router.patch('/', requirePermission(PERMISSIONS.VISIT_UPDATE_ASSIGNED), asyncHandler(async (req, res) =>
     success(res, { code: 'TECHNICIAN_PROFILE_UPDATED', message: 'Work area updated.', data: await service.updateWorkArea(me(req), req.body) })));
   return router;

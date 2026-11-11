@@ -7,6 +7,7 @@ import { notifier as defaultNotifier } from '../notifications/notifications.noti
 import { createBillingOps } from '../billing/billing.service.js';
 import { createBillingRepository } from '../billing/billing.repository.js';
 import { createOfficeReviewsRepository } from './office-reviews.repository.js';
+import { defaultDispatch } from '../dispatch/dispatch.service.js';
 
 const log = logger.child('OfficeReviews');
 
@@ -41,6 +42,8 @@ export function createOfficeReviewsService({
   repository = createOfficeReviewsRepository,
   billing = (client) => createBillingOps(createBillingRepository(client)),
   notifier = defaultNotifier,
+  // Duyệt bảo hành xong thì tự gán thợ (module dispatch).
+  dispatch = defaultDispatch,
 } = {}) {
   async function lockRequest(repo, rawId) {
     const { id } = parse(idSchema, { id: rawId }, 'Invalid request ID.');
@@ -117,11 +120,12 @@ export function createOfficeReviewsService({
         const reason = clean(data.note);
         if (data.decision === 'APPROVED') {
           await repo.changeStatus({ requestId: request.request_id, from: 'WARRANTY_PENDING', to: 'RECEIVED', changedBy: staffId,
-            reason: 'Văn phòng duyệt hồ sơ bảo hành' + (reason ? `: ${reason}` : ''), fields: { opened_to_technicians_at: new Date() } });
+            reason: 'Văn phòng duyệt hồ sơ bảo hành' + (reason ? `: ${reason}` : '') });
           await notifier(client).requestCustomer(request.request_id, {
             type: 'WARRANTY_APPROVED', icon: '🛡️', title: `Văn phòng đã duyệt bảo hành ${request.request_code}`,
             body: 'Hồ sơ bảo hành hợp lệ. Kỹ thuật viên sẽ sớm tiếp nhận đơn của bạn.',
           });
+          await dispatch(client).autoAssign(request.request_id, { actorId: staffId });
         } else {
           await repo.changeStatus({ requestId: request.request_id, from: 'WARRANTY_PENDING', to: 'CANCELLED_BY_STAFF',
             changedBy: staffId, reason: `Từ chối bảo hành: ${reason}` });

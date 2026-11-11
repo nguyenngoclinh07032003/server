@@ -5,6 +5,7 @@ import { once } from 'node:events';
 import { createApp } from '../src/app.js';
 import { createOfficeReviewsService } from '../src/modules/office-reviews/office-reviews.service.js';
 import { AppError } from '../src/shared/utils/app-error.js';
+import { noopDispatch } from '../src/modules/dispatch/dispatch.service.js';
 
 const ACCOUNTS = {
   STAFF: { user_id: 3, username: 'staff01', role: { role_code: 'OFFICE_STAFF' }, permissions: ['request.manage'] },
@@ -48,8 +49,12 @@ function fakeRepo() {
   };
 }
 
+// Lời gọi tự gán thợ (module dispatch) sau khi văn phòng duyệt bảo hành: [request_id, actorId].
+const dispatched = [];
+const spyDispatch = () => ({ async autoAssign(id, { actorId }) { dispatched.push([String(id), String(actorId)]); return { assigned: false, opened_to_market: true }; } });
+
 async function start(repo, completedCalls, sent) {
-  const officeReviewsService = createOfficeReviewsService({
+  const officeReviewsService = createOfficeReviewsService({ dispatch: spyDispatch,
     transaction: (w) => w({}), repository: () => repo,
     billing: () => ({ async onCompleted(id, by) { completedCalls.push([id, by]); return { warranty_start_date: '2026-11-09', warranty_end_date: '2027-01-08', points_awarded: 37, points_pending_formula: false }; } }),
     notifier: () => ({
@@ -95,14 +100,15 @@ test('Văn phòng: hàng chờ, nghiệm thu đạt -> COMPLETED + bảo hành +
   } finally { server.close(); }
 });
 
-test('Văn phòng: duyệt bảo hành -> mở cho thợ (RECEIVED); từ chối phải có lý do -> CANCELLED_BY_STAFF', async () => {
+test('Văn phòng: duyệt bảo hành -> RECEIVED và gọi tự gán thợ; từ chối phải có lý do -> CANCELLED_BY_STAFF', async () => {
   const repo = fakeRepo(); const sent = [];
   const { server, call } = await start(repo, [], sent);
   try {
     const approve = await call('STAFF', 'POST', '/9/warranty-decision', { decision: 'APPROVED' });
     assert.equal(approve.status, 200);
     assert.equal(approve.body.data.request_status, 'RECEIVED');
-    assert.ok(repo.state.fields[9].opened_to_technicians_at instanceof Date || repo.state.fields[9].opened_to_technicians_at, 'mở cho thợ');
+    // Không tự mở chợ việc nữa: module dispatch tự gán thợ, không gán được mới mở cho thợ tự nhận.
+    assert.equal(dispatched.at(-1)?.[0], '9', 'gọi tự gán thợ cho đơn 9');
     assert.equal((await call('STAFF', 'POST', '/9/warranty-decision', { decision: 'APPROVED' })).status, 409, 'đã duyệt');
 
     assert.equal((await call('STAFF', 'POST', '/10/warranty-decision', { decision: 'REJECTED' })).status, 400, 'thiếu lý do');

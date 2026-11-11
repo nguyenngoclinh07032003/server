@@ -9,6 +9,7 @@ import { once } from 'node:events';
 import { createApp } from '../src/app.js';
 import { createTechnicianJobsService } from '../src/modules/technician-jobs/technician-jobs.service.js';
 import { assessLateness, assessRelease } from '../src/modules/technician-jobs/technician-jobs.policy.js';
+import { noopDispatch } from '../src/modules/dispatch/dispatch.service.js';
 
 const MIN = 60 * 1000;
 const HOUR = 60 * MIN;
@@ -104,7 +105,7 @@ function fakeRepo({ scheduledStart = new Date(Date.now() - 150 * MIN), activeJob
 }
 
 async function start(repo) {
-  const technicianJobsService = createTechnicianJobsService({ transaction: async (work) => work({}), repository: () => repo, notifier: noopNotifier, billing: () => ({ async onCompleted() { return { warranty_start_date: '2026-11-09', warranty_end_date: '2027-01-08', points_awarded: 0, points_pending_formula: false }; }, async recordCashByTechnician() { return { amount: 0 }; } }) });
+  const technicianJobsService = createTechnicianJobsService({ dispatch: noopDispatch, transaction: async (work) => work({}), repository: () => repo, notifier: noopNotifier, billing: () => ({ async onCompleted() { return { warranty_start_date: '2026-11-09', warranty_end_date: '2027-01-08', points_awarded: 0, points_pending_formula: false }; }, async recordCashByTechnician() { return { amount: 0 }; } }) });
   const sessionService = { async authenticate(t) { if (accounts[t]) return accounts[t]; throw Object.assign(new Error('x'), { status: 401, code: 'UNAUTHENTICATED' }); } };
   const server = createApp({ sessionService, technicianJobsService }).listen(0, '127.0.0.1');
   await once(server, 'listening');
@@ -173,7 +174,7 @@ test('Hành trình: đến đúng giờ không ghi trễ; trả việc khi đang
     assert.equal((await call('POST', '/500/release', { reason: 'x' })).status, 400);
     const rel = await call('POST', '/500/release', { reason: 'Xe hỏng giữa đường' });
     assert.equal(rel.status, 200);
-    assert.deepEqual(rel.body.data, { release: { severity: 'ONWAY', label: 'Trả việc khi đã di chuyển / đang xử lý', apology_voucher_issued: true } });
+    assert.deepEqual(rel.body.data, { release: { severity: 'ONWAY', label: 'Trả việc khi đã di chuyển / đang xử lý', apology_voucher_issued: true, reassigned: false } });
     // Đến đúng giờ: không có voucher bồi thường; trả việc khi đang làm: 1 mã XINLOI (30.000đ).
     assert.deepEqual(repo.state.wallet.map((w) => w.voucher_id), ['8']);
     assert.match(repo.state.wallet[0].voucher_code, /^XINLOI[A-Z0-9]{6}$/);

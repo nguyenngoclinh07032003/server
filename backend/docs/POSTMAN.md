@@ -24,3 +24,23 @@ Folder 03b kiểm tra danh sách/lọc, vai trò, chi tiết và khóa/mở TECH
 GET /auth/me trả đầy đủ account và profile theo public mapper, kèm permissions hiện tại. Account có email, username, trạng thái, role đầy đủ và timestamps; profile có họ tên, điện thoại, địa chỉ, avatar và timestamps. Dữ liệu hồ sơ chưa có giữ null. Không trả token hoặc requestId ở /me.
 
 GET /auth/profile trả data trực tiếp là profile: user_id, full_name, phone, address, ava_storage_reference, created_at, updated_at. Không có account/role/permissions. Nếu chưa có user_information thì data=null. Collection có hai request Profile riêng cho ADMIN và CUSTOMER.
+
+## Insomnia E2E App trên VPS (2026-11-11)
+
+Collection `HRMSS-App-2026-11-11.insomnia.json` dành cho VPS `https://server.hrmss.cyou/api/v1`; không đổi sang localhost. Trước khi chạy Collection Runner, xác nhận đủ các điều kiện:
+
+- [ ] Module dispatch đã deploy và DB `hrmss` đã chạy `APPLY_PHAN_22_dispatch.sql`. Xác nhận bằng `GET /technician/profile` có `data.is_accepting_jobs`.
+- [ ] Tài khoản `tech01` có `employee_code` đã cấu hình qua web admin. Gán biến Base `technician_code` đúng giá trị đó (ví dụ `TECH01`), để đơn A/C ưu tiên đúng thợ test.
+- [ ] Private environment `Credentials - điền trên máy` có `staff_identifier` và `staff_password` của tài khoản OFFICE_STAFF hoặc MANAGER có quyền `request.manage`.
+- [ ] CUSTOMER, CUSTOMER thứ hai và TECHNICIAN dùng được trên VPS; thợ `tech01` chuyên môn Điện tử, dịch vụ 122 còn hoạt động; `inspection_fee` bằng cấu hình VPS.
+- [ ] Collection đang dùng Base URL VPS, `checkin_radius_m` đúng cấu hình, và chạy ngay sau login để token không hết hạn.
+
+Nếu thiếu bất kỳ điều kiện deploy, mã nhân viên hoặc tài khoản staff nào ở trên, dừng trước khi tạo đơn. Thiếu `employee_code` có thể khiến hệ thống giao đơn A/C cho thợ thật. Nhập thông tin đăng nhập chỉ trong private environment; không đưa mật khẩu vào file export hay chat.
+
+### Luồng dispatch
+
+Folder 00 đăng nhập CUSTOMER, CUSTOMER thứ hai, TECHNICIAN và STAFF; lưu token, kiểm tra `GET /technician/profile`, rồi bật nhận việc cho tech01. Đơn A và C gửi `preferred_technician_code`, xác nhận auto-assignment, lấy job từ `GET /technician/jobs?status=ACTIVE` và không gọi API nhận đơn trong chợ việc. Folder 05 kiểm tra đơn A không nằm trong chợ, STAFF xem candidates, TECHNICIAN bị từ chối 403, gán lại cùng thợ báo `ALREADY_ASSIGNED`, và sau khi tech01 bắt đầu di chuyển thì đổi thợ báo `CANNOT_REASSIGN`. Folder 07 tắt nhận việc, tạo đơn D ở khung giờ khác, kiểm tra tech01 không nhận đơn; nếu đơn mở ra chợ thì thử nhận và mong `NOT_ACCEPTING_JOBS`, sau đó khách hủy ngay. Availability được bật lại ngay trong folder 07 và có bước bật lại dự phòng đầu folder 08.
+
+Mọi đơn test mang nhãn `[TEST {{run_id}}]`. Lưu `run_id` và request IDs A/B/C/D từ request cuối để đối chiếu. Folder 08 xóa địa chỉ test qua API. Agent không chạy SQL cleanup trên `hrmss`; người dùng tự chạy `DON_DU_LIEU_TEST_INSOMNIA.sql` sau khi kiểm tra. Không `DELETE` trực tiếp các bảng nhật ký `repair_progress_update` hoặc `loyalty_point_transaction`: trigger chặn thao tác; xử lý theo khóa ngoại/`SET NULL` như cleanup script quy định.
+
+Ảnh upload trong các bước quy trình cần chọn fixture trong Insomnia nếu đường dẫn file không còn hợp lệ; agent không đọc/chọn ảnh thay bạn. Nếu có lỗi, lưu response cùng header `X-Request-Id`.
