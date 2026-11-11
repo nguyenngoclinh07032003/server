@@ -1,3 +1,4 @@
+import { createServer } from 'node:http';
 import { AppLogger } from './shared/logger/app-logger.js';
 
 /**
@@ -8,13 +9,14 @@ import { AppLogger } from './shared/logger/app-logger.js';
  * .catch() bên dưới kịp ghi một dòng FATAL dễ đọc.
  */
 async function bootstrap() {
-  const [{ logger }, { createApp }, { env }, { sequelize }, { redis }, { checkConnections }] = await Promise.all([
+  const [{ logger }, { createApp }, { env }, { sequelize }, { redis }, { checkConnections }, { createRealtimeGateway }] = await Promise.all([
     import('./shared/utils/logger.js'),
     import('./app.js'),
     import('./config/env.js'),
     import('./config/sequelize.js'),
     import('./config/redis.js'),
     import('./config/connections.js'),
+    import('./modules/realtime/realtime.gateway.js'),
   ]);
   const log = logger.child('Bootstrap');
   const closeConnections = () =>
@@ -22,7 +24,10 @@ async function bootstrap() {
 
   await checkConnections();
 
-  const server = createApp().listen(env.PORT, () =>
+  // Express và Socket.IO (realtime, /api/socket.io) dùng chung một HTTP server.
+  const server = createServer(createApp());
+  const realtime = createRealtimeGateway(server);
+  server.listen(env.PORT, () =>
     log.info(`API listening on http://localhost:${env.PORT}`, {
       env: env.NODE_ENV, port: env.PORT, corsOrigin: env.CORS_ORIGIN, logLevel: env.LOG_LEVEL }));
   server.on('error', async (error) => {
@@ -42,6 +47,7 @@ async function bootstrap() {
       process.exit(1);
     }, 10000);
     timer.unref();
+    realtime.close();
     server.close(async () => {
       await closeConnections();
       clearTimeout(timer);

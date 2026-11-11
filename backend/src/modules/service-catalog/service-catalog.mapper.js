@@ -13,6 +13,18 @@ export function toServiceImage(row) {
   };
 }
 
+// Một bước trong quy trình mẫu của dịch vụ (khách xem trước khi đặt).
+export function toProcedureTemplateStep(row) {
+  return {
+    step_no: Number(row.step_no),
+    title: row.title,
+    items: row.items ?? [],
+    measures: row.measures ?? [],
+    require_photo: Boolean(row.require_photo),
+    is_required: Boolean(row.is_required),
+  };
+}
+
 // Dữ liệu thêm cho màn chi tiết: gallery, số lượt đặt và đánh giá (thang 1-5; chưa có đánh giá thì average = null).
 export function toServiceDetailExtras(images, stats) {
   return {

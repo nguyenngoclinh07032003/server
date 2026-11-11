@@ -66,6 +66,7 @@ export function createRoutes(
   // App khách hàng: chỉ xem công khai.
   router.get("/customer/services", serviceCatalogController.publicList);
   router.get("/customer/services/:id", serviceCatalogController.publicDetail);
+  router.get("/customer/services/:id/procedure", serviceCatalogController.publicProcedure);
   // Thợ phù hợp với dịch vụ theo chuyên môn (ADMIN, MANAGER, OFFICE_STAFF).
   router.use("/services", createServiceTechnicianRoutes(technicianSpecialtyService, sessionService));
 

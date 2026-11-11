@@ -72,6 +72,7 @@ function fakeRepo() {
       req.quotations.push(q);
       return q;
     },
+    async onTheWayRequestIds() { return []; },
     async upsertTechnicianLocation({ technicianId, latitude, longitude, accuracy, sharingEnabled }) {
       return {
         user_id: Number(technicianId),

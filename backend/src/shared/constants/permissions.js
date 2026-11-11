@@ -17,6 +17,8 @@
 export const PERMISSIONS = Object.freeze({
   // Tài khoản (/admin/accounts, /users)
   ACCOUNT_READ: 'account.read',
+  // Chỉ xem tài khoản KHÁCH HÀNG qua /admin/accounts (không thấy nhân viên, ADMIN).
+  CUSTOMER_READ: 'customer.read',
   ACCOUNT_DELETE: 'account.delete',
   USER_READ_ALL: 'user.read.all',
   USER_CREATE: 'user.create',
@@ -102,6 +104,7 @@ const STAFF = ['ADMIN', 'MANAGER', 'OFFICE_STAFF', 'TECHNICIAN'];
 /** permission_code -> các role được cấp mặc định. */
 export const DEFAULT_GRANTS = Object.freeze({
   [P.ACCOUNT_READ]: ['ADMIN'],
+  [P.CUSTOMER_READ]: ['ADMIN', 'MANAGER', 'OFFICE_STAFF'],
   [P.ACCOUNT_DELETE]: ['ADMIN'],
   [P.USER_READ_ALL]: ['ADMIN', 'MANAGER'],
   [P.USER_CREATE]: ['ADMIN', 'MANAGER'],

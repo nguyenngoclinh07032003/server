@@ -22,12 +22,22 @@ export function createServiceCatalogController(service) {
     });
   });
 
+  const publicProcedure = asyncHandler(async (req, res) => {
+    const result = await service.getPublicProcedure(req.params.id);
+    return success(res, {
+      code: 'SERVICE_PROCEDURE_RETRIEVED',
+      message: 'Service procedure retrieved.',
+      data: result,
+    });
+  });
+
   // Người có service.manage xem bản quản trị (gồm dịch vụ đã ẩn), còn lại xem bản công khai.
   const canManage = (req) => hasPermission(req, PERMISSIONS.SERVICE_MANAGE);
 
   return {
     publicList,
     publicDetail,
+    publicProcedure,
 
     list: asyncHandler(async (req, res, next) => {
       if (!canManage(req)) return publicList(req, res, next);

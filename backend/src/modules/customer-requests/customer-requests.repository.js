@@ -1,6 +1,11 @@
 import { Op } from 'sequelize';
 import { ormContext } from '../../db/orm-context.js';
 
+// Cột sổ địa chỉ trả về cho service (kèm tọa độ do app gửi - schema PHẦN 20).
+const ADDRESS_FIELDS = [
+  'address_id', 'customer_id', 'address_text', 'contact_name', 'contact_phone', 'is_default', 'ward_code', 'latitude', 'longitude',
+];
+
 export function createCustomerRequestsRepository(context) {
   const { models, options } = ormContext(context);
   const {
@@ -20,6 +25,8 @@ export function createCustomerRequestsRepository(context) {
     user_location_state: LocationState,
     repair_progress_update: ProgressUpdate,
     loyalty_point_transaction: PointTxn,
+    service_procedure_step: ProcedureTemplate,
+    request_procedure_step: ProcedureStep,
   } = models;
 
   // Đóng mọi phân công còn ACTIVE của đơn (khách hủy / từ chối báo giá) để thợ không thao tác tiếp.
@@ -30,6 +37,28 @@ export function createCustomerRequestsRepository(context) {
       { assignment_status: 'CANCELLED', ended_at: new Date(), end_reason: reason },
       { ...options, where: { visit_id: { [Op.in]: visits.map((v) => v.visit_id) }, assignment_status: 'ACTIVE' } },
     );
+  }
+
+  // Sao chép quy trình mẫu (service_procedure_step) vào từng dòng dịch vụ của đơn mới.
+  async function copyProcedureSteps(requestId, lines) {
+    const lineOf = new Map(lines.map((l) => [String(l.service_id), l.request_service_id]));
+    const templates = await ProcedureTemplate.findAll({
+      ...options,
+      where: { service_id: { [Op.in]: [...lineOf.keys()] } },
+      order: [['service_id', 'ASC'], ['step_no', 'ASC']],
+      raw: true,
+    });
+    if (!templates.length) return;
+    await ProcedureStep.bulkCreate(templates.map((t) => ({
+      request_id: requestId,
+      request_service_id: lineOf.get(String(t.service_id)),
+      step_no: t.step_no,
+      title: t.title,
+      items: t.items,
+      measures: t.measures,
+      require_photo: t.require_photo,
+      is_required: t.is_required,
+    })), { ...options });
   }
 
   return {
@@ -98,7 +127,7 @@ export function createCustomerRequestsRepository(context) {
     findAddressById(addressId, customerId) {
       return ServiceAddress.findOne({
         ...options,
-        attributes: ['address_id', 'customer_id', 'address_text', 'contact_name', 'contact_phone', 'is_default', 'ward_code'],
+        attributes: ADDRESS_FIELDS,
         where: {
           address_id: addressId,
           customer_id: customerId,
@@ -110,7 +139,7 @@ export function createCustomerRequestsRepository(context) {
     listAddresses(customerId) {
       return ServiceAddress.findAll({
         ...options,
-        attributes: ['address_id', 'address_text', 'contact_name', 'contact_phone', 'is_default', 'ward_code'],
+        attributes: ADDRESS_FIELDS,
         where: { customer_id: customerId },
         order: [['is_default', 'DESC'], ['address_id', 'DESC']],
         raw: true,
@@ -133,6 +162,8 @@ export function createCustomerRequestsRepository(context) {
           contact_phone: addressData.contact_phone,
           is_default: Boolean(addressData.is_default),
           ward_code: addressData.ward_code ?? null,
+          latitude: addressData.latitude ?? null,
+          longitude: addressData.longitude ?? null,
         },
         { ...options }
       );
@@ -151,7 +182,8 @@ export function createCustomerRequestsRepository(context) {
       });
     },
 
-    async insertServiceRequest({ request, items, visit, history }) {
+    // procedure = true: chụp quy trình mẫu của từng dịch vụ vào đơn (đơn thường; đơn bảo hành thì không).
+    async insertServiceRequest({ request, items, visit, history, procedure = false }) {
       const createdReq = await ServiceRequest.create(request, { ...options });
       const requestId = createdReq.request_id;
 
@@ -164,7 +196,8 @@ export function createCustomerRequestsRepository(context) {
           quantity: it.quantity || 1,
           notes: it.notes || null,
         }));
-        await RequestService.bulkCreate(itemRows, { ...options });
+        const createdLines = await RequestService.bulkCreate(itemRows, { ...options, returning: true });
+        if (procedure) await copyProcedureSteps(requestId, createdLines);
       }
 
       if (visit) {
@@ -287,7 +320,10 @@ export function createCustomerRequestsRepository(context) {
         ...options,
         where,
         include: [
-          { model: RequestService, as: 'items', required: false },
+          {
+            model: RequestService, as: 'items', required: false,
+            include: [{ model: ProcedureStep, as: 'procedure_steps', required: false }],
+          },
           { model: RepairVisit, as: 'visits', required: false },
           { model: StatusHistory, as: 'status_history', required: false },
           {
@@ -440,7 +476,7 @@ export function createCustomerRequestsRepository(context) {
       await ServiceAddress.update(fields, { ...options, where: { address_id: addressId, customer_id: customerId } });
       return ServiceAddress.findOne({
         ...options,
-        attributes: ['address_id', 'customer_id', 'address_text', 'contact_name', 'contact_phone', 'is_default', 'ward_code'],
+        attributes: ADDRESS_FIELDS,
         where: { address_id: addressId, customer_id: customerId },
         raw: true,
       });

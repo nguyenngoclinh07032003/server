@@ -15,6 +15,8 @@ export function createCustomerRequestsRoutes(service, sessionService) {
   const canWrite = requirePermission(PERMISSIONS.REQUEST_CREATE_OWN);
 
   router.post('/', canWrite, controller.create);
+  router.post('/quote-preview', canWrite, asyncHandler(async (req, res) =>
+    success(res, { code: 'QUOTE_PREVIEW', message: 'Price preview calculated.', data: await service.quotePreview(req.auth.account.user_id, req.body) })));
   router.get('/', canRead, controller.list);
   router.get('/:id', canRead, controller.detail);
   router.patch('/:id', canWrite, asyncHandler(async (req, res) =>

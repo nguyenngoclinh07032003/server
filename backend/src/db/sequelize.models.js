@@ -178,6 +178,9 @@ export function getModels(database = sequelize) {
     is_default: DataTypes.BOOLEAN,
     // Mã phường/xã Hà Nội sau sáp nhập (migration 20261118); NULL = địa chỉ nhập tự do trước đó.
     ward_code: DataTypes.INTEGER,
+    // Tọa độ do app khách gửi (schema PHẦN 20); NULL = chưa có.
+    latitude: DataTypes.DECIMAL(10, 7),
+    longitude: DataTypes.DECIMAL(10, 7),
     ...times,
   });
 
@@ -224,6 +227,9 @@ export function getModels(database = sequelize) {
     // Đơn bảo hành thợ xác định ngoài bảo hành (migration 20261117) -> tính tiền như đơn thường.
     out_of_warranty_at: DataTypes.DATE,
     out_of_warranty_reason: DataTypes.TEXT,
+    // Tọa độ nhà khách chụp lúc đặt (schema PHẦN 20), dùng kiểm tra bán kính check-in.
+    service_latitude: DataTypes.DECIMAL(10, 7),
+    service_longitude: DataTypes.DECIMAL(10, 7),
     ...times,
   });
   const ServiceRequestService = database.define("service_request_service", {
@@ -442,6 +448,7 @@ export function getModels(database = sequelize) {
     file_size: DataTypes.BIGINT,
     description: DataTypes.TEXT,
     uploaded_at: DataTypes.DATE,
+    procedure_step_id: DataTypes.BIGINT,
     ...times,
   });
 
@@ -518,6 +525,34 @@ export function getModels(database = sequelize) {
     progress_percent: DataTypes.SMALLINT,
     note: DataTypes.TEXT,
     recorded_at: DataTypes.DATE,
+  });
+  // Các bước thực hiện (schema PHẦN 19): quy trình mẫu theo dịch vụ và bản chụp vào từng dòng dịch vụ của đơn.
+  const procedureFields = {
+    step_no: DataTypes.SMALLINT,
+    title: DataTypes.STRING(200),
+    items: DataTypes.JSONB,
+    measures: DataTypes.JSONB,
+    require_photo: DataTypes.BOOLEAN,
+    is_required: DataTypes.BOOLEAN,
+  };
+  const ServiceProcedureStep = database.define("service_procedure_step", {
+    template_step_id: id(true),
+    service_id: DataTypes.BIGINT,
+    ...procedureFields,
+    ...times,
+  });
+  const RequestProcedureStep = database.define("request_procedure_step", {
+    step_id: id(true),
+    request_id: DataTypes.BIGINT,
+    request_service_id: DataTypes.BIGINT,
+    ...procedureFields,
+    step_status: DataTypes.STRING(20),
+    checked_items: DataTypes.JSONB,
+    measurements: DataTypes.JSONB,
+    note: DataTypes.TEXT,
+    done_at: DataTypes.DATE,
+    done_by: DataTypes.BIGINT,
+    ...times,
   });
   const Notification = database.define("notification", {
     notification_id: id(true),
@@ -695,6 +730,10 @@ export function getModels(database = sequelize) {
     as: "service",
     foreignKey: "service_id",
   });
+  Service.hasMany(ServiceProcedureStep, { as: "procedure_steps", foreignKey: "service_id" });
+  ServiceRequestService.hasMany(RequestProcedureStep, { as: "procedure_steps", foreignKey: "request_service_id" });
+  RequestProcedureStep.belongsTo(ServiceRequestService, { as: "request_service", foreignKey: "request_service_id" });
+  RequestProcedureStep.hasMany(Attachment, { as: "photos", foreignKey: "procedure_step_id" });
 
   ServiceRequest.hasMany(RepairVisit, {
     as: "visits",
@@ -908,6 +947,8 @@ export function getModels(database = sequelize) {
     customer_voucher: CustomerVoucher,
     loyalty_point_transaction: LoyaltyPointTransaction,
     service_image: ServiceImage,
+    service_procedure_step: ServiceProcedureStep,
+    request_procedure_step: RequestProcedureStep,
   };
   registry.set(database, models);
   return models;

@@ -19,7 +19,15 @@ function createFakeRepository() {
   insert({ category_name: 'Điện lạnh', description: 'Điều hòa, tủ lạnh', type_icon: 'may-lanh', icon: 'air-vent', color_icon: '#1e88e5', is_active: true });
   insert({ category_name: 'Máy giặt', description: null, type_icon: null, is_active: true });
   insert({ category_name: 'Ngừng kinh doanh', description: null, type_icon: null, is_active: false });
+  const services = [
+    { service_id: '10', category_id: '1', service_name: 'Vệ sinh máy lạnh', base_price: '350000.00', is_active: true },
+    { service_id: '11', category_id: '1', service_name: 'Nạp gas máy lạnh', base_price: '450000.00', is_active: false },
+    { service_id: '12', category_id: '2', service_name: 'Sửa máy giặt', base_price: '300000.00', is_active: true },
+  ];
   const repository = {
+    async listServicesByCategory(id, { activeOnly = false } = {}) {
+      return services.filter((row) => row.category_id === String(id) && (!activeOnly || row.is_active));
+    },
     async listCategories({ page, limit, search, is_active }) {
       const needle = search.toLowerCase();
       const rows = [...categories.values()]
@@ -114,7 +122,13 @@ test('Danh mục: danh sách phân trang/tìm kiếm/lọc dùng mapper rút g�
       category_id: 1, category_name: 'Điện lạnh', description: 'Điều hòa, tủ lạnh', type_icon: 'may-lanh', icon: 'air-vent',
       color_icon: '#1e88e5', is_active: true,
       created_at: '2026-11-03T01:02:03.123Z', updated_at: '2026-11-03T01:02:03.123Z',
+      // Người có category.manage thấy cả dịch vụ đã tắt; chỉ dịch vụ của đúng danh mục này.
+      services: [
+        { service_id: 10, service_name: 'Vệ sinh máy lạnh', base_price: '350000.00', is_active: true },
+        { service_id: 11, service_name: 'Nạp gas máy lạnh', base_price: '450000.00', is_active: false },
+      ],
     });
+    assert.deepEqual((await request('/3')).body.data.category.services, []);
     assert.equal((await request('/99')).body.code, 'CATEGORY_NOT_FOUND');
     for (const query of ['/abc', '?limit=0', '?limit=101', '?is_active=yes', '?sort=name']) {
       assert.equal((await request(query)).status, 400, query);
@@ -230,7 +244,10 @@ test('/service-categories: khách chỉ thấy danh mục đang bật; người 
       // Không lách được bằng is_active=false.
       assert.deepEqual((await get('?is_active=false', role)).body.data.items.map((c) => c.category_id), [2, 1]);
       assert.equal((await get('/3', role)).status, 404, String(role));
-      assert.equal((await get('/1', role)).status, 200, String(role));
+      const detail = await get('/1', role);
+      assert.equal(detail.status, 200, String(role));
+      // Khách chỉ thấy dịch vụ đang bật của danh mục.
+      assert.deepEqual(detail.body.data.category.services.map((s) => s.service_id), [10], String(role));
     }
     for (const role of ['ADMIN', 'MANAGER']) {
       assert.deepEqual((await get('', role)).body.data.items.map((c) => c.category_id), [3, 2, 1]);

@@ -60,6 +60,7 @@ Tất cả các API của hệ thống đều tuân thủ chặt chẽ định d
    - Mỗi item danh sách: `{ service_id, category_id, category_name, category_type_icon, category_icon, category_color_icon, service_name, base_price }` (không có mô tả).
    - `category_icon`: tên icon Lucide của danh mục (kebab-case, vd `"air-vent"`), `category_color_icon`: màu hex `"#rrggbb"`; `category_type_icon`: mã icon riêng của app mobile (vd `"may-lanh"`). Có thể `null` → FE dùng icon mặc định.
    - Chi tiết: `GET /services/:id` hoặc `GET /customer/services/:id` (Không cần token) → 200 `SERVICE_DETAIL_RETRIEVED`, `data: { service }` với `{ service_id, category_id, service_name, description, base_price, is_active, category_name, category_description, category_type_icon, category_icon, category_color_icon, images, booking_count, rating }` (`images`, `booking_count`, `rating` giải thích ở mục 7). ID sai → 400 `VALIDATION_ERROR`; dịch vụ không tồn tại, đang tắt hoặc thuộc danh mục đang tắt → 404 `SERVICE_NOT_FOUND`.
+   - Quy trình thực hiện mẫu: `GET /customer/services/:id/procedure` (Không cần token) → 200 `SERVICE_PROCEDURE_RETRIEVED`, `data: { service_id, steps: [{ step_no, title, items, measures: [{ key, label, unit }], require_photo, is_required }] }`; dịch vụ chưa có quy trình → `steps: []`. Chi tiết luồng thợ tick bước: [backend/README.md](backend/README.md) mục "Các bước thực hiện".
 2. **Đăng nhập hệ thống (Màn hình #2 / Login chung cho Customer, Technician, Admin)**:
    - `POST /auth/login`
    - Body:
@@ -151,6 +152,9 @@ Tất cả các API của hệ thống đều tuân thủ chặt chẽ định d
 
 #### 2. Danh sách tài khoản người dùng & Phân trang / Tìm kiếm / Lọc (Màn hình #16 - UC 12)
 * **Endpoint**: `GET /admin/accounts`
+* **Quyền**: `account.read` (mặc định ADMIN) xem mọi tài khoản. Chỉ có `customer.read` (mặc định ADMIN, MANAGER, OFFICE_STAFF)
+  thì **chỉ thấy khách hàng**: danh sách luôn lọc `role=CUSTOMER`, gửi `role` khác → `403 FORBIDDEN`. Không có quyền nào → 403.
+  Trang "Quản lý khách hàng" kiểm tra `customer.read` (mục menu `customers` đã đổi sang quyền này).
 * **Query Parameters**:
   | Tham số | Kiểu dữ liệu | Mặc định | Mô tả |
   | :--- | :--- | :--- | :--- |
@@ -200,6 +204,7 @@ Tất cả các API của hệ thống đều tuân thủ chặt chẽ định d
 
 #### 3. Xem chi tiết một tài khoản (Màn hình #16 - UC 13)
 * **Endpoint**: `GET /admin/accounts/:id`
+* **Quyền**: như danh sách. Chỉ có `customer.read` mà xem tài khoản không phải khách hàng → `404 ACCOUNT_NOT_FOUND`.
 * **Response Format**:
   ```json
   {
@@ -516,7 +521,7 @@ Dùng chung đường dẫn `/services` cho khách và nội bộ:
 | Method | Endpoint | Body / Query | Thành công |
 |---|---|---|---|
 | GET | `/service-categories` | `page` (mặc định 1), `limit` (1–100, mặc định 20), `search` (tên/mô tả), `is_active` (`true`/`false`; bỏ trống = cả hai) | 200 `CATEGORIES_RETRIEVED`, `data: { items, pagination }`. Item: `{ category_id, category_name, type_icon, icon, color_icon, is_active, updated_at }` |
-| GET | `/service-categories/:id` | – | 200 `CATEGORY_DETAIL_RETRIEVED`, `data: { category }` |
+| GET | `/service-categories/:id` | – | 200 `CATEGORY_DETAIL_RETRIEVED`, `data: { category }`; `category` có thêm `services: [{ service_id, service_name, base_price (chuỗi), is_active }]` (sắp theo `service_id`). Khách/người không có `category.manage` chỉ thấy dịch vụ đang bật; người có quyền thấy cả dịch vụ đã tắt. Tạo/sửa/bật tắt **không** trả `services` |
 | POST | `/service-categories` | `{ "category_name": "Điều hòa", "description": "..." (tùy chọn), "type_icon": "may-lanh" (tùy chọn), "icon": "air-vent" (tùy chọn), "color_icon": "#1e88e5" (tùy chọn), "is_active": true (tùy chọn) }` | 201 `CATEGORY_CREATED`, `data: { category }` |
 | PATCH | `/service-categories/:id` | Ít nhất một trong `category_name`, `description` (null để xóa), `type_icon`, `icon`, `color_icon` (null hoặc `""` để xóa), `is_active` | 200 `CATEGORY_UPDATED`, `data: { category }` |
 | PATCH | `/service-categories/:id/status` | `{ "is_active": false }` | 200 `CATEGORY_STATUS_UPDATED`, `data: { category }` |

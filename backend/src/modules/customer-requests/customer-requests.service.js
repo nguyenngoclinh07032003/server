@@ -10,12 +10,14 @@ import { notifier as defaultNotifier } from '../notifications/notifications.noti
 import { createBillingOps } from '../billing/billing.service.js';
 import { createBillingRepository } from '../billing/billing.repository.js';
 import { normalizeServiceAddress, findHanoiWard } from '../locations/locations.service.js';
+import { toGeoPoint } from '../../shared/utils/geo.js';
 import {
   toCustomerRequestSummary,
   toCustomerRequestDetail,
 } from './customer-requests.mapper.js';
 import {
   createCustomerRequestSchema,
+  quotePreviewSchema,
   cancelCustomerRequestSchema,
   customerRequestListQuerySchema,
   requestIdParamSchema,
@@ -39,6 +41,8 @@ const toAddressDto = (a) => ({
   is_default: Boolean(a.is_default),
   ward_code: a.ward_code == null ? null : Number(a.ward_code),
   ward_name: a.ward_code == null ? null : (findHanoiWard(a.ward_code)?.name ?? null),
+  latitude: a.latitude == null ? null : Number(a.latitude),
+  longitude: a.longitude == null ? null : Number(a.longitude),
 });
 
 // Chỉ phục vụ Hà Nội: ghép "<số nhà, đường>, <Phường/Xã>, Thành phố Hà Nội" và chặn địa chỉ ngoài vùng.
@@ -46,6 +50,49 @@ const prepareAddress = (data) => {
   const { address_text, ward_code } = normalizeServiceAddress(data);
   return { ...data, address_text: sanitizeRichText(address_text), ward_code };
 };
+
+// Dòng dịch vụ lúc đặt (dùng cho đặt đơn và xem trước tiền):
+//  - gộp dòng trùng dịch vụ (app cũ gửi lặp lại theo số lượng) -> 1 dòng có quantity,
+//    vì service_request_service có UNIQUE (request_id, service_id);
+//  - kiểm tra dịch vụ còn bán & chụp tên, giá hiện tại.
+async function snapshotBookingLines(repo, items) {
+  const merged = new Map();
+  for (const it of items) {
+    const key = String(it.service_id);
+    const prev = merged.get(key);
+    if (prev) {
+      prev.quantity += it.quantity;
+      if (!prev.notes && it.notes) prev.notes = it.notes;
+    } else {
+      merged.set(key, { service_id: key, quantity: it.quantity, notes: it.notes || null });
+    }
+  }
+  const lines = [...merged.values()];
+  const tooMany = lines.find((l) => l.quantity > MAX_SERVICE_QUANTITY);
+  if (tooMany) {
+    throw new AppError(400, 'VALIDATION_ERROR', `Each service allows at most ${MAX_SERVICE_QUANTITY} units.`, [
+      { field: 'items', message: `service_id ${tooMany.service_id} exceeds ${MAX_SERVICE_QUANTITY}.` },
+    ]);
+  }
+  const activeServices = await repo.findActiveServicesByIds(lines.map((l) => l.service_id));
+  if (activeServices.length !== lines.length) {
+    throw new AppError(400, 'INVALID_SERVICE', 'One or more services do not exist or are currently unavailable.');
+  }
+  const serviceMap = new Map(activeServices.map((s) => [String(s.service_id), s]));
+  return lines.map((l) => {
+    const s = serviceMap.get(l.service_id);
+    return {
+      service_id: l.service_id,
+      service_name_snapshot: s.service_name,
+      selected_price: s.base_price,
+      quantity: l.quantity,
+      notes: l.notes ? sanitizeRichText(l.notes) : null,
+    };
+  });
+}
+
+// Mã voucher đã áp: mã trong ví hoặc mã công khai; không có voucher -> null.
+const voucherCodeOf = (picked) => (picked ? (picked.wallet?.voucher_code ?? picked.template.voucher_code) : null);
 
 // Khách không tự hủy đơn khi còn ≤ 1 giờ tới giờ hẹn (khớp app).
 const CANCEL_CUTOFF_MS = 60 * 60 * 1000;
@@ -85,6 +132,16 @@ export function createCustomerRequestsService({
   // Voucher, tiền lúc đặt, trả voucher về ví (module billing, cùng transaction).
   billing = (client) => createBillingOps(createBillingRepository(client)),
 } = {}) {
+  // Dòng dịch vụ + tiền lúc đặt (combo, voucher; công thức ở shared/pricing/formulas.js, nhóm tự viết - AIAS mức 1).
+  // Dùng chung cho đặt đơn và xem trước tiền để hai số luôn khớp.
+  async function priceBooking(client, repo, items, voucherCode, customerId) {
+    const lines = await snapshotBookingLines(repo, items);
+    const pricing = await billing(client).bookingPricing(
+      lines.map((l) => ({ price: Number(l.selected_price), qty: l.quantity })), voucherCode, customerId,
+    );
+    return { lines, pricing };
+  }
+
   return {
       async createRequest(userId, input) {
         const data = parseOrThrow(
@@ -114,63 +171,29 @@ export function createCustomerRequestsService({
           let addressText = '';
           let contactName = '';
           let contactPhone = '';
+          let address = null; // dòng sổ địa chỉ, lấy tọa độ nhà khách để chụp vào đơn
 
           if (data.service_address_id) {
-            const existing = await repo.findAddressById(data.service_address_id, customer.customer_id);
-            if (!existing) {
+            address = await repo.findAddressById(data.service_address_id, customer.customer_id);
+            if (!address) {
               throw new AppError(404, 'ADDRESS_NOT_FOUND', 'Selected service address not found.');
             }
-            addressText = existing.address_text;
-            contactName = existing.contact_name || customer.customer_name;
-            contactPhone = existing.contact_phone || customer.phone;
+            addressText = address.address_text;
+            contactName = address.contact_name || customer.customer_name;
+            contactPhone = address.contact_phone || customer.phone;
           } else if (data.new_address) {
-            const createdAddr = await repo.createAddress(customer.customer_id, prepareAddress(data.new_address));
-            addressText = createdAddr.address_text;
-            contactName = createdAddr.contact_name;
-            contactPhone = createdAddr.contact_phone;
+            address = await repo.createAddress(customer.customer_id, prepareAddress(data.new_address));
+            addressText = address.address_text;
+            contactName = address.contact_name;
+            contactPhone = address.contact_phone;
           }
 
-          // 2. Gộp dòng trùng dịch vụ (app cũ gửi lặp lại theo số lượng) -> 1 dòng có quantity,
-          //    vì service_request_service có UNIQUE (request_id, service_id).
-          const merged = new Map();
-          for (const it of data.items) {
-            const key = String(it.service_id);
-            const prev = merged.get(key);
-            if (prev) {
-              prev.quantity += it.quantity;
-              if (!prev.notes && it.notes) prev.notes = it.notes;
-            } else {
-              merged.set(key, { service_id: key, quantity: it.quantity, notes: it.notes || null });
-            }
-          }
-          const lines = [...merged.values()];
-          const tooMany = lines.find((l) => l.quantity > MAX_SERVICE_QUANTITY);
-          if (tooMany) {
-            throw new AppError(400, 'VALIDATION_ERROR', `Each service allows at most ${MAX_SERVICE_QUANTITY} units.`, [
-              { field: 'items', message: `service_id ${tooMany.service_id} exceeds ${MAX_SERVICE_QUANTITY}.` },
-            ]);
-          }
-
-          // 3. Kiểm tra dịch vụ còn bán & chụp tên, giá hiện tại
-          const activeServices = await repo.findActiveServicesByIds(lines.map((l) => l.service_id));
-          if (activeServices.length !== lines.length) {
-            throw new AppError(400, 'INVALID_SERVICE', 'One or more services do not exist or are currently unavailable.');
-          }
-          const serviceMap = new Map(activeServices.map((s) => [String(s.service_id), s]));
-          const snapshotItems = lines.map((l) => {
-            const s = serviceMap.get(l.service_id);
-            return {
-              service_id: l.service_id,
-              service_name_snapshot: s.service_name,
-              selected_price: s.base_price,
-              quantity: l.quantity,
-              notes: l.notes ? sanitizeRichText(l.notes) : null,
-            };
-          });
+          // 2-3. Dòng dịch vụ + tiền lúc đặt + voucher.
+          const { lines: snapshotItems, pricing } = await priceBooking(client, repo, data.items, data.voucher_code, customer.customer_id);
 
           // 3b. Chặn đặt trùng: đơn y hệt (dịch vụ + giờ hẹn + địa chỉ) vừa tạo trong 2 phút, chưa ai nhận.
           if (typeof repo.findRecentPendingRequests === 'function') {
-            const key = serviceKey(lines.map((l) => l.service_id));
+            const key = serviceKey(snapshotItems.map((l) => l.service_id));
             const recent = await repo.findRecentPendingRequests(customer.customer_id, DUPLICATE_BOOKING_WINDOW_MS);
             const dup = recent.find((r) => r.service_address_snapshot === addressText
               && sameMoment(r.preferred_time, data.preferred_time)
@@ -184,17 +207,11 @@ export function createCustomerRequestsService({
           // 4. Chụp hạng thành viên lúc đặt: số ngày bảo hành & % giảm vật tư theo hạng.
           const tier = tierForPoints(customer.lifetime_points ?? 0);
 
-          // 4b. Tiền lúc đặt + voucher (công thức ở shared/pricing/formulas.js, nhóm tự viết - AIAS mức 1).
-          const ops = billing(client);
-          const pricing = await ops.bookingPricing(
-            snapshotItems.map((s) => ({ price: Number(s.selected_price), qty: s.quantity })),
-            data.voucher_code, customer.customer_id,
-          );
           // DB (chk_request_booking): một nguồn voucher - voucher_id cho mã công khai, customer_voucher_id cho mã trong ví.
           const voucherFields = pricing.voucher ? {
             voucher_id: pricing.voucher.wallet ? null : pricing.voucher.template.voucher_id,
             customer_voucher_id: pricing.voucher.wallet?.customer_voucher_id ?? null,
-            voucher_code_snapshot: pricing.voucher.wallet?.voucher_code ?? pricing.voucher.template.voucher_code,
+            voucher_code_snapshot: voucherCodeOf(pricing.voucher),
           } : {};
 
           // 5. Sinh mã yêu cầu độc nhất
@@ -211,6 +228,8 @@ export function createCustomerRequestsService({
               request_type: 'STANDARD',
               problem_description: data.problem_description ? sanitizeRichText(data.problem_description) : null,
               service_address_snapshot: addressText,
+              service_latitude: address?.latitude ?? null,
+              service_longitude: address?.longitude ?? null,
               contact_name_snapshot: contactName,
               contact_phone_snapshot: contactPhone,
               preferred_time: preferredTime,
@@ -238,15 +257,51 @@ export function createCustomerRequestsService({
               new_status: 'RECEIVED',
               reason: 'Khách hàng tạo đơn qua ứng dụng',
             },
+            procedure: true,
           });
 
-          if (pricing.voucher?.wallet) await ops.consumeWalletVoucher(pricing.voucher.wallet, requestId);
+          if (pricing.voucher?.wallet) await billing(client).consumeWalletVoucher(pricing.voucher.wallet, requestId);
 
           const created = await repo.findRequestById(requestId, { customerId: customer.customer_id });
           return { request: toCustomerRequestDetail(created), pricing_pending: pricing.pricing_pending };
         });
         log.operation('CREATE', 'service_request', { serviceRequestId: result.request?.request_id, status: result.request?.request_status });
         return result;
+      },
+
+      // Xem trước tiền ở màn đặt lịch: cùng cách tính với createRequest (combo, voucher), không lưu gì.
+      // Voucher sai / hết hạn / không áp được trả cùng mã lỗi như lúc đặt để app báo ngay.
+      async quotePreview(userId, input) {
+        const data = parseOrThrow(quotePreviewSchema, input, 'Invalid quote preview data.', 'body');
+        return transaction(async (client) => {
+          const repo = repository(client);
+          const customer = await repo.findOrCreateCustomer(userId);
+          const { lines, pricing } = await priceBooking(client, repo, data.items, data.voucher_code, customer.customer_id);
+          const tier = tierForPoints(customer.lifetime_points ?? 0);
+          const amounts = pricing.amounts ?? {};
+          return {
+            lines: lines.map((l) => ({
+              service_id: safeIdOut(l.service_id),
+              service_name: l.service_name_snapshot,
+              unit_price: Number(l.selected_price),
+              quantity: l.quantity,
+              line_total: Number(l.selected_price) * l.quantity,
+            })),
+            goods_amount: amounts.goods_amount ?? 0,
+            product_discount_amount: amounts.product_discount_amount ?? 0,
+            combo_discount_amount: amounts.combo_discount_amount ?? 0,
+            combo_label: amounts.combo_label ?? null,
+            voucher_code: voucherCodeOf(pricing.voucher),
+            voucher_discount_amount: amounts.voucher_discount_amount ?? 0,
+            estimated_total: amounts.estimated_total ?? 0,
+            pricing_pending: pricing.pricing_pending,
+            tier: {
+              tier_code: tier.tier_code,
+              warranty_days: tier.warranty_days,
+              part_discount_percent: tier.part_discount_percent ?? 0,
+            },
+          };
+        });
       },
 
       // Yêu cầu bảo hành (app: requestWarranty / warrantyInfo). Điều kiện giống app:
@@ -295,6 +350,8 @@ export function createCustomerRequestsService({
               original_request_id: original.request_id,
               problem_description: note || `Yêu cầu bảo hành cho đơn ${original.request_code}`,
               service_address_snapshot: original.service_address_snapshot,
+              service_latitude: original.service_latitude ?? null,
+              service_longitude: original.service_longitude ?? null,
               contact_name_snapshot: original.contact_name_snapshot,
               contact_phone_snapshot: original.contact_phone_snapshot,
               site_condition: original.site_condition ?? null,
@@ -674,6 +731,8 @@ export function createCustomerRequestsService({
         const base = {
           request_id: safeIdOut(request.request_id),
           request_status: request.request_status,
+          // Tọa độ nhà khách chụp lúc đặt (null = địa chỉ chưa có tọa độ), để app vẽ điểm đến / tính quãng đường.
+          destination: toGeoPoint(request.service_latitude, request.service_longitude),
         };
         if (!t) return { ...base, technician: null, journey: null, location: null, progress: [] };
 

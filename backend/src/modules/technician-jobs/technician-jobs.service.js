@@ -22,9 +22,15 @@ import {
   materialQuantitySchema,
   outOfWarrantySchema,
   followUpSchema,
+  procedureStepParamsSchema,
+  procedureStepUpdateSchema,
 } from './technician-jobs.validator.js';
 import { TECH_POLICY, assessLateness, assessRelease, LATE_VOUCHER_PREFIX, RELEASE_VOUCHER_PREFIX } from './technician-jobs.policy.js';
 import { generateWalletCode } from '../../shared/utils/voucher-code.js';
+import { toGeoPoint, distanceMeters } from '../../shared/utils/geo.js';
+import { env } from '../../config/env.js';
+import { realtimeHub } from '../../shared/realtime/realtime-hub.js';
+import { toId } from '../../shared/utils/format.js';
 import { notifier as defaultNotifier } from '../notifications/notifications.notifier.js';
 import { createBillingOps } from '../billing/billing.service.js';
 import { createBillingRepository } from '../billing/billing.repository.js';
@@ -84,12 +90,42 @@ async function issueRequestVoucher(repo, requestId, codePrefix, now = new Date()
   return { code, template };
 }
 
+// Nhãn dòng tiến độ khi thợ đổi trạng thái một bước thực hiện.
+const STEP_STATUS_LABEL = Object.freeze({ DONE: 'Hoàn thành', SKIPPED: 'Bỏ qua', PENDING: 'Làm lại' });
+
+// Kiểm tra dữ liệu thợ gửi cho một bước và trả số đo sau khi gộp với số đã ghi:
+// bước bắt buộc không được bỏ qua; item / key đo phải thuộc bước; DONE thì đủ mọi số đo của bước.
+function mergeStepMeasurements(step, data) {
+  if (data.status === 'SKIPPED' && step.is_required)
+    throw new AppError(409, 'STEP_REQUIRED', 'Required steps cannot be skipped.');
+  const items = step.items || [];
+  if ((data.checked_items || []).some((i) => !items.includes(i))) {
+    throw new AppError(400, 'VALIDATION_ERROR', 'Invalid procedure step data.',
+      [{ field: 'checked_items', message: 'Checklist items must match the items of this step.' }]);
+  }
+  const keys = (step.measures || []).map((m) => m.key);
+  const unknownKey = Object.keys(data.measurements || {}).find((k) => !keys.includes(k));
+  if (unknownKey !== undefined) {
+    throw new AppError(400, 'VALIDATION_ERROR', 'Invalid procedure step data.',
+      [{ field: `measurements.${unknownKey}`, message: 'This step does not record that measurement.' }]);
+  }
+  const measurements = { ...(step.measurements || {}), ...(data.measurements || {}) };
+  const missing = data.status === 'DONE' ? keys.filter((k) => measurements[k] === undefined) : [];
+  if (missing.length) {
+    throw new AppError(400, 'MEASUREMENTS_REQUIRED', 'Record all measurements of this step before marking it done.',
+      missing.map((k) => ({ field: `measurements.${k}`, message: 'Measurement is required.' })));
+  }
+  return measurements;
+}
+
 // Nghiệp vụ hiện trường của Thợ: xem việc, bắt đầu, chẩn đoán, lập báo giá, ghi vật tư, cập nhật GPS, báo hoàn thành.
 export function createTechnicianJobsService({
   transaction = withTransaction,
   repository = createTechnicianJobsRepository,
   notifier = defaultNotifier,
   billing = defaultBilling,
+  checkInRadiusM = env.CHECKIN_RADIUS_M,
+  realtime = realtimeHub,
 } = {}) {
   // Khóa phân công và chặn IDOR: thợ chỉ thao tác trên việc ACTIVE của chính mình.
   async function lockOwnActiveJob(repo, technicianId, rawId) {
@@ -122,6 +158,38 @@ export function createTechnicianJobsService({
     }
   }
 
+  // Thợ phải ở trong bán kính checkInRadiusM quanh nhà khách (trừ sai số GPS, tối đa checkInAccuracyCapM).
+  // Trả khoảng cách (mét); đơn chưa có tọa độ nhà khách hoặc bán kính 0 (tắt) -> null, không chặn.
+  function checkInDistance(request, position) {
+    const destination = toGeoPoint(request.service_latitude, request.service_longitude);
+    if (!checkInRadiusM || !destination) return null;
+    const distanceM = Math.round(distanceMeters(destination, position));
+    const tolerance = Math.min(position.location_accuracy, TECH_POLICY.checkInAccuracyCapM);
+    if (distanceM - tolerance > checkInRadiusM) {
+      throw new AppError(409, 'TOO_FAR_FROM_CUSTOMER',
+        `You are about ${distanceM} m from the customer address. Check in within ${checkInRadiusM} m.`,
+        [{ field: 'latitude', message: `Distance to the customer address: ${distanceM} m.` }]);
+    }
+    return distanceM;
+  }
+
+  // Đọc việc (không khóa) và chặn IDOR: chỉ thợ được giao mới xem được.
+  async function findOwnJob(technicianId, rawId) {
+    const { id } = parseOrThrow(assignmentIdSchema, { id: rawId }, 'Invalid assignment ID.');
+    const job = await repository().findJob(id);
+    if (!job) throw new AppError(404, 'JOB_NOT_FOUND', 'Job not found.');
+    if (String(job.technician_id) !== String(technicianId))
+      throw new AppError(403, 'FORBIDDEN', 'This job is not assigned to you.');
+    return job;
+  }
+
+  // Bước bắt buộc chưa DONE của đơn (đơn không có quy trình -> rỗng, không chặn).
+  function unfinishedRequiredSteps(job) {
+    return (job.visit.request.items || []).flatMap((it) => (it.procedure_steps || [])
+      .filter((s) => s.is_required && s.step_status !== 'DONE')
+      .map((s) => ({ field: `procedure.${s.step_id}`, message: `${it.service_name_snapshot} · Bước ${s.step_no}: ${s.title}` })));
+  }
+
   // Vật tư phải thuộc lần sửa của việc này và lần sửa đang diễn ra.
   async function ownUsageInProgress(repo, job, usageId) {
     if (job.visit.visit_status !== 'IN_PROGRESS')
@@ -143,12 +211,7 @@ export function createTechnicianJobsService({
     },
 
     async getJob(technicianId, rawId) {
-      const { id } = parseOrThrow(assignmentIdSchema, { id: rawId }, 'Invalid assignment ID.');
-      const job = await repository().findJob(id);
-      if (!job) throw new AppError(404, 'JOB_NOT_FOUND', 'Job not found.');
-      if (String(job.technician_id) !== String(technicianId))
-        throw new AppError(403, 'FORBIDDEN', 'This job is not assigned to you.');
-      return { job: toTechnicianJob(job) };
+      return { job: toTechnicianJob(await findOwnJob(technicianId, rawId)) };
     },
 
     // Check-in tại nhà khách: visit SCHEDULED -> IN_PROGRESS, đơn ASSIGNED -> IN_PROGRESS.
@@ -211,6 +274,7 @@ export function createTechnicianJobsService({
         if (!job.travel_started_at)
           throw new AppError(409, 'TRAVEL_NOT_STARTED', 'Tap "On the way" before checking in.');
         if (job.arrived_at) throw new AppError(409, 'ALREADY_ARRIVED', 'Already checked in at the customer location.');
+        const distanceM = checkInDistance(job.visit.request, data);
         const now = new Date();
         await repo.updateAssignment(job.assignment_id, {
           arrived_at: now,
@@ -252,6 +316,8 @@ export function createTechnicianJobsService({
         return {
           job: toTechnicianJob(await repo.findJob(job.assignment_id)),
           lateness: { minutes_late: late.minutesLate, tier: late.tier, compensation_voucher_issued: Boolean(compensation) },
+          // Khoảng cách tới nhà khách lúc check-in; null = không kiểm tra (đơn chưa có tọa độ / tắt kiểm tra).
+          check_in_distance_m: distanceM,
         };
       });
       log.operation('UPDATE', 'repair_visit', { action: 'arrive', assignmentId: Number(rawId) });
@@ -389,6 +455,67 @@ export function createTechnicianJobsService({
         return { job: toTechnicianJob(await repo.findJob(job.assignment_id)) };
       });
       log.operation('CREATE', 'repair_progress_update', { assignmentId: Number(rawId), percent: data.progress_percent });
+      return result;
+    },
+
+    // Các bước thực hiện của việc (quy trình đã chụp vào đơn lúc đặt).
+    async getProcedure(technicianId, rawId) {
+      return { procedure: toTechnicianJob(await findOwnJob(technicianId, rawId)).procedure };
+    },
+
+    // Thợ tick 1 bước: DONE (đủ chỉ số đo + ảnh nếu bước yêu cầu), SKIPPED (bước không bắt buộc), PENDING (mở lại).
+    // Mỗi lần đổi trạng thái ghi 1 dòng tiến độ với % tự tính, để màn theo dõi của khách cập nhật như cũ.
+    async updateProcedureStep(technicianId, rawId, rawStepId, input) {
+      const { stepId } = parseOrThrow(procedureStepParamsSchema, { id: rawId, stepId: rawStepId }, 'Invalid ID.');
+      const data = parseOrThrow(procedureStepUpdateSchema, input, 'Invalid procedure step data.');
+      const result = await transaction(async (client) => {
+        const repo = repository(client);
+        const job = await lockOwnActiveJob(repo, technicianId, rawId);
+        if (job.visit.visit_status !== 'IN_PROGRESS')
+          throw new AppError(409, 'INVALID_VISIT_STATE', 'Check in before updating procedure steps.');
+        const step = await repo.findProcedureStep(stepId, job.visit.request_id);
+        if (!step) throw new AppError(404, 'PROCEDURE_STEP_NOT_FOUND', 'Procedure step not found for this job.');
+        const measurements = mergeStepMeasurements(step, data);
+
+        const photoIds = [...new Set(data.photo_ids || [])];
+        if (photoIds.length) {
+          const own = await repo.findVisitPhotos(photoIds, job.visit_id, technicianId);
+          if (own.length !== photoIds.length) {
+            throw new AppError(400, 'INVALID_PHOTO', 'Photos must be uploaded by you for this job (POST /uploads with job_id).',
+              [{ field: 'photo_ids', message: 'One or more photos do not belong to this job.' }]);
+          }
+          await repo.linkPhotosToStep(photoIds, stepId);
+        }
+
+        if (data.status === 'DONE' && step.require_photo && await repo.countStepPhotos(stepId) === 0) {
+          throw new AppError(400, 'PHOTO_REQUIRED', 'Attach at least one photo before marking this step done.',
+            [{ field: 'photo_ids', message: 'This step requires a photo.' }]);
+        }
+
+        // Giữ thời điểm xong cũ khi chỉ sửa số đo / ghi chú của bước đã xong.
+        const changed = step.step_status !== data.status;
+        const resolved = data.status !== 'PENDING';
+        await repo.updateProcedureStep(stepId, {
+          step_status: data.status,
+          measurements,
+          ...(data.checked_items !== undefined ? { checked_items: data.checked_items } : {}),
+          ...(data.note !== undefined ? { note: clean(data.note) } : {}),
+          done_at: resolved ? (changed ? new Date() : step.done_at) : null,
+          done_by: resolved ? technicianId : null,
+        });
+
+        let updated = toTechnicianJob(await repo.findJob(job.assignment_id));
+        if (changed) {
+          await repo.insertProgress({
+            visitId: job.visit_id, assignmentId: job.assignment_id, recordedBy: technicianId,
+            percent: updated.procedure?.progress_percent ?? 0,
+            note: `${STEP_STATUS_LABEL[data.status]} bước ${step.step_no}: ${step.title}`,
+          });
+          updated = toTechnicianJob(await repo.findJob(job.assignment_id));
+        }
+        return { job: updated };
+      });
+      log.operation('UPDATE', 'request_procedure_step', { assignmentId: Number(rawId), stepId, status: data.status });
       return result;
     },
 
@@ -630,6 +757,12 @@ export function createTechnicianJobsService({
           accuracy: data.location_accuracy,
           sharingEnabled: data.location_sharing_enabled,
         });
+        // Khách đang mở đơn mà thợ đang trên đường tới nhận vị trí ngay (sau commit); tắt chia sẻ thì không phát.
+        if (location.location_sharing_enabled) {
+          for (const requestId of await repo.onTheWayRequestIds(technicianId)) {
+            realtime.toRequest(requestId, 'technician:location', { request_id: toId(requestId), ...location }, client);
+          }
+        }
         return { location };
       });
       log.debug('GPS location updated', { sharingEnabled: data.location_sharing_enabled });
@@ -648,6 +781,10 @@ export function createTechnicianJobsService({
         const reqStatus = job.visit.request.request_status;
         if (reqStatus === 'DIAGNOSED_PENDING_QUOTATION')
           throw new AppError(409, 'QUOTATION_PENDING', 'The additional quotation has not been approved by the customer.');
+        const unfinished = unfinishedRequiredSteps(job);
+        if (unfinished.length) {
+          throw new AppError(409, 'PROCEDURE_INCOMPLETE', 'Complete all required procedure steps before submitting the report.', unfinished);
+        }
         await repo.updateVisit(job.visit_id, {
           visit_status: 'WORK_COMPLETED', work_performed: clean(data.work_performed),
           testing_result: clean(data.testing_result), handover_result: clean(data.handover_result),

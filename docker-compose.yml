@@ -79,6 +79,8 @@ services:
       - VIETQR_ACCOUNT_NO=${VIETQR_ACCOUNT_NO:-}
       - VIETQR_ACCOUNT_NAME=${VIETQR_ACCOUNT_NAME:-}
       - SEPAY_WEBHOOK_SECRET=${SEPAY_WEBHOOK_SECRET:-}
+      # Bán kính check-in (mét) của thợ quanh nhà khách; 0 = tắt kiểm tra.
+      - CHECKIN_RADIUS_M=${CHECKIN_RADIUS_M:-200}
     # Ảnh dịch vụ lưu trên ổ VPS, giữ nguyên khi build lại/khởi động lại container.
     volumes:
       - uploads:/app/uploads

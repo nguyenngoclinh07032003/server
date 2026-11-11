@@ -1,4 +1,5 @@
-import { STATUS_DISPLAY_MAP } from '../customer-requests/customer-requests.mapper.js';
+import { STATUS_DISPLAY_MAP, toProcedure } from '../customer-requests/customer-requests.mapper.js';
+import { toGeoPoint } from '../../shared/utils/geo.js';
 
 const safeId = (v) => (v == null ? null : Number.isSafeInteger(Number(v)) ? Number(v) : String(v));
 const iso = (d) => (d ? new Date(d).toISOString() : null);
@@ -63,6 +64,8 @@ export function toTechnicianJob(row) {
       out_of_warranty: Boolean(req.out_of_warranty_at),
       out_of_warranty_reason: req.out_of_warranty_reason ?? null,
       address_text: req.service_address_snapshot,
+      // Tọa độ nhà khách (null = địa chỉ chưa có tọa độ): app dẫn đường, server kiểm tra bán kính check-in.
+      service_location: toGeoPoint(req.service_latitude, req.service_longitude),
       contact_name: req.contact_name_snapshot,
       contact_phone: isActiveJob
         ? req.contact_phone_snapshot
@@ -75,6 +78,8 @@ export function toTechnicianJob(row) {
       selected_price: Number(it.selected_price).toFixed(2),
       quantity: Math.max(1, Number(it.quantity) || 1),
     })),
+    // Các bước thực hiện (checklist thi công); null = đơn không có quy trình.
+    procedure: toProcedure(items),
     progress: (visit.progress_updates || [])
       .slice()
       .sort((a, b) => new Date(a.recorded_at) - new Date(b.recorded_at))

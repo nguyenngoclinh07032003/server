@@ -31,8 +31,10 @@ test('login contract, shared Bearer across endpoints and live role enforcement',
     // Không chạm Redis thật: quyền theo ma trận mặc định (giống dữ liệu migration seed).
     accessControl: { forRole: async (roleCode) => defaultPermissionsForRole(roleCode) },
   });
+  const listScopes = [];
   const server = createApp({ sessionService, adminAccountService: {
     listRoles: async () => ({ roles: ['ADMIN'] }),
+    listAccounts: async (_query, scope) => { listScopes.push(scope); return { items: [], pagination: {} }; },
   } }).listen(0, '127.0.0.1');
   await once(server, 'listening');
   const base = `http://127.0.0.1:${server.address().port}/api/v1`;
@@ -99,8 +101,14 @@ test('login contract, shared Bearer across endpoints and live role enforcement',
       const settings = await fetch(base + '/settings/roles', { headers });
       assert.equal(settings.status, 200);
       assert.deepEqual((await settings.json()).data, { roles: ['ADMIN'] });
+      // Danh sách: ADMIN (account.read) xem mọi tài khoản; MANAGER/OFFICE_STAFF (customer.read) chỉ khách hàng; thợ bị chặn.
+      const list = await fetch(base + '/admin/accounts', { headers });
+      if (role === 'TECHNICIAN') assert.equal(list.status, 403);
+      else {
+        assert.equal(list.status, 200, role);
+        assert.deepEqual(listScopes.pop(), { customersOnly: role !== 'ADMIN' }, role);
+      }
       if (role !== 'ADMIN') {
-        assert.equal((await fetch(base + '/admin/accounts', { headers })).status, 403);
         // MANAGER được tạo tài khoản role thấp hơn (service kiểm tra phạm vi); các role khác bị chặn ở route.
         if (role !== 'MANAGER') assert.equal((await fetch(base + '/admin/accounts', { method: 'POST', headers })).status, 403);
       }

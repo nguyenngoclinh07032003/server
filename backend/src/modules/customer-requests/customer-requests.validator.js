@@ -55,6 +55,18 @@ export const requestIdParamSchema = z.object({
   id: positiveBigIntSchema,
 });
 
+// Tọa độ nhà khách do app gửi (ghim bản đồ / GPS máy), dùng kiểm tra bán kính check-in của thợ.
+// Gửi đủ cả latitude và longitude hoặc không gửi; khi sửa, gửi null cả hai để xóa.
+const locationFields = {
+  latitude: z.number({ invalid_type_error: 'latitude must be a number.' }).min(-90, 'Invalid latitude.').max(90, 'Invalid latitude.').optional().nullable(),
+  longitude: z.number({ invalid_type_error: 'longitude must be a number.' }).min(-180, 'Invalid longitude.').max(180, 'Invalid longitude.').optional().nullable(),
+};
+const sameKind = (v) => (v === undefined ? 'missing' : v === null ? 'null' : 'value');
+const bothCoordinates = [
+  (d) => sameKind(d.latitude) === sameKind(d.longitude),
+  { message: 'Send latitude and longitude together.', path: ['longitude'] },
+];
+
 export const newAddressSchema = z.object({
   address_text: z.string().trim().min(5, 'Address must be at least 5 characters.').max(500, 'Address must be at most 500 characters.'),
   contact_name: safeString(200, 'Contact name').min(2, 'Contact name must be at least 2 characters.'),
@@ -62,7 +74,8 @@ export const newAddressSchema = z.object({
   is_default: z.boolean().optional().default(false),
   // Phường/xã Hà Nội sau sáp nhập (GET /locations/hanoi/wards). Khi có, address_text chỉ cần số nhà + đường.
   ward_code: wardCodeSchema.optional().nullable(),
-});
+  ...locationFields,
+}).refine(...bothCoordinates);
 
 // Số lượng tối đa của một dịch vụ trong đơn (khớp chk_request_service_qty trong DB).
 export const MAX_SERVICE_QUANTITY = 20;
@@ -84,6 +97,18 @@ export const PAYMENT_METHODS = ['CASH', 'BANK_TRANSFER', 'CARD_ATM', 'VNPAY', 'C
 // Khung giờ hẹn dài nhất (app dùng khung 2 tiếng).
 const MAX_SLOT_MS = 12 * 60 * 60 * 1000;
 
+const bookingItemsSchema = z.array(requestItemSchema)
+  .min(1, 'A request must include at least 1 service.').max(10, 'At most 10 services per request.');
+// Mã voucher: mã trong ví của khách (vd. DIEM20K7QX2M9) hoặc mã công khai (vd. THO20).
+const voucherCodeSchema = z.string().trim().min(3, 'Invalid voucher code.').max(50, 'Invalid voucher code.')
+  .regex(/^[A-Za-z0-9]+$/, 'Voucher code may only contain letters and digits.').optional().nullable();
+
+// Xem trước tiền trước khi đặt (cùng cách tính với POST /customer/requests, không lưu gì).
+export const quotePreviewSchema = z.object({
+  items: bookingItemsSchema,
+  voucher_code: voucherCodeSchema,
+}).strict();
+
 export const createCustomerRequestSchema = z.object({
   service_address_id: positiveBigIntSchema.optional().nullable(),
   new_address: newAddressSchema.optional().nullable(),
@@ -96,10 +121,8 @@ export const createCustomerRequestSchema = z.object({
   // Mã thợ khách muốn chỉ định (app: workerCode), chỉ là mong muốn, Manager quyết định.
   preferred_technician_code: z.string().trim().max(50, 'Technician code must be at most 50 characters.')
     .regex(/^[A-Za-z0-9_-]*$/, 'Technician code may only contain letters, digits, "-" and "_".').optional().nullable(),
-  items: z.array(requestItemSchema).min(1, 'A request must include at least 1 service.').max(10, 'At most 10 services per request.'),
-  // Mã voucher: mã trong ví của khách (vd. DIEM20K7QX2M9) hoặc mã công khai (vd. THO20).
-  voucher_code: z.string().trim().min(3, 'Invalid voucher code.').max(50, 'Invalid voucher code.')
-    .regex(/^[A-Za-z0-9]+$/, 'Voucher code may only contain letters and digits.').optional().nullable(),
+  items: bookingItemsSchema,
+  voucher_code: voucherCodeSchema,
 }).refine(
   (data) => Boolean(data.service_address_id || data.new_address),
   { message: 'Please select a saved address or enter a new address.', path: ['service_address_id'] }
@@ -132,7 +155,9 @@ export const updateAddressSchema = z.object({
   contact_name: safeString(200, 'Contact name').min(2, 'Contact name must be at least 2 characters.').optional(),
   contact_phone: z.string().trim().regex(/^(0|\+84)[3|5|7|8|9][0-9]{8}$/, 'Invalid contact phone number.').optional(),
   is_default: z.boolean().optional(),
+  ...locationFields,
 }).strict().refine((d) => Object.keys(d).length > 0, { message: 'No information to update.' })
+  .refine(...bothCoordinates)
   // Đổi phường/xã thì gửi kèm số nhà + đường để ghép lại địa chỉ đầy đủ.
   .refine((d) => d.ward_code === undefined || d.address_text !== undefined,
     { message: 'Send address_text together with ward_code.', path: ['address_text'] });

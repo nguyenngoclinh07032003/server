@@ -351,3 +351,21 @@ test('Hóa đơn của thợ: chỉ việc của mình (kể cả đã xong), bi
     assert.equal((await call('T1', 'GET', '/technician/jobs/500/bill')).body.data.cash_to_collect, 0);
   } finally { server.close(); }
 });
+
+test('Đơn hủy: chỉ thu phí kiểm tra khi khách từ chối báo giá lúc thợ đã đến (SUPPLEMENTAL REJECTED)', async () => {
+  const opsFor = (onSiteRejected) => createBillingOps({
+    async listApprovedQuotations() { return []; },
+    async hasRejectedOnSiteQuotation() { return onSiteRejected; },
+  }, { inspectionFee: 100000 });
+  const cancelled = { request_id: 9, request_status: 'CANCELLED_BY_CUSTOMER', request_type: 'STANDARD', goods_amount: '300000' };
+  // Khách tự hủy (> 1 giờ trước giờ hẹn) hoặc từ chối báo giá trước khi thợ đi: không mất gì.
+  assert.equal((await opsFor(false).bill(cancelled)).amount_due, 0);
+  // Từ chối báo giá phát sinh tại nhà: phí kiểm tra.
+  assert.equal((await opsFor(true).bill(cancelled)).amount_due, 100000);
+  // Đơn chưa hủy không hỏi phí kiểm tra.
+  const active = createBillingOps({
+    async listApprovedQuotations() { return []; },
+    async hasRejectedOnSiteQuotation() { throw new Error('không được gọi'); },
+  }, { inspectionFee: 100000 });
+  assert.equal((await active.bill({ ...cancelled, request_status: 'IN_PROGRESS' })).amount_due, 300000);
+});

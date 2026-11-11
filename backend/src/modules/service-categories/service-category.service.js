@@ -3,7 +3,7 @@ import { AppError } from '../../shared/utils/app-error.js';
 import { parseOrThrow } from '../../shared/utils/validation.js';
 import { withTransaction } from '../../db/transaction.js';
 import { createServiceCategoryRepository } from './service-category.repository.js';
-import { toCategory, toCategoryListItem } from './service-category.mapper.js';
+import { toCategory, toCategoryDetail, toCategoryListItem } from './service-category.mapper.js';
 import {
   categoryIdParamSchema,
   categoryListQuerySchema,
@@ -70,11 +70,14 @@ export function createServiceCategoryService({
       },
 
       // Danh mục đã ẩn trả 404 như không tồn tại với người không được xem.
+      // Kèm dịch vụ của danh mục: người không có category.manage chỉ thấy dịch vụ đang bật.
       async getCategoryDetail(categoryId, { includeHidden = true } = {}) {
         const id = parseCategoryId(categoryId);
-        const row = await repository().findCategoryById(id);
+        const categories = repository();
+        const row = await categories.findCategoryById(id);
         if (!row || (!includeHidden && !row.is_active)) throw notFound();
-        return { category: toCategory(row) };
+        const services = await categories.listServicesByCategory(id, { activeOnly: !includeHidden });
+        return { category: toCategoryDetail(row, services) };
       },
 
       async createCategory(input) {
