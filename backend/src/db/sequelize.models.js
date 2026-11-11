@@ -320,6 +320,7 @@ export function getModels(database = sequelize) {
     material_id: id(true),
     material_name: DataTypes.STRING(200),
     unit_of_measure: DataTypes.STRING(50),
+    unit_price: DataTypes.DECIMAL(12, 2),
     ...times,
   });
   const MaterialUsage = database.define("material_usage", {

@@ -679,6 +679,7 @@ export function createTechnicianJobsService({
           material_id: Number.isSafeInteger(Number(m.material_id)) ? Number(m.material_id) : String(m.material_id),
           material_name: m.material_name,
           unit_of_measure: m.unit_of_measure,
+          unit_price: m.unit_price == null ? null : Number(m.unit_price),
         })),
       };
     },

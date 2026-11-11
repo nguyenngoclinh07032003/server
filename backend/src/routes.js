@@ -30,6 +30,8 @@ import { createBillingService } from "./modules/billing/billing.service.js";
 import { createOfficeReviewsRoutes } from "./modules/office-reviews/office-reviews.routes.js";
 import { createOfficeReviewsService } from "./modules/office-reviews/office-reviews.service.js";
 import { createLocationsRoutes } from "./modules/locations/locations.routes.js";
+import { createPublicMaterialsRoutes } from "./modules/materials/materials.routes.js";
+import { createAppConfigRoutes } from "./modules/app-config/app-config.routes.js";
 import { authenticate } from "./shared/middlewares/authenticate.js";
 import { requirePermission } from "./shared/middlewares/authorize.js";
 import { PERMISSIONS } from "./shared/constants/permissions.js";
@@ -107,6 +109,9 @@ export function createRoutes(
 
   // Khu vực phục vụ: 126 phường/xã Hà Nội sau sáp nhập (công khai, chỉ đọc).
   router.use("/locations", createLocationsRoutes());
+  // Bảng giá vật tư niêm yết và chính sách hệ thống cho app (công khai, chỉ đọc).
+  router.use("/customer/materials", createPublicMaterialsRoutes());
+  router.use("/config", createAppConfigRoutes());
 
   // #4 Ảnh đính kèm (Khách & Thợ - Mobile App), lưu Cloudinary chế độ riêng tư
   router.use("/uploads", createUploadsRoutes(uploadsService, sessionService));

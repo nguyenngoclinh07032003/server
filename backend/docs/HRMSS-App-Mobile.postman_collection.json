@@ -2378,6 +2378,99 @@
           }
         }
       ]
+    },
+    {
+      "name": "09 - Bảng giá vật tư và chính sách hệ thống (công khai, không cần đăng nhập)",
+      "description": "Backend 11/11/2026: GET /customer/materials (bảng giá vật tư) và GET /config/public (chính sách hệ thống). Không cần token.",
+      "item": [
+        {
+          "name": "09.1 Bảng giá vật tư",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Có vật tư, mỗi vật tư có tên, đơn vị, giá', () => { pm.expect(body.data.total).to.be.above(0); body.data.items.forEach((m) => { pm.expect(m).to.have.all.keys('material_id', 'material_name', 'unit_of_measure', 'unit_price'); }); });",
+                  "pm.test('Giá là số hoặc null', () => body.data.items.forEach((m) => pm.expect(m.unit_price === null || typeof m.unit_price === 'number').to.eql(true)));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/customer/materials"
+          }
+        },
+        {
+          "name": "09.2 Tìm vật tư không dấu (?q=ong dong)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Tìm thấy Ống đồng', () => pm.expect(body.data.items.map((m) => m.material_name)).to.include('Ống đồng + bảo ôn'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/customer/materials?q=ong%20dong"
+          }
+        },
+        {
+          "name": "09.3 Tham số lạ -> 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('HTTP 400', () => pm.response.to.have.status(400));",
+                  "pm.test('Mã lỗi', () => pm.expect(body.code).to.eql('VALIDATION_ERROR'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/customer/materials?category=may-lanh"
+          }
+        },
+        {
+          "name": "09.4 Chính sách hệ thống",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const d = body.data;",
+                  "pm.test('Có phí kiểm tra và bán kính check-in', () => { pm.expect(d.booking.inspection_fee_vnd).to.be.a('number'); pm.expect(d.check_in.radius_m).to.be.a('number'); });",
+                  "pm.test('4 mức trễ, 4 hạng thành viên', () => { pm.expect(d.lateness.tiers.length).to.eql(4); pm.expect(d.loyalty.tiers.length).to.eql(4); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/config/public"
+          }
+        }
+      ]
     }
   ]
 }

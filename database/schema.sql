@@ -2121,6 +2121,21 @@ COMMIT;
 
 
 -- ==============================================================================
+-- PHẦN 22: 20261111_material_unit_price (giá niêm yết vật tư cho khách xem)
+-- ==============================================================================
+
+-- GET /customer/materials trả bảng giá vật tư công khai. NULL = chưa niêm yết giá.
+-- Chạy lại nhiều lần không lỗi.
+BEGIN;
+
+ALTER TABLE hrmss.material ADD COLUMN IF NOT EXISTS unit_price DECIMAL(12,2);
+ALTER TABLE hrmss.material DROP CONSTRAINT IF EXISTS chk_material_unit_price;
+ALTER TABLE hrmss.material ADD CONSTRAINT chk_material_unit_price CHECK (unit_price IS NULL OR unit_price >= 0);
+
+COMMIT;
+
+
+-- ==============================================================================
 -- KIỂM TRA SAU KHI CHẠY (mong đợi 44 bảng)
 -- ==============================================================================
 SELECT count(*) AS so_bang FROM information_schema.tables WHERE table_schema = 'hrmss' AND table_type = 'BASE TABLE';

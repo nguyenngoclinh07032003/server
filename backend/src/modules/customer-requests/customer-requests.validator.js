@@ -95,7 +95,7 @@ export const SITE_CONDITIONS = ['nha-pho', 'chung-cu', 'vi-tri-cao', 'van-phong'
 // Phương thức thanh toán (appmobile data.js PAYMENTS, khớp chk_payment_method).
 export const PAYMENT_METHODS = ['CASH', 'BANK_TRANSFER', 'CARD_ATM', 'VNPAY', 'CARD_INTERNATIONAL', 'GOOGLE_PAY', 'APPLE_PAY', 'PAYOS'];
 // Khung giờ hẹn dài nhất (app dùng khung 2 tiếng).
-const MAX_SLOT_MS = 12 * 60 * 60 * 1000;
+export const MAX_SLOT_MS = 12 * 60 * 60 * 1000;
 
 const bookingItemsSchema = z.array(requestItemSchema)
   .min(1, 'A request must include at least 1 service.').max(10, 'At most 10 services per request.');

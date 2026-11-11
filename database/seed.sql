@@ -158,6 +158,30 @@ INSERT INTO hrmss.material (material_id, material_name, unit_of_measure) VALUES
 (18, 'Dây điện + CB',                 'bộ')
 ON CONFLICT DO NOTHING;
 
+-- Giá niêm yết (appmobile MATERIALS.price). Chỉ điền khi chưa có giá, không ghi đè giá văn phòng đã sửa.
+UPDATE hrmss.material m SET unit_price = v.price, updated_at = statement_timestamp() AT TIME ZONE 'UTC'
+FROM (VALUES
+( 1, 250000),
+( 2, 280000),
+( 3, 220000),
+( 4, 350000),
+( 5, 180000),
+( 6, 20000),
+( 7, 220000),
+( 8, 180000),
+( 9, 450000),
+(10, 350000),
+(11, 120000),
+(12, 160000),
+(13, 280000),
+(14, 150000),
+(15, 190000),
+(16, 450000),
+(17, 60000),
+(18, 120000)
+) AS v(material_id, price)
+WHERE m.material_id = v.material_id AND m.unit_price IS NULL;
+
 -- 8. Bộ đếm id: đẩy lên ít nhất bằng id lớn nhất (không bao giờ kéo lùi) để bản ghi tạo từ app không trùng id.
 DO $$
 DECLARE t record; seq text; mx bigint;
