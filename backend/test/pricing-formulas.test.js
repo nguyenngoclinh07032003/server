@@ -29,7 +29,20 @@ const toDbVoucher = (v) => ({
 
 test('voucherDiscount khớp app với mọi voucher của app và nhiều mức tạm tính', { skip: !hasApp && 'không có thư mục appmobile' }, async () => {
   const app = await loadAppData();
-  const vouchers = [...app.VOUCHERS, ...app.REDEEM_OPTIONS.map((r) => r.voucher),
+  // App không còn danh sách voucher cứng: voucher lấy từ backend (bảng hrmss.voucher, database/schema.sql),
+  // đã đổi sang dạng app dùng {discount, percent, max, min} như syncService.mapWalletVoucher.
+  const SEEDED_VOUCHERS = [
+    { code: 'THO20', discount: 20000, min: 150000 },
+    { code: 'HRMSS10', percent: 10, max: 50000 },
+    { code: 'DIEM20K', discount: 20000 },
+    { code: 'DIEM50K', discount: 50000 },
+    { code: 'DIEM15', percent: 15, max: 100000 },
+    { code: 'TRE20', percent: 20, max: 100000 },
+    { code: 'TRE50', percent: 50, max: 200000 },
+    { code: 'XINLOI', discount: 30000 },
+    { code: 'XINLOI20', discount: 20000 },
+  ];
+  const vouchers = [...SEEDED_VOUCHERS,
     { discount: 20000, min: 0 }, { percent: 20, max: 100000 }, { percent: 50, max: 200000 }, { percent: 10 }];
   const subtotals = [0, 1, 19999, 50000, 149999, 150000, 180000, 333333, 999999, 5000000];
   for (const v of vouchers) {

@@ -32,6 +32,7 @@ import { createOfficeReviewsService } from "./modules/office-reviews/office-revi
 import { createLocationsRoutes } from "./modules/locations/locations.routes.js";
 import { createPublicMaterialsRoutes } from "./modules/materials/materials.routes.js";
 import { createAppConfigRoutes } from "./modules/app-config/app-config.routes.js";
+import { createServiceReviewsRoutes } from "./modules/service-reviews/service-reviews.routes.js";
 import { authenticate } from "./shared/middlewares/authenticate.js";
 import { requirePermission } from "./shared/middlewares/authorize.js";
 import { PERMISSIONS } from "./shared/constants/permissions.js";
@@ -112,6 +113,8 @@ export function createRoutes(
   // Bảng giá vật tư niêm yết và chính sách hệ thống cho app (công khai, chỉ đọc).
   router.use("/customer/materials", createPublicMaterialsRoutes());
   router.use("/config", createAppConfigRoutes());
+  // Điểm + nhận xét của khách theo dịch vụ (công khai, tên khách đã che).
+  router.use("/customer/services", createServiceReviewsRoutes());
 
   // #4 Ảnh đính kèm (Khách & Thợ - Mobile App), lưu Cloudinary chế độ riêng tư
   router.use("/uploads", createUploadsRoutes(uploadsService, sessionService));

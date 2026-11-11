@@ -72,7 +72,8 @@ export function createBillingRepository(context) {
     async listPayments(requestId) {
       return Payment.findAll({
         ...options, where: { request_id: requestId }, raw: true, order: [['payment_id', 'ASC']],
-        attributes: ['payment_id', 'amount', 'payment_method', 'payment_channel', 'payment_status',
+        // request_id cần cho confirmTransfer (văn phòng xác nhận khoản chuyển khoản đang chờ).
+        attributes: ['payment_id', 'request_id', 'amount', 'payment_method', 'payment_channel', 'payment_status',
           'transaction_reference', 'paid_at', 'recorded_by', 'received_by', 'created_at'],
       });
     },

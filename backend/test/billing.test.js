@@ -369,3 +369,24 @@ test('Đơn hủy: chỉ thu phí kiểm tra khi khách từ chối báo giá l�
   }, { inspectionFee: 100000 });
   assert.equal((await active.bill({ ...cancelled, request_status: 'IN_PROGRESS' })).amount_due, 300000);
 });
+
+// Lỗi đã gặp (11/11/2026): văn phòng xác nhận khoản chuyển khoản đang chờ -> 500
+// "WHERE parameter request_id has invalid undefined value" vì listPayments không lấy request_id,
+// trong khi confirmTransfer dùng payment.request_id. Repository giả ở trên trả đủ cột nên không bắt được.
+test('Repository: listPayments lấy cả request_id (confirmTransfer cần để báo khách)', async () => {
+  const { createBillingRepository } = await import('../src/modules/billing/billing.repository.js');
+  const { getModels } = await import('../src/db/sequelize.models.js');
+  const { sequelize } = await import('../src/config/sequelize.js');
+  const Payment = getModels(sequelize).payment;
+  const original = Payment.findAll;
+  let captured = null;
+  Payment.findAll = async (opts) => { captured = opts; return []; };
+  try {
+    await createBillingRepository().listPayments('4');
+  } finally {
+    Payment.findAll = original;
+  }
+  assert.ok(captured, 'listPayments phải gọi Payment.findAll');
+  assert.ok(captured.attributes.includes('request_id'));
+  assert.ok(captured.attributes.includes('payment_status'));
+});

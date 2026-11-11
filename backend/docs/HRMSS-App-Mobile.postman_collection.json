@@ -2381,7 +2381,7 @@
     },
     {
       "name": "09 - Bảng giá vật tư và chính sách hệ thống (công khai, không cần đăng nhập)",
-      "description": "Backend 11/11/2026: GET /customer/materials (bảng giá vật tư) và GET /config/public (chính sách hệ thống). Không cần token.",
+      "description": "Backend 11/11/2026: GET /customer/materials (bảng giá vật tư), GET /config/public (chính sách hệ thống), GET /customer/services/:id/reviews (đánh giá theo dịch vụ). Không cần token.",
       "item": [
         {
           "name": "09.1 Bảng giá vật tư",
@@ -2468,6 +2468,49 @@
             "method": "GET",
             "header": [],
             "url": "{{base_url}}/config/public"
+          }
+        },
+        {
+          "name": "09.5 Đánh giá theo dịch vụ (Vệ sinh quạt điều hòa, id 103)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Có tổng hợp điểm\", () => pm.expect(body.data.summary).to.have.all.keys(\"rating_average\", \"rating_count\", \"five_star_count\", \"satisfaction_percent\"));",
+                  "pm.test(\"Tên khách đã che, không lộ SĐT/mã đơn\", () => body.data.items.forEach((r) => { pm.expect(r).to.have.all.keys(\"review_id\", \"customer_display_name\", \"rating\", \"review_text\", \"created_at\"); const n = r.customer_display_name; pm.expect(n.endsWith(\".\") || n.endsWith(\"***\") || n === \"Khách hàng\").to.eql(true); }));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/customer/services/103/reviews"
+          }
+        },
+        {
+          "name": "09.6 Đánh giá của dịch vụ không tồn tại -> 404",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test(\"HTTP 404\", () => pm.response.to.have.status(404));",
+                  "pm.test(\"Mã lỗi\", () => pm.expect(body.code).to.eql(\"SERVICE_NOT_FOUND\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/customer/services/999999/reviews"
           }
         }
       ]
