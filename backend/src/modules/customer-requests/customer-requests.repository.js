@@ -244,6 +244,41 @@ export function createCustomerRequestsRepository(context) {
       };
     },
 
+    // Khóa dòng đơn (SELECT ... FOR UPDATE) trước khi đọc trạng thái rồi ghi, để 2 thao tác cùng lúc
+    // (khách hủy / thợ nhận, bấm duyệt 2 lần) chạy lần lượt. Thứ tự khóa chung: service_request -> technician_assignment.
+    async lockRequest(requestId) {
+      if (!options.transaction) throw new TypeError('Transaction required for row lock');
+      return ServiceRequest.findOne({
+        ...options, attributes: ['request_id'], where: { request_id: requestId }, raw: true, lock: true,
+      });
+    },
+
+    // Khóa hồ sơ khách: các lần đặt đơn của cùng 1 khách chạy lần lượt (chặn bấm "Đặt" 2 lần).
+    async lockCustomer(customerId) {
+      if (!options.transaction) throw new TypeError('Transaction required for row lock');
+      return Customer.findOne({
+        ...options, attributes: ['customer_id'], where: { customer_id: customerId }, raw: true, lock: true,
+      });
+    },
+
+    // Đơn vừa đặt (chưa ai nhận) của khách trong `sinceMs` gần đây, kèm dịch vụ, để so trùng.
+    async findRecentPendingRequests(customerId, sinceMs) {
+      const rows = await ServiceRequest.findAll({
+        ...options,
+        attributes: ['request_id', 'request_code', 'preferred_time', 'service_address_snapshot'],
+        where: {
+          customer_id: customerId,
+          request_status: 'RECEIVED',
+          request_type: 'STANDARD',
+          created_at: { [Op.gte]: new Date(Date.now() - sinceMs) },
+        },
+        include: [{ model: RequestService, as: 'items', required: false, attributes: ['service_id'] }],
+        order: [['request_id', 'DESC']],
+        limit: 5,
+      });
+      return rows.map((r) => r.get({ plain: true }));
+    },
+
     async findRequestById(requestId, { customerId } = {}) {
       const where = { request_id: requestId };
       if (customerId) where.customer_id = customerId;

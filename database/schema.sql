@@ -1952,6 +1952,49 @@ COMMIT;
 
 
 -- ==============================================================================
+-- INDEX CHO TRUY VẤN THƯỜNG DÙNG (2026-11-10)
+-- ==============================================================================
+-- PostgreSQL KHÔNG tự tạo index cho cột khóa ngoại. Khi số đơn lớn (hàng trăm nghìn), các truy vấn
+-- "đơn của khách", "việc của thợ", "đơn chờ nhận", lịch sử/báo giá/thanh toán của một đơn sẽ phải
+-- quét cả bảng. Mỗi index dưới đây phục vụ một truy vấn cụ thể của backend (ghi chú bên cạnh).
+-- Chỉ thêm index (không đổi bảng/dữ liệu), chạy lại nhiều lần không lỗi.
+BEGIN;
+
+-- Danh sách đơn của khách (lọc customer_id, mới nhất trước) + chặn đặt đơn trùng.
+CREATE INDEX IF NOT EXISTS ix_request_customer_recent ON hrmss.service_request (customer_id, request_id DESC);
+-- Đơn chờ thợ nhận (request_status = 'RECEIVED', mới nhất trước), hàng đợi văn phòng theo trạng thái.
+CREATE INDEX IF NOT EXISTS ix_request_status_recent ON hrmss.service_request (request_status, request_id DESC);
+-- Đơn bảo hành của một đơn gốc.
+CREATE INDEX IF NOT EXISTS ix_request_original ON hrmss.service_request (original_request_id)
+  WHERE original_request_id IS NOT NULL;
+
+-- Việc của thợ (mới nhất trước) và đếm số việc ACTIVE đang giữ khi nhận đơn.
+CREATE INDEX IF NOT EXISTS ix_assignment_technician_recent ON hrmss.technician_assignment (technician_id, assignment_id DESC);
+-- Ẩn đơn thợ đã từ chối (PK là (request_id, technician_id) nên không lọc nhanh theo thợ được).
+CREATE INDEX IF NOT EXISTS ix_decline_technician ON hrmss.open_request_decline (technician_id);
+
+-- Chi tiết một đơn: lịch sử trạng thái, dòng báo giá, thanh toán, giao dịch chuyển khoản.
+CREATE INDEX IF NOT EXISTS ix_status_history_request ON hrmss.request_status_history (request_id, history_id);
+CREATE INDEX IF NOT EXISTS ix_quotation_item_quotation ON hrmss.quotation_item (quotation_id);
+CREATE INDEX IF NOT EXISTS ix_payment_request ON hrmss.payment (request_id);
+CREATE INDEX IF NOT EXISTS ix_online_txn_request ON hrmss.online_payment_transaction (request_id);
+
+-- Hiện trường của một lần đến: chẩn đoán, vật tư, nghiệm thu, ảnh.
+CREATE INDEX IF NOT EXISTS ix_diagnosis_visit ON hrmss.diagnosis (visit_id);
+CREATE INDEX IF NOT EXISTS ix_material_usage_visit ON hrmss.material_usage (visit_id);
+CREATE INDEX IF NOT EXISTS ix_result_review_visit ON hrmss.repair_result_review (visit_id);
+CREATE INDEX IF NOT EXISTS ix_attachment_request ON hrmss.attachment (request_id) WHERE request_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS ix_attachment_visit ON hrmss.attachment (visit_id) WHERE visit_id IS NOT NULL;
+
+-- Điểm sao trung bình của thợ; trả voucher khi đơn bị hủy.
+CREATE INDEX IF NOT EXISTS ix_review_technician ON hrmss.customer_review (technician_id) WHERE technician_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS ix_customer_voucher_used_request ON hrmss.customer_voucher (used_request_id)
+  WHERE used_request_id IS NOT NULL;
+
+COMMIT;
+
+
+-- ==============================================================================
 -- KIỂM TRA SAU KHI CHẠY (mong đợi 42 bảng)
 -- ==============================================================================
 SELECT count(*) AS so_bang FROM information_schema.tables WHERE table_schema = 'hrmss' AND table_type = 'BASE TABLE';

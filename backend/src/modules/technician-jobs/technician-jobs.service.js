@@ -94,6 +94,7 @@ export function createTechnicianJobsService({
   // Khóa phân công và chặn IDOR: thợ chỉ thao tác trên việc ACTIVE của chính mình.
   async function lockOwnActiveJob(repo, technicianId, rawId) {
     const { id } = parseOrThrow(assignmentIdSchema, { id: rawId }, 'Invalid assignment ID.');
+    if (typeof repo.lockRequestOfAssignment === 'function') await repo.lockRequestOfAssignment(id);
     const job = await repo.findJob(id, { forUpdate: true });
     if (!job) throw new AppError(404, 'JOB_NOT_FOUND', 'Job not found.');
     if (String(job.technician_id) !== String(technicianId))
@@ -592,7 +593,8 @@ export function createTechnicianJobsService({
       const { id: requestId } = parseOrThrow(assignmentIdSchema, { id: rawRequestId }, 'Invalid request ID.');
       const result = await transaction(async (client) => {
         const repo = repository(client);
-        // Đã giữ đủ việc thì không nhận thêm.
+        // Đã giữ đủ việc thì không nhận thêm (khóa theo thợ trước để đếm đúng khi bấm nhận 2 đơn cùng lúc).
+        if (typeof repo.lockTechnicianForAccept === 'function') await repo.lockTechnicianForAccept(technicianId);
         if (repo.countActiveJobs && await repo.countActiveJobs(technicianId) >= TECH_POLICY.maxActiveJobs) {
           throw new AppError(409, 'TOO_MANY_ACTIVE_JOBS', `You already hold the maximum of ${TECH_POLICY.maxActiveJobs} jobs. Complete or release a job before accepting more.`);
         }
