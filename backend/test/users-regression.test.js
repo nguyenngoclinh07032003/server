@@ -17,7 +17,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import sharp from 'sharp';
 
-function fixture({ storage } = {}) {
+function fixture({ storage, specialtyRepository } = {}) {
   const roles = [{ role_id: '1', role_code: 'ADMIN' }, { role_id: '2', role_code: 'TECHNICIAN' }];
   let accounts = [{ user_id: '1', role_id: '1', account_status: 'ACTIVE', username: 'admin' },
     { user_id: '2', role_id: '2', account_status: 'ACTIVE', username: 'tech' }];
@@ -76,8 +76,8 @@ function fixture({ storage } = {}) {
     },
     logoutAll: async id => { if (failRedis) throw Error('Redis unavailable'); revocations.push(id); return 2; },
   };
-  const service = createUsersService({ models, database, sessionService, accountScope, storage });
-  return { models, service, sessionService, lockCalls, revocations, roles,
+  const service = createUsersService({ models, database, sessionService, accountScope, storage, specialtyRepository });
+  return { transaction, models, service, sessionService, lockCalls, revocations, roles,
     accounts: () => accounts, profiles: () => profiles,
     failProfile: () => { failProfile = true; }, failRedis: () => { failRedis = true; },
     secondAdmin: () => { accounts.push({ user_id: '3', role_id: '1', username: 'admin2', account_status: 'ACTIVE' }); },
@@ -417,4 +417,51 @@ test('Avatar: tạo/sửa tài khoản và /me nhận ảnh multipart, cắt vu�
     server.closeAllConnections(); await new Promise(resolve => server.close(resolve));
     rmSync(uploadDir, { recursive: true, force: true });
   }
+});
+
+test('Tạo/sửa thợ kèm categoryIds: ghi technician_specialty cùng transaction, chỉ cho TECHNICIAN, cần specialty.manage', async () => {
+  const categories = { 1: true, 2: true, 3: false };
+  let links = [];
+  let tx;
+  // Repository chuyên môn giả: kiểm tra đúng transaction của tạo/sửa tài khoản.
+  const specialtyRepository = (transaction) => {
+    assert.equal(transaction, tx);
+    return {
+      listSpecialties: async (id) => links.filter((l) => l.technician_id === id),
+      findCategoriesForAssignment: async (ids) => ids.filter((id) => id in categories).map((id) => ({ category_id: id, is_active: categories[id] })),
+      removeSpecialties: async (id, ids) => { links = links.filter((l) => !(l.technician_id === id && ids.includes(String(l.category_id)))); },
+      addSpecialties: async (id, ids, by) => { links.push(...ids.map((c) => ({ technician_id: id, category_id: c, maintained_by: by }))); },
+    };
+  };
+  const f = fixture({ specialtyRepository });
+  tx = f.transaction;
+  f.roles.push({ role_id: '3', role_code: 'MANAGER' });
+  f.accounts().push({ user_id: '9', role_id: '3', username: 'manager', account_status: 'ACTIVE' });
+  const ids = (userId) => links.filter((l) => l.technician_id === userId).map((l) => String(l.category_id)).sort();
+  const input = (username, extra) => ({ username, email: username + '@example.test', password: 'Password123!', roleIds: ['2'], ...extra });
+
+  // Tạo thợ với nhiều chuyên môn (ID trùng được gộp), người gán = ADMIN đang thao tác.
+  const created = await f.service.create('1', input('tech2', { categoryIds: ['1', 2, '2'] }));
+  const techId = String(created.id);
+  assert.deepEqual(ids(techId), ['1', '2']);
+  assert.ok(links.every((l) => l.maintained_by === '1'));
+
+  // Sửa: thay toàn bộ; không gửi = giữ nguyên; [] = bỏ hết.
+  await f.service.update('1', techId, { categoryIds: ['2'] });
+  assert.deepEqual(ids(techId), ['2']);
+  await f.service.update('1', techId, { fullName: 'Thợ 2' });
+  assert.deepEqual(ids(techId), ['2']);
+  await f.service.update('1', techId, { categoryIds: [] });
+  assert.deepEqual(ids(techId), []);
+
+  // Không phải thợ -> 400; danh mục tắt / không tồn tại -> lỗi và không tạo tài khoản.
+  await assert.rejects(f.service.update('1', '1', { categoryIds: ['1'] }), { status: 400, code: 'NOT_TECHNICIAN' });
+  const before = f.accounts().length;
+  await assert.rejects(f.service.create('1', input('tech3', { categoryIds: ['3'] })), { status: 400, code: 'CATEGORY_INACTIVE' });
+  await assert.rejects(f.service.create('1', input('tech4', { categoryIds: ['99'] })), { status: 404, code: 'CATEGORY_NOT_FOUND' });
+  assert.equal(f.accounts().length, before);
+
+  // MANAGER tạo được thợ nhưng không có specialty.manage -> không gán chuyên môn được.
+  await assert.rejects(f.service.create('9', input('tech5', { categoryIds: ['1'] })), { status: 403 });
+  await f.service.create('9', input('tech6'));
 });

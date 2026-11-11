@@ -540,6 +540,12 @@ Chỉ **ADMIN**. Thợ là tài khoản role `TECHNICIAN`; chuyên môn là các
 | GET | `/admin/technicians/:user_id/specialties` | – | 200 `SPECIALTIES_RETRIEVED` |
 | PUT | `/admin/technicians/:user_id/specialties` | `{ "category_ids": ["1", "2"] }` — thay thế **toàn bộ** danh sách; `[]` = bỏ hết | 200 `SPECIALTIES_UPDATED` |
 
+**Gán ngay trong form tạo / sửa thợ** (`POST /users`, `PATCH /users/:id`, JSON hoặc trường `data` của multipart): thêm `"categoryIds": ["1", "2"]` (1 hoặc nhiều loại dịch vụ). BE ghi `technician_specialty` trong **cùng transaction** với tạo/sửa tài khoản; lỗi chuyên môn thì không tạo/sửa gì.
+- Tạo: không gửi hoặc `[]` = chưa gán chuyên môn (thợ nhận mọi đơn). Sửa: gửi = thay **toàn bộ**, `[]` = bỏ hết, không gửi = giữ nguyên.
+- Chỉ cho tài khoản `TECHNICIAN` (role khác → `400 NOT_TECHNICIAN`) và cần quyền `specialty.manage` (mặc định ADMIN; MANAGER gửi `categoryIds` → `403`, FE ẩn ô chọn chuyên môn khi thiếu quyền).
+- Loại dịch vụ không tồn tại → `404 CATEGORY_NOT_FOUND`; đang tắt → `400 CATEGORY_INACTIVE`.
+- Response giữ nguyên như cũ (không kèm chuyên môn); form sửa lấy danh sách đang gán bằng `GET /admin/technicians/:user_id/specialties`.
+
 Response:
 ```json
 {

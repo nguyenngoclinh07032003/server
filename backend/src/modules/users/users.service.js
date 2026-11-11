@@ -14,6 +14,8 @@ import { isMediaUrl, isStorageKey } from '../../shared/utils/media-url.js';
 import { detectImageMime } from '../uploads/uploads.validator.js';
 import { logger } from '../../shared/utils/logger.js';
 import { env } from '../../config/env.js';
+import { createTechnicianSpecialtyRepository } from '../technician-specialties/technician-specialty.repository.js';
+import { syncSpecialties } from '../technician-specialties/technician-specialty.service.js';
 
 const log = logger.child('Users');
 // Avatar cắt vuông 512x512, lưu UPLOAD_DIR/avatars/<user_id>/<uuid>.webp, key ghi vào ava_storage_reference.
@@ -35,6 +37,8 @@ const createSchema = z.object({
   hireDate: z.string().date().nullable().optional(),
   employmentStatus: z.enum(['active', 'terminated', 'on_leave']).optional(),
   roleIds: z.array(id).max(1).optional(),
+  // Chuyên môn thợ (technician_specialty): 1 hoặc nhiều category_id, chỉ cho tài khoản TECHNICIAN.
+  categoryIds: z.array(id).max(100).optional(),
   profile: z.object({ phone: optionalText(30), address: optionalText(500),
     idCardNumber: optionalText(30), dateOfBirth: z.string().date().nullable().optional(),
     bankAccount: optionalText(50), bankName: optionalText(100) }).strict().optional(),
@@ -46,6 +50,8 @@ const updateSchema = z.object({
   email: z.string().trim().toLowerCase().email().max(254).optional(),
   fullName: optionalText(200), employeeCode: optionalText(50), department: optionalText(100),
   positionId: blankToNull(id.nullable().optional()), hireDate: optionalDate,
+  // Thay TOÀN BỘ chuyên môn thợ; [] = bỏ hết; không gửi = giữ nguyên.
+  categoryIds: z.array(id).max(100).optional(),
   profile: z.object({ phone: optionalText(30), address: optionalText(500), idCardNumber: optionalText(30),
     dateOfBirth: optionalDate, bankAccount: optionalText(50), bankName: optionalText(100),
     // Chỉ null có tác dụng (xóa avatar); chuỗi FE gửi lại được bỏ qua, đổi ảnh bằng file "avatar".
@@ -75,7 +81,8 @@ function parse(schema, input) {
 // Nghiệp vụ quản trị nhân sự; mọi truy vấn đi qua repository, transaction và khóa ADMIN giữ tại service.
 export function createUsersService({ models = getModels(), database = sequelize, sessionService,
   repository = createUsersRepository({ models }), accountScope = createAccountScope(),
-  storage = createImageStorage({ rootDir: env.UPLOAD_DIR }) } = {}) {
+  storage = createImageStorage({ rootDir: env.UPLOAD_DIR }),
+  specialtyRepository = createTechnicianSpecialtyRepository } = {}) {
   async function read(userId, transaction) {
     const user = await repository.findUserById(userId, transaction);
     if (!user) throw new AppError(404, 'ACCOUNT_NOT_FOUND', 'User not found.');
@@ -149,6 +156,18 @@ export function createUsersService({ models = getModels(), database = sequelize,
   async function currentAvatar(userId, transaction) {
     return (await repository.findUserById(userId, transaction))?.profile?.ava_storage_reference ?? null;
   }
+  // categoryIds chỉ hợp lệ với thợ và cần quyền specialty.manage (như PUT /admin/technicians/:id/specialties).
+  function checkSpecialtyInput(actor, roleCode, categoryIds) {
+    if (categoryIds === undefined) return;
+    if (roleCode !== 'TECHNICIAN') throw new AppError(400, 'NOT_TECHNICIAN', 'Specialties can only be set for technician accounts.');
+    assertPermission(actor, PERMISSIONS.SPECIALTY_MANAGE);
+  }
+  const saveSpecialties = (actor, technicianId, categoryIds, transaction) => syncSpecialties(
+    specialtyRepository(transaction), String(technicianId), [...new Set(categoryIds)], String(actor.account.user_id));
+  // Gọi SAU khi transaction đã commit.
+  const logSpecialties = (technicianId, categoryIds) => {
+    if (categoryIds) log.operation('UPDATE', 'technician_specialty', { technicianId, categoryIds: [...new Set(categoryIds)] });
+  };
   async function protectLastAdmin(user, removingAdmin, transaction) {
     if (!removingAdmin || user.role?.role_code !== 'ADMIN' || user.account_status !== 'ACTIVE') return;
     const count = await repository.countActiveAdmins(transaction);
@@ -242,9 +261,10 @@ export function createUsersService({ models = getModels(), database = sequelize,
     async update(actorId, userId, input, avatar) {
       const data = parse(updateSchema, input);
       const removeAvatarRequested = data.profile?.avatarUrl === null;
-      return avatarTransaction(setAvatar => adminTransaction(actorId, PERMISSIONS.USER_MANAGE, async (transaction, actor) => {
+      const result = await avatarTransaction(setAvatar => adminTransaction(actorId, PERMISSIONS.USER_MANAGE, async (transaction, actor) => {
         const user = await target(userId, transaction);
         await ensureScope(actor, [user.role?.role_code]);
+        checkSpecialtyInput(actor, user.role?.role_code, data.categoryIds);
         if (data.positionId) {
           const position = await repository.findPositionById(data.positionId, transaction);
           if (!position || position.is_active === false) throw new AppError(400, 'POSITION_NOT_FOUND', 'Invalid position.');
@@ -269,8 +289,11 @@ export function createUsersService({ models = getModels(), database = sequelize,
           const updated = await repository.updateProfile(user.user_id, infoUpdates, transaction);
           if (!updated && changingAvatar) throw new AppError(404, 'PROFILE_NOT_FOUND', 'Profile not found.');
         }
+        if (data.categoryIds) await saveSpecialties(actor, user.user_id, data.categoryIds, transaction);
         return read(user.user_id, transaction);
       }));
+      logSpecialties(result.id, data.categoryIds);
+      return result;
     },
     async createPosition(actorId, input) {
       const data = parse(positionSchema, input);
@@ -303,11 +326,12 @@ export function createUsersService({ models = getModels(), database = sequelize,
     async create(actorId, input, avatar) {
       const data = parse(createSchema, input);
       const passwordHash = await hashPassword(data.password);
-      return avatarTransaction(setAvatar => adminTransaction(actorId, PERMISSIONS.USER_CREATE, async (transaction, actor) => {
+      const result = await avatarTransaction(setAvatar => adminTransaction(actorId, PERMISSIONS.USER_CREATE, async (transaction, actor) => {
         const role = data.roleIds?.length ? await repository.findRoleById(data.roleIds[0], transaction)
           : await repository.findRoleByCode('TECHNICIAN', transaction);
         if (!role) throw new AppError(400, 'ROLE_NOT_FOUND', 'Invalid role.');
         await ensureScope(actor, [role.role_code], 'You can only create accounts with roles lower than your own.');
+        checkSpecialtyInput(actor, role.role_code, data.categoryIds);
         const account = await repository.createAccount({ username: data.username, email: data.email,
           password_hash: passwordHash, role_id: role.role_id, account_status: 'ACTIVE',
           employee_code: data.employeeCode || null }, transaction);
@@ -320,8 +344,11 @@ export function createUsersService({ models = getModels(), database = sequelize,
           id_card_number: profile.idCardNumber || null, date_of_birth: profile.dateOfBirth || null,
           bank_account: profile.bankAccount || null, bank_name: profile.bankName || null,
           ...(avatarKey && { ava_storage_reference: avatarKey }) }, transaction);
+        if (data.categoryIds?.length) await saveSpecialties(actor, account.user_id, data.categoryIds, transaction);
         return read(account.user_id, transaction);
       }));
+      if (data.categoryIds?.length) logSpecialties(result.id, data.categoryIds);
+      return result;
     },
     async updateStatus(actorId, userId, input) {
       const data = parse(statusSchema, input);

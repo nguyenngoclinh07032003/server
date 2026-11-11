@@ -24,6 +24,26 @@ function ensureTechnician(account, { requireActive = false } = {}) {
     throw new AppError(400, 'TECHNICIAN_INACTIVE', 'The technician account is inactive.');
 }
 
+// Đưa chuyên môn của thợ về đúng danh sách `requested` (ID chuỗi, đã bỏ trùng), trong transaction của nơi gọi.
+// Dùng chung cho PUT /admin/technicians/:id/specialties và tạo/sửa thợ ở /users.
+// Chỉ danh mục mới gán phải đang bật; liên kết giữ nguyên không bị ghi lại (giữ maintained_by/created_at cũ).
+export async function syncSpecialties(specialties, technicianId, requested, maintainedBy) {
+  const currentIds = new Set((await specialties.listSpecialties(technicianId)).map((row) => String(row.category_id)));
+  const toAdd = requested.filter((id) => !currentIds.has(id));
+  const toRemove = [...currentIds].filter((id) => !requested.includes(id));
+
+  if (toAdd.length > 0) {
+    const categories = await specialties.findCategoriesForAssignment(toAdd);
+    if (categories.length !== toAdd.length)
+      throw new AppError(404, 'CATEGORY_NOT_FOUND', 'Service category not found.');
+    if (categories.some((category) => !category.is_active))
+      throw new AppError(400, 'CATEGORY_INACTIVE', 'Cannot assign a specialty from an inactive category.');
+  }
+
+  await specialties.removeSpecialties(technicianId, toRemove);
+  await specialties.addSpecialties(technicianId, toAdd, maintainedBy);
+}
+
 // Đọc/gán chuyên môn thợ theo danh mục dịch vụ (ADMIN).
 export function createTechnicianSpecialtyService({
   transaction = withTransaction,
@@ -62,21 +82,7 @@ export function createTechnicianSpecialtyService({
         const result = await transaction(async (client) => {
           const specialties = repository(client);
           ensureTechnician(await specialties.findTechnicianAccount(technicianId, { forUpdate: true }), { requireActive: true });
-
-          const currentIds = new Set((await specialties.listSpecialties(technicianId)).map((row) => String(row.category_id)));
-          const toAdd = requested.filter((id) => !currentIds.has(id));
-          const toRemove = [...currentIds].filter((id) => !requested.includes(id));
-
-          if (toAdd.length > 0) {
-            const categories = await specialties.findCategoriesForAssignment(toAdd);
-            if (categories.length !== toAdd.length)
-              throw new AppError(404, 'CATEGORY_NOT_FOUND', 'Service category not found.');
-            if (categories.some((category) => !category.is_active))
-              throw new AppError(400, 'CATEGORY_INACTIVE', 'Cannot assign a specialty from an inactive category.');
-          }
-
-          await specialties.removeSpecialties(technicianId, toRemove);
-          await specialties.addSpecialties(technicianId, toAdd, maintainedBy);
+          await syncSpecialties(specialties, technicianId, requested, maintainedBy);
           const rows = await specialties.listSpecialties(technicianId);
           return toTechnicianSpecialties(technicianId, rows);
         });
