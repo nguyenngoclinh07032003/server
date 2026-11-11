@@ -64,6 +64,46 @@
     {
       "key": "sepay_sig",
       "value": ""
+    },
+    {
+      "key": "p_time",
+      "value": ""
+    },
+    {
+      "key": "p_req",
+      "value": ""
+    },
+    {
+      "key": "p_job",
+      "value": ""
+    },
+    {
+      "key": "p_queue",
+      "value": ""
+    },
+    {
+      "key": "p_photo_step",
+      "value": ""
+    },
+    {
+      "key": "p_photo_step_body",
+      "value": ""
+    },
+    {
+      "key": "p_evidence",
+      "value": ""
+    },
+    {
+      "key": "p_photo_id",
+      "value": ""
+    },
+    {
+      "key": "p_step",
+      "value": ""
+    },
+    {
+      "key": "p_body",
+      "value": ""
     }
   ],
   "item": [
@@ -1802,6 +1842,539 @@
                 }
               }
             }
+          }
+        }
+      ]
+    },
+    {
+      "name": "08 - Thợ đánh dấu các bước thực hiện rồi mới nộp biên bản (đơn mới)",
+      "description": "Backend 11/11/2026: đơn mới có danh sách bước bắt buộc; /complete bị 409 PROCEDURE_INCOMPLETE nếu chưa xong. Vòng lặp 08.9-08.10 dùng pm.execution.setNextRequest: chạy bằng Collection Runner / newman (bấm Send từng request thì tự chọn bước). Ảnh lấy từ postman-fixtures/small.jpg (đặt Working directory của Postman là thư mục chứa folder postman-fixtures). Backend cần CLOUDINARY_* để tải ảnh.",
+      "item": [
+        {
+          "name": "08.1 Khách đặt vệ sinh máy lạnh (dịch vụ 80 có 4 bước)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const t = new Date(Date.now() + 30 * 3600e3); t.setUTCMinutes(0, 0, 0);",
+                  "pm.collectionVariables.set('p_time', t.toISOString());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('p_req', body.data.request.request_id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{cust_token}}"
+              }
+            ],
+            "url": "{{base_url}}/customer/requests",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"service_address_id\": 1,\n  \"preferred_time\": \"{{p_time}}\",\n  \"site_condition\": \"chung-cu\",\n  \"preferred_payment_method\": \"CASH\",\n  \"items\": [\n    {\n      \"service_id\": 80,\n      \"quantity\": 1\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "08.2 Khách xem đơn: có danh sách bước, tiến độ 0%",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const pr = body.data.request.procedure;",
+                  "pm.test('Đơn có quy trình 4 bước', () => pm.expect(pr && pr.total_steps).to.eql(4));",
+                  "pm.test(\"Chưa làm bước nào\", () => pm.expect(pr.progress_percent).to.eql(0));",
+                  "pm.test('Khách không thấy photo_ids', () => pm.expect(pr.services[0].steps[0]).to.not.have.property('photo_ids'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{cust_token}}"
+              }
+            ],
+            "url": "{{base_url}}/customer/requests/{{p_req}}"
+          }
+        },
+        {
+          "name": "08.3 tech01 nhận đơn",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('p_job', body.data.job.assignment_id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tech_token}}"
+              }
+            ],
+            "url": "{{base_url}}/technician/jobs/open-requests/{{p_req}}/accept"
+          }
+        },
+        {
+          "name": "08.4 Xuất phát",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tech_token}}"
+              }
+            ],
+            "url": "{{base_url}}/technician/jobs/{{p_job}}/travel"
+          }
+        },
+        {
+          "name": "08.5 Đánh dấu bước khi chưa check-in -> 409",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('HTTP 409', () => pm.response.to.have.status(409));",
+                  "pm.test(\"Mã lỗi\", () => pm.expect(body.code).to.eql(\"INVALID_VISIT_STATE\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tech_token}}"
+              }
+            ],
+            "url": "{{base_url}}/technician/jobs/{{p_job}}/procedure/999999",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"DONE\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "08.6 Đến nơi (check-in)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test(\"Địa chỉ chưa có tọa độ -> không kiểm tra bán kính\", () => pm.expect(body.data.check_in_distance_m).to.eql(null));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tech_token}}"
+              }
+            ],
+            "url": "{{base_url}}/technician/jobs/{{p_job}}/arrive",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"latitude\": 21.0285,\n  \"longitude\": 105.8542,\n  \"location_accuracy\": 10\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "08.7 Nộp biên bản khi chưa xong bước -> 409 PROCEDURE_INCOMPLETE",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('HTTP 409', () => pm.response.to.have.status(409));",
+                  "pm.test(\"Mã lỗi\", () => pm.expect(body.code).to.eql(\"PROCEDURE_INCOMPLETE\"));",
+                  "pm.test('Liệt kê đủ 4 bước còn thiếu', () => pm.expect(body.errors.length).to.eql(4));",
+                  "pm.test('field = procedure.<step_id>', () => pm.expect(body.errors[0].field).to.match(/^procedure\\.\\d+$/));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tech_token}}"
+              }
+            ],
+            "url": "{{base_url}}/technician/jobs/{{p_job}}/complete",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"work_performed\": \"Vệ sinh dàn lạnh, dàn nóng\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "08.8 Lấy các bước (thợ)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const all = body.data.procedure.services.flatMap((s) => s.steps);",
+                  "pm.test('4 bước, đều PENDING', () => pm.expect(all.map((s) => s.status)).to.eql(['PENDING', 'PENDING', 'PENDING', 'PENDING']));",
+                  "const q = all.map((s) => ({ step_id: s.step_id, step_no: s.step_no, items: s.items, measures: s.measures.map((m) => m.key), require_photo: s.require_photo }));",
+                  "pm.collectionVariables.set('p_queue', JSON.stringify(q));",
+                  "const photo = q.find((s) => s.require_photo);",
+                  "pm.collectionVariables.set('p_photo_step', photo.step_id);",
+                  "pm.collectionVariables.set('p_photo_step_body', JSON.stringify({ status: 'DONE', checked_items: photo.items, measurements: Object.fromEntries(photo.measures.map((k) => [k, 10])) }));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tech_token}}"
+              }
+            ],
+            "url": "{{base_url}}/technician/jobs/{{p_job}}/procedure"
+          }
+        },
+        {
+          "name": "08.8b Xong bước cần ảnh mà chưa có ảnh -> 400 PHOTO_REQUIRED",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('HTTP 400', () => pm.response.to.have.status(400));",
+                  "pm.test(\"Mã lỗi\", () => pm.expect(body.code).to.eql(\"PHOTO_REQUIRED\"));",
+                  "const nq = JSON.parse(pm.collectionVariables.get('p_queue') || '[]');",
+                  "if (nq.length) pm.execution.setNextRequest(nq[0].require_photo ? \"08.9 Tải ảnh cho bước (vòng lặp)\" : \"08.10 Đánh dấu xong bước (vòng lặp)\");"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tech_token}}"
+              }
+            ],
+            "url": "{{base_url}}/technician/jobs/{{p_job}}/procedure/{{p_photo_step}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{{p_photo_step_body}}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "08.9 Tải ảnh cho bước (vòng lặp)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const q = JSON.parse(pm.collectionVariables.get('p_queue'));",
+                  "pm.collectionVariables.set('p_evidence', q[0].step_no === 1 ? 'BEFORE_REPAIR' : 'AFTER_REPAIR');"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('p_photo_id', body.data.attachment.attachment_id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tech_token}}"
+              }
+            ],
+            "url": "{{base_url}}/uploads",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": "postman-fixtures/small.jpg"
+                },
+                {
+                  "key": "job_id",
+                  "value": "{{p_job}}",
+                  "type": "text"
+                },
+                {
+                  "key": "evidence_type",
+                  "value": "{{p_evidence}}",
+                  "type": "text"
+                },
+                {
+                  "key": "description",
+                  "value": "Ảnh bước thực hiện",
+                  "type": "text"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "08.10 Đánh dấu xong bước (vòng lặp)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const q = JSON.parse(pm.collectionVariables.get('p_queue'));",
+                  "const s = q[0];",
+                  "pm.collectionVariables.set('p_step', s.step_id);",
+                  "pm.collectionVariables.set('p_body', JSON.stringify({ status: 'DONE', checked_items: s.items,",
+                  "  measurements: Object.fromEntries(s.measures.map((k) => [k, k === 'dong_dien' ? 4.2 : 12])),",
+                  "  ...(s.require_photo ? { photo_ids: [pm.collectionVariables.get('p_photo_id')] } : {}) }));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const q = JSON.parse(pm.collectionVariables.get('p_queue'));",
+                  "const done = q.shift();",
+                  "const step = body.data.job.procedure.services.flatMap((x) => x.steps).find((x) => String(x.step_id) === String(done.step_id));",
+                  "pm.test('Bước ' + done.step_no + ' -> DONE', () => pm.expect(step.status).to.eql('DONE'));",
+                  "pm.collectionVariables.set('p_queue', JSON.stringify(q));",
+                  "const nq = JSON.parse(pm.collectionVariables.get('p_queue') || '[]');",
+                  "if (nq.length) pm.execution.setNextRequest(nq[0].require_photo ? \"08.9 Tải ảnh cho bước (vòng lặp)\" : \"08.10 Đánh dấu xong bước (vòng lặp)\");"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tech_token}}"
+              }
+            ],
+            "url": "{{base_url}}/technician/jobs/{{p_job}}/procedure/{{p_step}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{{p_body}}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "08.11 Nộp biên bản khi đã xong mọi bước -> 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test(\"Chờ văn phòng nghiệm thu\", () => pm.expect(body.data.completion.request_status).to.eql(\"PENDING_REVIEW\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tech_token}}"
+              }
+            ],
+            "url": "{{base_url}}/technician/jobs/{{p_job}}/complete",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"work_performed\": \"Vệ sinh dàn lạnh, dàn nóng, chạy thử ổn định\",\n  \"safety_checklist\": [\n    \"Ngắt điện trước khi tháo máy\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "08.12 Khách xem đơn: tiến độ 100%",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.json() || {};",
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test(\"Xong 4/4 bước\", () => pm.expect(body.data.request.procedure.progress_percent).to.eql(100));",
+                  "pm.test(\"Không còn bước hiện tại\", () => pm.expect(body.data.request.procedure.current_step).to.eql(null));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{cust_token}}"
+              }
+            ],
+            "url": "{{base_url}}/customer/requests/{{p_req}}"
           }
         }
       ]
