@@ -1,6 +1,7 @@
 /**
  * MAPPER ZERO-LEAKAGE DTO CHO PHÂN HỆ YÊU CẦU SỬA CHỮA KHÁCH HÀNG (CUSTOMER REQUESTS)
  */
+import { toProcedureTemplateStep } from '../service-catalog/service-catalog.mapper.js';
 
 export const STATUS_DISPLAY_MAP = {
   RECEIVED: 'Chờ tiếp nhận',
@@ -146,5 +147,40 @@ export function toCustomerRequestDetail(row) {
       contact_name: row.contact_name_snapshot,
       contact_phone: row.contact_phone_snapshot,
     },
+    procedure: toProcedure(row.items),
+  };
+}
+
+// Các bước thực hiện của đơn, nhóm theo dòng dịch vụ (dùng chung cho app Khách và app Thợ).
+// % tiến độ = số bước đã xong (DONE/SKIPPED) / tổng số bước. Đơn không có bước nào (đơn cũ, đơn bảo hành) -> null.
+export function toProcedure(items = []) {
+  const services = (items || [])
+    .filter((it) => (it.procedure_steps || []).length > 0)
+    .map((it) => ({
+      request_service_id: safeId(it.request_service_id),
+      service_id: safeId(it.service_id),
+      service_name: it.service_name_snapshot,
+      // Thứ tự bước sắp ở đây (include của Sequelize không đảm bảo thứ tự).
+      steps: [...it.procedure_steps].sort((a, b) => a.step_no - b.step_no).map((s) => ({
+        step_id: safeId(s.step_id),
+        ...toProcedureTemplateStep(s),
+        status: s.step_status,
+        checked_items: s.checked_items ?? [],
+        measurements: s.measurements ?? {},
+        note: s.note ?? null,
+        done_at: toIso(s.done_at),
+        ...(s.photos ? { photo_ids: s.photos.map((p) => safeId(p.attachment_id)) } : {}),
+      })),
+    }));
+  if (!services.length) return null;
+  const all = services.flatMap((sv) => sv.steps.map((st) => ({ ...st, service_name: sv.service_name })));
+  const done = all.filter((st) => st.status !== 'PENDING').length;
+  const next = all.find((st) => st.status === 'PENDING');
+  return {
+    progress_percent: Math.round((done / all.length) * 100),
+    done_steps: done,
+    total_steps: all.length,
+    current_step: next ? { step_id: next.step_id, service_name: next.service_name, step_no: next.step_no, title: next.title } : null,
+    services,
   };
 }

@@ -8,6 +8,9 @@ export const TECH_POLICY = Object.freeze({
   lateGraceMin: 10,
   lateMidMin: 20,
   lateSevereMin: 45,
+  // Sai số GPS (location_accuracy) được trừ khi kiểm tra bán kính check-in, tối đa 100 m
+  // để không lách được bằng cách gửi accuracy thật lớn.
+  checkInAccuracyCapM: 100,
 });
 
 // Mẫu voucher (voucher.code_prefix) phát vào ví khách, giống techPolicy.js của app:

@@ -3,7 +3,7 @@ import { ormContext } from '../../db/orm-context.js';
 
 const ATTACHMENT_FIELDS = [
   'attachment_id', 'request_id', 'visit_id', 'uploaded_by', 'evidence_type', 'original_file_name',
-  'storage_reference', 'mime_type', 'file_size', 'description', 'uploaded_at',
+  'storage_reference', 'mime_type', 'file_size', 'description', 'uploaded_at', 'procedure_step_id',
 ];
 
 // Truy vấn bảng attachment và các bảng dùng để kiểm tra quyền sở hữu (đơn của khách, việc của thợ).

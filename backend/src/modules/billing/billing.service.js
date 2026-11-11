@@ -4,7 +4,7 @@ import { withTransaction } from '../../db/transaction.js';
 import { AppError } from '../../shared/utils/app-error.js';
 import { logger } from '../../shared/utils/logger.js';
 import { formulas as defaultFormulas, isFormulaNotImplemented } from '../../shared/pricing/formulas.js';
-import { buildBill, bookingAmounts, effectiveRequestType } from '../../shared/pricing/bill.js';
+import { buildBill, bookingAmounts, effectiveRequestType, isCancelled } from '../../shared/pricing/bill.js';
 import { notifier as defaultNotifier } from '../notifications/notifications.notifier.js';
 import { createBillingRepository } from './billing.repository.js';
 
@@ -58,9 +58,12 @@ const isoDate = (d) => d.toISOString().slice(0, 10);
 // Nghiệp vụ hóa đơn dùng chung trong transaction của module khác (hoàn thành đơn, hủy đơn...).
 export function createBillingOps(repo, { formulas = defaultFormulas, inspectionFee = env.INSPECTION_FEE_VND } = {}) {
   const ops = {
+    // Đơn hủy chỉ mất phí kiểm tra khi khách từ chối báo giá lúc thợ đã đến kiểm tra.
+    // Khách tự hủy (chỉ được khi còn > 1 giờ tới giờ hẹn) hoặc từ chối báo giá trước khi thợ đi -> 0đ.
     async bill(request) {
       const quotations = await repo.listApprovedQuotations(request.request_id);
-      return buildBill(formulas, { request, quotations, inspectionFee });
+      const feeOwed = isCancelled(request) && await repo.hasRejectedOnSiteQuotation(request.request_id);
+      return buildBill(formulas, { request, quotations, inspectionFee: feeOwed ? inspectionFee : 0 });
     },
 
     // Tổng đã thanh toán (CONFIRMED) và khoản online đang chờ.
@@ -267,7 +270,7 @@ export function createBillingService({
       const result = await transaction(async (client) => {
         const repo = repository(client);
         const request = await ownRequest(repo, userId, rawId, { forUpdate: true });
-        if (request.request_status.startsWith('CANCELLED')) throw new AppError(409, 'REQUEST_CLOSED', 'The request has been cancelled.');
+        if (isCancelled(request)) throw new AppError(409, 'REQUEST_CLOSED', 'The request has been cancelled.');
         const ops = createBillingOps(repo, { formulas, inspectionFee });
         const state = await ops.paymentState(request.request_id);
         if (state.pending) throw new AppError(409, 'PAYMENT_IN_PROGRESS', 'A bank transfer is awaiting confirmation.');

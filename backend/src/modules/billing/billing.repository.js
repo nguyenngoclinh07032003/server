@@ -58,6 +58,13 @@ export function createBillingRepository(context) {
       return rows.map((r) => r.get({ plain: true }));
     },
 
+    // Khách từ chối báo giá phát sinh lúc thợ đã ở nhà (SUPPLEMENTAL REJECTED) -> đơn hủy có phí kiểm tra.
+    async hasRejectedOnSiteQuotation(requestId) {
+      return (await Quotation.count({
+        ...options, where: { request_id: requestId, quotation_type: 'SUPPLEMENTAL', quotation_status: 'REJECTED' },
+      })) > 0;
+    },
+
     async updateRequest(requestId, fields) {
       await Request.update(fields, { ...options, where: { request_id: requestId } });
     },

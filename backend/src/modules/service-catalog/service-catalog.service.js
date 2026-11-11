@@ -1,6 +1,7 @@
 import { logger } from '../../shared/utils/logger.js';
 import { AppError } from '../../shared/utils/app-error.js';
 import { parseOrThrow } from '../../shared/utils/validation.js';
+import { toId } from '../../shared/utils/format.js';
 import { createImageStorage } from '../../shared/utils/image-storage.js';
 import { toMediaUrl } from '../../shared/utils/media-url.js';
 import { env } from '../../config/env.js';
@@ -15,6 +16,7 @@ import {
   toPublicServiceListItem,
   toServiceDetailExtras,
   toServiceImage,
+  toProcedureTemplateStep,
 } from './service-catalog.mapper.js';
 import {
   serviceIdParamSchema,
@@ -186,6 +188,15 @@ export function createServiceCatalogService({
         const row = await repository().findPublicServiceById(id);
         if (!row) throw serviceNotFound();
         return { service: { ...toPublicService(row), ...(await detailExtras(id)) } };
+      },
+
+      // Quy trình thực hiện mẫu của dịch vụ công khai; dịch vụ chưa có quy trình -> steps rỗng.
+      async getPublicProcedure(serviceId) {
+        const id = parseServiceId(serviceId);
+        const services = repository();
+        if (!await services.findPublicServiceById(id)) throw serviceNotFound();
+        const steps = await services.listProcedureSteps(id);
+        return { service_id: toId(id), steps: steps.map(toProcedureTemplateStep) };
       },
 
       async listServices(query = {}) {

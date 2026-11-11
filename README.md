@@ -186,15 +186,16 @@ Lỗi trả thêm `errors`, `data: null` với mã HTTP 400 / 401 / 403 / 404 / 
 | Người dùng | `/users` | Hồ sơ của tôi; quản lý nhân sự, vị trí, vai trò (ADMIN/MANAGER) |
 | Tài khoản quản trị | `/admin/accounts`, `/settings` | Tạo/khóa/xóa tài khoản nội bộ, danh sách role |
 | Vai trò & quyền | `/roles`, `/permissions` | Chỉ đọc |
-| Dịch vụ | `/services`, `/admin/services`, `/admin/service-categories` | Danh mục công khai + CRUD quản trị |
+| Dịch vụ | `/services`, `/admin/services`, `/admin/service-categories` | Danh mục công khai + CRUD quản trị; quy trình thực hiện mẫu `GET /customer/services/:id/procedure` |
 | Chuyên môn thợ | `/admin/technicians/:user_id/specialties` | Gán danh mục chuyên môn cho thợ |
-| Khách hàng | `/customer/requests`, `/customer/addresses` | Tạo đơn (kèm `voucher_code`), xem/sửa/hủy đơn, theo dõi thợ, duyệt báo giá, đánh giá (+20 điểm), bảo hành (`POST /:id/warranty`), sổ địa chỉ |
+| Khách hàng | `/customer/requests`, `/customer/addresses` | Xem trước tiền (`POST /quote-preview`), tạo đơn (kèm `voucher_code`, tự chụp quy trình thực hiện), xem/sửa/hủy đơn (chi tiết có `procedure`: thợ đang ở bước nào), theo dõi thợ, duyệt báo giá, đánh giá (+20 điểm), bảo hành (`POST /:id/warranty`), sổ địa chỉ |
 | Hóa đơn & thanh toán | `/customer/requests/:id/bill`, `/:id/payment-method`, `/:id/payments/vietqr`, `/:id/payments/confirm` | Hóa đơn chi tiết + tình trạng trả tiền; đổi tiền mặt ↔ VietQR; tạo mã VietQR (nội dung `HRMSS<payment_id>`, ảnh SVG); khách chỉ tự xác nhận **tiền mặt** |
 | Tiền về (SePay) | `POST /payments/sepay/webhook` | SePay gọi khi tài khoản nhận tiền có giao dịch; xác thực HMAC-SHA256 (`X-SePay-Signature`, `X-SePay-Timestamp`, lệch ≤ 5 phút). Khớp mã `HRMSS<id>` + đủ tiền + đúng tài khoản → đã thanh toán; chống xử lý trùng theo `id` của SePay. Văn phòng xác nhận tay: `POST /office/requests/:id/payments/confirm` |
 | Điểm & voucher | `/customer/loyalty`, `/customer/vouchers` | Điểm, hạng, sổ điểm; ví voucher, danh sách ưu đãi (`/catalog`), đổi điểm (`POST /redeem`) |
-| Thợ | `/technician/jobs`, `/technician/profile` | Nhận / từ chối đơn mở (lọc theo chuyên môn), GPS, đi / đến nơi (tự phát voucher đến muộn), chẩn đoán, báo giá, nhắc duyệt báo giá, vật tư, tiến độ, trả việc, nộp biên bản (`PENDING_REVIEW`, chờ văn phòng nghiệm thu; thu tiền mặt), ngoài bảo hành (`/:id/out-of-warranty`), hẹn tái khám (`/:id/follow-up`), hóa đơn của việc (`/:id/bill`), đánh giá của mình, khu vực làm việc |
+| Thợ | `/technician/jobs`, `/technician/profile` | Nhận / từ chối đơn mở (lọc theo chuyên môn), GPS, đi / đến nơi (check-in trong bán kính `CHECKIN_RADIUS_M` quanh nhà khách; tự phát voucher đến muộn), chẩn đoán, báo giá, nhắc duyệt báo giá, vật tư, tiến độ, tick các bước thực hiện (`GET /:id/procedure`, `PATCH /:id/procedure/:stepId`), trả việc, nộp biên bản (`PENDING_REVIEW`, bị chặn khi còn bước bắt buộc; chờ văn phòng nghiệm thu; thu tiền mặt), ngoài bảo hành (`/:id/out-of-warranty`), hẹn tái khám (`/:id/follow-up`), hóa đơn của việc (`/:id/bill`), đánh giá của mình, khu vực làm việc |
 | Văn phòng | `/office/requests` (quyền `request.manage`) | Hàng chờ; nghiệm thu biên bản thợ nộp (`POST /:id/acceptance` → `COMPLETED`, bảo hành, cộng điểm); thẩm định bảo hành (`POST /:id/warranty-decision`) |
 | Thông báo & ảnh | `/notifications`, `/uploads` | Hộp thông báo trong app; ảnh trước/sau, ảnh chẩn đoán |
+| Realtime | Socket.IO `path: /api/socket.io` | Bearer token khi bắt tay; `notification:new`, `request:updated`, `technician:location` (phòng đơn qua `request:subscribe`, chỉ chủ đơn / thợ được giao) |
 
 **Tiền & điểm:** server là nơi tính duy nhất, trong [backend/src/shared/pricing/formulas.js](backend/src/shared/pricing/formulas.js)
 (7 hàm chép nguyên văn từ code app của nhóm — combo, voucher, giảm vật tư theo hạng, bồi thường muộn, số tiền phải trả,

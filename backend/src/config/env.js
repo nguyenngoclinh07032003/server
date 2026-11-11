@@ -32,6 +32,8 @@ const schema = z.object({
   REDIS_PASSWORD: z.string().optional(),
   REDIS_URL: z.string().url().refine(v => /^rediss?:\/\//.test(v), 'Expected redis:// or rediss://').default('redis://127.0.0.1:6379'),
   INSPECTION_FEE_VND: z.coerce.number().int().min(0).default(0),
+  // Bán kính (mét) thợ phải ở trong để check-in tại nhà khách; 0 = tắt kiểm tra (dev / demo tại bàn).
+  CHECKIN_RADIUS_M: z.coerce.number().int().min(0).max(10000).default(200),
   // Tài khoản nhận chuyển khoản VietQR (app hiển thị QR). Để trống -> API tạo QR trả 503 VIETQR_NOT_CONFIGURED.
   VIETQR_BANK_BIN: z.string().regex(/^\d{6}$/, 'Bank BIN must be 6 digits').optional().or(z.literal('')).default(''),
   VIETQR_ACCOUNT_NO: z.string().regex(/^\d{6,19}$/, 'Account number must be 6-19 digits').optional().or(z.literal('')).default(''),

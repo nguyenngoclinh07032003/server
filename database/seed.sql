@@ -176,6 +176,86 @@ BEGIN
   END LOOP;
 END $$;
 
+-- 9. Quy trình thực hiện mẫu cho MỌI dịch vụ đang có (schema PHẦN 19). Loại quy trình suy từ TÊN dịch vụ
+--    (không theo service_id: danh mục dịch vụ trên VPS khác file seed này):
+--    GAS = nạp/sạc gas, INSPECT = kiểm tra/chẩn đoán, INSTALL = lắp đặt, ELECTRIC = sự cố điện / đường dây,
+--    AC_CLEAN = vệ sinh/bảo dưỡng điều hòa - máy lạnh, CLEAN = vệ sinh/bảo dưỡng khác, còn lại REPAIR.
+--    Mỗi dịch vụ 3-4 bước: chỉ bước đầu (hiện trạng) và bước cuối (kết quả) cần ảnh / số đo; bước giữa gom phần thi công,
+--    thợ làm xong mới tick (hạn chế bỏ dở việc để thao tác điện thoại).
+--    Đã có bước (service_id, step_no) thì giữ nguyên (không ghi đè chỉnh sửa). Dịch vụ thêm sau này chưa có quy trình -> chạy lại mục này.
+WITH kind AS (
+  SELECT s.service_id, CASE
+    WHEN s.service_name ILIKE '%gas%' THEN 'GAS'
+    WHEN s.service_name ILIKE 'Kiểm tra, chẩn đoán%' THEN 'INSPECT'
+    WHEN s.service_name ILIKE 'Lắp đặt%' THEN 'INSTALL'
+    WHEN s.service_name ILIKE 'Kiểm tra, xử lý sự cố điện%' OR s.service_name ILIKE '%đường dây điện%' THEN 'ELECTRIC'
+    WHEN (s.service_name ILIKE 'Vệ sinh%' OR s.service_name ILIKE 'Bảo dưỡng%' OR s.service_name ILIKE 'Thay lõi%')
+         AND (s.service_name ILIKE '%điều hòa%' OR s.service_name ILIKE '%máy lạnh%')
+         AND s.service_name NOT ILIKE '%quạt%' THEN 'AC_CLEAN'
+    WHEN s.service_name ILIKE 'Vệ sinh%' OR s.service_name ILIKE 'Bảo dưỡng%' OR s.service_name ILIKE 'Thay lõi%' THEN 'CLEAN'
+    ELSE 'REPAIR'
+  END AS kind
+  FROM hrmss.service s
+), steps(kind, step_no, title, items, measures, require_photo, is_required) AS (VALUES
+  ('INSPECT', 1, 'Kiểm tra tổng quan thiết bị', '["Ghi nhận triệu chứng khách mô tả", "Chạy thử thiết bị"]',
+    '[]', TRUE, TRUE),
+  ('INSPECT', 2, 'Đo kiểm và xác định nguyên nhân', '["Kiểm tra linh kiện liên quan", "Xác định nguyên nhân"]',
+    '[]', FALSE, TRUE),
+  ('INSPECT', 3, 'Tư vấn phương án', '["Giải thích nguyên nhân cho khách", "Gửi báo giá trên app nếu cần sửa"]',
+    '[]', FALSE, TRUE),
+
+  ('INSTALL', 1, 'Khảo sát vị trí lắp đặt', '["Kiểm tra vị trí, nguồn điện / nước", "Thống nhất vị trí với khách"]',
+    '[]', TRUE, TRUE),
+  ('INSTALL', 2, 'Lắp đặt và đấu nối', '["Lắp, cố định thiết bị", "Đấu nối điện / nước đúng kỹ thuật"]',
+    '[]', FALSE, TRUE),
+  ('INSTALL', 3, 'Chạy thử và bàn giao', '["Chạy thử, kiểm tra rò rỉ và an toàn điện", "Hướng dẫn khách sử dụng", "Dọn dẹp khu vực"]',
+    '[]', TRUE, TRUE),
+
+  ('AC_CLEAN', 1, 'Kiểm tra trước vệ sinh', '["Ghi nhận tình trạng máy", "Chạy thử trước khi vệ sinh"]',
+    '[]', TRUE, TRUE),
+  ('AC_CLEAN', 2, 'Vệ sinh dàn lạnh và dàn nóng', '["Vệ sinh lưới lọc, lá tản nhiệt, máng nước", "Xịt rửa dàn nóng"]',
+    '[]', FALSE, TRUE),
+  ('AC_CLEAN', 3, 'Chạy thử và đo chỉ số', '["Chạy lạnh 10 phút", "Kiểm tra thoát nước"]',
+    '[{"key": "nhiet_do_gio", "label": "Nhiệt độ gió", "unit": "°C"}, {"key": "dong_dien", "label": "Dòng điện", "unit": "A"}]', TRUE, TRUE),
+  ('AC_CLEAN', 4, 'Bàn giao', '["Dọn dẹp khu vực", "Khách xác nhận hoàn thành"]',
+    '[]', FALSE, TRUE),
+
+  ('CLEAN', 1, 'Kiểm tra trước vệ sinh', '["Ghi nhận tình trạng thiết bị", "Chạy thử trước khi tháo"]',
+    '[]', TRUE, TRUE),
+  ('CLEAN', 2, 'Vệ sinh và lắp lại', '["Tháo, vệ sinh các bộ phận", "Lắp lại đúng vị trí"]',
+    '[]', FALSE, TRUE),
+  ('CLEAN', 3, 'Chạy thử và bàn giao', '["Chạy thử, kiểm tra rò rỉ, tiếng ồn", "Dọn dẹp khu vực", "Khách xác nhận hoàn thành"]',
+    '[]', TRUE, TRUE),
+
+  ('REPAIR', 1, 'Kiểm tra và chẩn đoán lỗi', '["Ghi nhận triệu chứng", "Xác định nguyên nhân"]',
+    '[]', TRUE, TRUE),
+  ('REPAIR', 2, 'Sửa chữa / thay linh kiện', '["Thực hiện theo báo giá khách đã duyệt", "Giữ lại linh kiện cũ cho khách xem"]',
+    '[]', FALSE, TRUE),
+  ('REPAIR', 3, 'Chạy thử và bàn giao', '["Chạy thử đủ chế độ", "Hướng dẫn khách sử dụng", "Dọn dẹp khu vực"]',
+    '[]', TRUE, TRUE),
+
+  ('GAS', 1, 'Kiểm tra áp suất gas và rò rỉ', '["Đo áp suất gas hiện tại", "Kiểm tra rò rỉ tại các mối nối"]',
+    '[{"key": "ap_suat_gas_truoc", "label": "Áp suất gas trước khi nạp", "unit": "psi"}]', TRUE, TRUE),
+  ('GAS', 2, 'Xử lý điểm rò rỉ', '["Hàn / siết lại mối nối bị rò"]',
+    '[]', FALSE, FALSE),
+  ('GAS', 3, 'Nạp gas và chạy thử', '["Nạp gas đúng loại, đúng lượng", "Chạy lạnh 15 phút"]',
+    '[{"key": "ap_suat_gas", "label": "Áp suất gas sau khi nạp", "unit": "psi"}, {"key": "dong_dien", "label": "Dòng điện", "unit": "A"}, {"key": "nhiet_do_gio", "label": "Nhiệt độ gió", "unit": "°C"}]', TRUE, TRUE),
+  ('GAS', 4, 'Bàn giao', '["Dọn dẹp khu vực", "Khách xác nhận hoàn thành"]',
+    '[]', FALSE, TRUE),
+
+  ('ELECTRIC', 1, 'Kiểm tra, xác định sự cố', '["Ngắt nguồn khu vực cần kiểm tra", "Xác định điểm sự cố"]',
+    '[{"key": "dien_ap", "label": "Điện áp", "unit": "V"}]', TRUE, TRUE),
+  ('ELECTRIC', 2, 'Xử lý sự cố', '["Thay dây, CB, ổ cắm hỏng", "Đấu nối lại đúng kỹ thuật"]',
+    '[]', FALSE, TRUE),
+  ('ELECTRIC', 3, 'Kiểm tra an toàn và bàn giao', '["Đóng nguồn, đo lại điện áp", "Dọn dẹp khu vực", "Khách xác nhận hoàn thành"]',
+    '[{"key": "dien_ap", "label": "Điện áp", "unit": "V"}]', FALSE, TRUE)
+)
+INSERT INTO hrmss.service_procedure_step (service_id, step_no, title, items, measures, require_photo, is_required)
+SELECT k.service_id, s.step_no, s.title, s.items::jsonb, s.measures::jsonb, s.require_photo, s.is_required
+FROM kind k
+JOIN steps s ON s.kind = k.kind
+ON CONFLICT (service_id, step_no) DO NOTHING;
+
 COMMIT;
 
 

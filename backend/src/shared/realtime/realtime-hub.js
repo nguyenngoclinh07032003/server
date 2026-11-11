@@ -1,0 +1,36 @@
+import { Transaction } from 'sequelize';
+
+// Phòng (room) Socket.IO: mỗi tài khoản 1 phòng riêng, mỗi đơn 1 phòng cho người đang mở đơn đó.
+export const userRoom = (userId) => `user:${userId}`;
+export const requestRoom = (requestId) => `request:${requestId}`;
+
+/**
+ * Điểm phát sự kiện realtime dùng chung cho mọi module.
+ * Chưa gắn Socket.IO (test, script, lúc khởi động) thì mọi lệnh phát là no-op.
+ * Sự kiện chỉ phát SAU KHI transaction commit: rollback thì app không nhận sự kiện "ma".
+ */
+export function createRealtimeHub() {
+  let io = null;
+
+  // context là transaction Sequelize -> chờ commit; không có transaction -> phát ngay.
+  function afterCommit(context, fn) {
+    const tx = context instanceof Transaction ? context : context?.transaction;
+    if (tx instanceof Transaction) tx.afterCommit(fn);
+    else fn();
+  }
+
+  return {
+    attach(server) { io = server; },
+    detach() { io = null; },
+    toUser(userId, event, payload, context) {
+      if (!io || userId == null) return;
+      afterCommit(context, () => io.to(userRoom(userId)).emit(event, payload));
+    },
+    toRequest(requestId, event, payload, context) {
+      if (!io || requestId == null) return;
+      afterCommit(context, () => io.to(requestRoom(requestId)).emit(event, payload));
+    },
+  };
+}
+
+export const realtimeHub = createRealtimeHub();

@@ -60,6 +60,7 @@ Tất cả các API của hệ thống đều tuân thủ chặt chẽ định d
    - Mỗi item danh sách: `{ service_id, category_id, category_name, category_type_icon, category_icon, category_color_icon, service_name, base_price }` (không có mô tả).
    - `category_icon`: tên icon Lucide của danh mục (kebab-case, vd `"air-vent"`), `category_color_icon`: màu hex `"#rrggbb"`; `category_type_icon`: mã icon riêng của app mobile (vd `"may-lanh"`). Có thể `null` → FE dùng icon mặc định.
    - Chi tiết: `GET /services/:id` hoặc `GET /customer/services/:id` (Không cần token) → 200 `SERVICE_DETAIL_RETRIEVED`, `data: { service }` với `{ service_id, category_id, service_name, description, base_price, is_active, category_name, category_description, category_type_icon, category_icon, category_color_icon, images, booking_count, rating }` (`images`, `booking_count`, `rating` giải thích ở mục 7). ID sai → 400 `VALIDATION_ERROR`; dịch vụ không tồn tại, đang tắt hoặc thuộc danh mục đang tắt → 404 `SERVICE_NOT_FOUND`.
+   - Quy trình thực hiện mẫu: `GET /customer/services/:id/procedure` (Không cần token) → 200 `SERVICE_PROCEDURE_RETRIEVED`, `data: { service_id, steps: [{ step_no, title, items, measures: [{ key, label, unit }], require_photo, is_required }] }`; dịch vụ chưa có quy trình → `steps: []`. Chi tiết luồng thợ tick bước: [backend/README.md](backend/README.md) mục "Các bước thực hiện".
 2. **Đăng nhập hệ thống (Màn hình #2 / Login chung cho Customer, Technician, Admin)**:
    - `POST /auth/login`
    - Body:

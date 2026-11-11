@@ -40,6 +40,9 @@ export function bookingAmounts(formulas, lines, voucher = null) {
 // Đơn bảo hành bị xác định ngoài bảo hành (out_of_warranty_at) tính tiền như đơn thường (app: kind 'repair').
 export const effectiveRequestType = (request) => (request?.out_of_warranty_at ? 'STANDARD' : (request?.request_type ?? 'STANDARD'));
 
+// Đơn đã hủy (CANCELLED_BY_CUSTOMER / CANCELLED_BY_STAFF).
+export const isCancelled = (request) => String(request?.request_status ?? '').startsWith('CANCELLED');
+
 export function buildBill(formulas, { request, quotations = [], inspectionFee = 0 }) {
   const approved = quotations.filter((q) => q.quotation_status === 'APPROVED');
   const items = approved.flatMap((q) => q.items ?? []);
@@ -53,7 +56,7 @@ export function buildBill(formulas, { request, quotations = [], inspectionFee = 
   // App (AppContext.js:76 bookedValue): max(0, goods − productDiscount − combo).
   const booked = Math.max(0, goods - productDiscount - combo);
   const voucher = money(request.voucher_discount_amount);
-  const cancelled = String(request.request_status ?? '').startsWith('CANCELLED');
+  const cancelled = isCancelled(request);
 
   const tierPart = hasQuote
     ? formulas.tierPartDiscount(materialLines, money(request.tier_part_discount_percent))

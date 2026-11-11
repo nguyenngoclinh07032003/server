@@ -25,6 +25,8 @@ export function createTechnicianJobsRepository(context) {
     technician_specialty: Specialty,
     voucher: Voucher,
     customer_voucher: CustomerVoucher,
+    request_procedure_step: ProcedureStep,
+    attachment: Attachment,
   } = models;
 
   const includeVisit = (withDetails = true) => ({
@@ -46,6 +48,7 @@ export function createTechnicianJobsRepository(context) {
           'preferred_time', 'preferred_time_end', 'site_condition', 'preferred_payment_method',
           'service_address_snapshot', 'contact_name_snapshot', 'contact_phone_snapshot',
           'late_minutes', 'late_tier', 'request_type', 'out_of_warranty_at', 'out_of_warranty_reason',
+          'service_latitude', 'service_longitude',
         ],
         include: [
           {
@@ -53,6 +56,13 @@ export function createTechnicianJobsRepository(context) {
             as: 'items',
             required: false,
             attributes: ['request_service_id', 'service_id', 'service_name_snapshot', 'selected_price', 'quantity'],
+            // Các bước thực hiện của dòng dịch vụ + id ảnh minh chứng đã gắn vào từng bước.
+            include: [{
+              model: ProcedureStep,
+              as: 'procedure_steps',
+              required: false,
+              include: [{ model: Attachment, as: 'photos', required: false, attributes: ['attachment_id'] }],
+            }],
           },
           ...(withDetails ? [{
             model: Quotation,
@@ -462,6 +472,38 @@ export function createTechnicianJobsRepository(context) {
       return created.get({ plain: true });
     },
 
+    // ---- Các bước thực hiện ----
+    findProcedureStep(stepId, requestId) {
+      return ProcedureStep.findOne({
+        ...options,
+        where: { step_id: stepId, request_id: requestId },
+        ...(options.transaction ? { lock: { level: Transaction.LOCK.UPDATE, of: ProcedureStep } } : {}),
+        raw: true,
+      });
+    },
+
+    async updateProcedureStep(stepId, fields) {
+      await ProcedureStep.update(fields, { ...options, where: { step_id: stepId } });
+    },
+
+    // Ảnh của lần sửa này do chính thợ tải lên (chặn gắn ảnh của đơn khác vào bước).
+    findVisitPhotos(attachmentIds, visitId, uploadedBy) {
+      return Attachment.findAll({
+        ...options,
+        attributes: ['attachment_id'],
+        where: { attachment_id: { [Op.in]: attachmentIds }, visit_id: visitId, uploaded_by: uploadedBy },
+        raw: true,
+      });
+    },
+
+    async linkPhotosToStep(attachmentIds, stepId) {
+      await Attachment.update({ procedure_step_id: stepId }, { ...options, where: { attachment_id: { [Op.in]: attachmentIds } } });
+    },
+
+    countStepPhotos(stepId) {
+      return Attachment.count({ ...options, where: { procedure_step_id: stepId } });
+    },
+
     findMaterialUsage(usageId, visitId) {
       return MaterialUsage.findOne({ ...options, where: { usage_id: usageId, visit_id: visitId }, raw: true });
     },
@@ -491,6 +533,19 @@ export function createTechnicianJobsRepository(context) {
         quantity: it.quantity,
         unit_price: it.unit_price,
       })), { ...options });
+    },
+
+    // Đơn mà thợ đang trên đường tới (đã bấm "đang đến", chưa check-in): nhận vị trí realtime.
+    async onTheWayRequestIds(technicianId) {
+      const rows = await Assignment.findAll({
+        ...options,
+        attributes: [],
+        where: { technician_id: technicianId, assignment_status: 'ACTIVE', travel_started_at: { [Op.ne]: null }, arrived_at: null },
+        include: [{ model: Visit, as: 'visit', attributes: ['request_id'], required: true }],
+        raw: true,
+        nest: true,
+      });
+      return rows.map((r) => r.visit.request_id);
     },
 
     async upsertTechnicianLocation({ technicianId, latitude, longitude, accuracy, sharingEnabled }) {

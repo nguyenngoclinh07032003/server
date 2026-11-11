@@ -36,6 +36,8 @@ export function createUploadsService({
     request_id: safeId(row.request_id),
     visit_id: safeId(row.visit_id),
     evidence_type: row.evidence_type ?? null,
+    // Bước thực hiện mà ảnh được gắn vào (PATCH /technician/jobs/:id/procedure/:stepId); null = chưa gắn.
+    procedure_step_id: safeId(row.procedure_step_id),
     image_url: storage.deliveryUrl(row.storage_reference),
     original_file_name: row.original_file_name,
     mime_type: row.mime_type,

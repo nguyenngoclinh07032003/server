@@ -6,7 +6,9 @@ const serviceFields = ['category_id', 'service_name', 'description', 'base_price
 // Truy vấn bảng service/service_category bằng Sequelize; không xóa cứng, chỉ đổi is_active.
 export function createServiceCatalogRepository(context) {
   const { models, options, database } = ormContext(context);
-  const { service: Service, service_category: Category, service_image: Image } = models;
+  const {
+    service: Service, service_category: Category, service_image: Image, service_procedure_step: ProcedureTemplate,
+  } = models;
   const includeCategory = {
     model: Category, as: 'category', attributes: ['category_id', 'category_name', 'is_active'], required: true,
   };
@@ -137,6 +139,10 @@ export function createServiceCatalogRepository(context) {
     },
 
     // Ảnh của một hoặc nhiều dịch vụ, theo thứ tự hiển thị trong gallery.
+    listProcedureSteps(serviceId) {
+      return ProcedureTemplate.findAll({ ...options, where: { service_id: serviceId }, order: [['step_no', 'ASC']], raw: true });
+    },
+
     listImages(serviceIds) {
       return Image.findAll({
         ...options,
