@@ -1,0 +1,1854 @@
+{
+  "_type": "export",
+  "__export_format": 4,
+  "__export_date": "2026-11-12T06:02:02.180Z",
+  "__export_source": "hrmss.lifecycle.generator",
+  "resources": [
+    {
+      "_id": "wrk_hrmss_lifecycle_20261112",
+      "_type": "workspace",
+      "parentId": null,
+      "name": "HRMSS Luồng đơn - kiểm thử VPS 2026-11-12",
+      "description": "Thanh toán trước nghiệm thu, linh kiện mua ngoài, đổi lịch, văn phòng (hotline, hủy, khắc phục, danh sách). Chạy bằng Collection Runner sau khi deploy bản 12/11.",
+      "scope": "collection"
+    },
+    {
+      "_id": "env_lifecycle_base",
+      "_type": "environment",
+      "parentId": "wrk_hrmss_lifecycle_20261112",
+      "name": "Base Environment",
+      "data": {
+        "base_url": "https://server.hrmss.cyou/api/v1",
+        "technician_code": "TECH01",
+        "run_id": "",
+        "ward_code": "",
+        "home_lat": "",
+        "home_lng": "",
+        "time_a": "",
+        "time_a_end": "",
+        "time_a2": "",
+        "time_soon": "",
+        "time_rework": "",
+        "time_h1": "",
+        "time_h2": "",
+        "token_CUSTOMER": "",
+        "token_CUSTOMER2": "",
+        "token_TECH": "",
+        "token_STAFF": "",
+        "technician_user_id": "",
+        "address_id": "",
+        "request_a_id": "",
+        "request_a_code": "",
+        "job_a_id": "",
+        "step_1_id": "",
+        "step_2_id": "",
+        "step_3_id": "",
+        "step_1_item": "",
+        "photo_1_id": "",
+        "photo_2_id": "",
+        "receipt_photo_id": "",
+        "quote_item_id": "",
+        "amount_due": "",
+        "rework_id": "",
+        "hotline_id": "",
+        "hotline2_id": "",
+        "hotline_customer_id": "",
+        "hotline_phone": "",
+        "hotline_phone_intl": ""
+      },
+      "dataPropertyOrder": {
+        "&": [
+          "base_url",
+          "technician_code",
+          "run_id",
+          "ward_code",
+          "home_lat",
+          "home_lng",
+          "time_a",
+          "time_a_end",
+          "time_a2",
+          "time_soon",
+          "time_rework",
+          "time_h1",
+          "time_h2",
+          "token_CUSTOMER",
+          "token_CUSTOMER2",
+          "token_TECH",
+          "token_STAFF",
+          "technician_user_id",
+          "address_id",
+          "request_a_id",
+          "request_a_code",
+          "job_a_id",
+          "step_1_id",
+          "step_2_id",
+          "step_3_id",
+          "step_1_item",
+          "photo_1_id",
+          "photo_2_id",
+          "receipt_photo_id",
+          "quote_item_id",
+          "amount_due",
+          "rework_id",
+          "hotline_id",
+          "hotline2_id",
+          "hotline_customer_id",
+          "hotline_phone",
+          "hotline_phone_intl"
+        ]
+      }
+    },
+    {
+      "_id": "env_lifecycle_private",
+      "_type": "environment",
+      "parentId": "env_lifecycle_base",
+      "name": "Credentials - điền trên máy",
+      "isPrivate": true,
+      "data": {
+        "customer_identifier": "",
+        "customer_password": "",
+        "customer2_identifier": "",
+        "customer2_password": "",
+        "technician_identifier": "",
+        "technician_password": "",
+        "staff_identifier": "",
+        "staff_password": ""
+      }
+    },
+    {
+      "_id": "fld_lc_00",
+      "_type": "request_group",
+      "parentId": "wrk_hrmss_lifecycle_20261112",
+      "name": "00 - Chuẩn bị",
+      "metaSortKey": 100
+    },
+    {
+      "_id": "req_lc_101",
+      "_type": "request",
+      "parentId": "fld_lc_00",
+      "name": "Chuẩn bị run_id, giờ hẹn và mã phường",
+      "method": "GET",
+      "url": "{{ _.base_url }}/locations/hanoi/wards",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {},
+      "preRequestScript": "const now=Date.now(); const iso=(h)=>new Date(Math.floor((now+h*3600e3)/60000)*60000).toISOString();\ninsomnia.environment.set('run_id','T'+now);\ninsomnia.environment.set('time_a',iso(3)); insomnia.environment.set('time_a_end',iso(5)); insomnia.environment.set('time_a2',iso(6));\ninsomnia.environment.set('time_soon',iso(0.5)); insomnia.environment.set('time_rework',iso(26)); insomnia.environment.set('time_h1',iso(30)); insomnia.environment.set('time_h2',iso(54));\ninsomnia.environment.set('home_lat','21.0285'); insomnia.environment.set('home_lng','105.8542');\nconst tail=String(now).slice(-8); insomnia.environment.set('hotline_phone','09'+tail); insomnia.environment.set('hotline_phone_intl','+849'+tail);\nfor (const k of ['ward_code','address_id','request_a_id','request_a_code','job_a_id','step_1_id','step_2_id','step_3_id','step_1_item','photo_1_id','photo_2_id','receipt_photo_id','quote_item_id','amount_due','rework_id','hotline_id','hotline2_id','hotline_customer_id','technician_user_id']) insomnia.environment.set(k,'');",
+      "afterResponseScript": "const b=insomnia.response.json();\ninsomnia.test('HTTP 200 + WARDS_RETRIEVED',()=>{insomnia.expect(insomnia.response.code).to.eql(200);insomnia.expect(b.success).to.eql(true);insomnia.expect(b.code).to.eql('WARDS_RETRIEVED');});\nconst rows=b.data.items||b.data.wards||b.data; if(Array.isArray(rows)&&rows.length) insomnia.environment.set('ward_code',String(rows[0].code));\ninsomnia.test('Đã lưu ward_code',()=>insomnia.expect(insomnia.environment.get('ward_code')).to.not.eql(''));",
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 101
+    },
+    {
+      "_id": "req_lc_102",
+      "_type": "request",
+      "parentId": "fld_lc_00",
+      "name": "Đăng nhập CUSTOMER",
+      "method": "POST",
+      "url": "{{ _.base_url }}/auth/login",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"identifier\": \"{{ _.customer_identifier }}\",\n  \"password\": \"{{ _.customer_password }}\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b=insomnia.response.json();\ninsomnia.test('HTTP 200 + LOGIN_SUCCESS',()=>{insomnia.expect(insomnia.response.code).to.eql(200);insomnia.expect(b.success).to.eql(true);insomnia.expect(b.code).to.eql('LOGIN_SUCCESS');});\ninsomnia.environment.set('token_CUSTOMER',b.data.access_token); ",
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 102
+    },
+    {
+      "_id": "req_lc_103",
+      "_type": "request",
+      "parentId": "fld_lc_00",
+      "name": "Đăng nhập CUSTOMER khác",
+      "method": "POST",
+      "url": "{{ _.base_url }}/auth/login",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"identifier\": \"{{ _.customer2_identifier }}\",\n  \"password\": \"{{ _.customer2_password }}\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b=insomnia.response.json();\ninsomnia.test('HTTP 200 + LOGIN_SUCCESS',()=>{insomnia.expect(insomnia.response.code).to.eql(200);insomnia.expect(b.success).to.eql(true);insomnia.expect(b.code).to.eql('LOGIN_SUCCESS');});\ninsomnia.environment.set('token_CUSTOMER2',b.data.access_token); ",
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 103
+    },
+    {
+      "_id": "req_lc_104",
+      "_type": "request",
+      "parentId": "fld_lc_00",
+      "name": "Đăng nhập TECHNICIAN",
+      "method": "POST",
+      "url": "{{ _.base_url }}/auth/login",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"identifier\": \"{{ _.technician_identifier }}\",\n  \"password\": \"{{ _.technician_password }}\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b=insomnia.response.json();\ninsomnia.test('HTTP 200 + LOGIN_SUCCESS',()=>{insomnia.expect(insomnia.response.code).to.eql(200);insomnia.expect(b.success).to.eql(true);insomnia.expect(b.code).to.eql('LOGIN_SUCCESS');});\ninsomnia.environment.set('token_TECH',b.data.access_token); insomnia.environment.set('technician_user_id',String(b.data.account.user_id));",
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 104
+    },
+    {
+      "_id": "req_lc_105",
+      "_type": "request",
+      "parentId": "fld_lc_00",
+      "name": "Đăng nhập STAFF (request.manage)",
+      "method": "POST",
+      "url": "{{ _.base_url }}/auth/login",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"identifier\": \"{{ _.staff_identifier }}\",\n  \"password\": \"{{ _.staff_password }}\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b=insomnia.response.json();\ninsomnia.test('HTTP 200 + LOGIN_SUCCESS',()=>{insomnia.expect(insomnia.response.code).to.eql(200);insomnia.expect(b.success).to.eql(true);insomnia.expect(b.code).to.eql('LOGIN_SUCCESS');});\ninsomnia.environment.set('token_STAFF',b.data.access_token); ",
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 105
+    },
+    {
+      "_id": "req_lc_106",
+      "_type": "request",
+      "parentId": "fld_lc_00",
+      "name": "Thợ bật nhận việc",
+      "method": "PATCH",
+      "url": "{{ _.base_url }}/technician/profile/availability",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"is_accepting_jobs\": true\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_TECH }}"
+      },
+      "preRequestScript": "const missing=[\"token_TECH\"].filter(k=>!insomnia.environment.get(k)); if(missing.length){console.log('BỎ QUA: thiếu '+missing.join(', ')+' do bước trước lỗi.');insomnia.execution.skipRequest();}",
+      "afterResponseScript": "const b=insomnia.response.json();\ninsomnia.test('HTTP 200 + AVAILABILITY_UPDATED',()=>{insomnia.expect(insomnia.response.code).to.eql(200);insomnia.expect(b.success).to.eql(true);insomnia.expect(b.code).to.eql('AVAILABILITY_UPDATED');});\ninsomnia.test('Đang nhận việc',()=>insomnia.expect(b.data.is_accepting_jobs).to.eql(true));",
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 106
+    },
+    {
+      "_id": "req_lc_107",
+      "_type": "request",
+      "parentId": "fld_lc_00",
+      "name": "Khách tạo địa chỉ test có tọa độ",
+      "method": "POST",
+      "url": "{{ _.base_url }}/customer/addresses",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"address_text\": \"25 Phố Huế [TEST {{ _.run_id }}]\",\n  \"contact_name\": \"Khách kiểm thử\",\n  \"contact_phone\": \"0912345678\",\n  \"ward_code\": {{ _.ward_code }},\n  \"latitude\": {{ _.home_lat }},\n  \"longitude\": {{ _.home_lng }}\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_CUSTOMER }}"
+      },
+      "preRequestScript": "const missing=[\"token_CUSTOMER\",\"ward_code\"].filter(k=>!insomnia.environment.get(k)); if(missing.length){console.log('BỎ QUA: thiếu '+missing.join(', ')+' do bước trước lỗi.');insomnia.execution.skipRequest();}",
+      "afterResponseScript": "const b=insomnia.response.json();\ninsomnia.test('HTTP 201 + ADDRESS_CREATED',()=>{insomnia.expect(insomnia.response.code).to.eql(201);insomnia.expect(b.success).to.eql(true);insomnia.expect(b.code).to.eql('ADDRESS_CREATED');});\ninsomnia.environment.set('address_id',String(b.data.address.address_id));",
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 107
+    },
+    {
+      "_id": "fld_lc_01",
+      "_type": "request_group",
+      "parentId": "wrk_hrmss_lifecycle_20261112",
+      "name": "01 - Đặt đơn A và đổi lịch khi đã có thợ",
+      "metaSortKey": 108
+    },
+    {
+      "_id": "req_lc_109",
+      "_type": "request",
+      "parentId": "fld_lc_01",
+      "name": "Khách đặt đơn A (dịch vụ 122, chỉ định thợ test)",
+      "method": "POST",
+      "url": "{{ _.base_url }}/customer/requests",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"service_address_id\": \"{{ _.address_id }}\",\n  \"items\": [\n    {\n      \"service_id\": 122\n    }\n  ],\n  \"preferred_time\": \"{{ _.time_a }}\",\n  \"preferred_time_end\": \"{{ _.time_a_end }}\",\n  \"problem_description\": \"[TEST {{ _.run_id }}] Đơn A - tivi mất nguồn\",\n  \"preferred_technician_code\": \"{{ _.technician_code }}\",\n  \"preferred_payment_method\": \"CASH\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_CUSTOMER }}"
+      },
+      "preRequestScript": "const missing=[\"token_CUSTOMER\",\"address_id\",\"time_a\"].filter(k=>!insomnia.environment.get(k)); if(missing.length){console.log('BỎ QUA: thiếu '+missing.join(', ')+' do bước trước lỗi.');insomnia.execution.skipRequest();}",
+      "afterResponseScript": "const b=insomnia.response.json();\ninsomnia.test('HTTP 201 + REQUEST_CREATED',()=>{insomnia.expect(insomnia.response.code).to.eql(201);insomnia.expect(b.success).to.eql(true);insomnia.expect(b.code).to.eql('REQUEST_CREATED');});\nconst r=b.data.request;\ninsomnia.test('Tự gán đúng thợ test (ASSIGNED)',()=>{insomnia.expect(b.data.dispatch.auto_assigned).to.eql(true);insomnia.expect(r.request_status).to.eql('ASSIGNED');});\ninsomnia.test('Nguồn APP, 3 bước quy trình',()=>{insomnia.expect(r.request_source).to.eql('APP');insomnia.expect(r.procedure.total_steps).to.eql(3);});\ninsomnia.environment.set('request_a_id',String(r.request_id)); insomnia.environment.set('request_a_code',r.request_code);",
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 109
+    },
+    {
+      "_id": "req_lc_110",
+      "_type": "request",
+      "parentId": "fld_lc_01",
+      "name": "Thợ lấy việc của đơn A",
+      "method": "GET",
+      "url": "{{ _.base_url }}/technician/jobs?status=ACTIVE",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_TECH }}"
+      },
+      "preRequestScript": "const missing=[\"token_TECH\",\"request_a_id\"].filter(k=>!insomnia.environment.get(k)); if(missing.length){console.log('BỎ QUA: thiếu '+missing.join(', ')+' do bước trước lỗi.');insomnia.execution.skipRequest();}",
+      "afterResponseScript": "const b=insomnia.response.json();\ninsomnia.test('HTTP 200 + JOBS_RETRIEVED',()=>{insomnia.expect(insomnia.response.code).to.eql(200);insomnia.expect(b.success).to.eql(true);insomnia.expect(b.code).to.eql('JOBS_RETRIEVED');});\nconst job=(b.data.items||[]).find(x=>String(x.request.request_id)===insomnia.environment.get('request_a_id'));\ninsomnia.test('Đơn A có trong việc của thợ',()=>insomnia.expect(job).to.exist);\nif(job){insomnia.environment.set('job_a_id',String(job.assignment_id)); const ss=job.procedure.services[0].steps; for(let n=1;n<=3;n++) insomnia.environment.set('step_'+n+'_id',String((ss.find(x=>x.step_no===n)||{}).step_id||'')); const s1=ss.find(x=>x.step_no===1); insomnia.environment.set('step_1_item',(s1&&s1.items&&s1.items[0])||'');}",
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 110
+    },
+    {
+      "_id": "req_lc_111",
+      "_type": "request",
+      "parentId": "fld_lc_01",
+      "name": "Khách đổi giờ hẹn (thợ chưa xuất phát) - giữ thợ",
+      "method": "PATCH",
+      "url": "{{ _.base_url }}/customer/requests/{{ _.request_a_id }}",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"preferred_time\": \"{{ _.time_a2 }}\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_CUSTOMER }}"
+      },
+      "preRequestScript": "const missing=[\"token_CUSTOMER\",\"request_a_id\",\"time_a2\"].filter(k=>!insomnia.environment.get(k)); if(missing.length){console.log('BỎ QUA: thiếu '+missing.join(', ')+' do bước trước lỗi.');insomnia.execution.skipRequest();}",
+      "afterResponseScript": "const b=insomnia.response.json();\ninsomnia.test('HTTP 200 + REQUEST_UPDATED',()=>{insomnia.expect(insomnia.response.code).to.eql(200);insomnia.expect(b.success).to.eql(true);insomnia.expect(b.code).to.eql('REQUEST_UPDATED');});\ninsomnia.test('Giữ thợ cũ, đơn vẫn ASSIGNED',()=>{insomnia.expect(b.data.technician_kept).to.eql(true);insomnia.expect(b.data.request.request_status).to.eql('ASSIGNED');});\ninsomnia.test('Giờ hẹn mới đã lưu',()=>insomnia.expect(b.data.request.preferred_time).to.eql(insomnia.environment.get('time_a2')));",
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 111
+    },
+    {
+      "_id": "req_lc_112",
+      "_type": "request",
+      "parentId": "fld_lc_01",
+      "name": "[LỖI] Đổi thợ chỉ định khi đã có thợ - CANNOT_EDIT",
+      "method": "PATCH",
+      "url": "{{ _.base_url }}/customer/requests/{{ _.request_a_id }}",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"preferred_technician_code\": \"KHONGTONTAI99\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_CUSTOMER }}"
+      },
+      "preRequestScript": "const missing=[\"token_CUSTOMER\",\"request_a_id\"].filter(k=>!insomnia.environment.get(k)); if(missing.length){console.log('BỎ QUA: thiếu '+missing.join(', ')+' do bước trước lỗi.');insomnia.execution.skipRequest();}",
+      "afterResponseScript": "const b=insomnia.response.json();\ninsomnia.test('[LỖI] HTTP 409 + CANNOT_EDIT',()=>{insomnia.expect(insomnia.response.code).to.eql(409);insomnia.expect(b.success).to.eql(false);insomnia.expect(b.code).to.eql('CANNOT_EDIT');insomnia.expect(b.data).to.eql(null);});\n",
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 112
+    },
+    {
+      "_id": "req_lc_113",
+      "_type": "request",
+      "parentId": "fld_lc_01",
+      "name": "[LỖI] Giờ hẹn mới chỉ cách 30 phút - VALIDATION_ERROR",
+      "method": "PATCH",
+      "url": "{{ _.base_url }}/customer/requests/{{ _.request_a_id }}",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"preferred_time\": \"{{ _.time_soon }}\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_CUSTOMER }}"
+      },
+      "preRequestScript": "const missing=[\"token_CUSTOMER\",\"request_a_id\",\"time_soon\"].filter(k=>!insomnia.environment.get(k)); if(missing.length){console.log('BỎ QUA: thiếu '+missing.join(', ')+' do bước trước lỗi.');insomnia.execution.skipRequest();}",
+      "afterResponseScript": "const b=insomnia.response.json();\ninsomnia.test('[LỖI] HTTP 400 + VALIDATION_ERROR',()=>{insomnia.expect(insomnia.response.code).to.eql(400);insomnia.expect(b.success).to.eql(false);insomnia.expect(b.code).to.eql('VALIDATION_ERROR');insomnia.expect(b.data).to.eql(null);});\n",
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 113
+    },
+    {
+      "_id": "req_lc_114",
+      "_type": "request",
+      "parentId": "fld_lc_01",
+      "name": "Khách gửi lại cả form (mã thợ không đổi) - vẫn sửa được",
+      "method": "PATCH",
+      "url": "{{ _.base_url }}/customer/requests/{{ _.request_a_id }}",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"problem_description\": \"[TEST {{ _.run_id }}] Đơn A - tivi mất nguồn, có mùi khét\",\n  \"preferred_technician_code\": \"{{ _.technician_code }}\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_CUSTOMER }}"
+      },
+      "preRequestScript": "const missing=[\"token_CUSTOMER\",\"request_a_id\"].filter(k=>!insomnia.environment.get(k)); if(missing.length){console.log('BỎ QUA: thiếu '+missing.join(', ')+' do bước trước lỗi.');insomnia.execution.skipRequest();}",
+      "afterResponseScript": "const b=insomnia.response.json();\ninsomnia.test('HTTP 200 + REQUEST_UPDATED',()=>{insomnia.expect(insomnia.response.code).to.eql(200);insomnia.expect(b.success).to.eql(true);insomnia.expect(b.code).to.eql('REQUEST_UPDATED');});\ninsomnia.test('Không đổi giờ nên không có technician_kept',()=>insomnia.expect(b.data).to.not.have.property('technician_kept'));",
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 114
+    },
+    {
+      "_id": "fld_lc_02",
+      "_type": "request_group",
+      "parentId": "wrk_hrmss_lifecycle_20261112",
+      "name": "02 - Thợ đến nhà, linh kiện mua ngoài cần khách duyệt",
+      "metaSortKey": 115
+    },
+    {
+      "_id": "req_lc_116",
+      "_type": "request",
+      "parentId": "fld_lc_02",
+      "name": "Thợ bắt đầu di chuyển",
+      "method": "PATCH",
+      "url": "{{ _.base_url }}/technician/jobs/{{ _.job_a_id }}/travel",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_TECH }}"
+      },
+      "preRequestScript": "const missing=[\"token_TECH\",\"job_a_id\"].filter(k=>!insomnia.environment.get(k)); if(missing.length){console.log('BỎ QUA: thiếu '+missing.join(', ')+' do bước trước lỗi.');insomnia.execution.skipRequest();}",
+      "afterResponseScript": "const b=insomnia.response.json();\ninsomnia.test('HTTP 200 + TRAVEL_STARTED',()=>{insomnia.expect(insomnia.response.code).to.eql(200);insomnia.expect(b.success).to.eql(true);insomnia.expect(b.code).to.eql('TRAVEL_STARTED');});\n",
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 116
+    },
+    {
+      "_id": "req_lc_117",
+      "_type": "request",
+      "parentId": "fld_lc_02",
+      "name": "[LỖI] Khách đổi lịch khi thợ đã xuất phát - CANNOT_EDIT",
+      "method": "PATCH",
+      "url": "{{ _.base_url }}/customer/requests/{{ _.request_a_id }}",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"preferred_time\": \"{{ _.time_h1 }}\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_CUSTOMER }}"
+      },
+      "preRequestScript": "const missing=[\"token_CUSTOMER\",\"request_a_id\",\"time_h1\"].filter(k=>!insomnia.environment.get(k)); if(missing.length){console.log('BỎ QUA: thiếu '+missing.join(', ')+' do bước trước lỗi.');insomnia.execution.skipRequest();}",
+      "afterResponseScript": "const b=insomnia.response.json();\ninsomnia.test('[LỖI] HTTP 409 + CANNOT_EDIT',()=>{insomnia.expect(insomnia.response.code).to.eql(409);insomnia.expect(b.success).to.eql(false);insomnia.expect(b.code).to.eql('CANNOT_EDIT');insomnia.expect(b.data).to.eql(null);});\n",
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 117
+    },
+    {
+      "_id": "req_lc_118",
+      "_type": "request",
+      "parentId": "fld_lc_02",
+      "name": "Thợ check-in tại nhà khách",
+      "method": "PATCH",
+      "url": "{{ _.base_url }}/technician/jobs/{{ _.job_a_id }}/arrive",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"latitude\": {{ _.home_lat }},\n  \"longitude\": {{ _.home_lng }},\n  \"location_accuracy\": 10\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_TECH }}"
+      },
+      "preRequestScript": "const missing=[\"token_TECH\",\"job_a_id\"].filter(k=>!insomnia.environment.get(k)); if(missing.length){console.log('BỎ QUA: thiếu '+missing.join(', ')+' do bước trước lỗi.');insomnia.execution.skipRequest();}",
+      "afterResponseScript": "const b=insomnia.response.json();\ninsomnia.test('HTTP 200 + ARRIVED',()=>{insomnia.expect(insomnia.response.code).to.eql(200);insomnia.expect(b.success).to.eql(true);insomnia.expect(b.code).to.eql('ARRIVED');});\ninsomnia.test('Lượt đến IN_PROGRESS',()=>insomnia.expect(b.data.job.visit.visit_status).to.eql('IN_PROGRESS'));",
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 118
+    },
+    {
+      "_id": "req_lc_119",
+      "_type": "request",
+      "parentId": "fld_lc_02",
+      "name": "[LỖI] Dòng LABOR không được đánh dấu mua ngoài",
+      "method": "POST",
+      "url": "{{ _.base_url }}/technician/jobs/{{ _.job_a_id }}/quotation",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"items\": [\n    {\n      \"item_type\": \"LABOR\",\n      \"description_snapshot\": \"Công thay tụ\",\n      \"quantity\": 1,\n      \"unit_price\": 50000,\n      \"external_purchase\": true\n    }\n  ]\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_TECH }}"
+      },
+      "preRequestScript": "const missing=[\"token_TECH\",\"job_a_id\"].filter(k=>!insomnia.environment.get(k)); if(missing.length){console.log('BỎ QUA: thiếu '+missing.join(', ')+' do bước trước lỗi.');insomnia.execution.skipRequest();}",
+      "afterResponseScript": "const b=insomnia.response.json();\ninsomnia.test('[LỖI] HTTP 400 + VALIDATION_ERROR',()=>{insomnia.expect(insomnia.response.code).to.eql(400);insomnia.expect(b.success).to.eql(false);insomnia.expect(b.code).to.eql('VALIDATION_ERROR');insomnia.expect(b.data).to.eql(null);});\n",
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 119
+    },
+    {
+      "_id": "req_lc_120",
+      "_type": "request",
+      "parentId": "fld_lc_02",
+      "name": "Thợ gửi báo giá phát sinh: tụ nguồn mua ngoài 150.000",
+      "method": "POST",
+      "url": "{{ _.base_url }}/technician/jobs/{{ _.job_a_id }}/quotation",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"items\": [\n    {\n      \"item_type\": \"MATERIAL\",\n      \"description_snapshot\": \"Tụ nguồn 400V mua ngoài [TEST {{ _.run_id }}]\",\n      \"quantity\": 1,\n      \"unit_price\": 150000,\n      \"external_purchase\": true\n    }\n  ]\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_TECH }}"
+      },
+      "preRequestScript": "const missing=[\"token_TECH\",\"job_a_id\"].filter(k=>!insomnia.environment.get(k)); if(missing.length){console.log('BỎ QUA: thiếu '+missing.join(', ')+' do bước trước lỗi.');insomnia.execution.skipRequest();}",
+      "afterResponseScript": "const b=insomnia.response.json();\ninsomnia.test('HTTP 201 + QUOTATION_SUBMITTED',()=>{insomnia.expect(insomnia.response.code).to.eql(201);insomnia.expect(b.success).to.eql(true);insomnia.expect(b.code).to.eql('QUOTATION_SUBMITTED');});\nconst q=(b.data.job.quotations||[]).find(x=>x.quotation_type==='SUPPLEMENTAL'&&x.quotation_status==='SENT'); const it=q&&q.items.find(i=>i.is_external_purchase);\ninsomnia.test('Dòng mua ngoài chưa có biên lai',()=>{insomnia.expect(it).to.exist;insomnia.expect(it.receipt_attachment_id).to.eql(null);insomnia.expect(it.quotation_item_id).to.be.a('number');});\nif(it) insomnia.environment.set('quote_item_id',String(it.quotation_item_id));",
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 120
+    },
+    {
+      "_id": "req_lc_121",
+      "_type": "request",
+      "parentId": "fld_lc_02",
+      "name": "Thợ tải ảnh biên lai (chưa gắn)",
+      "method": "POST",
+      "url": "{{ _.base_url }}/uploads",
+      "body": {
+        "mimeType": "multipart/form-data",
+        "params": [
+          {
+            "name": "file",
+            "fileName": "insomnia-fixtures/photo.jpg"
+          },
+          {
+            "name": "job_id",
+            "value": "{{ _.job_a_id }}"
+          },
+          {
+            "name": "evidence_type",
+            "value": "DOCUMENT"
+          },
+          {
+            "name": "description",
+            "value": "[TEST {{ _.run_id }}] biên lai tụ nguồn"
+          }
+        ]
+      },
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_TECH }}"
+      },
+      "preRequestScript": "const missing=[\"token_TECH\",\"job_a_id\"].filter(k=>!insomnia.environment.get(k)); if(missing.length){console.log('BỎ QUA: thiếu '+missing.join(', ')+' do bước trước lỗi.');insomnia.execution.skipRequest();}",
+      "afterResponseScript": "const b=insomnia.response.json();\ninsomnia.test('HTTP 201 + ATTACHMENT_UPLOADED',()=>{insomnia.expect(insomnia.response.code).to.eql(201);insomnia.expect(b.success).to.eql(true);insomnia.expect(b.code).to.eql('ATTACHMENT_UPLOADED');});\ninsomnia.environment.set('receipt_photo_id',String(b.data.attachment.attachment_id));",
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 121
+    },
+    {
+      "_id": "req_lc_122",
+      "_type": "request",
+      "parentId": "fld_lc_02",
+      "name": "[LỖI] Gắn biên lai khi khách chưa duyệt - QUOTATION_NOT_APPROVED",
+      "method": "PATCH",
+      "url": "{{ _.base_url }}/technician/jobs/{{ _.job_a_id }}/quotation-items/{{ _.quote_item_id }}/receipt",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"attachment_id\": {{ _.receipt_photo_id }}\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_TECH }}"
+      },
+      "preRequestScript": "const missing=[\"token_TECH\",\"job_a_id\",\"quote_item_id\",\"receipt_photo_id\"].filter(k=>!insomnia.environment.get(k)); if(missing.length){console.log('BỎ QUA: thiếu '+missing.join(', ')+' do bước trước lỗi.');insomnia.execution.skipRequest();}",
+      "afterResponseScript": "const b=insomnia.response.json();\ninsomnia.test('[LỖI] HTTP 409 + QUOTATION_NOT_APPROVED',()=>{insomnia.expect(insomnia.response.code).to.eql(409);insomnia.expect(b.success).to.eql(false);insomnia.expect(b.code).to.eql('QUOTATION_NOT_APPROVED');insomnia.expect(b.data).to.eql(null);});\n",
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 122
+    },
+    {
+      "_id": "req_lc_123",
+      "_type": "request",
+      "parentId": "fld_lc_02",
+      "name": "Khách thấy dòng \"linh kiện mua ngoài\" trong báo giá",
+      "method": "GET",
+      "url": "{{ _.base_url }}/customer/requests/{{ _.request_a_id }}",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_CUSTOMER }}"
+      },
+      "preRequestScript": "const missing=[\"token_CUSTOMER\",\"request_a_id\"].filter(k=>!insomnia.environment.get(k)); if(missing.length){console.log('BỎ QUA: thiếu '+missing.join(', ')+' do bước trước lỗi.');insomnia.execution.skipRequest();}",
+      "afterResponseScript": "const b=insomnia.response.json();\ninsomnia.test('HTTP 200 + REQUEST_DETAIL_RETRIEVED',()=>{insomnia.expect(insomnia.response.code).to.eql(200);insomnia.expect(b.success).to.eql(true);insomnia.expect(b.code).to.eql('REQUEST_DETAIL_RETRIEVED');});\nconst r=b.data.request; const q=r.quotations.find(x=>x.quotation_type==='SUPPLEMENTAL');\ninsomnia.test('Chờ duyệt báo giá',()=>insomnia.expect(r.request_status).to.eql('DIAGNOSED_PENDING_QUOTATION'));\ninsomnia.test('Có dòng mua ngoài 150.000',()=>{const it=q.items.find(i=>i.is_external_purchase); insomnia.expect(it).to.exist; insomnia.expect(it.unit_price).to.eql('150000.00');});",
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 123
+    },
+    {
+      "_id": "req_lc_124",
+      "_type": "request",
+      "parentId": "fld_lc_02",
+      "name": "Khách duyệt báo giá phát sinh",
+      "method": "POST",
+      "url": "{{ _.base_url }}/customer/requests/{{ _.request_a_id }}/quotation-decision",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"decision\": \"APPROVED\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_CUSTOMER }}"
+      },
+      "preRequestScript": "const missing=[\"token_CUSTOMER\",\"request_a_id\"].filter(k=>!insomnia.environment.get(k)); if(missing.length){console.log('BỎ QUA: thiếu '+missing.join(', ')+' do bước trước lỗi.');insomnia.execution.skipRequest();}",
+      "afterResponseScript": "const b=insomnia.response.json();\ninsomnia.test('HTTP 200 + QUOTATION_DECIDED',()=>{insomnia.expect(insomnia.response.code).to.eql(200);insomnia.expect(b.success).to.eql(true);insomnia.expect(b.code).to.eql('QUOTATION_DECIDED');});\ninsomnia.test('Đơn sang READY_FOR_REPAIR',()=>insomnia.expect(b.data.request.request_status).to.eql('READY_FOR_REPAIR'));",
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 124
+    },
+    {
+      "_id": "fld_lc_03",
+      "_type": "request_group",
+      "parentId": "wrk_hrmss_lifecycle_20261112",
+      "name": "03 - Quy trình, biên lai và nộp biên bản",
+      "metaSortKey": 125
+    },
+    {
+      "_id": "req_lc_126",
+      "_type": "request",
+      "parentId": "fld_lc_03",
+      "name": "Upload ảnh bước 1",
+      "method": "POST",
+      "url": "{{ _.base_url }}/uploads",
+      "body": {
+        "mimeType": "multipart/form-data",
+        "params": [
+          {
+            "name": "file",
+            "fileName": "insomnia-fixtures/photo.jpg"
+          },
+          {
+            "name": "job_id",
+            "value": "{{ _.job_a_id }}"
+          },
+          {
+            "name": "evidence_type",
+            "value": "BEFORE_REPAIR"
+          },
+          {
+            "name": "description",
+            "value": "[TEST {{ _.run_id }}] ảnh bước 1"
+          }
+        ]
+      },
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_TECH }}"
+      },
+      "preRequestScript": "const missing=[\"token_TECH\",\"job_a_id\"].filter(k=>!insomnia.environment.get(k)); if(missing.length){console.log('BỎ QUA: thiếu '+missing.join(', ')+' do bước trước lỗi.');insomnia.execution.skipRequest();}",
+      "afterResponseScript": "const b=insomnia.response.json();\ninsomnia.test('HTTP 201 + ATTACHMENT_UPLOADED',()=>{insomnia.expect(insomnia.response.code).to.eql(201);insomnia.expect(b.success).to.eql(true);insomnia.expect(b.code).to.eql('ATTACHMENT_UPLOADED');});\ninsomnia.environment.set('photo_1_id',String(b.data.attachment.attachment_id));",
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 126
+    },
+    {
+      "_id": "req_lc_127",
+      "_type": "request",
+      "parentId": "fld_lc_03",
+      "name": "Hoàn thành bước 1",
+      "method": "PATCH",
+      "url": "{{ _.base_url }}/technician/jobs/{{ _.job_a_id }}/procedure/{{ _.step_1_id }}",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"status\": \"DONE\",\n  \"checked_items\": {{ _.step_1_items_body }},\n  \"photo_ids\": [\n    \"{{ _.photo_1_id }}\"\n  ]\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_TECH }}"
+      },
+      "preRequestScript": "const missing=[\"token_TECH\",\"job_a_id\",\"step_1_id\",\"photo_1_id\"].filter(k=>!insomnia.environment.get(k)); if(missing.length){console.log('BỎ QUA: thiếu '+missing.join(', ')+' do bước trước lỗi.');insomnia.execution.skipRequest();}\nconst item=insomnia.environment.get('step_1_item'); insomnia.environment.set('step_1_items_body', item?JSON.stringify([item]):'[]');",
+      "afterResponseScript": "const b=insomnia.response.json();\ninsomnia.test('HTTP 200 + PROCEDURE_STEP_UPDATED',()=>{insomnia.expect(insomnia.response.code).to.eql(200);insomnia.expect(b.success).to.eql(true);insomnia.expect(b.code).to.eql('PROCEDURE_STEP_UPDATED');});\n",
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 127
+    },
+    {
+      "_id": "req_lc_128",
+      "_type": "request",
+      "parentId": "fld_lc_03",
+      "name": "Hoàn thành bước 2",
+      "method": "PATCH",
+      "url": "{{ _.base_url }}/technician/jobs/{{ _.job_a_id }}/procedure/{{ _.step_2_id }}",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"status\": \"DONE\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_TECH }}"
+      },
+      "preRequestScript": "const missing=[\"token_TECH\",\"job_a_id\",\"step_2_id\"].filter(k=>!insomnia.environment.get(k)); if(missing.length){console.log('BỎ QUA: thiếu '+missing.join(', ')+' do bước trước lỗi.');insomnia.execution.skipRequest();}",
+      "afterResponseScript": "const b=insomnia.response.json();\ninsomnia.test('HTTP 200 + PROCEDURE_STEP_UPDATED',()=>{insomnia.expect(insomnia.response.code).to.eql(200);insomnia.expect(b.success).to.eql(true);insomnia.expect(b.code).to.eql('PROCEDURE_STEP_UPDATED');});\n",
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 128
+    },
+    {
+      "_id": "req_lc_129",
+      "_type": "request",
+      "parentId": "fld_lc_03",
+      "name": "Upload ảnh bước 3",
+      "method": "POST",
+      "url": "{{ _.base_url }}/uploads",
+      "body": {
+        "mimeType": "multipart/form-data",
+        "params": [
+          {
+            "name": "file",
+            "fileName": "insomnia-fixtures/photo.jpg"
+          },
+          {
+            "name": "job_id",
+            "value": "{{ _.job_a_id }}"
+          },
+          {
+            "name": "evidence_type",
+            "value": "AFTER_REPAIR"
+          },
+          {
+            "name": "description",
+            "value": "[TEST {{ _.run_id }}] ảnh bước 3"
+          }
+        ]
+      },
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_TECH }}"
+      },
+      "preRequestScript": "const missing=[\"token_TECH\",\"job_a_id\"].filter(k=>!insomnia.environment.get(k)); if(missing.length){console.log('BỎ QUA: thiếu '+missing.join(', ')+' do bước trước lỗi.');insomnia.execution.skipRequest();}",
+      "afterResponseScript": "const b=insomnia.response.json();\ninsomnia.test('HTTP 201 + ATTACHMENT_UPLOADED',()=>{insomnia.expect(insomnia.response.code).to.eql(201);insomnia.expect(b.success).to.eql(true);insomnia.expect(b.code).to.eql('ATTACHMENT_UPLOADED');});\ninsomnia.environment.set('photo_2_id',String(b.data.attachment.attachment_id));",
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 129
+    },
+    {
+      "_id": "req_lc_130",
+      "_type": "request",
+      "parentId": "fld_lc_03",
+      "name": "Hoàn thành bước 3",
+      "method": "PATCH",
+      "url": "{{ _.base_url }}/technician/jobs/{{ _.job_a_id }}/procedure/{{ _.step_3_id }}",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"status\": \"DONE\",\n  \"photo_ids\": [\n    \"{{ _.photo_2_id }}\"\n  ]\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_TECH }}"
+      },
+      "preRequestScript": "const missing=[\"token_TECH\",\"job_a_id\",\"step_3_id\",\"photo_2_id\"].filter(k=>!insomnia.environment.get(k)); if(missing.length){console.log('BỎ QUA: thiếu '+missing.join(', ')+' do bước trước lỗi.');insomnia.execution.skipRequest();}",
+      "afterResponseScript": "const b=insomnia.response.json();\ninsomnia.test('HTTP 200 + PROCEDURE_STEP_UPDATED',()=>{insomnia.expect(insomnia.response.code).to.eql(200);insomnia.expect(b.success).to.eql(true);insomnia.expect(b.code).to.eql('PROCEDURE_STEP_UPDATED');});\ninsomnia.test('Quy trình 100%',()=>insomnia.expect(b.data.job.procedure.progress_percent).to.eql(100));",
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 130
+    },
+    {
+      "_id": "req_lc_131",
+      "_type": "request",
+      "parentId": "fld_lc_03",
+      "name": "[LỖI] Nộp biên bản khi chưa gắn biên lai - RECEIPT_REQUIRED",
+      "method": "PATCH",
+      "url": "{{ _.base_url }}/technician/jobs/{{ _.job_a_id }}/complete",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"work_performed\": \"Thay tụ nguồn [TEST {{ _.run_id }}]\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_TECH }}"
+      },
+      "preRequestScript": "const missing=[\"token_TECH\",\"job_a_id\",\"quote_item_id\"].filter(k=>!insomnia.environment.get(k)); if(missing.length){console.log('BỎ QUA: thiếu '+missing.join(', ')+' do bước trước lỗi.');insomnia.execution.skipRequest();}",
+      "afterResponseScript": "const b=insomnia.response.json();\ninsomnia.test('[LỖI] HTTP 409 + RECEIPT_REQUIRED',()=>{insomnia.expect(insomnia.response.code).to.eql(409);insomnia.expect(b.success).to.eql(false);insomnia.expect(b.code).to.eql('RECEIPT_REQUIRED');insomnia.expect(b.data).to.eql(null);});\ninsomnia.test('Chỉ ra dòng thiếu biên lai',()=>insomnia.expect(b.errors[0].field).to.eql('quotation_items.'+insomnia.environment.get('quote_item_id')));",
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 131
+    },
+    {
+      "_id": "req_lc_132",
+      "_type": "request",
+      "parentId": "fld_lc_03",
+      "name": "Thợ gắn biên lai cho linh kiện mua ngoài",
+      "method": "PATCH",
+      "url": "{{ _.base_url }}/technician/jobs/{{ _.job_a_id }}/quotation-items/{{ _.quote_item_id }}/receipt",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"attachment_id\": {{ _.receipt_photo_id }}\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_TECH }}"
+      },
+      "preRequestScript": "const missing=[\"token_TECH\",\"job_a_id\",\"quote_item_id\",\"receipt_photo_id\"].filter(k=>!insomnia.environment.get(k)); if(missing.length){console.log('BỎ QUA: thiếu '+missing.join(', ')+' do bước trước lỗi.');insomnia.execution.skipRequest();}",
+      "afterResponseScript": "const b=insomnia.response.json();\ninsomnia.test('HTTP 200 + RECEIPT_ATTACHED',()=>{insomnia.expect(insomnia.response.code).to.eql(200);insomnia.expect(b.success).to.eql(true);insomnia.expect(b.code).to.eql('RECEIPT_ATTACHED');});\nconst it=b.data.job.quotations.flatMap(q=>q.items).find(i=>String(i.quotation_item_id)===insomnia.environment.get('quote_item_id'));\ninsomnia.test('Biên lai đã gắn',()=>insomnia.expect(String(it.receipt_attachment_id)).to.eql(insomnia.environment.get('receipt_photo_id')));",
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 132
+    },
+    {
+      "_id": "req_lc_133",
+      "_type": "request",
+      "parentId": "fld_lc_03",
+      "name": "Văn phòng xem ảnh biên lai",
+      "method": "GET",
+      "url": "{{ _.base_url }}/uploads/{{ _.receipt_photo_id }}",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_STAFF }}"
+      },
+      "preRequestScript": "const missing=[\"token_STAFF\",\"receipt_photo_id\"].filter(k=>!insomnia.environment.get(k)); if(missing.length){console.log('BỎ QUA: thiếu '+missing.join(', ')+' do bước trước lỗi.');insomnia.execution.skipRequest();}",
+      "afterResponseScript": "const b=insomnia.response.json();\ninsomnia.test('HTTP 200 + ATTACHMENT_RETRIEVED',()=>{insomnia.expect(insomnia.response.code).to.eql(200);insomnia.expect(b.success).to.eql(true);insomnia.expect(b.code).to.eql('ATTACHMENT_RETRIEVED');});\ninsomnia.test('Có URL xem ảnh',()=>insomnia.expect(b.data.attachment.image_url).to.be.a('string'));",
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 133
+    },
+    {
+      "_id": "req_lc_134",
+      "_type": "request",
+      "parentId": "fld_lc_03",
+      "name": "[LỖI] Khách khác không xem được biên lai",
+      "method": "GET",
+      "url": "{{ _.base_url }}/uploads/{{ _.receipt_photo_id }}",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_CUSTOMER2 }}"
+      },
+      "preRequestScript": "const missing=[\"token_CUSTOMER2\",\"receipt_photo_id\"].filter(k=>!insomnia.environment.get(k)); if(missing.length){console.log('BỎ QUA: thiếu '+missing.join(', ')+' do bước trước lỗi.');insomnia.execution.skipRequest();}",
+      "afterResponseScript": "const b=insomnia.response.json();\ninsomnia.test('[LỖI] HTTP 404 + ATTACHMENT_NOT_FOUND',()=>{insomnia.expect(insomnia.response.code).to.eql(404);insomnia.expect(b.success).to.eql(false);insomnia.expect(b.code).to.eql('ATTACHMENT_NOT_FOUND');insomnia.expect(b.data).to.eql(null);});\n",
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 134
+    },
+    {
+      "_id": "req_lc_135",
+      "_type": "request",
+      "parentId": "fld_lc_03",
+      "name": "Thợ nộp biên bản - chờ khách kiểm tra và thanh toán",
+      "method": "PATCH",
+      "url": "{{ _.base_url }}/technician/jobs/{{ _.job_a_id }}/complete",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"work_performed\": \"Thay tụ nguồn, tivi lên hình [TEST {{ _.run_id }}]\",\n  \"testing_result\": \"Chạy thử 15 phút ổn định\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_TECH }}"
+      },
+      "preRequestScript": "const missing=[\"token_TECH\",\"job_a_id\"].filter(k=>!insomnia.environment.get(k)); if(missing.length){console.log('BỎ QUA: thiếu '+missing.join(', ')+' do bước trước lỗi.');insomnia.execution.skipRequest();}",
+      "afterResponseScript": "const b=insomnia.response.json();\ninsomnia.test('HTTP 200 + JOB_COMPLETED',()=>{insomnia.expect(insomnia.response.code).to.eql(200);insomnia.expect(b.success).to.eql(true);insomnia.expect(b.code).to.eql('JOB_COMPLETED');});\ninsomnia.test('Đơn PENDING_PAYMENT',()=>insomnia.expect(b.data.completion.request_status).to.eql('PENDING_PAYMENT'));",
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 135
+    },
+    {
+      "_id": "fld_lc_04",
+      "_type": "request_group",
+      "parentId": "wrk_hrmss_lifecycle_20261112",
+      "name": "04 - Thanh toán trước khi nghiệm thu",
+      "metaSortKey": 136
+    },
+    {
+      "_id": "req_lc_137",
+      "_type": "request",
+      "parentId": "fld_lc_04",
+      "name": "Khách xem hóa đơn: phát sinh cộng thêm vào tiền dịch vụ",
+      "method": "GET",
+      "url": "{{ _.base_url }}/customer/requests/{{ _.request_a_id }}/bill",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_CUSTOMER }}"
+      },
+      "preRequestScript": "const missing=[\"token_CUSTOMER\",\"request_a_id\"].filter(k=>!insomnia.environment.get(k)); if(missing.length){console.log('BỎ QUA: thiếu '+missing.join(', ')+' do bước trước lỗi.');insomnia.execution.skipRequest();}",
+      "afterResponseScript": "const b=insomnia.response.json();\ninsomnia.test('HTTP 200 + BILL_RETRIEVED',()=>{insomnia.expect(insomnia.response.code).to.eql(200);insomnia.expect(b.success).to.eql(true);insomnia.expect(b.code).to.eql('BILL_RETRIEVED');});\nconst bill=b.data.bill;\ninsomnia.test('Đơn PENDING_PAYMENT, chưa trả',()=>{insomnia.expect(b.data.request_status).to.eql('PENDING_PAYMENT');insomnia.expect(b.data.payment_status).to.eql('UNPAID');});\ninsomnia.test('Phát sinh 150.000 (mua ngoài 150.000)',()=>{insomnia.expect(bill.supplemental_total).to.eql(150000);insomnia.expect(bill.external_purchase_total).to.eql(150000);});\ninsomnia.test('Tổng = tiền dịch vụ + phát sinh',()=>insomnia.expect(bill.amount_due).to.eql(bill.booked_amount-bill.voucher_discount_amount+150000));\ninsomnia.environment.set('amount_due',String(bill.amount_due));",
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 137
+    },
+    {
+      "_id": "req_lc_138",
+      "_type": "request",
+      "parentId": "fld_lc_04",
+      "name": "[LỖI] Văn phòng nghiệm thu khi khách chưa trả - PAYMENT_REQUIRED",
+      "method": "POST",
+      "url": "{{ _.base_url }}/office/requests/{{ _.request_a_id }}/acceptance",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"decision\": \"APPROVED\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_STAFF }}"
+      },
+      "preRequestScript": "const missing=[\"token_STAFF\",\"request_a_id\",\"amount_due\"].filter(k=>!insomnia.environment.get(k)); if(missing.length){console.log('BỎ QUA: thiếu '+missing.join(', ')+' do bước trước lỗi.');insomnia.execution.skipRequest();}",
+      "afterResponseScript": "const b=insomnia.response.json();\ninsomnia.test('[LỖI] HTTP 409 + PAYMENT_REQUIRED',()=>{insomnia.expect(insomnia.response.code).to.eql(409);insomnia.expect(b.success).to.eql(false);insomnia.expect(b.code).to.eql('PAYMENT_REQUIRED');insomnia.expect(b.data).to.eql(null);});\ninsomnia.test('Báo số tiền còn thiếu',()=>insomnia.expect(b.errors[0].message).to.eql(insomnia.environment.get('amount_due')));",
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 138
+    },
+    {
+      "_id": "req_lc_139",
+      "_type": "request",
+      "parentId": "fld_lc_04",
+      "name": "Hàng chờ văn phòng: đơn A đang chờ khách trả tiền",
+      "method": "GET",
+      "url": "{{ _.base_url }}/office/requests?status=PENDING_PAYMENT&limit=100",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_STAFF }}"
+      },
+      "preRequestScript": "const missing=[\"token_STAFF\",\"request_a_id\"].filter(k=>!insomnia.environment.get(k)); if(missing.length){console.log('BỎ QUA: thiếu '+missing.join(', ')+' do bước trước lỗi.');insomnia.execution.skipRequest();}",
+      "afterResponseScript": "const b=insomnia.response.json();\ninsomnia.test('HTTP 200 + OFFICE_QUEUE_RETRIEVED',()=>{insomnia.expect(insomnia.response.code).to.eql(200);insomnia.expect(b.success).to.eql(true);insomnia.expect(b.code).to.eql('OFFICE_QUEUE_RETRIEVED');});\ninsomnia.test('Có đơn A',()=>insomnia.expect(b.data.items.some(i=>String(i.request_id)===insomnia.environment.get('request_a_id'))).to.eql(true));",
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 139
+    },
+    {
+      "_id": "req_lc_140",
+      "_type": "request",
+      "parentId": "fld_lc_04",
+      "name": "Khách xác nhận đã trả tiền mặt",
+      "method": "POST",
+      "url": "{{ _.base_url }}/customer/requests/{{ _.request_a_id }}/payments/confirm",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"method\": \"CASH\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_CUSTOMER }}"
+      },
+      "preRequestScript": "const missing=[\"token_CUSTOMER\",\"request_a_id\"].filter(k=>!insomnia.environment.get(k)); if(missing.length){console.log('BỎ QUA: thiếu '+missing.join(', ')+' do bước trước lỗi.');insomnia.execution.skipRequest();}",
+      "afterResponseScript": "const b=insomnia.response.json();\ninsomnia.test('HTTP 200 + PAYMENT_CONFIRMED',()=>{insomnia.expect(insomnia.response.code).to.eql(200);insomnia.expect(b.success).to.eql(true);insomnia.expect(b.code).to.eql('PAYMENT_CONFIRMED');});\ninsomnia.test('Trả đủ -> READY_FOR_ACCEPTANCE',()=>{insomnia.expect(b.data.request_status).to.eql('READY_FOR_ACCEPTANCE');insomnia.expect(b.data.payment_status).to.eql('PAID');});\ninsomnia.test('Đã trả đúng tổng hóa đơn',()=>insomnia.expect(String(b.data.paid_amount)).to.eql(insomnia.environment.get('amount_due')));",
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 140
+    },
+    {
+      "_id": "req_lc_141",
+      "_type": "request",
+      "parentId": "fld_lc_04",
+      "name": "Hàng chờ mặc định có đơn A (chờ nghiệm thu)",
+      "method": "GET",
+      "url": "{{ _.base_url }}/office/requests?limit=100",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_STAFF }}"
+      },
+      "preRequestScript": "const missing=[\"token_STAFF\",\"request_a_id\"].filter(k=>!insomnia.environment.get(k)); if(missing.length){console.log('BỎ QUA: thiếu '+missing.join(', ')+' do bước trước lỗi.');insomnia.execution.skipRequest();}",
+      "afterResponseScript": "const b=insomnia.response.json();\ninsomnia.test('HTTP 200 + OFFICE_QUEUE_RETRIEVED',()=>{insomnia.expect(insomnia.response.code).to.eql(200);insomnia.expect(b.success).to.eql(true);insomnia.expect(b.code).to.eql('OFFICE_QUEUE_RETRIEVED');});\nconst it=b.data.items.find(i=>String(i.request_id)===insomnia.environment.get('request_a_id'));\ninsomnia.test('Đơn A READY_FOR_ACCEPTANCE',()=>{insomnia.expect(it).to.exist;insomnia.expect(it.request_status).to.eql('READY_FOR_ACCEPTANCE');});",
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 141
+    },
+    {
+      "_id": "req_lc_142",
+      "_type": "request",
+      "parentId": "fld_lc_04",
+      "name": "Văn phòng nghiệm thu đơn A",
+      "method": "POST",
+      "url": "{{ _.base_url }}/office/requests/{{ _.request_a_id }}/acceptance",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"decision\": \"APPROVED\",\n  \"note\": \"[TEST {{ _.run_id }}] Đạt\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_STAFF }}"
+      },
+      "preRequestScript": "const missing=[\"token_STAFF\",\"request_a_id\"].filter(k=>!insomnia.environment.get(k)); if(missing.length){console.log('BỎ QUA: thiếu '+missing.join(', ')+' do bước trước lỗi.');insomnia.execution.skipRequest();}",
+      "afterResponseScript": "const b=insomnia.response.json();\ninsomnia.test('HTTP 200 + ACCEPTANCE_APPROVED',()=>{insomnia.expect(insomnia.response.code).to.eql(200);insomnia.expect(b.success).to.eql(true);insomnia.expect(b.code).to.eql('ACCEPTANCE_APPROVED');});\ninsomnia.test('COMPLETED',()=>insomnia.expect(b.data.request_status).to.eql('COMPLETED'));",
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 142
+    },
+    {
+      "_id": "fld_lc_05",
+      "_type": "request_group",
+      "parentId": "wrk_hrmss_lifecycle_20261112",
+      "name": "05 - Khắc phục trong 3 ngày",
+      "metaSortKey": 143
+    },
+    {
+      "_id": "req_lc_144",
+      "_type": "request",
+      "parentId": "fld_lc_05",
+      "name": "Văn phòng tạo đơn khắc phục cho đơn A",
+      "method": "POST",
+      "url": "{{ _.base_url }}/office/requests/{{ _.request_a_id }}/rework",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"preferred_time\": \"{{ _.time_rework }}\",\n  \"note\": \"[TEST {{ _.run_id }}] Khách báo tivi lại mất hình\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_STAFF }}"
+      },
+      "preRequestScript": "const missing=[\"token_STAFF\",\"request_a_id\",\"time_rework\"].filter(k=>!insomnia.environment.get(k)); if(missing.length){console.log('BỎ QUA: thiếu '+missing.join(', ')+' do bước trước lỗi.');insomnia.execution.skipRequest();}",
+      "afterResponseScript": "const b=insomnia.response.json();\ninsomnia.test('HTTP 201 + REWORK_CREATED',()=>{insomnia.expect(insomnia.response.code).to.eql(201);insomnia.expect(b.success).to.eql(true);insomnia.expect(b.code).to.eql('REWORK_CREATED');});\nconst r=b.data.request, o=b.data.original_technician;\ninsomnia.test('Đơn KP: WARRANTY, nguồn REWORK, trỏ về đơn A',()=>{insomnia.expect(r.request_code.startsWith('KP-')).to.eql(true);insomnia.expect(r.request_type).to.eql('WARRANTY');insomnia.expect(r.request_source).to.eql('REWORK');insomnia.expect(String(r.original_request_id)).to.eql(insomnia.environment.get('request_a_id'));});\ninsomnia.test('Đề xuất đúng thợ đã làm đơn A',()=>insomnia.expect(String(o.technician_id)).to.eql(insomnia.environment.get('technician_user_id')));\ninsomnia.test('Cử lại được thì ASSIGNED, bận thì RECEIVED kèm lý do',()=>{if(o.assigned){insomnia.expect(r.request_status).to.eql('ASSIGNED');}else{insomnia.expect(r.request_status).to.eql('RECEIVED');insomnia.expect(o.reasons.length).to.be.above(0);}});\ninsomnia.environment.set('rework_id',String(r.request_id));",
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 144
+    },
+    {
+      "_id": "req_lc_145",
+      "_type": "request",
+      "parentId": "fld_lc_05",
+      "name": "[LỖI] Tạo trùng đơn khắc phục - WARRANTY_ALREADY_OPEN",
+      "method": "POST",
+      "url": "{{ _.base_url }}/office/requests/{{ _.request_a_id }}/rework",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"preferred_time\": \"{{ _.time_rework }}\",\n  \"note\": \"[TEST {{ _.run_id }}] gửi trùng\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_STAFF }}"
+      },
+      "preRequestScript": "const missing=[\"token_STAFF\",\"request_a_id\",\"rework_id\"].filter(k=>!insomnia.environment.get(k)); if(missing.length){console.log('BỎ QUA: thiếu '+missing.join(', ')+' do bước trước lỗi.');insomnia.execution.skipRequest();}",
+      "afterResponseScript": "const b=insomnia.response.json();\ninsomnia.test('[LỖI] HTTP 409 + WARRANTY_ALREADY_OPEN',()=>{insomnia.expect(insomnia.response.code).to.eql(409);insomnia.expect(b.success).to.eql(false);insomnia.expect(b.code).to.eql('WARRANTY_ALREADY_OPEN');insomnia.expect(b.data).to.eql(null);});\n",
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 145
+    },
+    {
+      "_id": "req_lc_146",
+      "_type": "request",
+      "parentId": "fld_lc_05",
+      "name": "Khách thấy đơn khắc phục trong danh sách đang xử lý",
+      "method": "GET",
+      "url": "{{ _.base_url }}/customer/requests?status=ACTIVE&limit=50",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_CUSTOMER }}"
+      },
+      "preRequestScript": "const missing=[\"token_CUSTOMER\",\"rework_id\"].filter(k=>!insomnia.environment.get(k)); if(missing.length){console.log('BỎ QUA: thiếu '+missing.join(', ')+' do bước trước lỗi.');insomnia.execution.skipRequest();}",
+      "afterResponseScript": "const b=insomnia.response.json();\ninsomnia.test('HTTP 200 + REQUESTS_RETRIEVED',()=>{insomnia.expect(insomnia.response.code).to.eql(200);insomnia.expect(b.success).to.eql(true);insomnia.expect(b.code).to.eql('REQUESTS_RETRIEVED');});\nconst it=b.data.items.find(i=>String(i.request_id)===insomnia.environment.get('rework_id'));\ninsomnia.test('Có đơn KP, nguồn REWORK',()=>{insomnia.expect(it).to.exist;insomnia.expect(it.request_source).to.eql('REWORK');});",
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 146
+    },
+    {
+      "_id": "req_lc_147",
+      "_type": "request",
+      "parentId": "fld_lc_05",
+      "name": "Văn phòng hủy đơn khắc phục (dọn dữ liệu test)",
+      "method": "POST",
+      "url": "{{ _.base_url }}/office/requests/{{ _.rework_id }}/cancel",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"reason\": \"[TEST {{ _.run_id }}] Dọn đơn khắc phục thử nghiệm\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_STAFF }}"
+      },
+      "preRequestScript": "const missing=[\"token_STAFF\",\"rework_id\"].filter(k=>!insomnia.environment.get(k)); if(missing.length){console.log('BỎ QUA: thiếu '+missing.join(', ')+' do bước trước lỗi.');insomnia.execution.skipRequest();}",
+      "afterResponseScript": "const b=insomnia.response.json();\ninsomnia.test('HTTP 200 + REQUEST_CANCELLED',()=>{insomnia.expect(insomnia.response.code).to.eql(200);insomnia.expect(b.success).to.eql(true);insomnia.expect(b.code).to.eql('REQUEST_CANCELLED');});\ninsomnia.test('CANCELLED_BY_STAFF',()=>insomnia.expect(b.data.request_status).to.eql('CANCELLED_BY_STAFF'));",
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 147
+    },
+    {
+      "_id": "req_lc_148",
+      "_type": "request",
+      "parentId": "fld_lc_05",
+      "name": "[LỖI] Hủy đơn đã hoàn thành - CANNOT_CANCEL",
+      "method": "POST",
+      "url": "{{ _.base_url }}/office/requests/{{ _.request_a_id }}/cancel",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"reason\": \"[TEST {{ _.run_id }}] không được hủy đơn đã xong\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_STAFF }}"
+      },
+      "preRequestScript": "const missing=[\"token_STAFF\",\"request_a_id\"].filter(k=>!insomnia.environment.get(k)); if(missing.length){console.log('BỎ QUA: thiếu '+missing.join(', ')+' do bước trước lỗi.');insomnia.execution.skipRequest();}",
+      "afterResponseScript": "const b=insomnia.response.json();\ninsomnia.test('[LỖI] HTTP 409 + CANNOT_CANCEL',()=>{insomnia.expect(insomnia.response.code).to.eql(409);insomnia.expect(b.success).to.eql(false);insomnia.expect(b.code).to.eql('CANNOT_CANCEL');insomnia.expect(b.data).to.eql(null);});\n",
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 148
+    },
+    {
+      "_id": "fld_lc_06",
+      "_type": "request_group",
+      "parentId": "wrk_hrmss_lifecycle_20261112",
+      "name": "06 - Đặt hộ khách gọi tổng đài",
+      "metaSortKey": 149
+    },
+    {
+      "_id": "req_lc_150",
+      "_type": "request",
+      "parentId": "fld_lc_06",
+      "name": "Văn phòng tạo đơn cho khách mới (chưa có tài khoản)",
+      "method": "POST",
+      "url": "{{ _.base_url }}/office/requests",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"customer\": {\n    \"name\": \"[TEST {{ _.run_id }}] Khách tổng đài\",\n    \"phone\": \"{{ _.hotline_phone }}\"\n  },\n  \"new_address\": {\n    \"address_text\": \"31 Phố Huế [TEST {{ _.run_id }}]\",\n    \"ward_code\": {{ _.ward_code }},\n    \"contact_name\": \"Khách tổng đài\",\n    \"contact_phone\": \"{{ _.hotline_phone }}\"\n  },\n  \"preferred_time\": \"{{ _.time_h1 }}\",\n  \"items\": [\n    {\n      \"service_id\": 122\n    }\n  ],\n  \"problem_description\": \"[TEST {{ _.run_id }}] Đơn tổng đài - tivi\",\n  \"preferred_technician_code\": \"{{ _.technician_code }}\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_STAFF }}"
+      },
+      "preRequestScript": "const missing=[\"token_STAFF\",\"ward_code\",\"hotline_phone\",\"time_h1\"].filter(k=>!insomnia.environment.get(k)); if(missing.length){console.log('BỎ QUA: thiếu '+missing.join(', ')+' do bước trước lỗi.');insomnia.execution.skipRequest();}",
+      "afterResponseScript": "const b=insomnia.response.json();\ninsomnia.test('HTTP 201 + REQUEST_CREATED',()=>{insomnia.expect(insomnia.response.code).to.eql(201);insomnia.expect(b.success).to.eql(true);insomnia.expect(b.code).to.eql('REQUEST_CREATED');});\ninsomnia.test('Tạo hồ sơ khách không tài khoản',()=>{insomnia.expect(b.data.customer.created).to.eql(true);insomnia.expect(b.data.customer.has_account).to.eql(false);});\ninsomnia.test('Nguồn HOTLINE',()=>insomnia.expect(b.data.request.request_source).to.eql('HOTLINE'));\ninsomnia.environment.set('hotline_id',String(b.data.request.request_id)); insomnia.environment.set('hotline_customer_id',String(b.data.customer.customer_id));",
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 150
+    },
+    {
+      "_id": "req_lc_151",
+      "_type": "request",
+      "parentId": "fld_lc_06",
+      "name": "Khách gọi lần 2 (SĐT dạng +84) - dùng lại hồ sơ cũ",
+      "method": "POST",
+      "url": "{{ _.base_url }}/office/requests",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"customer\": {\n    \"name\": \"[TEST {{ _.run_id }}] Khách tổng đài\",\n    \"phone\": \"{{ _.hotline_phone_intl }}\"\n  },\n  \"new_address\": {\n    \"address_text\": \"33 Phố Huế [TEST {{ _.run_id }}]\",\n    \"ward_code\": {{ _.ward_code }},\n    \"contact_name\": \"Khách tổng đài\",\n    \"contact_phone\": \"{{ _.hotline_phone }}\"\n  },\n  \"preferred_time\": \"{{ _.time_h2 }}\",\n  \"items\": [\n    {\n      \"service_id\": 122\n    }\n  ],\n  \"problem_description\": \"[TEST {{ _.run_id }}] Đơn tổng đài - tivi\",\n  \"preferred_technician_code\": \"{{ _.technician_code }}\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_STAFF }}"
+      },
+      "preRequestScript": "const missing=[\"token_STAFF\",\"hotline_customer_id\",\"time_h2\"].filter(k=>!insomnia.environment.get(k)); if(missing.length){console.log('BỎ QUA: thiếu '+missing.join(', ')+' do bước trước lỗi.');insomnia.execution.skipRequest();}",
+      "afterResponseScript": "const b=insomnia.response.json();\ninsomnia.test('HTTP 201 + REQUEST_CREATED',()=>{insomnia.expect(insomnia.response.code).to.eql(201);insomnia.expect(b.success).to.eql(true);insomnia.expect(b.code).to.eql('REQUEST_CREATED');});\ninsomnia.test('Cùng khách, không tạo mới',()=>{insomnia.expect(b.data.customer.created).to.eql(false);insomnia.expect(String(b.data.customer.customer_id)).to.eql(insomnia.environment.get('hotline_customer_id'));});\ninsomnia.environment.set('hotline2_id',String(b.data.request.request_id));",
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 151
+    },
+    {
+      "_id": "req_lc_152",
+      "_type": "request",
+      "parentId": "fld_lc_06",
+      "name": "[LỖI] Tạo đơn tổng đài thiếu thông tin khách",
+      "method": "POST",
+      "url": "{{ _.base_url }}/office/requests",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"new_address\": {\n    \"address_text\": \"35 Phố Huế [TEST {{ _.run_id }}]\",\n    \"ward_code\": {{ _.ward_code }},\n    \"contact_name\": \"Khách\",\n    \"contact_phone\": \"{{ _.hotline_phone }}\"\n  },\n  \"preferred_time\": \"{{ _.time_h1 }}\",\n  \"items\": [\n    {\n      \"service_id\": 122\n    }\n  ]\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_STAFF }}"
+      },
+      "preRequestScript": "const missing=[\"token_STAFF\",\"ward_code\"].filter(k=>!insomnia.environment.get(k)); if(missing.length){console.log('BỎ QUA: thiếu '+missing.join(', ')+' do bước trước lỗi.');insomnia.execution.skipRequest();}",
+      "afterResponseScript": "const b=insomnia.response.json();\ninsomnia.test('[LỖI] HTTP 400 + VALIDATION_ERROR',()=>{insomnia.expect(insomnia.response.code).to.eql(400);insomnia.expect(b.success).to.eql(false);insomnia.expect(b.code).to.eql('VALIDATION_ERROR');insomnia.expect(b.data).to.eql(null);});\n",
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 152
+    },
+    {
+      "_id": "req_lc_153",
+      "_type": "request",
+      "parentId": "fld_lc_06",
+      "name": "[LỖI] Thợ không gọi được API văn phòng",
+      "method": "GET",
+      "url": "{{ _.base_url }}/office/requests/all",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_TECH }}"
+      },
+      "preRequestScript": "const missing=[\"token_TECH\"].filter(k=>!insomnia.environment.get(k)); if(missing.length){console.log('BỎ QUA: thiếu '+missing.join(', ')+' do bước trước lỗi.');insomnia.execution.skipRequest();}",
+      "afterResponseScript": "insomnia.test('HTTP 403',()=>insomnia.expect(insomnia.response.code).to.eql(403));",
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 153
+    },
+    {
+      "_id": "req_lc_154",
+      "_type": "request",
+      "parentId": "fld_lc_06",
+      "name": "Danh sách văn phòng: lọc HOTLINE + tìm theo SĐT",
+      "method": "GET",
+      "url": "{{ _.base_url }}/office/requests/all?source=HOTLINE&search={{ _.hotline_phone }}",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_STAFF }}"
+      },
+      "preRequestScript": "const missing=[\"token_STAFF\",\"hotline_id\",\"hotline2_id\"].filter(k=>!insomnia.environment.get(k)); if(missing.length){console.log('BỎ QUA: thiếu '+missing.join(', ')+' do bước trước lỗi.');insomnia.execution.skipRequest();}",
+      "afterResponseScript": "const b=insomnia.response.json();\ninsomnia.test('HTTP 200 + OFFICE_REQUESTS_RETRIEVED',()=>{insomnia.expect(insomnia.response.code).to.eql(200);insomnia.expect(b.success).to.eql(true);insomnia.expect(b.code).to.eql('OFFICE_REQUESTS_RETRIEVED');});\nconst ids=b.data.items.map(i=>String(i.request_id));\ninsomnia.test('Có cả 2 đơn tổng đài',()=>{insomnia.expect(ids).to.include(insomnia.environment.get('hotline_id'));insomnia.expect(ids).to.include(insomnia.environment.get('hotline2_id'));});\ninsomnia.test('Khách không có tài khoản',()=>insomnia.expect(b.data.items[0].customer.has_account).to.eql(false));",
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 154
+    },
+    {
+      "_id": "req_lc_155",
+      "_type": "request",
+      "parentId": "fld_lc_06",
+      "name": "Văn phòng hủy đơn tổng đài 1",
+      "method": "POST",
+      "url": "{{ _.base_url }}/office/requests/{{ _.hotline_id }}/cancel",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"reason\": \"[TEST {{ _.run_id }}] Khách gọi lại báo bận\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_STAFF }}"
+      },
+      "preRequestScript": "const missing=[\"token_STAFF\",\"hotline_id\"].filter(k=>!insomnia.environment.get(k)); if(missing.length){console.log('BỎ QUA: thiếu '+missing.join(', ')+' do bước trước lỗi.');insomnia.execution.skipRequest();}",
+      "afterResponseScript": "const b=insomnia.response.json();\ninsomnia.test('HTTP 200 + REQUEST_CANCELLED',()=>{insomnia.expect(insomnia.response.code).to.eql(200);insomnia.expect(b.success).to.eql(true);insomnia.expect(b.code).to.eql('REQUEST_CANCELLED');});\ninsomnia.test('CANCELLED_BY_STAFF',()=>insomnia.expect(b.data.request_status).to.eql('CANCELLED_BY_STAFF'));",
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 155
+    },
+    {
+      "_id": "req_lc_156",
+      "_type": "request",
+      "parentId": "fld_lc_06",
+      "name": "Văn phòng hủy đơn tổng đài 2",
+      "method": "POST",
+      "url": "{{ _.base_url }}/office/requests/{{ _.hotline2_id }}/cancel",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"reason\": \"[TEST {{ _.run_id }}] Khách gọi lại báo bận\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_STAFF }}"
+      },
+      "preRequestScript": "const missing=[\"token_STAFF\",\"hotline2_id\"].filter(k=>!insomnia.environment.get(k)); if(missing.length){console.log('BỎ QUA: thiếu '+missing.join(', ')+' do bước trước lỗi.');insomnia.execution.skipRequest();}",
+      "afterResponseScript": "const b=insomnia.response.json();\ninsomnia.test('HTTP 200 + REQUEST_CANCELLED',()=>{insomnia.expect(insomnia.response.code).to.eql(200);insomnia.expect(b.success).to.eql(true);insomnia.expect(b.code).to.eql('REQUEST_CANCELLED');});\ninsomnia.test('CANCELLED_BY_STAFF',()=>insomnia.expect(b.data.request_status).to.eql('CANCELLED_BY_STAFF'));",
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 156
+    },
+    {
+      "_id": "fld_lc_07",
+      "_type": "request_group",
+      "parentId": "wrk_hrmss_lifecycle_20261112",
+      "name": "07 - Văn phòng tra cứu đơn và thông báo",
+      "metaSortKey": 157
+    },
+    {
+      "_id": "req_lc_158",
+      "_type": "request",
+      "parentId": "fld_lc_07",
+      "name": "Tìm đơn A theo mã trong tab Hoàn thành",
+      "method": "GET",
+      "url": "{{ _.base_url }}/office/requests/all?status=COMPLETED&search={{ _.request_a_code }}",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_STAFF }}"
+      },
+      "preRequestScript": "const missing=[\"token_STAFF\",\"request_a_code\"].filter(k=>!insomnia.environment.get(k)); if(missing.length){console.log('BỎ QUA: thiếu '+missing.join(', ')+' do bước trước lỗi.');insomnia.execution.skipRequest();}",
+      "afterResponseScript": "const b=insomnia.response.json();\ninsomnia.test('HTTP 200 + OFFICE_REQUESTS_RETRIEVED',()=>{insomnia.expect(insomnia.response.code).to.eql(200);insomnia.expect(b.success).to.eql(true);insomnia.expect(b.code).to.eql('OFFICE_REQUESTS_RETRIEVED');});\ninsomnia.test('Đúng 1 đơn A',()=>{insomnia.expect(b.data.items).to.have.length(1);insomnia.expect(b.data.items[0].request_status).to.eql('COMPLETED');});",
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 158
+    },
+    {
+      "_id": "req_lc_159",
+      "_type": "request",
+      "parentId": "fld_lc_07",
+      "name": "Tab Đã hủy, nguồn REWORK có đơn khắc phục",
+      "method": "GET",
+      "url": "{{ _.base_url }}/office/requests/all?status=CANCELLED&source=REWORK&limit=100",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_STAFF }}"
+      },
+      "preRequestScript": "const missing=[\"token_STAFF\",\"rework_id\"].filter(k=>!insomnia.environment.get(k)); if(missing.length){console.log('BỎ QUA: thiếu '+missing.join(', ')+' do bước trước lỗi.');insomnia.execution.skipRequest();}",
+      "afterResponseScript": "const b=insomnia.response.json();\ninsomnia.test('HTTP 200 + OFFICE_REQUESTS_RETRIEVED',()=>{insomnia.expect(insomnia.response.code).to.eql(200);insomnia.expect(b.success).to.eql(true);insomnia.expect(b.code).to.eql('OFFICE_REQUESTS_RETRIEVED');});\ninsomnia.test('Có đơn KP vừa hủy',()=>insomnia.expect(b.data.items.some(i=>String(i.request_id)===insomnia.environment.get('rework_id'))).to.eql(true));",
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 159
+    },
+    {
+      "_id": "req_lc_160",
+      "_type": "request",
+      "parentId": "fld_lc_07",
+      "name": "[LỖI] Tab không hợp lệ",
+      "method": "GET",
+      "url": "{{ _.base_url }}/office/requests/all?status=BOGUS",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_STAFF }}"
+      },
+      "preRequestScript": "const missing=[\"token_STAFF\"].filter(k=>!insomnia.environment.get(k)); if(missing.length){console.log('BỎ QUA: thiếu '+missing.join(', ')+' do bước trước lỗi.');insomnia.execution.skipRequest();}",
+      "afterResponseScript": "const b=insomnia.response.json();\ninsomnia.test('[LỖI] HTTP 400 + VALIDATION_ERROR',()=>{insomnia.expect(insomnia.response.code).to.eql(400);insomnia.expect(b.success).to.eql(false);insomnia.expect(b.code).to.eql('VALIDATION_ERROR');insomnia.expect(b.data).to.eql(null);});\n",
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 160
+    },
+    {
+      "_id": "req_lc_161",
+      "_type": "request",
+      "parentId": "fld_lc_07",
+      "name": "Chi tiết đơn A: dòng mua ngoài có biên lai",
+      "method": "GET",
+      "url": "{{ _.base_url }}/office/requests/{{ _.request_a_id }}",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_STAFF }}"
+      },
+      "preRequestScript": "const missing=[\"token_STAFF\",\"request_a_id\"].filter(k=>!insomnia.environment.get(k)); if(missing.length){console.log('BỎ QUA: thiếu '+missing.join(', ')+' do bước trước lỗi.');insomnia.execution.skipRequest();}",
+      "afterResponseScript": "const b=insomnia.response.json();\ninsomnia.test('HTTP 200 + OFFICE_REQUEST_RETRIEVED',()=>{insomnia.expect(insomnia.response.code).to.eql(200);insomnia.expect(b.success).to.eql(true);insomnia.expect(b.code).to.eql('OFFICE_REQUEST_RETRIEVED');});\nconst it=b.data.request.quotations.flatMap(q=>q.items).find(i=>i.is_external_purchase);\ninsomnia.test('Có biên lai đúng ảnh đã gắn',()=>insomnia.expect(String(it.receipt_attachment_id)).to.eql(insomnia.environment.get('receipt_photo_id')));\ninsomnia.test('SĐT không bị che',()=>insomnia.expect(b.data.request.address.contact_phone).to.eql('0912345678'));",
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 161
+    },
+    {
+      "_id": "req_lc_162",
+      "_type": "request",
+      "parentId": "fld_lc_07",
+      "name": "Văn phòng xem thông báo của mình",
+      "method": "GET",
+      "url": "{{ _.base_url }}/notifications?limit=20",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_STAFF }}"
+      },
+      "preRequestScript": "const missing=[\"token_STAFF\"].filter(k=>!insomnia.environment.get(k)); if(missing.length){console.log('BỎ QUA: thiếu '+missing.join(', ')+' do bước trước lỗi.');insomnia.execution.skipRequest();}",
+      "afterResponseScript": "const b=insomnia.response.json();\ninsomnia.test('HTTP 200 + NOTIFICATIONS_RETRIEVED',()=>{insomnia.expect(insomnia.response.code).to.eql(200);insomnia.expect(b.success).to.eql(true);insomnia.expect(b.code).to.eql('NOTIFICATIONS_RETRIEVED');});\ninsomnia.test('Danh sách thông báo',()=>insomnia.expect(b.data.items).to.be.an('array'));",
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 162
+    },
+    {
+      "_id": "fld_lc_08",
+      "_type": "request_group",
+      "parentId": "wrk_hrmss_lifecycle_20261112",
+      "name": "08 - Dọn dẹp",
+      "metaSortKey": 163
+    },
+    {
+      "_id": "req_lc_164",
+      "_type": "request",
+      "parentId": "fld_lc_08",
+      "name": "Thợ bật lại nhận việc",
+      "method": "PATCH",
+      "url": "{{ _.base_url }}/technician/profile/availability",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"is_accepting_jobs\": true\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_TECH }}"
+      },
+      "preRequestScript": "const missing=[\"token_TECH\"].filter(k=>!insomnia.environment.get(k)); if(missing.length){console.log('BỎ QUA: thiếu '+missing.join(', ')+' do bước trước lỗi.');insomnia.execution.skipRequest();}",
+      "afterResponseScript": "const b=insomnia.response.json();\ninsomnia.test('HTTP 200 + AVAILABILITY_UPDATED',()=>{insomnia.expect(insomnia.response.code).to.eql(200);insomnia.expect(b.success).to.eql(true);insomnia.expect(b.code).to.eql('AVAILABILITY_UPDATED');});\n",
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 164
+    },
+    {
+      "_id": "req_lc_165",
+      "_type": "request",
+      "parentId": "fld_lc_08",
+      "name": "Xóa địa chỉ test",
+      "method": "DELETE",
+      "url": "{{ _.base_url }}/customer/addresses/{{ _.address_id }}",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_CUSTOMER }}"
+      },
+      "preRequestScript": "const missing=[\"token_CUSTOMER\",\"address_id\"].filter(k=>!insomnia.environment.get(k)); if(missing.length){console.log('BỎ QUA: thiếu '+missing.join(', ')+' do bước trước lỗi.');insomnia.execution.skipRequest();}",
+      "afterResponseScript": "const b=insomnia.response.json();\ninsomnia.test('HTTP 200 + ADDRESS_DELETED',()=>{insomnia.expect(insomnia.response.code).to.eql(200);insomnia.expect(b.success).to.eql(true);insomnia.expect(b.code).to.eql('ADDRESS_DELETED');});\n",
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 165
+    },
+    {
+      "_id": "req_lc_166",
+      "_type": "request",
+      "parentId": "fld_lc_08",
+      "name": "99 - Kết thúc (ghi lại run_id)",
+      "method": "GET",
+      "url": "{{ _.base_url }}/",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "insomnia.test('API sống',()=>insomnia.expect(insomnia.response.code).to.eql(200)); console.log('run_id='+insomnia.environment.get('run_id')+' | đơn A='+insomnia.environment.get('request_a_code'));",
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 166
+    }
+  ]
+}

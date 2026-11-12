@@ -45,3 +45,23 @@ Folder 00 đăng nhập CUSTOMER, CUSTOMER thứ hai, TECHNICIAN và STAFF; lưu
 Mọi đơn test mang nhãn `[TEST {{run_id}}]`. Lưu `run_id` và request IDs A/B/C/D từ request cuối để đối chiếu. Folder 08 xóa địa chỉ test qua API. Agent không chạy SQL cleanup trên `hrmss`; người dùng tự chạy `DON_DU_LIEU_TEST_INSOMNIA.sql` sau khi kiểm tra. Không `DELETE` trực tiếp các bảng nhật ký `repair_progress_update` hoặc `loyalty_point_transaction`: trigger chặn thao tác; xử lý theo khóa ngoại/`SET NULL` như cleanup script quy định.
 
 Ảnh upload trong các bước quy trình cần chọn fixture trong Insomnia nếu đường dẫn file không còn hợp lệ; agent không đọc/chọn ảnh thay bạn. Nếu có lỗi, lưu response cùng header `X-Request-Id`.
+
+## Insomnia luồng đơn 12/11 (thanh toán trước nghiệm thu, linh kiện mua ngoài, văn phòng)
+
+Collection `HRMSS-Order-Lifecycle-2026-11-12.insomnia.json` (58 request, 102 test), base URL VPS. Chỉ chạy **sau khi** deploy bản 12/11 và DB `hrmss` đã có schema PHẦN 24 + 25.
+
+Điều kiện: environment private `Credentials - điền trên máy` có CUSTOMER, CUSTOMER thứ hai, TECHNICIAN, STAFF (`request.manage`); biến Base `technician_code` = `employee_code` của thợ test (mặc định `TECH01`) để mọi đơn test được gán cho thợ test; thợ test không có việc khác trong khoảng +3h đến +2 ngày (trùng giờ thì không tự gán được). Ảnh mẫu `insomnia-fixtures/photo.jpg` dùng chung với collection 11/11.
+
+| Folder | Kiểm tra |
+|---|---|
+| 00 | run_id, giờ hẹn tương đối, đăng nhập 4 vai trò, bật nhận việc, địa chỉ test |
+| 01 | Đặt đơn A (dịch vụ 122) tự gán; đổi giờ khi thợ chưa xuất phát giữ thợ; `CANNOT_EDIT` khi đổi thợ chỉ định; giờ mới < 1 giờ → 400; gửi lại form không đổi thợ vẫn sửa được |
+| 02 | Thợ xuất phát → khách đổi lịch `CANNOT_EDIT`; check-in; dòng `LABOR` mua ngoài → 400; báo giá phát sinh linh kiện mua ngoài 150.000; gắn biên lai trước khi duyệt → `QUOTATION_NOT_APPROVED`; khách thấy dòng mua ngoài và duyệt |
+| 03 | 3 bước quy trình; nộp biên bản thiếu biên lai → `RECEIPT_REQUIRED`; gắn biên lai; văn phòng xem ảnh, khách khác → 404; nộp biên bản → `PENDING_PAYMENT` |
+| 04 | Hóa đơn = tiền dịch vụ + 150.000; nghiệm thu khi chưa trả → `PAYMENT_REQUIRED`; khách trả tiền mặt → `READY_FOR_ACCEPTANCE`; nghiệm thu → `COMPLETED` |
+| 05 | Đơn khắc phục `KP-…` cử lại thợ cũ; tạo trùng → `WARRANTY_ALREADY_OPEN`; khách thấy đơn KP; văn phòng hủy KP; hủy đơn đã xong → `CANNOT_CANCEL` |
+| 06 | Đơn tổng đài: khách mới (tạo hồ sơ không tài khoản), gọi lần 2 bằng SĐT `+84` dùng lại hồ sơ; thiếu khách → 400; thợ gọi API văn phòng → 403; lọc HOTLINE + tìm SĐT; hủy 2 đơn |
+| 07 | Tìm đơn A theo mã ở tab COMPLETED; tab CANCELLED + REWORK; tab sai → 400; chi tiết có biên lai; văn phòng xem `/notifications` |
+| 08 | Bật lại nhận việc, xóa địa chỉ test, ghi `run_id` |
+
+Đã chạy xanh 102/102 trước khi deploy trên BE chạy ở máy (DB tạm `hrmss_test_<hex>` trên Postgres VPS, Redis cục bộ, ảnh lưu giả). Dọn dữ liệu sau khi chạy trên VPS: `DON_DU_LIEU_TEST_INSOMNIA_12-11.sql` (thư mục `HRMSS_2026-11-12` trên Desktop), dọn được cả đơn của collection 11/11; người dùng tự chạy trên `hrmss`. Tác vụ định kỳ (tự hủy, nhắc, cảnh báo trễ) phụ thuộc thời gian thật nên không nằm trong collection; đã kiểm bằng unit test và E2E.

@@ -4,8 +4,9 @@ import { env } from './env.js';
 import { sequelize } from './sequelize.js';
 import { redis, connectRedis } from './redis.js';
 
-// Giữ ngày/giờ không có múi giờ dưới dạng chuỗi, tránh tự đổi theo múi giờ máy chạy.
-pg.types.setTypeParser(1114, value => value);
+// Cột DATE giữ dạng chuỗi YYYY-MM-DD, tránh tự đổi theo múi giờ máy chạy.
+// TIMESTAMP (1114) KHÔNG đặt lại ở đây: sequelize.js đã đọc theo UTC; ghi đè thành chuỗi làm
+// Sequelize hiểu giờ theo múi giờ máy (máy +07 lệch 7 tiếng: trễ hẹn, chặn sửa/hủy đơn, tác vụ định kỳ).
 pg.types.setTypeParser(1082, value => value);
 
 // Dùng chung nhóm kết nối PostgreSQL; truy vấn mặc định trong schema hrmss, múi giờ UTC.
