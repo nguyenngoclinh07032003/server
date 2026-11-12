@@ -385,9 +385,19 @@ export function createTechnicianJobsService({
       return result;
     },
 
+    // GET /technician/profile: khu vực, bật / tắt nhận việc và chuyên môn của chính thợ.
+    // Chưa gán chuyên môn = nhận mọi loại đơn (accepts_all_categories).
     async getWorkArea(technicianId) {
-      const row = await repository().findWorkArea(technicianId);
-      return { work_area: row?.work_area ?? null, is_accepting_jobs: row?.is_accepting_jobs ?? true };
+      const repo = repository();
+      const [row, specialties] = await Promise.all([repo.findWorkArea(technicianId), repo.listOwnSpecialties(technicianId)]);
+      return {
+        work_area: row?.work_area ?? null,
+        is_accepting_jobs: row?.is_accepting_jobs ?? true,
+        specialties: specialties.map((s) => ({
+          category_id: toId(s.category_id), category_name: s.category.category_name, is_active: Boolean(s.category.is_active),
+        })),
+        accepts_all_categories: specialties.length === 0,
+      };
     },
 
     // Thợ bật / tắt nhận việc: tắt thì không được tự gán, không nhận thông báo việc mới, không tự nhận đơn.

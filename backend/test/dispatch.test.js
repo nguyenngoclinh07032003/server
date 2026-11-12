@@ -185,12 +185,14 @@ test('Thợ bật / tắt nhận việc; đang tắt thì không tự nhận đ�
   const profile = { work_area: 'Cầu Giấy', is_accepting_jobs: true };
   const repo = {
     async findWorkArea() { return profile; },
+    async listOwnSpecialties() { return []; },
     async updateAvailability(_id, v) { profile.is_accepting_jobs = v; return 1; },
     async countActiveJobs() { return 0; },
     async acceptOpenRequest() { throw new Error('không được gọi khi đang tắt nhận việc'); },
   };
   const service = createTechnicianJobsService({ dispatch: noopDispatch, transaction: (w) => w({}), repository: () => repo, notifier: noopNotifier });
-  assert.deepEqual(await service.getWorkArea('54'), { work_area: 'Cầu Giấy', is_accepting_jobs: true });
+  // Chưa gán chuyên môn -> nhận mọi loại đơn.
+  assert.deepEqual(await service.getWorkArea('54'), { work_area: 'Cầu Giấy', is_accepting_jobs: true, specialties: [], accepts_all_categories: true });
   assert.deepEqual(await service.updateAvailability('54', { is_accepting_jobs: false }), { is_accepting_jobs: false });
   await assert.rejects(service.updateAvailability('54', { is_accepting_jobs: 'no' }), (e) => e.status === 400);
   await assert.rejects(service.acceptOpenRequest('54', '9'), (e) => e.status === 409 && e.code === 'NOT_ACCEPTING_JOBS');

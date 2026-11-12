@@ -128,6 +128,7 @@ function techRepo() {
     async reviewStats() { return { avg: '4.5', count: '2', five_star: '1' }; },
     async listReviews(_t, { page, limit }) { return { rows: state.reviews.slice((page - 1) * limit, page * limit), count: state.reviews.length }; },
     async findWorkArea() { return { work_area: state.workArea }; },
+    async listOwnSpecialties() { return [{ category_id: '22', category: { category_name: 'Điện tử', is_active: true } }, { category_id: '18', category: { category_name: 'Điện lạnh', is_active: true } }]; },
     async updateWorkArea(_t, v) { state.workArea = v; return 1; },
   };
 }
@@ -174,7 +175,11 @@ test('Thợ: đánh giá của mình, nhắc duyệt báo giá (chống spam), g
     assert.equal(repo.state.job.visit.request.request_status, 'PENDING_PAYMENT');
 
     // #9 khu vực làm việc
-    assert.equal((await tech('GET', '/technician/profile')).body.data.work_area, 'Cầu Giấy');
+    const profile = (await tech('GET', '/technician/profile')).body.data;
+    assert.equal(profile.work_area, 'Cầu Giấy');
+    // Thợ xem được chuyên môn của chính mình.
+    assert.deepEqual(profile.specialties, [{ category_id: 22, category_name: 'Điện tử', is_active: true }, { category_id: 18, category_name: 'Điện lạnh', is_active: true }]);
+    assert.equal(profile.accepts_all_categories, false);
     assert.equal((await tech('PATCH', '/technician/profile', { work_area: 'Hà Đông' })).body.data.work_area, 'Hà Đông');
     assert.equal((await tech('PATCH', '/technician/profile', { work_area: 'H' })).status, 400);
     assert.equal((await tech('PATCH', '/technician/profile', { work_area: 'Hà Đông', user_id: '40' })).status, 400, 'không nhận user_id');

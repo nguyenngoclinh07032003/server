@@ -334,6 +334,15 @@ export function createTechnicianJobsRepository(context) {
       return Profile.findOne({ ...options, attributes: ['user_id', 'work_area', 'is_accepting_jobs'], where: { user_id: technicianId }, raw: true });
     },
 
+    // Chuyên môn của chính thợ (loại dịch vụ ADMIN đã gán), kèm tên loại.
+    listOwnSpecialties(technicianId) {
+      return Specialty.findAll({
+        ...options, attributes: ['category_id'], where: { technician_id: technicianId },
+        include: [{ model: models.service_category, as: 'category', attributes: ['category_name', 'is_active'], required: true }],
+        order: [['category_id', 'ASC']], raw: true, nest: true,
+      });
+    },
+
     async updateAvailability(technicianId, isAcceptingJobs) {
       const [count] = await Profile.update({ is_accepting_jobs: isAcceptingJobs }, { ...options, where: { user_id: technicianId }, fields: ['is_accepting_jobs'] });
       return count;
