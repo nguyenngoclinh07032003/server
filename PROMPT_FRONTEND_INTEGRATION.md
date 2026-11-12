@@ -602,6 +602,30 @@ Khách đặt đơn → hệ thống **tự gán thợ** phù hợp. Không gán
 * `reassigned: true` = đã đổi từ thợ cũ (thợ cũ nhận thông báo). Thợ mới và khách nhận thông báo.
 * Lỗi: `404 REQUEST_NOT_FOUND` / `TECHNICIAN_NOT_FOUND`; `409 TECHNICIAN_NOT_ELIGIBLE` (`errors[].message` là mã lý do như trên); `409 ALREADY_ASSIGNED` (đúng thợ đang giữ đơn); `409 CANNOT_REASSIGN` (thợ đã xuất phát / đang làm); `409 INVALID_REQUEST_STATE` (đơn không ở `RECEIVED` / `ASSIGNED`); `409 REQUEST_NOT_AVAILABLE` (thợ khác vừa nhận); `403` thiếu quyền.
 
+#### Quản lý đơn của văn phòng (quyền `request.manage`, 12/11/2026)
+
+1. **Danh sách mọi đơn**: `GET /office/requests/all?status=&search=&request_type=&source=&page=&limit=` → 200 `OFFICE_REQUESTS_RETRIEVED`, `data { items[], pagination { page, limit, total, totalPages } }`.
+   * `status`: `ALL` (mặc định) hoặc nhóm cho tab: `WAITING_TECHNICIAN` (chờ thợ), `IN_SERVICE` (đang phục vụ), `AWAITING_PAYMENT` (sửa xong, chờ khách trả tiền), `AWAITING_ACCEPTANCE` (đã trả, chờ nghiệm thu), `WARRANTY_REVIEW`, `COMPLETED`, `CANCELLED`; hoặc một mã trạng thái cụ thể.
+   * `search`: mã đơn, tên hoặc SĐT người liên hệ. `source`: `APP` | `HOTLINE` | `REWORK`. `request_type`: `STANDARD` | `WARRANTY`.
+   * Item: `request_id, request_code, request_type, request_source, request_status, status_label, original_request_id, customer { customer_id, customer_name, has_account }, contact_name, contact_phone, address_text, preferred_time, preferred_time_end, estimated_total, created_at, updated_at` (mới nhất trước).
+2. **Chi tiết đơn**: `GET /office/requests/:id` → `data { request }` cùng dạng `GET /customer/requests/:id` (SĐT không che, có `timeline`, `visits`, `quotations`, `procedure`).
+3. **Đặt hộ khách gọi hotline**: `POST /office/requests` → 201 `REQUEST_CREATED`. Body như `POST /customer/requests` (`service_address_id` hoặc `new_address`, `preferred_time`, `items`, ...) thêm **một trong hai**:
+   * `customer_id`: khách đã có;
+   * `customer: { name, phone, email? }`: BE tìm theo SĐT (nhận `0…` và `+84…`), chưa có thì tạo hồ sơ khách không tài khoản.
+   Response như đặt đơn (`request`, `dispatch`, `pricing_pending`) + `customer { customer_id, customer_name, has_account, created }`. Hệ thống tự gán thợ như đơn app. Lỗi: `404 CUSTOMER_NOT_FOUND`, `400` thiếu khách / trường lạ, `409 DUPLICATE_REQUEST`.
+4. **Hủy đơn**: `POST /office/requests/:id/cancel` body `{ "reason": "Khách gọi hotline báo bận" }` (≥ 5 ký tự) → 200 `REQUEST_CANCELLED` `{ request_id, request_status: "CANCELLED_BY_STAFF", voucher_returned }`. Chỉ hủy được đơn chưa bắt đầu sửa (`RECEIVED`, `ASSIGNED`, `IN_PROGRESS`, `DIAGNOSED_PENDING_QUOTATION`, `WARRANTY_PENDING`, `OUT_OF_WARRANTY`); còn lại `409 CANNOT_CANCEL` → ẩn nút hủy.
+5. **Đơn khắc phục (khách phản hồi lỗi trong 3 ngày)**: sau khi gọi xác nhận với khách, `POST /office/requests/:id/rework` body `{ "preferred_time": "...", "preferred_time_end": null, "note": "Tivi lại mất hình" }` trên **đơn gốc đã hoàn thành** → 201 `REWORK_CREATED`:
+   ```json
+   { "request": { "request_code": "KP-...", "request_type": "WARRANTY", "request_source": "REWORK", "request_status": "ASSIGNED" },
+     "original_technician": { "technician_id": 54, "assigned": true, "reasons": [] } }
+   ```
+   * `assigned: true`: đã cử lại đúng thợ làm đơn gốc.
+   * `assigned: false`: thợ cũ bận, `reasons` như mục phân công (`TIME_CONFLICT`, `MAX_ACTIVE_JOBS`, `NOT_ACCEPTING_JOBS`, `NOT_AVAILABLE`); đơn ở `RECEIVED`, FE mở luôn màn chọn thợ (`GET /office/requests/:id/candidates` + `POST /office/requests/:id/assign` với `id` = đơn KP).
+   * Lỗi `409`: `NOT_COMPLETED`, `NOT_REWORKABLE` (đơn bảo hành), `REWORK_WINDOW_EXPIRED` (quá 3 ngày → hướng khách dùng bảo hành), `WARRANTY_ALREADY_OPEN`.
+6. **Nghiệm thu cần khách trả đủ tiền**: luồng mới là thợ sửa xong → `PENDING_PAYMENT` → khách kiểm tra máy và trả tiền → `READY_FOR_ACCEPTANCE` → văn phòng `POST /office/requests/:id/acceptance` → `COMPLETED`. Chưa trả đủ → `409 PAYMENT_REQUIRED` (`errors[0].message` = số tiền còn thiếu). Hàng chờ `GET /office/requests` mặc định gồm `READY_FOR_ACCEPTANCE`, `PENDING_REVIEW` (đơn cũ), `WARRANTY_PENDING`; xem đơn chờ khách trả tiền: `?status=PENDING_PAYMENT` hoặc `PARTIALLY_PAID_RECEIVABLE`. Khách trả tiền mặt tại quầy: `POST /office/requests/:id/payments/confirm` như cũ (đơn tự sang chờ nghiệm thu).
+7. **Linh kiện thợ mua ngoài** (chi tiết đơn `GET /office/requests/:id`): trong `request.quotations[].items[]` dòng có `is_external_purchase: true` là linh kiện thợ mua ngoài (khách đã duyệt trong báo giá phát sinh); `receipt_attachment_id` là ảnh biên lai → xem bằng `GET /uploads/:id` (văn phòng có `request.manage` xem được, trả `image_url` có chữ ký). Hóa đơn cộng tiền phát sinh vào tiền dịch vụ.
+8. **Thông báo cho văn phòng** (mọi tài khoản có `request.manage`, qua `GET /notifications` + socket): `REQUEST_UNASSIGNED` (đơn chờ thợ ≥ 30 phút hoặc còn ≤ 2 giờ tới giờ hẹn → gán tay), `TECHNICIAN_LATE` (tới giờ hẹn thợ chưa xuất phát → gọi thợ / đổi thợ), `REQUEST_AUTO_CANCELLED` (hệ thống tự hủy đơn quá giờ chưa có thợ, hoặc báo giá quá 24 giờ).
+
 ---
 
 ## 5. GỢI Ý CẤU TRÚC CLIENT HTTP & CẤU HÌNH ADMIN (AXIOS/FETCH TEMPLATE)

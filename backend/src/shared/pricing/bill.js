@@ -48,13 +48,21 @@ export function buildBill(formulas, { request, quotations = [], inspectionFee = 
   const items = approved.flatMap((q) => q.items ?? []);
   const hasQuote = approved.length > 0;
   const materialLines = items.filter((i) => i.item_type === 'MATERIAL');
-  const quotationTotal = hasQuote ? approved.reduce((s, q) => s + money(q.total_amount), 0) : null;
 
   const goods = money(request.goods_amount);
   const productDiscount = money(request.product_discount_amount);
   const combo = money(request.combo_discount_amount);
   // App (AppContext.js:76 bookedValue): max(0, goods − productDiscount − combo).
   const booked = Math.max(0, goods - productDiscount - combo);
+
+  // Báo giá ban đầu (INITIAL, trước khi thợ đi) thay tiền đã đặt; báo giá phát sinh (SUPPLEMENTAL: sửa thêm,
+  // linh kiện mua ngoài...) CỘNG THÊM vào tiền dịch vụ / báo giá ban đầu.
+  const sum = (list) => list.reduce((s, q) => s + money(q.total_amount), 0);
+  const initial = approved.filter((q) => q.quotation_type !== 'SUPPLEMENTAL');
+  const supplementalTotal = sum(approved.filter((q) => q.quotation_type === 'SUPPLEMENTAL'));
+  const quotationTotal = hasQuote ? (initial.length ? sum(initial) : booked) + supplementalTotal : null;
+  const externalPurchaseTotal = items.filter((i) => i.is_external_purchase)
+    .reduce((s, i) => s + money(i.unit_price) * Number(i.quantity), 0);
   const voucher = money(request.voucher_discount_amount);
   const cancelled = isCancelled(request);
 
@@ -86,6 +94,9 @@ export function buildBill(formulas, { request, quotations = [], inspectionFee = 
     combo_label: request.combo_label ?? null,
     booked_amount: booked,
     quotation_total: quotationTotal,
+    // Phần phát sinh đã duyệt (gồm linh kiện mua ngoài) nằm trong quotation_total.
+    supplemental_total: supplementalTotal,
+    external_purchase_total: externalPurchaseTotal,
     tier_code: request.customer_tier_code ?? null,
     tier_part_discount_percent: money(request.tier_part_discount_percent),
     tier_part_discount_amount: tierPart,

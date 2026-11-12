@@ -2165,6 +2165,53 @@ COMMIT;
 
 
 -- ==============================================================================
+-- PHẦN 24: 20261112_request_lifecycle (thanh toán trước nghiệm thu, tác vụ định kỳ, văn phòng tạo/hủy đơn, khắc phục)
+-- ==============================================================================
+
+-- Chỉ thêm cột / nới ràng buộc. Chạy lại an toàn.
+BEGIN;
+
+-- Hệ thống tự đổi trạng thái (tác vụ định kỳ: tự hủy đơn quá giờ, báo giá hết hạn): changed_by = NULL.
+ALTER TABLE hrmss.request_status_history ALTER COLUMN changed_by DROP NOT NULL;
+
+-- Nguồn tạo đơn: APP (khách đặt), HOTLINE (văn phòng đặt hộ), REWORK (văn phòng tạo đơn khắc phục trong 3 ngày).
+ALTER TABLE hrmss.service_request ADD COLUMN IF NOT EXISTS request_source VARCHAR(20) NOT NULL DEFAULT 'APP';
+ALTER TABLE hrmss.service_request DROP CONSTRAINT IF EXISTS chk_request_source;
+ALTER TABLE hrmss.service_request ADD CONSTRAINT chk_request_source CHECK (
+  request_source IN ('APP', 'HOTLINE', 'REWORK') AND (request_source <> 'REWORK' OR request_type = 'WARRANTY'));
+
+-- Mốc đã gửi cảnh báo, để tác vụ định kỳ chỉ báo một lần:
+--   đơn chưa có thợ nhận -> báo văn phòng; báo giá chưa trả lời -> nhắc khách; quá giờ hẹn thợ chưa xuất phát -> báo văn phòng.
+ALTER TABLE hrmss.service_request ADD COLUMN IF NOT EXISTS unassigned_alerted_at TIMESTAMP(6) WITHOUT TIME ZONE;
+ALTER TABLE hrmss.quotation ADD COLUMN IF NOT EXISTS reminded_at TIMESTAMP(6) WITHOUT TIME ZONE;
+ALTER TABLE hrmss.technician_assignment ADD COLUMN IF NOT EXISTS late_alerted_at TIMESTAMP(6) WITHOUT TIME ZONE;
+
+CREATE INDEX IF NOT EXISTS ix_quotation_sent ON hrmss.quotation (sent_at) WHERE quotation_status = 'SENT';
+CREATE INDEX IF NOT EXISTS ix_request_source ON hrmss.service_request (request_source, created_at DESC);
+
+COMMIT;
+
+
+-- ==============================================================================
+-- PHẦN 25: 20261112_external_parts (linh kiện thợ mua ngoài + biên lai)
+-- ==============================================================================
+
+-- Thợ cần mua linh kiện ngoài: ghi dòng MATERIAL/OTHER trong báo giá phát sinh, đánh dấu mua ngoài, khách duyệt trước;
+-- mua xong gắn ảnh biên lai (attachment của lượt đến), thiếu biên lai thì không nộp biên bản được. Chạy lại an toàn.
+BEGIN;
+
+ALTER TABLE hrmss.quotation_item ADD COLUMN IF NOT EXISTS is_external_purchase BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE hrmss.quotation_item ADD COLUMN IF NOT EXISTS receipt_attachment_id BIGINT
+  REFERENCES hrmss.attachment(attachment_id) ON DELETE SET NULL;
+ALTER TABLE hrmss.quotation_item DROP CONSTRAINT IF EXISTS chk_quotation_item_external;
+ALTER TABLE hrmss.quotation_item ADD CONSTRAINT chk_quotation_item_external CHECK (
+  (NOT is_external_purchase OR item_type IN ('MATERIAL', 'OTHER'))
+  AND (receipt_attachment_id IS NULL OR is_external_purchase));
+
+COMMIT;
+
+
+-- ==============================================================================
 -- KIỂM TRA SAU KHI CHẠY (mong đợi 44 bảng)
 -- ==============================================================================
 SELECT count(*) AS so_bang FROM information_schema.tables WHERE table_schema = 'hrmss' AND table_type = 'BASE TABLE';

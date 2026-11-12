@@ -53,6 +53,9 @@ export function createTechnicianJobsRoutes(service, sessionService) {
     success(res, { code: 'MATERIAL_USAGE_UPDATED', message: 'Material usage updated.', data: await service.updateMaterialUsage(me(req), req.params.id, req.params.usageId, req.body) })));
   router.delete('/:id/materials/:usageId', canWrite, asyncHandler(async (req, res) =>
     success(res, { code: 'MATERIAL_USAGE_REMOVED', message: 'Material usage removed.', data: await service.removeMaterialUsage(me(req), req.params.id, req.params.usageId) })));
+  // Ảnh biên lai cho linh kiện mua ngoài (dòng báo giá đã được khách duyệt).
+  router.patch('/:id/quotation-items/:itemId/receipt', canWrite, asyncHandler(async (req, res) =>
+    success(res, { code: 'RECEIPT_ATTACHED', message: 'Receipt attached.', data: await service.attachReceipt(me(req), req.params.id, req.params.itemId, req.body) })));
   router.get('/:id/procedure', asyncHandler(async (req, res) =>
     success(res, { code: 'PROCEDURE_RETRIEVED', message: 'Job procedure retrieved.', data: await service.getProcedure(me(req), req.params.id) })));
   router.patch('/:id/procedure/:stepId', canWrite, asyncHandler(async (req, res) =>

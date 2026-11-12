@@ -62,7 +62,7 @@ async function start(repo) {
   };
   const technicianJobsService = createTechnicianJobsService({ dispatch: noopDispatch,
     transaction: (w) => w({}), repository: () => repo, notifier: noopNotifier,
-    billing: () => ({ async recordCashByTechnician() { return { amount: 0 }; } }),
+    billing: () => ({ async recordCashByTechnician() { return { amount: 0 }; }, async settleAfterWork() { return 'PENDING_PAYMENT'; } }),
   });
   const server = createApp({ sessionService, technicianJobsService }).listen(0, '127.0.0.1');
   await once(server, 'listening');
@@ -122,7 +122,7 @@ test('Procedure: thợ tick từng bước, % tự tính, complete bị chặn k
     // Bước 3 không bắt buộc, vẫn PENDING -> hoàn thành được.
     const completed = await call('/3/complete', { method: 'PATCH', body: { work_performed: 'Vệ sinh xong' } });
     assert.equal(completed.status, 200);
-    assert.equal(repo.req.request_status, 'PENDING_REVIEW');
+    assert.equal(repo.req.request_status, 'PENDING_PAYMENT');
   } finally {
     server.close();
   }

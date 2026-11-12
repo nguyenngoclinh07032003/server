@@ -38,7 +38,7 @@ export function createDispatchOps({ repo, notify }) {
 
   const candidates = async (requestId, options) => rankCandidates(await repo.candidateRows(requestId), options);
 
-  return {
+  const ops = {
     candidates,
 
     async autoAssign(requestId, { actorId }) {
@@ -66,12 +66,66 @@ export function createDispatchOps({ repo, notify }) {
     },
 
     notifyAssigned,
+
+    // Thợ có nhận được đơn không (đã khóa theo thợ để đếm số việc đúng). null = không phải thợ đang hoạt động;
+    // [] = được; còn lại là lý do. ignore: lý do văn phòng được bỏ qua (mặc định: thợ từng từ chối đơn).
+    async eligibility(requestId, technicianId, { ignore = [INELIGIBLE.DECLINED] } = {}) {
+      const candidate = (await candidates(requestId, { ignore })).find((c) => String(c.technician_id) === String(technicianId));
+      if (!candidate) return null;
+      await repo.lockTechnician(technicianId);
+      const reasons = candidate.reasons.filter((r) => !ignore.includes(r));
+      if (await repo.countActiveJobs(technicianId) >= TECH_POLICY.maxActiveJobs && !reasons.includes(INELIGIBLE.MAX_ACTIVE_JOBS)) {
+        reasons.push(INELIGIBLE.MAX_ACTIVE_JOBS);
+      }
+      return reasons;
+    },
+
+    // Văn phòng gán đơn cho 1 thợ (đã kiểm tra eligibility). Trả assignment_id, null nếu đơn vừa có người nhận.
+    async assign(request, technicianId, { staffId, from = 'RECEIVED', note = 'Văn phòng phân công', reason = 'Văn phòng phân công thợ' }) {
+      const assignmentId = await repo.createAssignment({
+        requestId: request.request_id, technicianId, assignedBy: staffId, source: 'MANAGER', changedBy: staffId, note, reason, from,
+      });
+      if (assignmentId) await notifyAssigned(request, technicianId);
+      return assignmentId;
+    },
+
+    // Phân công đang chạy của đơn (kèm travel_started_at, visit.visit_status) hoặc null.
+    activeAssignment: (requestId) => repo.findActiveAssignment(requestId),
+
+    // Khách vừa đổi giờ hẹn của đơn đã có thợ: thợ không trùng lịch ở giờ mới thì giữ, báo giờ mới;
+    // trùng lịch thì trả đơn về RECEIVED và tự gán thợ khác. Trả { kept, reassigned }.
+    async afterReschedule(requestId, { actorId, timeText }) {
+      const request = await repo.findRequest(requestId);
+      const current = await repo.findActiveAssignment(requestId);
+      if (!current) return { kept: false, reassigned: false };
+      const self = (await candidates(requestId)).find((c) => String(c.technician_id) === String(current.technician_id));
+      if (self && !self.reasons.includes(INELIGIBLE.TIME_CONFLICT)) {
+        await notify.users([current.technician_id], {
+          type: 'JOB_RESCHEDULED', icon: '🕒', title: `Khách đổi giờ hẹn · ${request.request_code}`,
+          body: `Giờ hẹn mới: ${timeText}.`,
+        }, requestId);
+        return { kept: true, reassigned: false };
+      }
+      await repo.endAssignment(current.assignment_id, 'Khách đổi giờ hẹn, thợ trùng lịch');
+      await repo.reopen(requestId, { changedBy: actorId, reason: 'Khách đổi giờ hẹn, thợ cũ trùng lịch nên phân lại thợ' });
+      await notify.users([current.technician_id], {
+        type: 'JOB_REASSIGNED', icon: '↩️', title: `Đơn ${request.request_code} đã chuyển cho thợ khác`,
+        body: `Khách đổi giờ hẹn sang ${timeText}, trùng lịch của bạn. Bạn không cần đến nữa.`,
+      }, requestId);
+      const again = await ops.autoAssign(requestId, { actorId });
+      return { kept: false, reassigned: again.assigned };
+    },
   };
+  return ops;
 }
 
 export const defaultDispatch = (client) => createDispatchOps({ repo: createDispatchRepository(client), notify: defaultNotifier(client) });
 // Dùng trong test: không gán, không mở chợ việc.
-export const noopDispatch = () => ({ async autoAssign() { return { assigned: false, opened_to_market: false }; } });
+export const noopDispatch = () => ({
+  async autoAssign() { return { assigned: false, opened_to_market: false }; },
+  async activeAssignment() { return null; },
+  async afterReschedule() { return { kept: true, reassigned: false }; },
+});
 
 // API văn phòng: xem thợ phù hợp cho 1 đơn, gán / đổi thợ.
 export function createDispatchService({
@@ -118,14 +172,8 @@ export function createDispatchService({
           throw new AppError(409, 'INVALID_REQUEST_STATE', 'Only requests awaiting a technician or not yet started can be assigned.');
         }
 
-        const candidate = (await dispatch.candidates(requestId, { ignore: [INELIGIBLE.DECLINED] }))
-          .find((c) => String(c.technician_id) === technicianId);
-        if (!candidate) throw new AppError(404, 'TECHNICIAN_NOT_FOUND', 'Active technician not found.');
-        await repo.lockTechnician(technicianId);
-        const reasons = candidate.reasons.filter((r) => r !== INELIGIBLE.DECLINED);
-        if (await repo.countActiveJobs(technicianId) >= TECH_POLICY.maxActiveJobs && !reasons.includes(INELIGIBLE.MAX_ACTIVE_JOBS)) {
-          reasons.push(INELIGIBLE.MAX_ACTIVE_JOBS);
-        }
+        const reasons = await dispatch.eligibility(requestId, technicianId);
+        if (!reasons) throw new AppError(404, 'TECHNICIAN_NOT_FOUND', 'Active technician not found.');
         if (reasons.length) {
           throw new AppError(409, 'TECHNICIAN_NOT_ELIGIBLE', 'The technician cannot take this request.',
             reasons.map((r) => ({ field: 'technician_id', message: r })));
@@ -138,12 +186,8 @@ export function createDispatchService({
             body: 'Văn phòng đã đổi thợ cho đơn này. Bạn không cần đến nữa.',
           }, request.request_id);
         }
-        const assignmentId = await repo.createAssignment({
-          requestId, technicianId, assignedBy: staffId, source: 'MANAGER', changedBy: staffId,
-          note: 'Văn phòng phân công', reason: 'Văn phòng phân công thợ', from: previous ? 'ASSIGNED' : 'RECEIVED',
-        });
+        const assignmentId = await dispatch.assign(request, technicianId, { staffId, from: previous ? 'ASSIGNED' : 'RECEIVED' });
         if (!assignmentId) throw new AppError(409, 'REQUEST_NOT_AVAILABLE', 'The request was just taken by another technician.');
-        await dispatch.notifyAssigned(request, technicianId);
         return {
           request_id: toId(request.request_id), request_status: 'ASSIGNED', assignment_id: toId(assignmentId),
           technician_id: toId(technicianId), assignment_source: 'MANAGER', reassigned: Boolean(previous),

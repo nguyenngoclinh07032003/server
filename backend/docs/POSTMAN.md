@@ -29,7 +29,8 @@ GET /auth/profile trả data trực tiếp là profile: user_id, full_name, phon
 
 Collection `HRMSS-App-2026-11-11.insomnia.json` dành cho VPS `https://server.hrmss.cyou/api/v1`; không đổi sang localhost. Trước khi chạy Collection Runner, xác nhận đủ các điều kiện:
 
-- [ ] Module dispatch đã deploy và DB `hrmss` đã chạy `APPLY_PHAN_22_dispatch.sql`. Xác nhận bằng `GET /technician/profile` có `data.is_accepting_jobs`.
+- [ ] Module dispatch đã deploy và DB `hrmss` đã chạy `APPLY_PHAN_22_dispatch.sql` (PHẦN 23 trong `schema.sql`). Xác nhận bằng `GET /technician/profile` có `data.is_accepting_jobs`.
+- [ ] Bản 12/11 (thanh toán trước nghiệm thu, văn phòng, tác vụ định kỳ): DB đã chạy PHẦN 24 (`APPLY_PHAN_24_request_lifecycle.sql`) TRƯỚC khi deploy. Nộp biên bản đơn A giờ trả `completion.request_status = PENDING_PAYMENT` (đơn 0đ: `READY_FOR_ACCEPTANCE`), không còn `PENDING_REVIEW`. Tác vụ định kỳ có thể tự hủy đơn test đã quá giờ hẹn mà chưa có thợ: đặt giờ hẹn trong tương lai.
 - [ ] Tài khoản `tech01` có `employee_code` đã cấu hình qua web admin. Gán biến Base `technician_code` đúng giá trị đó (ví dụ `TECH01`), để đơn A/C ưu tiên đúng thợ test.
 - [ ] Private environment `Credentials - điền trên máy` có `staff_identifier` và `staff_password` của tài khoản OFFICE_STAFF hoặc MANAGER có quyền `request.manage`.
 - [ ] CUSTOMER, CUSTOMER thứ hai và TECHNICIAN dùng được trên VPS; thợ `tech01` chuyên môn Điện tử, dịch vụ 122 còn hoạt động; `inspection_fee` bằng cấu hình VPS.

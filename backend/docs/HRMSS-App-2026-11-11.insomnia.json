@@ -934,7 +934,7 @@
         "token": "{{ _.token_TECH }}"
       },
       "preRequestScript": "const missing = [\"token_TECH\",\"job_a_id\"].filter((k) => !insomnia.environment.get(k));\nif (missing.length) { console.log('BỎ QUA request: thiếu ' + missing.join(', ') + ' do bước trước lỗi.'); insomnia.execution.skipRequest(); }",
-      "afterResponseScript": "const b = insomnia.response.json();\ninsomnia.test('HTTP 200', () => insomnia.expect(insomnia.response.code).to.eql(200));\ninsomnia.test('Envelope thành công', () => { insomnia.expect(b.success).to.eql(true); insomnia.expect(b.code).to.be.a('string'); insomnia.expect(b.data).to.exist; });\ninsomnia.test('Mã JOB_COMPLETED', () => insomnia.expect(b.code).to.eql('JOB_COMPLETED'));\ninsomnia.test('Đơn chuyển PENDING_REVIEW',()=>insomnia.expect(b.data.completion.request_status).to.eql('PENDING_REVIEW'));",
+      "afterResponseScript": "const b = insomnia.response.json();\ninsomnia.test('HTTP 200', () => insomnia.expect(insomnia.response.code).to.eql(200));\ninsomnia.test('Envelope thành công', () => { insomnia.expect(b.success).to.eql(true); insomnia.expect(b.code).to.be.a('string'); insomnia.expect(b.data).to.exist; });\ninsomnia.test('Mã JOB_COMPLETED', () => insomnia.expect(b.code).to.eql('JOB_COMPLETED'));\ninsomnia.test('Sửa xong: chờ khách kiểm tra và thanh toán (đơn 0đ: chờ nghiệm thu)',()=>insomnia.expect(b.data.completion.request_status).to.be.oneOf(['PENDING_PAYMENT','READY_FOR_ACCEPTANCE']));",
       "settingStoreCookies": true,
       "settingSendCookies": true,
       "settingDisableRenderRequestBody": false,

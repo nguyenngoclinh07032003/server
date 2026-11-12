@@ -1,0 +1,16 @@
+// Mốc thời gian của tác vụ định kỳ (phút / giờ). Đổi ở đây, không cần sửa logic.
+export const SCHEDULER_POLICY = Object.freeze({
+  // Chu kỳ quét.
+  intervalMs: 60_000,
+  // Số mục xử lý tối đa mỗi loại trong một lượt (lượt sau xử lý tiếp).
+  batchSize: 50,
+  // Đơn chưa có thợ: báo văn phòng sau 30 phút kể từ lúc mở cho thợ tự nhận (hoặc lúc tạo),
+  // hoặc sớm hơn nếu chỉ còn ≤ 2 giờ tới giờ hẹn. Quá giờ hẹn vẫn chưa có thợ -> hệ thống tự hủy.
+  unassignedAlertAfterMin: 30,
+  unassignedAlertBeforeAppointmentMin: 120,
+  // Báo giá khách chưa trả lời: nhắc sau 30 phút; hết hạn sau 24 giờ (báo giá trước khi thợ đi: hết hạn ngay khi tới giờ hẹn).
+  quoteRemindAfterMin: 30,
+  quoteExpireAfterHours: 24,
+  // Đã tới giờ hẹn mà thợ chưa bấm xuất phát: báo văn phòng, thợ và khách (một lần).
+  lateDepartureAfterMin: 0,
+});

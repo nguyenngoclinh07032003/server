@@ -109,7 +109,8 @@ export const quotePreviewSchema = z.object({
   voucher_code: voucherCodeSchema,
 }).strict();
 
-export const createCustomerRequestSchema = z.object({
+// Trường đặt đơn dùng chung cho khách (app) và văn phòng đặt hộ (hotline).
+const bookingFields = {
   service_address_id: positiveBigIntSchema.optional().nullable(),
   new_address: newAddressSchema.optional().nullable(),
   preferred_time: isoDateTimeSchema.optional().nullable(),
@@ -123,7 +124,8 @@ export const createCustomerRequestSchema = z.object({
     .regex(/^[A-Za-z0-9_-]*$/, 'Technician code may only contain letters, digits, "-" and "_".').optional().nullable(),
   items: bookingItemsSchema,
   voucher_code: voucherCodeSchema,
-}).refine(
+};
+const withBookingRules = (schema) => schema.refine(
   (data) => Boolean(data.service_address_id || data.new_address),
   { message: 'Please select a saved address or enter a new address.', path: ['service_address_id'] }
 ).refine(
@@ -135,6 +137,20 @@ export const createCustomerRequestSchema = z.object({
   },
   { message: 'End time must be after start time (window of at most 12 hours) and preferred_time is required.', path: ['preferred_time_end'] }
 );
+
+export const createCustomerRequestSchema = withBookingRules(z.object(bookingFields));
+
+// Văn phòng đặt hộ khách gọi hotline: khách có sẵn (customer_id) hoặc nhập tên + SĐT (tìm theo SĐT, chưa có thì tạo hồ sơ khách không tài khoản).
+export const officeCreateRequestSchema = withBookingRules(z.object({
+  ...bookingFields,
+  customer_id: positiveBigIntSchema.optional(),
+  customer: z.object({
+    name: safeString(200, 'Customer name').min(2, 'Customer name must be at least 2 characters.'),
+    phone: z.string().trim().regex(/^(0|\+84)[3|5|7|8|9][0-9]{8}$/, 'Invalid customer phone number.'),
+    email: z.string().trim().toLowerCase().email('Invalid email.').max(254).optional().nullable(),
+  }).strict().optional(),
+}).strict()).refine((d) => Boolean(d.customer_id || d.customer),
+  { message: 'Select an existing customer or enter the customer name and phone.', path: ['customer'] });
 
 export const cancelCustomerRequestSchema = z.object({
   reason: z.string().trim().min(3, 'Cancellation reason must be at least 3 characters.').max(500, 'Cancellation reason must be at most 500 characters.'),
@@ -192,6 +208,7 @@ export const customerRequestListQuerySchema = z.object({
     'ALL', 'ACTIVE', 'COMPLETED', 'CANCELLED',
     'RECEIVED', 'ASSIGNED', 'IN_PROGRESS',
     'DIAGNOSED_PENDING_QUOTATION', 'READY_FOR_REPAIR',
+    'PENDING_PAYMENT', 'PARTIALLY_PAID_RECEIVABLE', 'READY_FOR_ACCEPTANCE',
   ]).default('ALL'),
   page: z.coerce.number().int().min(1, 'Page must start from 1.').default(1),
   limit: z.coerce.number().int().min(1).max(50, 'Limit must be at most 50 records per page.').default(10),

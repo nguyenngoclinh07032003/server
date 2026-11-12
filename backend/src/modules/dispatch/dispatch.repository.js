@@ -126,6 +126,15 @@ export function createDispatchRepository(context) {
       return created.assignment_id;
     },
 
+    // Đơn đang ASSIGNED về lại RECEIVED (thợ cũ không còn làm được, ví dụ khách đổi giờ trùng lịch thợ).
+    async reopen(requestId, { changedBy = null, reason }) {
+      const [count] = await Request.update({ request_status: 'RECEIVED' }, { ...options, where: { request_id: requestId, request_status: 'ASSIGNED' } });
+      if (count) {
+        await History.create({ request_id: requestId, changed_by: changedBy, previous_status: 'ASSIGNED', new_status: 'RECEIVED', reason }, { ...options });
+      }
+      return count > 0;
+    },
+
     // Mở đơn cho thợ tự nhận (giữ thời điểm mở đầu tiên).
     async openToMarket(requestId) {
       await Request.update(

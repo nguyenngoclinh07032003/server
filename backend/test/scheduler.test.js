@@ -1,0 +1,85 @@
+// Tác vụ định kỳ: tự hủy đơn quá giờ chưa có thợ, báo văn phòng đơn chưa có thợ, nhắc / hết hạn báo giá, cảnh báo thợ chưa xuất phát.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createSchedulerService } from '../src/modules/scheduler/scheduler.service.js';
+
+function fixture() {
+  const past = new Date(Date.now() - 3600e3);
+  const state = {
+    requests: { 1: { request_id: 1, request_code: 'REQ-1', request_status: 'RECEIVED', preferred_time: past },
+      2: { request_id: 2, request_code: 'REQ-2', request_status: 'ASSIGNED', preferred_time: past },
+      3: { request_id: 3, request_code: 'REQ-3', request_status: 'ASSIGNED', preferred_time: past } },
+    due: { overdue: [{ request_id: 1 }], unassigned: [{ request_id: 1 }, { request_id: 5 }], remind: [{ quotation_id: 8 }],
+      expire: [{ quotation_id: 9, request_id: 3 }], late: [{ assignment_id: 70 }] },
+    claimed: new Set(), cancelled: [], sent: [], sentQuotes: new Set([9]),
+  };
+  const claimOnce = (key, value) => (state.claimed.has(key) ? null : (state.claimed.add(key), value));
+  const repository = () => ({
+    overdueUnassigned: async () => state.due.overdue,
+    unassignedToAlert: async () => state.due.unassigned,
+    // Như SQL thật: chỉ đánh dấu đơn còn RECEIVED và chưa báo.
+    claimUnassignedAlert: async (id) => (state.requests[id]?.request_status === 'RECEIVED' ? claimOnce(`u${id}`, state.requests[id]) : null),
+    quotesToRemind: async () => state.due.remind,
+    claimQuoteReminder: async (id) => claimOnce(`q${id}`, { quotation_id: id, request_id: 2 }),
+    quotesToExpire: async () => state.due.expire,
+    findSentQuotation: async (id) => (state.sentQuotes.has(id) ? { quotation_id: id } : null),
+    lateDepartures: async () => state.due.late,
+    claimLateAlert: async (id) => claimOnce(`l${id}`, { technician_id: 40, request_id: 2, request_code: 'REQ-2' }),
+    officeStaffIds: async () => [3, 4],
+  });
+  const service = createSchedulerService({
+    transaction: (work) => work({}),
+    repository,
+    requests: () => ({ async findRequest(id) { return state.requests[id] ?? null; } }),
+    lifecycle: () => ({ async cancelByStaff(request, opts) { state.cancelled.push([request.request_id, opts.by, opts.reason]); request.request_status = 'CANCELLED_BY_STAFF'; return {}; } }),
+    notifier: () => ({
+      async users(ids, n, requestId) { state.sent.push([ids.join(','), n.type, String(requestId)]); },
+      async requestCustomer(id, n) { state.sent.push(['customer', n.type, String(id)]); },
+    }),
+  });
+  return { state, service };
+}
+
+test('Scheduler: một lượt chạy đủ tác vụ, mỗi cảnh báo chỉ gửi một lần, hệ thống hủy đơn với changed_by = null', async () => {
+  const { state, service } = fixture();
+  const first = await service.runOnce();
+  assert.deepEqual(first, { cancelOverdueUnassigned: 1, alertUnassigned: 0, expireQuotes: 1, remindQuotes: 1, alertLateDepartures: 1 });
+
+  // Quá giờ hẹn chưa có thợ -> hủy, người thực hiện là hệ thống (by = null); đơn vừa hủy thì không báo "chưa có thợ" nữa.
+  assert.deepEqual(state.cancelled[0], [1, null, 'Hệ thống tự hủy: quá giờ hẹn nhưng chưa có thợ nhận']);
+  assert.deepEqual(state.cancelled[1], [3, null, 'Hệ thống tự hủy: khách không phản hồi báo giá đúng hạn']);
+  const types = state.sent.map((s) => `${s[0]}:${s[1]}`);
+  assert.ok(types.includes('3,4:REQUEST_AUTO_CANCELLED'), 'văn phòng biết đơn bị tự hủy');
+  assert.ok(types.includes('customer:QUOTE_REMINDER'));
+  assert.ok(types.includes('3,4:TECHNICIAN_LATE') && types.includes('40:TECHNICIAN_LATE') && types.includes('customer:TECHNICIAN_DELAYED'));
+
+  // Lượt sau: các mốc đã đánh dấu -> không gửi lại; đơn đã hủy -> không hủy lại.
+  const sentBefore = state.sent.length;
+  state.sentQuotes.delete(9);
+  const second = await service.runOnce();
+  assert.deepEqual(second, { cancelOverdueUnassigned: 0, alertUnassigned: 0, expireQuotes: 0, remindQuotes: 0, alertLateDepartures: 0 });
+  assert.equal(state.sent.length, sentBefore);
+});
+
+test('Scheduler: đơn chưa có thợ đang chờ -> báo văn phòng; lỗi ở một mục không chặn mục khác, lỗi một tác vụ không chặn tác vụ khác', async () => {
+  const { state, service } = fixture();
+  state.due.overdue = [];
+  state.requests[1].preferred_time = new Date(Date.now() + 3600e3);
+  assert.equal(await service.jobs.alertUnassigned(), 1, 'đơn 5 không tồn tại -> bỏ qua, đơn 1 được báo');
+  assert.deepEqual(state.sent[0], ['3,4', 'REQUEST_UNASSIGNED', '1']);
+
+  const broken = createSchedulerService({
+    transaction: (work) => work({}),
+    repository: () => ({
+      overdueUnassigned: async () => { throw new Error('db down'); },
+      unassignedToAlert: async () => [{ request_id: 1 }, { request_id: 2 }],
+      claimUnassignedAlert: async (id) => { if (id === 1) throw new Error('row lock timeout'); return { request_code: 'REQ-2' }; },
+      quotesToRemind: async () => [], quotesToExpire: async () => [], lateDepartures: async () => [],
+      officeStaffIds: async () => [3],
+    }),
+    notifier: () => ({ async users() {} }),
+  });
+  const result = await broken.runOnce();
+  assert.equal(result.cancelOverdueUnassigned, 'error');
+  assert.equal(result.alertUnassigned, 1, 'đơn 1 lỗi, đơn 2 vẫn được báo');
+});

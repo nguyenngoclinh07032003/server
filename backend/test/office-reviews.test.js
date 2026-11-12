@@ -22,7 +22,9 @@ const sessionService = {
 function fakeRepo() {
   const state = {
     requests: [
-      { request_id: 4, request_code: 'REQ-4', customer_id: 2, request_type: 'STANDARD', request_status: 'PENDING_REVIEW' },
+      { request_id: 4, request_code: 'REQ-4', customer_id: 2, request_type: 'STANDARD', request_status: 'READY_FOR_ACCEPTANCE' },
+      // Thợ sửa xong nhưng khách chưa trả đủ tiền -> chưa nghiệm thu được.
+      { request_id: 12, request_code: 'REQ-12', customer_id: 2, request_type: 'STANDARD', request_status: 'PENDING_PAYMENT' },
       { request_id: 9, request_code: 'BH-9', customer_id: 1, request_type: 'WARRANTY', request_status: 'WARRANTY_PENDING', original_request_id: 5 },
       { request_id: 10, request_code: 'BH-10', customer_id: 1, request_type: 'WARRANTY', request_status: 'WARRANTY_PENDING', original_request_id: 5 },
       { request_id: 11, request_code: 'REQ-11', customer_id: 1, request_type: 'STANDARD', request_status: 'IN_PROGRESS' },
@@ -56,7 +58,8 @@ const spyDispatch = () => ({ async autoAssign(id, { actorId }) { dispatched.push
 async function start(repo, completedCalls, sent) {
   const officeReviewsService = createOfficeReviewsService({ dispatch: spyDispatch,
     transaction: (w) => w({}), repository: () => repo,
-    billing: () => ({ async onCompleted(id, by) { completedCalls.push([id, by]); return { warranty_start_date: '2026-11-09', warranty_end_date: '2027-01-08', points_awarded: 37, points_pending_formula: false }; } }),
+    billing: () => ({ async outstanding(id) { return { remaining: String(id) === '12' ? 250000 : 0 }; },
+      async onCompleted(id, by) { completedCalls.push([id, by]); return { warranty_start_date: '2026-11-09', warranty_end_date: '2027-01-08', points_awarded: 37, points_pending_formula: false }; } }),
     notifier: () => ({
       async requestCustomer(id, n) { sent.push(['customer', id, n.type]); },
       async users(ids, n) { sent.push(['users', ids.join(','), n.type]); },
@@ -81,7 +84,12 @@ test('Văn phòng: hàng chờ, nghiệm thu đạt -> COMPLETED + bảo hành +
     const queue = await call('STAFF', 'GET', '/');
     assert.equal(queue.status, 200);
     assert.deepEqual(queue.body.data.items.map((i) => i.request_code), ['REQ-4', 'BH-9', 'BH-10']);
-    assert.equal((await call('STAFF', 'GET', '/?status=PENDING_REVIEW')).body.data.items.length, 1);
+    assert.equal((await call('STAFF', 'GET', '/?status=PENDING_PAYMENT')).body.data.items[0].request_code, 'REQ-12');
+
+    // Sửa xong -> khách kiểm tra máy và thanh toán -> mới nghiệm thu: chưa trả đủ tiền thì 409.
+    const unpaid = await call('STAFF', 'POST', '/12/acceptance', { decision: 'APPROVED' });
+    assert.equal(unpaid.status, 409);
+    assert.equal(unpaid.body.code, 'PAYMENT_REQUIRED');
 
     assert.equal((await call('CUST', 'POST', '/4/acceptance', { decision: 'APPROVED' })).status, 403, 'khách không duyệt được');
     assert.equal((await call('TECH', 'POST', '/4/acceptance', { decision: 'APPROVED' })).status, 403, 'thợ không tự duyệt');

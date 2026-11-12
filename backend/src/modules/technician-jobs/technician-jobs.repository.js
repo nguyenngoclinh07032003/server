@@ -77,7 +77,8 @@ export function createTechnicianJobsRepository(context) {
               model: QuotationItem,
               as: 'items',
               required: false,
-              attributes: ['quotation_item_id', 'item_type', 'description_snapshot', 'quantity', 'unit_price'],
+              attributes: ['quotation_item_id', 'item_type', 'description_snapshot', 'quantity', 'unit_price',
+                'is_external_purchase', 'receipt_attachment_id'],
             }],
           }] : []),
         ],
@@ -320,6 +321,7 @@ export function createTechnicianJobsRepository(context) {
           description_snapshot: it.description_snapshot,
           quantity: it.quantity,
           unit_price: it.unit_price,
+          is_external_purchase: Boolean(it.external_purchase),
         }));
         await QuotationItem.bulkCreate(rows, { ...options });
       }
@@ -486,7 +488,25 @@ export function createTechnicianJobsRepository(context) {
         description_snapshot: it.description_snapshot,
         quantity: it.quantity,
         unit_price: it.unit_price,
+        is_external_purchase: Boolean(it.external_purchase),
       })), { ...options });
+    },
+
+    // Dòng báo giá của đúng đơn này (kèm trạng thái báo giá) — để thợ gắn biên lai linh kiện mua ngoài.
+    async findQuotationItem(itemId, requestId) {
+      const row = await QuotationItem.findOne({
+        ...options, where: { quotation_item_id: itemId },
+        attributes: ['quotation_item_id', 'is_external_purchase', 'receipt_attachment_id'],
+        include: [{ model: Quotation, as: 'quotation', required: true, where: { request_id: requestId },
+          attributes: ['quotation_id', 'quotation_status'] }],
+        raw: true, nest: true,
+      });
+      return row ?? null;
+    },
+
+    async setQuotationItemReceipt(itemId, attachmentId) {
+      await QuotationItem.update({ receipt_attachment_id: attachmentId },
+        { ...options, where: { quotation_item_id: itemId, is_external_purchase: true } });
     },
 
     // Đơn mà thợ đang trên đường tới (đã bấm "đang đến", chưa check-in): nhận vị trí realtime.

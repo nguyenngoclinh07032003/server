@@ -68,11 +68,23 @@ function fakeRepo() {
         quotation_status: 'SENT',
         total_amount: totalAmount,
         sent_at: new Date().toISOString(),
-        items: items.map((it, idx) => ({ quotation_item_id: String(idx + 1), ...it })),
+        items: items.map(({ external_purchase: ext, ...it }, idx) => ({ quotation_item_id: String(idx + 1), ...it, is_external_purchase: Boolean(ext), receipt_attachment_id: null })),
       };
       req.quotations.push(q);
       return q;
     },
+    // Biên lai linh kiện mua ngoài: ảnh 70 là ảnh thợ 54 tải cho lượt đến 5.
+    async findQuotationItem(itemId) {
+      for (const q of req.quotations) {
+        const it = q.items.find((x) => x.quotation_item_id === String(itemId));
+        if (it) return { ...it, quotation: { quotation_id: q.quotation_id, quotation_status: q.quotation_status } };
+      }
+      return null;
+    },
+    async setQuotationItemReceipt(itemId, attachmentId) {
+      for (const q of req.quotations) for (const it of q.items) if (it.quotation_item_id === String(itemId)) it.receipt_attachment_id = attachmentId;
+    },
+    async findVisitPhotos(ids, visitId, by) { return ids.filter((id) => String(id) === '70' && visitId === '5' && String(by) === '54').map((id) => ({ attachment_id: id })); },
     async onTheWayRequestIds() { return []; },
     async upsertTechnicianLocation({ technicianId, latitude, longitude, accuracy, sharingEnabled }) {
       return {
@@ -99,7 +111,7 @@ async function start(repo) {
       throw Object.assign(new Error('x'), { status: 401, code: 'UNAUTHENTICATED' });
     },
   };
-  const technicianJobsService = createTechnicianJobsService({ dispatch: noopDispatch, transaction: (w) => w({}), repository: () => repo, notifier: noopNotifier, billing: () => ({ async onCompleted() { return { warranty_start_date: '2026-11-09', warranty_end_date: '2027-01-08', points_awarded: 0, points_pending_formula: false }; }, async recordCashByTechnician() { return { amount: 0 }; } }) });
+  const technicianJobsService = createTechnicianJobsService({ dispatch: noopDispatch, transaction: (w) => w({}), repository: () => repo, notifier: noopNotifier, billing: () => ({ async onCompleted() { return { warranty_start_date: '2026-11-09', warranty_end_date: '2027-01-08', points_awarded: 0, points_pending_formula: false }; }, async recordCashByTechnician() { return { amount: 0 }; }, async settleAfterWork() { return 'PENDING_PAYMENT'; } }) });
   const server = createApp({ sessionService, technicianJobsService }).listen(0, '127.0.0.1');
   await once(server, 'listening');
   const base = `http://127.0.0.1:${server.address().port}/api/v1/technician/jobs`;
@@ -161,8 +173,8 @@ test('Technician jobs: luồng check-in -> chẩn đoán -> ghi vật tư -> ho�
     assert.equal(done.body.data.job.visit.visit_status, 'WORK_COMPLETED');
     // Kiểm chứng Zero-Leakage PII: Sau khi đóng việc (ENDED), SĐT khách hàng phải được che tự động
     assert.equal(done.body.data.job.request.contact_phone, '090****001');
-    assert.deepEqual(repo.history, [['ASSIGNED', 'IN_PROGRESS'], ['IN_PROGRESS', 'PENDING_REVIEW']]);
-    assert.equal(done.body.data.completion.request_status, 'PENDING_REVIEW', 'chờ văn phòng nghiệm thu (app WF2)');
+    assert.deepEqual(repo.history, [['ASSIGNED', 'IN_PROGRESS'], ['IN_PROGRESS', 'PENDING_PAYMENT']]);
+    assert.equal(done.body.data.completion.request_status, 'PENDING_PAYMENT', 'sửa xong -> khách kiểm tra máy và thanh toán rồi mới nghiệm thu');
     assert.equal((await call('/3/complete', { method: 'PATCH', body: { work_performed: 'Làm lại lần nữa' } })).status, 409);
   } finally { server.close(); }
 });
@@ -204,5 +216,37 @@ test('Technician jobs: gửi báo giá phát sinh, danh mục vật tư & cập 
     const r = await call('/3/complete', { method: 'PATCH', body: { work_performed: 'Thay block máy nén' } });
     assert.equal(r.status, 409);
     assert.equal(r.body.code, 'QUOTATION_PENDING');
+  } finally { server.close(); }
+});
+
+test('Linh kiện mua ngoài: báo giá phát sinh đánh dấu mua ngoài, khách duyệt rồi mới gắn biên lai; thiếu biên lai không nộp biên bản được', async () => {
+  const repo = fakeRepo();
+  const { server, call } = await start(repo);
+  try {
+    assert.equal((await call('/3/start', { method: 'PATCH' })).status, 200);
+    const line = { item_type: 'MATERIAL', description_snapshot: 'Tụ nguồn 400V mua ngoài', quantity: 1, unit_price: 150000, external_purchase: true };
+    assert.equal((await call('/3/quotation', { method: 'POST', body: { items: [{ ...line, item_type: 'LABOR' }] } })).status, 400, 'chỉ MATERIAL/OTHER được mua ngoài');
+    const sent = await call('/3/quotation', { method: 'POST', body: { items: [line] } });
+    assert.equal(sent.status, 201);
+    const item = sent.body.data.job.quotations[0].items[0];
+    assert.deepEqual([item.is_external_purchase, item.receipt_attachment_id, item.quotation_item_id], [true, null, 1]);
+
+    const receipt = (itemId, attachment_id) => call(`/3/quotation-items/${itemId}/receipt`, { method: 'PATCH', body: { attachment_id } });
+    assert.equal((await receipt(1, 70)).body.code, 'QUOTATION_NOT_APPROVED', 'chưa duyệt thì chưa mua');
+
+    // Khách duyệt báo giá phát sinh.
+    repo.job.visit.request.quotations[0].quotation_status = 'APPROVED';
+    repo.job.visit.request.request_status = 'READY_FOR_REPAIR';
+    const blocked = await call('/3/complete', { method: 'PATCH', body: { work_performed: 'Thay tụ nguồn mới' } });
+    assert.equal(blocked.status, 409);
+    assert.equal(blocked.body.code, 'RECEIPT_REQUIRED');
+    assert.deepEqual(blocked.body.errors, [{ field: 'quotation_items.1', message: 'Tụ nguồn 400V mua ngoài' }]);
+
+    assert.equal((await receipt(1, 71)).body.code, 'INVALID_PHOTO', 'ảnh không phải của việc này');
+    assert.equal((await receipt(99, 70)).status, 404);
+    const attached = await receipt(1, 70);
+    assert.equal(attached.status, 200);
+    assert.equal(attached.body.data.job.quotations[0].items[0].receipt_attachment_id, 70);
+    assert.equal((await call('/3/complete', { method: 'PATCH', body: { work_performed: 'Thay tụ nguồn mới' } })).status, 200);
   } finally { server.close(); }
 });

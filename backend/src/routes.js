@@ -35,6 +35,8 @@ import { createAppConfigRoutes } from "./modules/app-config/app-config.routes.js
 import { createServiceReviewsRoutes } from "./modules/service-reviews/service-reviews.routes.js";
 import { createDispatchRoutes } from "./modules/dispatch/dispatch.routes.js";
 import { createDispatchService } from "./modules/dispatch/dispatch.service.js";
+import { createOfficeRequestsRoutes } from "./modules/office-requests/office-requests.routes.js";
+import { createOfficeRequestsService } from "./modules/office-requests/office-requests.service.js";
 import { authenticate } from "./shared/middlewares/authenticate.js";
 import { requireAnyPermission, requirePermission } from "./shared/middlewares/authorize.js";
 import { PERMISSIONS } from "./shared/constants/permissions.js";
@@ -56,6 +58,7 @@ export function createRoutes(
   billingService = createBillingService(),
   officeReviewsService = createOfficeReviewsService(),
   dispatchService = createDispatchService(),
+  officeRequestsService = createOfficeRequestsService(),
 ) {
   const router = Router();
   const serviceCatalogController = createServiceCatalogController(serviceCatalogService);
@@ -110,6 +113,8 @@ export function createRoutes(
   router.use("/office/requests", createOfficePaymentRoutes(billingService, sessionService));
   // Văn phòng xem thợ phù hợp, gán / đổi thợ: GET /office/requests/:id/candidates, POST /office/requests/:id/assign.
   router.use("/office/requests", createDispatchRoutes(dispatchService, sessionService));
+  // Văn phòng tìm / xem mọi đơn, đặt hộ hotline, hủy đơn, tạo đơn khắc phục: GET /all, GET /:id, POST /, POST /:id/cancel, POST /:id/rework.
+  router.use("/office/requests", createOfficeRequestsRoutes(officeRequestsService, sessionService));
   // Webhook ngân hàng (SePay) báo tiền về - xác thực bằng chữ ký HMAC, không dùng phiên đăng nhập.
   router.use("/payments", createPaymentWebhookRoutes(billingService));
 

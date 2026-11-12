@@ -16,7 +16,7 @@ export function createBillingRepository(context) {
     service_request: Request, quotation: Quotation, quotation_item: QuotationItem, customer: Customer,
     payment: Payment, online_payment_transaction: OnlineTxn, loyalty_point_transaction: PointTxn,
     customer_voucher: CustomerVoucher, voucher: Voucher,
-    technician_assignment: Assignment, repair_visit: Visit,
+    technician_assignment: Assignment, repair_visit: Visit, request_status_history: History,
   } = models;
 
   return {
@@ -52,7 +52,7 @@ export function createBillingRepository(context) {
         where: { request_id: requestId, quotation_status: 'APPROVED' },
         attributes: ['quotation_id', 'quotation_code', 'quotation_type', 'quotation_status', 'total_amount'],
         include: [{ model: QuotationItem, as: 'items', required: false,
-          attributes: ['item_type', 'description_snapshot', 'quantity', 'unit_price'] }],
+          attributes: ['item_type', 'description_snapshot', 'quantity', 'unit_price', 'is_external_purchase'] }],
         order: [['quotation_id', 'ASC']],
       });
       return rows.map((r) => r.get({ plain: true }));
@@ -67,6 +67,12 @@ export function createBillingRepository(context) {
 
     async updateRequest(requestId, fields) {
       await Request.update(fields, { ...options, where: { request_id: requestId } });
+    },
+
+    // Đổi trạng thái đơn + ghi lịch sử (changedBy = null: hệ thống).
+    async changeStatus({ requestId, from, to, changedBy = null, reason }) {
+      await Request.update({ request_status: to }, { ...options, where: { request_id: requestId } });
+      await History.create({ request_id: requestId, changed_by: changedBy, previous_status: from, new_status: to, reason }, { ...options });
     },
 
     async listPayments(requestId) {

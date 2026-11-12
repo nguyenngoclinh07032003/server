@@ -108,10 +108,14 @@ export function toTechnicianJob(row) {
       sent_at: iso(q.sent_at),
       customer_decision: q.customer_decision ?? null,
       items: (q.items || []).map((qi) => ({
+        quotation_item_id: safeId(qi.quotation_item_id),
         item_type: qi.item_type,
         description_snapshot: qi.description_snapshot,
         quantity: Number(qi.quantity),
         unit_price: Number(qi.unit_price).toFixed(2),
+        // Linh kiện thợ mua ngoài; ảnh biên lai xem bằng GET /uploads/:receipt_attachment_id.
+        is_external_purchase: Boolean(qi.is_external_purchase),
+        receipt_attachment_id: safeId(qi.receipt_attachment_id),
       })),
     })),
   };

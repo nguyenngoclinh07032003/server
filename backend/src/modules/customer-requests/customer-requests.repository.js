@@ -237,7 +237,7 @@ export function createCustomerRequestsRepository(context) {
           [Op.in]: [
             'RECEIVED', 'ASSIGNED', 'IN_PROGRESS',
             'DIAGNOSED_PENDING_QUOTATION', 'READY_FOR_REPAIR',
-            'PENDING_REVIEW', 'READY_FOR_ACCEPTANCE',
+            'PENDING_REVIEW', 'READY_FOR_ACCEPTANCE', 'PENDING_PAYMENT', 'PARTIALLY_PAID_RECEIVABLE',
           ],
         };
       } else if (status === 'COMPLETED') {
@@ -488,9 +488,9 @@ export function createCustomerRequestsRepository(context) {
     },
 
     // ---- Sửa đơn chờ tiếp nhận ----
-    async updatePendingRequest(requestId, customerId, fields, visitFields) {
+    async updatePendingRequest(requestId, customerId, fields, visitFields, statuses = ['RECEIVED']) {
       const [count] = await ServiceRequest.update(fields, {
-        ...options, where: { request_id: requestId, customer_id: customerId, request_status: 'RECEIVED' },
+        ...options, where: { request_id: requestId, customer_id: customerId, request_status: { [Op.in]: statuses } },
       });
       if (count && visitFields) {
         await RepairVisit.update(visitFields, { ...options, where: { request_id: requestId, visit_status: 'SCHEDULED' } });

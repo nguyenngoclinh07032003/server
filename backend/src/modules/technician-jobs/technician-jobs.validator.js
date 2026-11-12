@@ -45,10 +45,19 @@ export const quotationItemInputSchema = z.object({
   description_snapshot: text(255, 'Item description').min(2, 'Item description must be at least 2 characters.'),
   quantity: z.coerce.number().positive('Quantity must be greater than 0.').max(10000),
   unit_price: z.coerce.number().min(0, 'Unit price must not be negative.').max(1e9),
+  // Linh kiện thợ phải mua ngoài: khách duyệt trong báo giá, mua xong phải gắn ảnh biên lai trước khi nộp biên bản.
+  external_purchase: z.boolean().optional().default(false),
 }).refine(
   (it) => !(it.request_service_id && it.material_id),
   { message: 'Each quotation line can be linked to a service (request_service_id) or a material (material_id), not both.' }
+).refine(
+  (it) => !it.external_purchase || ['MATERIAL', 'OTHER'].includes(it.item_type),
+  { message: 'Only MATERIAL or OTHER lines can be marked as an external purchase.', path: ['external_purchase'] }
 );
+
+// Gắn ảnh biên lai (tải bằng POST /uploads với job_id) cho dòng linh kiện mua ngoài.
+export const receiptSchema = z.object({ attachment_id: idSchema }).strict();
+export const quotationItemParamsSchema = z.object({ id: idSchema, itemId: idSchema });
 
 export const submitQuotationSchema = z.object({
   quotation_type: z.enum(['INITIAL', 'SUPPLEMENTAL']).default('INITIAL'),

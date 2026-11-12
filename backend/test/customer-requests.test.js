@@ -45,9 +45,9 @@ function createFakeRepository() {
       const q = requests.get(String(requestId)).quotations.find((x) => String(x.quotation_id) === String(quotationId));
       if (q && q.quotation_status === 'SENT') { q.quotation_status = 'REVISION_REQUESTED'; q.revision_note = note; }
     },
-    async updatePendingRequest(requestId, customerId, fields, visitFields) {
+    async updatePendingRequest(requestId, customerId, fields, visitFields, statuses = ['RECEIVED']) {
       const r = requests.get(String(requestId));
-      if (!r || r.customer_id !== String(customerId) || r.request_status !== 'RECEIVED') return 0;
+      if (!r || r.customer_id !== String(customerId) || !statuses.includes(r.request_status)) return 0;
       Object.assign(r, fields);
       if (visitFields && r.visits[0]) Object.assign(r.visits[0], visitFields);
       return 1;
@@ -244,9 +244,9 @@ async function startServer(customerRequestsService) {
   return { server, request };
 }
 
-function setup() {
+function setup({ dispatch = noopDispatch } = {}) {
   const fakeRepo = createFakeRepository();
-  const service = createCustomerRequestsService({ dispatch: noopDispatch,
+  const service = createCustomerRequestsService({ dispatch,
     transaction: async (work) => work({}),
     repository: () => fakeRepo,
     notifier: noopNotifier,
@@ -582,25 +582,73 @@ test('Customer requests: Yêu cầu báo giá lại giữ trạng thái đơn, b
 test('Customer requests: Sửa đơn khi còn chờ (giữ độ dài khung giờ), chặn khi đã có thợ và chặn đơn người khác', async () => {
   const { fakeRepo, service } = setup();
   const { server, request } = await startServer(service);
+  // Giờ hẹn tương đối (cách hiện tại vài ngày) để luật "còn ≤ 1 giờ thì không sửa" không làm test hỏng theo ngày chạy.
+  const at = (hours) => new Date(Math.floor(Date.now() / 3600e3) * 3600e3 + hours * 3600e3).toISOString();
   try {
     await request('', {
       method: 'POST',
-      body: { service_address_id: '101', preferred_time: '2026-11-10T01:00:00.000Z', preferred_time_end: '2026-11-10T03:00:00.000Z', items: [{ service_id: '1' }] },
+      body: { service_address_id: '101', preferred_time: at(48), preferred_time_end: at(50), items: [{ service_id: '1' }] },
     });
-    const moved = await request('/1', { method: 'PATCH', body: { preferred_time: '2026-11-11T07:00:00.000Z', site_condition: 'van-phong', problem_description: 'Máy kêu to <script>x()</script>' } });
+    const moved = await request('/1', { method: 'PATCH', body: { preferred_time: at(78), site_condition: 'van-phong', problem_description: 'Máy kêu to <script>x()</script>' } });
     assert.equal(moved.status, 200);
     const d = moved.body.data.request;
-    assert.equal(d.preferred_time, '2026-11-11T07:00:00.000Z');
-    assert.equal(d.preferred_time_end, '2026-11-11T09:00:00.000Z');
-    assert.equal(d.visits[0].scheduled_start, '2026-11-11T07:00:00.000Z');
+    assert.equal(d.preferred_time, at(78));
+    assert.equal(d.preferred_time_end, at(80));
+    assert.equal(d.visits[0].scheduled_start, at(78));
     assert.equal(d.site_condition, 'van-phong');
     assert.ok(!d.problem_description.includes('<script>'));
     assert.equal((await request('/1', { method: 'PATCH', body: {} })).status, 400);
     assert.equal((await request('/1', { method: 'PATCH', body: { request_status: 'COMPLETED' } })).status, 400);
-    assert.equal((await request('/1', { method: 'PATCH', body: { preferred_time_end: '2026-11-11T06:00:00.000Z' } })).status, 400);
+    assert.equal((await request('/1', { method: 'PATCH', body: { preferred_time_end: at(77) } })).status, 400);
     assert.equal((await request('/1', { method: 'PATCH', token: tokens.CUSTOMER_2, body: { site_condition: 'nha-pho' } })).status, 403);
-    fakeRepo.requests.get('1').request_status = 'ASSIGNED';
+    // Giờ mới phải cách hiện tại hơn 1 giờ.
+    assert.equal((await request('/1', { method: 'PATCH', body: { preferred_time: new Date(Date.now() + 30 * 60e3).toISOString() } })).status, 400);
+    // Thợ đang làm / đã xong: không sửa được.
+    fakeRepo.requests.get('1').request_status = 'IN_PROGRESS';
     assert.equal((await request('/1', { method: 'PATCH', body: { site_condition: 'nha-pho' } })).body.code, 'CANNOT_EDIT');
+    // Còn ≤ 1 giờ tới giờ hẹn: không sửa gì nữa.
+    Object.assign(fakeRepo.requests.get('1'), { request_status: 'RECEIVED', preferred_time: new Date(Date.now() + 40 * 60e3) });
+    assert.equal((await request('/1', { method: 'PATCH', body: { site_condition: 'nha-pho' } })).body.code, 'EDIT_TOO_LATE');
+  } finally { server.close(); }
+});
+
+test('Customer requests: Đổi lịch khi đã có thợ: thợ chưa xuất phát thì đổi được và báo phân lại; thợ đã xuất phát / đổi thợ chỉ định thì chặn', async () => {
+  const calls = [];
+  let job = { assignment_id: 7, technician_id: 30, travel_started_at: null, visit: { visit_status: 'SCHEDULED' } };
+  let kept = true;
+  const dispatch = () => ({
+    async autoAssign() { return { assigned: false, opened_to_market: false }; },
+    async activeAssignment() { return job; },
+    async afterReschedule(id, { timeText }) { calls.push([String(id), timeText]); return { kept, reassigned: !kept }; },
+  });
+  const { fakeRepo, service } = setup({ dispatch });
+  const { server, request } = await startServer(service);
+  const at = (hours) => new Date(Math.floor(Date.now() / 3600e3) * 3600e3 + hours * 3600e3).toISOString();
+  try {
+    await request('', { method: 'POST', body: { service_address_id: '101', preferred_time: at(48), preferred_time_end: at(50), items: [{ service_id: '1' }] } });
+    fakeRepo.requests.get('1').request_status = 'ASSIGNED';
+
+    // Chỉ sửa ghi chú: không gọi phân lại.
+    assert.equal((await request('/1', { method: 'PATCH', body: { problem_description: 'Thêm: máy chảy nước' } })).status, 200);
+    assert.equal(calls.length, 0);
+
+    // Đổi giờ, thợ rảnh ở giờ mới -> giữ thợ.
+    const keep = await request('/1', { method: 'PATCH', body: { preferred_time: at(72) } });
+    assert.equal(keep.status, 200);
+    assert.equal(keep.body.data.technician_kept, true);
+    assert.equal(calls.length, 1);
+    assert.match(calls[0][1], /^\d{2}:\d{2} \d{2}\/\d{2}\/\d{4}$/, 'giờ mới theo giờ Việt Nam trong thông báo');
+
+    // Đổi giờ, thợ trùng lịch -> phân lại thợ.
+    kept = false;
+    const moved = await request('/1', { method: 'PATCH', body: { preferred_time: at(96) } });
+    assert.equal(moved.body.data.technician_kept, false);
+    assert.equal(moved.body.data.reassigned, true);
+
+    // Đã có thợ thì không đổi thợ chỉ định; thợ đã xuất phát thì không sửa được.
+    assert.equal((await request('/1', { method: 'PATCH', body: { preferred_technician_code: 'TECH02' } })).body.code, 'CANNOT_EDIT');
+    job = { ...job, travel_started_at: new Date() };
+    assert.equal((await request('/1', { method: 'PATCH', body: { preferred_time: at(100) } })).body.code, 'CANNOT_EDIT');
   } finally { server.close(); }
 });
 

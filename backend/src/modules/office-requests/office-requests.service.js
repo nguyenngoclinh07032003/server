@@ -1,0 +1,210 @@
+import { z } from 'zod';
+import { withTransaction } from '../../db/transaction.js';
+import { AppError } from '../../shared/utils/app-error.js';
+import { logger } from '../../shared/utils/logger.js';
+import { parseOrThrow } from '../../shared/utils/validation.js';
+import { sanitizeRichText } from '../../shared/utils/security.js';
+import { toId } from '../../shared/utils/format.js';
+import { notifier as defaultNotifier } from '../notifications/notifications.notifier.js';
+import { defaultDispatch } from '../dispatch/dispatch.service.js';
+import { INELIGIBLE } from '../dispatch/dispatch.policy.js';
+import { createBookingOps } from '../customer-requests/customer-requests.service.js';
+import { createCustomerRequestsRepository } from '../customer-requests/customer-requests.repository.js';
+import { officeCreateRequestSchema } from '../customer-requests/customer-requests.validator.js';
+import { toCustomerRequestDetail, STATUS_DISPLAY_MAP } from '../customer-requests/customer-requests.mapper.js';
+import { createOfficeRequestsRepository } from './office-requests.repository.js';
+import { createRequestLifecycleOps, STAFF_CANCELLABLE_STATUSES } from './request-lifecycle.js';
+import { officeListQuerySchema, officeCancelSchema, reworkSchema, STATUS_GROUPS } from './office-requests.validator.js';
+
+const log = logger.child('OfficeRequests');
+
+// Khách phản hồi lỗi trong 3 ngày sau khi đơn hoàn thành -> văn phòng tạo đơn khắc phục (miễn phí), cử lại thợ cũ.
+export const REWORK_WINDOW_DAYS = 3;
+const idSchema = z.object({ id: z.string().regex(/^[1-9]\d{0,18}$/, 'ID must be a valid positive integer.') });
+const parseId = (raw) => parseOrThrow(idSchema, { id: String(raw ?? '') }, 'Invalid request ID.', 'params').id;
+// SĐT lưu dạng 0xxxxxxxxx; tìm cả dạng +84.
+const phoneVariants = (phone) => {
+  const local = phone.startsWith('+84') ? `0${phone.slice(3)}` : phone;
+  return [local, `+84${local.slice(1)}`];
+};
+const toListItem = (r) => ({
+  request_id: toId(r.request_id), request_code: r.request_code, request_type: r.request_type,
+  request_source: r.request_source ?? 'APP', request_status: r.request_status,
+  status_label: STATUS_DISPLAY_MAP[r.request_status] ?? r.request_status,
+  original_request_id: toId(r.original_request_id),
+  customer: r.customer ? { customer_id: toId(r.customer.customer_id), customer_name: r.customer.customer_name, has_account: r.customer.user_id != null } : null,
+  contact_name: r.contact_name_snapshot, contact_phone: r.contact_phone_snapshot, address_text: r.service_address_snapshot,
+  preferred_time: r.preferred_time, preferred_time_end: r.preferred_time_end,
+  estimated_total: Number(r.estimated_total ?? 0), created_at: r.created_at, updated_at: r.updated_at,
+});
+
+// Thao tác của văn phòng trên đơn: tìm / xem mọi đơn, đặt hộ khách gọi hotline, hủy đơn, tạo đơn khắc phục.
+export function createOfficeRequestsService({
+  transaction = withTransaction,
+  repository = createOfficeRequestsRepository,
+  customerRepository = createCustomerRequestsRepository,
+  booking = createBookingOps(),
+  lifecycle = (client) => createRequestLifecycleOps(client),
+  dispatch = defaultDispatch,
+  notifier = defaultNotifier,
+} = {}) {
+  // Khách đã có (customer_id) hoặc theo SĐT; chưa có thì tạo hồ sơ khách không tài khoản.
+  async function resolveCustomer(repo, data) {
+    if (data.customer_id) {
+      const found = await repo.findCustomerById(data.customer_id);
+      if (!found) throw new AppError(404, 'CUSTOMER_NOT_FOUND', 'Customer not found.');
+      return { customer: found, created: false };
+    }
+    const phones = phoneVariants(data.customer.phone);
+    const found = await repo.findCustomerByPhone(phones);
+    if (found) return { customer: found, created: false };
+    const customer = await repo.createCustomer({
+      customer_name: sanitizeRichText(data.customer.name), phone: phones[0], email: data.customer.email || null,
+      notes: 'Khách tạo qua hotline',
+    });
+    return { customer, created: true };
+  }
+
+  return {
+    // GET /office/requests/all — mọi đơn, lọc theo nhóm / trạng thái, loại, nguồn; tìm theo mã đơn, tên, SĐT.
+    async listRequests(query) {
+      const q = parseOrThrow(officeListQuerySchema, query ?? {}, 'Invalid parameters.', 'query');
+      const statuses = q.status === 'ALL' ? null : (STATUS_GROUPS[q.status] ?? [q.status]);
+      const { rows, count } = await repository().listRequests({
+        statuses, search: q.search || null, requestType: q.request_type, source: q.source,
+        limit: q.limit, offset: (q.page - 1) * q.limit,
+      });
+      return {
+        items: rows.map(toListItem),
+        pagination: { page: q.page, limit: q.limit, total: count, totalPages: Math.ceil(count / q.limit) || 1 },
+      };
+    },
+
+    // GET /office/requests/:id — chi tiết đầy đủ (SĐT không che) cho văn phòng.
+    async getRequest(rawId) {
+      const row = await customerRepository().findRequestById(parseId(rawId));
+      if (!row) throw new AppError(404, 'REQUEST_NOT_FOUND', 'Request not found.');
+      return { request: toCustomerRequestDetail(row) };
+    },
+
+    // POST /office/requests — văn phòng đặt hộ khách gọi hotline; cùng luật đặt đơn của app (giá, voucher, tự gán thợ).
+    async createForCustomer(staffId, input) {
+      const data = parseOrThrow(officeCreateRequestSchema, input, 'Invalid booking data.', 'body');
+      const result = await transaction(async (client) => {
+        const { customer, created } = await resolveCustomer(repository(client), data);
+        const booked = await booking.book(client, {
+          customer, actorId: staffId, data, source: 'HOTLINE', historyReason: 'Văn phòng tạo đơn hộ khách qua hotline',
+        });
+        await notifier(client).users([customer.user_id], {
+          type: 'REQUEST_CREATED_BY_STAFF', icon: '📞', title: `Văn phòng đã tạo đơn ${booked.request.request_code} cho bạn`,
+          body: 'Đơn được tạo theo cuộc gọi tới hotline HRMSS. Bạn có thể theo dõi đơn trên ứng dụng.',
+        }, booked.request.request_id);
+        return {
+          ...booked,
+          customer: { customer_id: toId(customer.customer_id), customer_name: customer.customer_name,
+            has_account: customer.user_id != null, created },
+        };
+      });
+      log.operation('CREATE', 'service_request', { action: 'hotline', serviceRequestId: result.request?.request_id, customerId: result.customer.customer_id });
+      return result;
+    },
+
+    // POST /office/requests/:id/cancel — văn phòng hủy đơn (khách gọi hotline, không có thợ...). Đơn đang sửa / đã xong thì không hủy.
+    async cancelRequest(staffId, rawId, input) {
+      const requestId = parseId(rawId);
+      const { reason } = parseOrThrow(officeCancelSchema, input, 'Invalid cancellation reason.', 'body');
+      const result = await transaction(async (client) => {
+        const request = await repository(client).findRequest(requestId, { forUpdate: true });
+        if (!request) throw new AppError(404, 'REQUEST_NOT_FOUND', 'Request not found.');
+        if (!STAFF_CANCELLABLE_STATUSES.includes(request.request_status)) {
+          throw new AppError(409, 'CANNOT_CANCEL', 'Only requests that have not started repair can be cancelled.');
+        }
+        const clean = sanitizeRichText(reason);
+        const { voucher_returned } = await lifecycle(client).cancelByStaff(request, { by: staffId, reason: clean });
+        return { request_id: toId(requestId), request_status: 'CANCELLED_BY_STAFF', voucher_returned };
+      });
+      log.operation('UPDATE', 'service_request', { action: 'office_cancel', serviceRequestId: result.request_id });
+      return result;
+    },
+
+    // POST /office/requests/:id/rework — khách báo lỗi trong 3 ngày sau khi xong, văn phòng đã gọi xác nhận:
+    // tạo đơn khắc phục miễn phí (WARRANTY, nguồn REWORK) và cử lại thợ đã làm đơn gốc nếu thợ rảnh;
+    // thợ bận / không nhận được -> đơn chờ văn phòng chọn thợ (GET :id/candidates, POST :id/assign).
+    async createRework(staffId, rawId, input) {
+      const originalId = parseId(rawId);
+      const data = parseOrThrow(reworkSchema, input, 'Invalid rework data.', 'body');
+      const result = await transaction(async (client) => {
+        const repo = repository(client);
+        const customerRepo = customerRepository(client);
+        const original = await repo.findRequest(originalId, { forUpdate: true });
+        if (!original) throw new AppError(404, 'REQUEST_NOT_FOUND', 'Request not found.');
+        if (original.request_type !== 'STANDARD') {
+          throw new AppError(409, 'NOT_REWORKABLE', 'Create the rework on the original (standard) request.');
+        }
+        if (original.request_status !== 'COMPLETED') throw new AppError(409, 'NOT_COMPLETED', 'The request is not completed yet.');
+        const completedAt = await repo.completedAt(originalId);
+        if (!completedAt || Date.now() - new Date(completedAt).getTime() > REWORK_WINDOW_DAYS * 86_400_000) {
+          throw new AppError(409, 'REWORK_WINDOW_EXPIRED', `Rework is only available within ${REWORK_WINDOW_DAYS} days after completion; use warranty instead.`);
+        }
+        const open = await customerRepo.findOpenWarrantyOf(originalId);
+        if (open) {
+          throw new AppError(409, 'WARRANTY_ALREADY_OPEN', `Request ${open.request_code} for this order is already in progress.`,
+            [{ field: 'request_id', message: String(open.request_id) }]);
+        }
+
+        const full = await customerRepo.findRequestById(originalId);
+        const code = `KP-${Date.now().toString().slice(-6)}${Math.floor(1000 + Math.random() * 9000)}`;
+        const start = new Date(data.preferred_time);
+        const end = data.preferred_time_end ? new Date(data.preferred_time_end) : null;
+        const note = sanitizeRichText(data.note);
+        const requestId = await customerRepo.insertServiceRequest({
+          request: {
+            request_code: code, customer_id: full.customer_id, created_by: staffId,
+            request_type: 'WARRANTY', request_source: 'REWORK', original_request_id: full.request_id,
+            problem_description: `Khắc phục đơn ${full.request_code}: ${note}`,
+            service_address_snapshot: full.service_address_snapshot,
+            service_latitude: full.service_latitude ?? null, service_longitude: full.service_longitude ?? null,
+            contact_name_snapshot: full.contact_name_snapshot, contact_phone_snapshot: full.contact_phone_snapshot,
+            site_condition: full.site_condition ?? null, preferred_time: start, preferred_time_end: end,
+            request_status: 'RECEIVED',
+          },
+          // Khắc phục miễn phí: chỉ giữ tên dịch vụ để thợ biết làm gì.
+          items: (full.items || []).map((it) => ({
+            service_id: it.service_id, service_name_snapshot: it.service_name_snapshot, selected_price: 0,
+            quantity: it.quantity || 1, notes: 'Khắc phục',
+          })),
+          visit: { visit_number: 1, scheduled_start: start, scheduled_end: end, visit_status: 'SCHEDULED' },
+          history: { changed_by: staffId, previous_status: null, new_status: 'RECEIVED',
+            reason: `Văn phòng tạo đơn khắc phục cho đơn ${full.request_code} sau khi gọi xác nhận với khách` },
+        });
+
+        // Cử lại thợ đã làm đơn gốc nếu thợ còn nhận được (không trùng lịch, chưa đủ việc, đang bật nhận việc).
+        const ops = dispatch(client);
+        const technicianId = await customerRepo.findLatestTechnicianId(originalId);
+        const reasons = technicianId ? await ops.eligibility(requestId, technicianId, { ignore: [INELIGIBLE.DECLINED] }) : null;
+        const assignmentId = reasons?.length === 0
+          ? await ops.assign({ request_id: requestId, request_code: code }, technicianId, {
+            staffId, note: 'Văn phòng cử lại thợ đã làm đơn gốc để khắc phục', reason: 'Cử lại thợ đã làm đơn gốc để khắc phục',
+          })
+          : null;
+        await notifier(client).requestCustomer(requestId, {
+          type: 'REWORK_CREATED', icon: '🛠️', title: `Đã tạo đơn khắc phục ${code}`,
+          body: `HRMSS sẽ cử thợ tới khắc phục đơn ${full.request_code} theo lịch đã hẹn, miễn phí.`,
+        });
+        const created = await customerRepo.findRequestById(requestId);
+        return {
+          request: toCustomerRequestDetail(created),
+          original_technician: {
+            technician_id: toId(technicianId),
+            assigned: Boolean(assignmentId),
+            // Không cử được thì văn phòng chọn thợ khác: GET /office/requests/:id/candidates rồi POST /office/requests/:id/assign.
+            reasons: assignmentId ? [] : (reasons ?? ['NOT_AVAILABLE']),
+          },
+        };
+      });
+      log.operation('CREATE', 'service_request', { action: 'rework', serviceRequestId: result.request?.request_id,
+        originalRequestId: Number(originalId), technicianAssigned: result.original_technician.assigned });
+      return result;
+    },
+  };
+}

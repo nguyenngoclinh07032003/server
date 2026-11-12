@@ -165,12 +165,13 @@ export function createUploadsService({
       return { attachment: toDto(row) };
     },
 
-    async getAttachment(account, rawId) {
+    // asStaff: văn phòng (request.manage) xem mọi ảnh để đối soát.
+    async getAttachment(account, rawId, { asStaff = false } = {}) {
       const { id } = parseOrThrow(attachmentIdParamSchema, { id: String(rawId ?? '') }, 'Invalid image ID.');
       const repo = repository();
       const row = await repo.findAttachmentById(id);
       // Không có quyền cũng trả 404 để không lộ việc ảnh có tồn tại.
-      if (!row || !(await canView(repo, account, row))) throw new AppError(404, 'ATTACHMENT_NOT_FOUND', 'Image not found.');
+      if (!row || !(asStaff || await canView(repo, account, row))) throw new AppError(404, 'ATTACHMENT_NOT_FOUND', 'Image not found.');
       return { attachment: toDto(row) };
     },
 

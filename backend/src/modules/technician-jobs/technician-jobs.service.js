@@ -20,6 +20,8 @@ import {
   workAreaSchema,
   availabilitySchema,
   materialUsageParamsSchema,
+  quotationItemParamsSchema,
+  receiptSchema,
   materialQuantitySchema,
   outOfWarrantySchema,
   followUpSchema,
@@ -192,6 +194,13 @@ export function createTechnicianJobsService({
     return (job.visit.request.items || []).flatMap((it) => (it.procedure_steps || [])
       .filter((s) => s.is_required && s.step_status !== 'DONE')
       .map((s) => ({ field: `procedure.${s.step_id}`, message: `${it.service_name_snapshot} · Bước ${s.step_no}: ${s.title}` })));
+  }
+
+  // Linh kiện mua ngoài khách đã duyệt nhưng thợ chưa gắn ảnh biên lai.
+  function externalPartsWithoutReceipt(job) {
+    return (job.visit.request.quotations || []).filter((q) => q.quotation_status === 'APPROVED')
+      .flatMap((q) => (q.items || []).filter((it) => it.is_external_purchase && !it.receipt_attachment_id))
+      .map((it) => ({ field: `quotation_items.${it.quotation_item_id}`, message: it.description_snapshot }));
   }
 
   // Vật tư phải thuộc lần sửa của việc này và lần sửa đang diễn ra.
@@ -658,6 +667,32 @@ export function createTechnicianJobsService({
       return result;
     },
 
+    // PATCH /technician/jobs/:id/quotation-items/:itemId/receipt — gắn ảnh biên lai cho linh kiện mua ngoài khách đã duyệt.
+    // Ảnh tải trước bằng POST /uploads (job_id); gửi lại thì thay ảnh cũ.
+    async attachReceipt(technicianId, rawId, rawItemId, input) {
+      const { itemId } = parseOrThrow(quotationItemParamsSchema, { id: rawId, itemId: rawItemId }, 'Invalid ID.');
+      const { attachment_id: attachmentId } = parseOrThrow(receiptSchema, input, 'Invalid receipt data.');
+      const result = await transaction(async (client) => {
+        const repo = repository(client);
+        const job = await lockOwnActiveJob(repo, technicianId, rawId);
+        if (job.visit.visit_status !== 'IN_PROGRESS')
+          throw new AppError(409, 'INVALID_VISIT_STATE', 'Check in before attaching receipts.');
+        const item = await repo.findQuotationItem(itemId, job.visit.request_id);
+        if (!item) throw new AppError(404, 'QUOTATION_ITEM_NOT_FOUND', 'Quotation line not found.');
+        if (!item.is_external_purchase) throw new AppError(409, 'NOT_EXTERNAL_PURCHASE', 'This line is not an externally bought part.');
+        if (item.quotation.quotation_status !== 'APPROVED')
+          throw new AppError(409, 'QUOTATION_NOT_APPROVED', 'Buy the part only after the customer approves the quotation.');
+        if ((await repo.findVisitPhotos([attachmentId], job.visit_id, technicianId)).length !== 1) {
+          throw new AppError(400, 'INVALID_PHOTO', 'The receipt must be uploaded by you for this job (POST /uploads with job_id).',
+            [{ field: 'attachment_id', message: 'The image does not belong to this job.' }]);
+        }
+        await repo.setQuotationItemReceipt(itemId, attachmentId);
+        return { job: toTechnicianJob(await repo.findJob(job.assignment_id)) };
+      });
+      log.operation('UPDATE', 'quotation_item', { action: 'receipt', assignmentId: Number(rawId), quotationItemId: Number(itemId) });
+      return result;
+    },
+
     // Ghi nhận vật tư linh kiện sử dụng thực tế (bảng hrmss.material_usage)
     async recordMaterialUsage(technicianId, rawId, input) {
       const data = parseOrThrow(materialUsageSchema, input, 'Invalid material data.');
@@ -801,6 +836,10 @@ export function createTechnicianJobsService({
         if (unfinished.length) {
           throw new AppError(409, 'PROCEDURE_INCOMPLETE', 'Complete all required procedure steps before submitting the report.', unfinished);
         }
+        const noReceipt = externalPartsWithoutReceipt(job);
+        if (noReceipt.length) {
+          throw new AppError(409, 'RECEIPT_REQUIRED', 'Attach the purchase receipt for every externally bought part before submitting the report.', noReceipt);
+        }
         await repo.updateVisit(job.visit_id, {
           visit_status: 'WORK_COMPLETED', work_performed: clean(data.work_performed),
           testing_result: clean(data.testing_result), handover_result: clean(data.handover_result),
@@ -810,19 +849,26 @@ export function createTechnicianJobsService({
         await repo.updateAssignment(job.assignment_id, {
           assignment_status: 'ENDED', completed_at: job.completed_at || new Date(),
         });
-        // App WF2: thợ nộp biên bản -> chờ văn phòng nghiệm thu; điểm và bảo hành tính khi văn phòng duyệt.
+        // Sửa xong -> khách kiểm tra thiết bị hoạt động rồi thanh toán -> văn phòng nghiệm thu (điểm, bảo hành tính lúc nghiệm thu).
         await repo.changeRequestStatus({
-          requestId: job.visit.request_id, from: reqStatus, to: 'PENDING_REVIEW',
-          changedBy: technicianId, reason: 'Thợ nộp biên bản hoàn thành, chờ văn phòng nghiệm thu',
+          requestId: job.visit.request_id, from: reqStatus, to: 'PENDING_PAYMENT',
+          changedBy: technicianId, reason: 'Thợ nộp biên bản hoàn thành, chờ khách kiểm tra thiết bị và thanh toán',
         });
-        const cash = data.cash_collected ? await billing(client).recordCashByTechnician(job.visit.request_id, technicianId) : null;
-        await notifier(client).requestCustomer(job.visit.request_id, {
-          type: 'JOB_SUBMITTED', icon: '🏢', title: `Đơn ${job.visit.request.request_code} đang chờ văn phòng nghiệm thu`,
+        const ops = billing(client);
+        const cash = data.cash_collected ? await ops.recordCashByTechnician(job.visit.request_id, technicianId) : null;
+        // Thu đủ tiền mặt / đơn 0đ -> chờ nghiệm thu ngay; còn thiếu -> chờ khách thanh toán.
+        const status = await ops.settleAfterWork(job.visit.request_id, technicianId);
+        const code = job.visit.request.request_code;
+        await notifier(client).requestCustomer(job.visit.request_id, status === 'READY_FOR_ACCEPTANCE' ? {
+          type: 'JOB_SUBMITTED', icon: '🏢', title: `Đơn ${code} đang chờ văn phòng nghiệm thu`,
           body: 'Kỹ thuật viên đã nộp biên bản và hình ảnh. Văn phòng HRMSS đang đối soát chất lượng.',
+        } : {
+          type: 'PAYMENT_DUE', icon: '💳', title: `Thợ đã sửa xong đơn ${code}`,
+          body: 'Bạn kiểm tra thiết bị hoạt động bình thường rồi thanh toán trên ứng dụng hoặc trả tiền mặt cho thợ.',
         });
         return {
           job: toTechnicianJob(await repo.findJob(job.assignment_id)),
-          completion: { request_status: 'PENDING_REVIEW', cash_recorded_amount: cash ? cash.amount : null },
+          completion: { request_status: status, cash_recorded_amount: cash ? cash.amount : null },
         };
       });
       log.operation('UPDATE', 'repair_visit', { action: 'complete', assignmentId: Number(rawId) });

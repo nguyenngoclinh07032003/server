@@ -76,6 +76,9 @@ test('Thông báo: chỉ thấy của mình, đếm chưa đọc, đánh dấu �
     assert.equal((await call('GET', '/notifications', T.C1)).body.data.unread_count, 0);
     assert.equal((await call('GET', '/notifications?limit=500', T.C1)).status, 400);
     assert.equal((await call('PATCH', '/notifications/abc/read', T.C1)).status, 400);
-    assert.equal((await call('GET', '/notifications', T.STAFF)).status, 403);
+    // Văn phòng xem được thông báo của chính mình (cảnh báo tác vụ định kỳ), không thấy của người khác.
+    const staff = await call('GET', '/notifications', T.STAFF);
+    assert.equal(staff.status, 200);
+    assert.equal(staff.body.data.items.length, 0);
   } finally { server.close(); }
 });

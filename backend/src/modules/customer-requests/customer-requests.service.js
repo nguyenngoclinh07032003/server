@@ -95,8 +95,14 @@ async function snapshotBookingLines(repo, items) {
 // Mã voucher đã áp: mã trong ví hoặc mã công khai; không có voucher -> null.
 const voucherCodeOf = (picked) => (picked ? (picked.wallet?.voucher_code ?? picked.template.voucher_code) : null);
 
-// Khách không tự hủy đơn khi còn ≤ 1 giờ tới giờ hẹn (khớp app).
+// Khách không tự hủy / sửa đơn khi còn ≤ 1 giờ tới giờ hẹn (khớp app).
 const CANCEL_CUTOFF_MS = 60 * 60 * 1000;
+// Khách sửa / đổi lịch được khi chưa có thợ hoặc đã có thợ nhưng thợ chưa xuất phát.
+const EDITABLE_STATUSES = ['RECEIVED', 'ASSIGNED'];
+// Giờ hẹn hiển thị trong thông báo, theo giờ Việt Nam (vd. 08:00 12/11/2026).
+const formatVnTime = (d) => new Date(d).toLocaleString('vi-VN', {
+  timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', year: 'numeric',
+});
 // Đặt lại đúng đơn (cùng dịch vụ, giờ hẹn, địa chỉ) trong khoảng này = bấm "Đặt" 2 lần -> chặn.
 const DUPLICATE_BOOKING_WINDOW_MS = 2 * 60 * 1000;
 
@@ -125,6 +131,134 @@ function parseOrThrow(schema, input, message, fallbackField) {
   return parsed.data;
 }
 
+// Tạo đơn trong transaction của nơi gọi: dùng chung cho khách đặt trên app và văn phòng đặt hộ (hotline).
+// Dòng dịch vụ + tiền lúc đặt (combo, voucher; công thức ở shared/pricing/formulas.js) tính chung với xem trước tiền để hai số luôn khớp.
+export function createBookingOps({
+  repository = createCustomerRequestsRepository,
+  billing = (client) => createBillingOps(createBillingRepository(client)),
+  dispatch = defaultDispatch,
+} = {}) {
+  async function priceBooking(client, repo, items, voucherCode, customerId) {
+    const lines = await snapshotBookingLines(repo, items);
+    const pricing = await billing(client).bookingPricing(
+      lines.map((l) => ({ price: Number(l.selected_price), qty: l.quantity })), voucherCode, customerId,
+    );
+    return { lines, pricing };
+  }
+
+  // customer: hồ sơ khách đã có; actorId: người tạo đơn (khách hoặc nhân viên); source: APP | HOTLINE.
+  async function book(client, { customer, actorId, data, source = 'APP', historyReason }) {
+    const repo = repository(client);
+    // Hai lần bấm "Đặt" của cùng khách chạy lần lượt, lần sau thấy đơn lần trước (kiểm tra ở bước 3b).
+    if (typeof repo.lockCustomer === 'function') await repo.lockCustomer(customer.customer_id);
+
+    // 1. Xác định địa chỉ sửa chữa & Snapshot
+    let addressText = '';
+    let contactName = '';
+    let contactPhone = '';
+    let address = null; // dòng sổ địa chỉ, lấy tọa độ nhà khách để chụp vào đơn
+
+    if (data.service_address_id) {
+      address = await repo.findAddressById(data.service_address_id, customer.customer_id);
+      if (!address) {
+        throw new AppError(404, 'ADDRESS_NOT_FOUND', 'Selected service address not found.');
+      }
+      addressText = address.address_text;
+      contactName = address.contact_name || customer.customer_name;
+      contactPhone = address.contact_phone || customer.phone;
+    } else if (data.new_address) {
+      address = await repo.createAddress(customer.customer_id, prepareAddress(data.new_address));
+      addressText = address.address_text;
+      contactName = address.contact_name;
+      contactPhone = address.contact_phone;
+    }
+
+    // 2-3. Dòng dịch vụ + tiền lúc đặt + voucher.
+    const { lines: snapshotItems, pricing } = await priceBooking(client, repo, data.items, data.voucher_code, customer.customer_id);
+
+    // 3b. Chặn đặt trùng: đơn y hệt (dịch vụ + giờ hẹn + địa chỉ) vừa tạo trong 2 phút, chưa ai nhận.
+    if (typeof repo.findRecentPendingRequests === 'function') {
+      const key = serviceKey(snapshotItems.map((l) => l.service_id));
+      const recent = await repo.findRecentPendingRequests(customer.customer_id, DUPLICATE_BOOKING_WINDOW_MS);
+      const dup = recent.find((r) => r.service_address_snapshot === addressText
+        && sameMoment(r.preferred_time, data.preferred_time)
+        && serviceKey((r.items || []).map((it) => it.service_id)) === key);
+      if (dup) {
+        throw new AppError(409, 'DUPLICATE_REQUEST', `Request ${dup.request_code} with the same services and time was just created.`,
+          [{ field: 'request_id', message: String(dup.request_id) }]);
+      }
+    }
+
+    // 4. Chụp hạng thành viên lúc đặt: số ngày bảo hành & % giảm vật tư theo hạng.
+    const tier = tierForPoints(customer.lifetime_points ?? 0);
+
+    // DB (chk_request_booking): một nguồn voucher - voucher_id cho mã công khai, customer_voucher_id cho mã trong ví.
+    const voucherFields = pricing.voucher ? {
+      voucher_id: pricing.voucher.wallet ? null : pricing.voucher.template.voucher_id,
+      customer_voucher_id: pricing.voucher.wallet?.customer_voucher_id ?? null,
+      voucher_code_snapshot: voucherCodeOf(pricing.voucher),
+    } : {};
+
+    // 5. Sinh mã yêu cầu độc nhất
+    const requestCode = `REQ-${Date.now().toString().slice(-6)}${Math.floor(1000 + Math.random() * 9000)}`;
+    const preferredTime = data.preferred_time ? new Date(data.preferred_time) : null;
+    const preferredTimeEnd = data.preferred_time_end ? new Date(data.preferred_time_end) : null;
+
+    // 6. Lưu Service Request, Visit #1 và Lịch sử trạng thái (kèm tiền lúc đặt nếu đã có công thức).
+    const requestId = await repo.insertServiceRequest({
+      request: {
+        request_code: requestCode,
+        customer_id: customer.customer_id,
+        created_by: actorId,
+        request_type: 'STANDARD',
+        ...(source !== 'APP' ? { request_source: source } : {}),
+        problem_description: data.problem_description ? sanitizeRichText(data.problem_description) : null,
+        service_address_snapshot: addressText,
+        service_latitude: address?.latitude ?? null,
+        service_longitude: address?.longitude ?? null,
+        contact_name_snapshot: contactName,
+        contact_phone_snapshot: contactPhone,
+        preferred_time: preferredTime,
+        preferred_time_end: preferredTimeEnd,
+        site_condition: data.site_condition ?? null,
+        preferred_payment_method: data.preferred_payment_method ?? null,
+        preferred_technician_code: data.preferred_technician_code || null,
+        customer_tier_code: tier?.tier_code ?? null,
+        warranty_days: tier?.warranty_days ?? null,
+        tier_part_discount_percent: tier?.part_discount_percent ?? 0,
+        request_status: 'RECEIVED',
+        ...(pricing.amounts ?? {}),
+        ...voucherFields,
+      },
+      items: snapshotItems,
+      visit: {
+        visit_number: 1,
+        scheduled_start: preferredTime,
+        scheduled_end: preferredTimeEnd,
+        visit_status: 'SCHEDULED',
+      },
+      history: {
+        changed_by: actorId,
+        previous_status: null,
+        new_status: 'RECEIVED',
+        reason: historyReason,
+      },
+      procedure: true,
+    });
+
+    if (pricing.voucher?.wallet) await billing(client).consumeWalletVoucher(pricing.voucher.wallet, requestId);
+
+    const assignment = await dispatch(client).autoAssign(requestId, { actorId });
+    const created = await repo.findRequestById(requestId, { customerId: customer.customer_id });
+    return {
+      request: toCustomerRequestDetail(created), pricing_pending: pricing.pricing_pending,
+      dispatch: { auto_assigned: assignment.assigned, opened_to_market: assignment.opened_to_market },
+    };
+  }
+
+  return { priceBooking, book };
+}
+
 export function createCustomerRequestsService({
   transaction = withTransaction,
   repository = createCustomerRequestsRepository,
@@ -135,15 +269,7 @@ export function createCustomerRequestsService({
   // Tự gán thợ ngay khi đặt đơn (module dispatch); không gán được thì mở cho thợ tự nhận.
   dispatch = defaultDispatch,
 } = {}) {
-  // Dòng dịch vụ + tiền lúc đặt (combo, voucher; công thức ở shared/pricing/formulas.js, nhóm tự viết - AIAS mức 1).
-  // Dùng chung cho đặt đơn và xem trước tiền để hai số luôn khớp.
-  async function priceBooking(client, repo, items, voucherCode, customerId) {
-    const lines = await snapshotBookingLines(repo, items);
-    const pricing = await billing(client).bookingPricing(
-      lines.map((l) => ({ price: Number(l.selected_price), qty: l.quantity })), voucherCode, customerId,
-    );
-    return { lines, pricing };
-  }
+  const { priceBooking, book } = createBookingOps({ repository, billing, dispatch });
 
   return {
       async createRequest(userId, input) {
@@ -167,110 +293,7 @@ export function createCustomerRequestsService({
             }
           }
           const customer = await repo.findOrCreateCustomer(userId, data.new_address?.contact_phone || '');
-          // Hai lần bấm "Đặt" của cùng khách chạy lần lượt, lần sau thấy đơn lần trước (kiểm tra ở bước 3b).
-          if (typeof repo.lockCustomer === 'function') await repo.lockCustomer(customer.customer_id);
-
-          // 1. Xác định địa chỉ sửa chữa & Snapshot
-          let addressText = '';
-          let contactName = '';
-          let contactPhone = '';
-          let address = null; // dòng sổ địa chỉ, lấy tọa độ nhà khách để chụp vào đơn
-
-          if (data.service_address_id) {
-            address = await repo.findAddressById(data.service_address_id, customer.customer_id);
-            if (!address) {
-              throw new AppError(404, 'ADDRESS_NOT_FOUND', 'Selected service address not found.');
-            }
-            addressText = address.address_text;
-            contactName = address.contact_name || customer.customer_name;
-            contactPhone = address.contact_phone || customer.phone;
-          } else if (data.new_address) {
-            address = await repo.createAddress(customer.customer_id, prepareAddress(data.new_address));
-            addressText = address.address_text;
-            contactName = address.contact_name;
-            contactPhone = address.contact_phone;
-          }
-
-          // 2-3. Dòng dịch vụ + tiền lúc đặt + voucher.
-          const { lines: snapshotItems, pricing } = await priceBooking(client, repo, data.items, data.voucher_code, customer.customer_id);
-
-          // 3b. Chặn đặt trùng: đơn y hệt (dịch vụ + giờ hẹn + địa chỉ) vừa tạo trong 2 phút, chưa ai nhận.
-          if (typeof repo.findRecentPendingRequests === 'function') {
-            const key = serviceKey(snapshotItems.map((l) => l.service_id));
-            const recent = await repo.findRecentPendingRequests(customer.customer_id, DUPLICATE_BOOKING_WINDOW_MS);
-            const dup = recent.find((r) => r.service_address_snapshot === addressText
-              && sameMoment(r.preferred_time, data.preferred_time)
-              && serviceKey((r.items || []).map((it) => it.service_id)) === key);
-            if (dup) {
-              throw new AppError(409, 'DUPLICATE_REQUEST', `Request ${dup.request_code} with the same services and time was just created.`,
-                [{ field: 'request_id', message: String(dup.request_id) }]);
-            }
-          }
-
-          // 4. Chụp hạng thành viên lúc đặt: số ngày bảo hành & % giảm vật tư theo hạng.
-          const tier = tierForPoints(customer.lifetime_points ?? 0);
-
-          // DB (chk_request_booking): một nguồn voucher - voucher_id cho mã công khai, customer_voucher_id cho mã trong ví.
-          const voucherFields = pricing.voucher ? {
-            voucher_id: pricing.voucher.wallet ? null : pricing.voucher.template.voucher_id,
-            customer_voucher_id: pricing.voucher.wallet?.customer_voucher_id ?? null,
-            voucher_code_snapshot: voucherCodeOf(pricing.voucher),
-          } : {};
-
-          // 5. Sinh mã yêu cầu độc nhất
-          const requestCode = `REQ-${Date.now().toString().slice(-6)}${Math.floor(1000 + Math.random() * 9000)}`;
-          const preferredTime = data.preferred_time ? new Date(data.preferred_time) : null;
-          const preferredTimeEnd = data.preferred_time_end ? new Date(data.preferred_time_end) : null;
-
-          // 6. Lưu Service Request, Visit #1 và Lịch sử trạng thái (kèm tiền lúc đặt nếu đã có công thức).
-          const requestId = await repo.insertServiceRequest({
-            request: {
-              request_code: requestCode,
-              customer_id: customer.customer_id,
-              created_by: userId,
-              request_type: 'STANDARD',
-              problem_description: data.problem_description ? sanitizeRichText(data.problem_description) : null,
-              service_address_snapshot: addressText,
-              service_latitude: address?.latitude ?? null,
-              service_longitude: address?.longitude ?? null,
-              contact_name_snapshot: contactName,
-              contact_phone_snapshot: contactPhone,
-              preferred_time: preferredTime,
-              preferred_time_end: preferredTimeEnd,
-              site_condition: data.site_condition ?? null,
-              preferred_payment_method: data.preferred_payment_method ?? null,
-              preferred_technician_code: data.preferred_technician_code || null,
-              customer_tier_code: tier?.tier_code ?? null,
-              warranty_days: tier?.warranty_days ?? null,
-              tier_part_discount_percent: tier?.part_discount_percent ?? 0,
-              request_status: 'RECEIVED',
-              ...(pricing.amounts ?? {}),
-              ...voucherFields,
-            },
-            items: snapshotItems,
-            visit: {
-              visit_number: 1,
-              scheduled_start: preferredTime,
-              scheduled_end: preferredTimeEnd,
-              visit_status: 'SCHEDULED',
-            },
-            history: {
-              changed_by: userId,
-              previous_status: null,
-              new_status: 'RECEIVED',
-              reason: 'Khách hàng tạo đơn qua ứng dụng',
-            },
-            procedure: true,
-          });
-
-          if (pricing.voucher?.wallet) await billing(client).consumeWalletVoucher(pricing.voucher.wallet, requestId);
-
-          const assignment = await dispatch(client).autoAssign(requestId, { actorId: userId });
-          const created = await repo.findRequestById(requestId, { customerId: customer.customer_id });
-          return {
-            request: toCustomerRequestDetail(created), pricing_pending: pricing.pricing_pending,
-            dispatch: { auto_assigned: assignment.assigned, opened_to_market: assignment.opened_to_market },
-          };
+          return book(client, { customer, actorId: userId, data, historyReason: 'Khách hàng tạo đơn qua ứng dụng' });
         });
         log.operation('CREATE', 'service_request', { serviceRequestId: result.request?.request_id, status: result.request?.request_status });
         return result;
@@ -683,7 +706,7 @@ export function createCustomerRequestsService({
           if (String(request.customer_id) !== String(customer.customer_id)) {
             throw new AppError(403, 'FORBIDDEN', 'You do not have permission to review this request.');
           }
-          if (!['COMPLETED', 'PENDING_REVIEW', 'READY_FOR_ACCEPTANCE', 'PENDING_PAYMENT'].includes(request.request_status)) {
+          if (!['COMPLETED', 'PENDING_REVIEW', 'READY_FOR_ACCEPTANCE', 'PENDING_PAYMENT', 'PARTIALLY_PAID_RECEIVABLE'].includes(request.request_status)) {
             throw new AppError(409, 'REQUEST_NOT_COMPLETED', 'A review can only be submitted after the request is completed.');
           }
 
@@ -788,15 +811,36 @@ export function createCustomerRequestsService({
         };
       },
 
-      // Sửa đơn khi còn chờ tiếp nhận (chưa có thợ).
+      // Sửa / đổi lịch đơn: khi chưa có thợ (RECEIVED) hoặc đã có thợ nhưng thợ chưa xuất phát (ASSIGNED).
+      // Còn ≤ 1 giờ tới giờ hẹn thì không sửa được gì (như hủy đơn). Đã có thợ thì không đổi thợ chỉ định.
       async updatePendingRequest(userId, rawRequestId, input) {
         const { id: requestId } = parseOrThrow(requestIdParamSchema, { id: rawRequestId }, 'Invalid request ID.', 'params');
         const data = parseOrThrow(updatePendingRequestSchema, input, 'Invalid request update data.', 'body');
         const result = await transaction(async (client) => {
           const repo = repository(client);
+          await lockRequestRow(repo, requestId);
           const request = await ownRequest(repo, userId, requestId);
-          if (request.request_status !== 'RECEIVED') {
-            throw new AppError(409, 'CANNOT_EDIT', 'A request can only be edited before a technician accepts it.');
+          if (!EDITABLE_STATUSES.includes(request.request_status)) {
+            throw new AppError(409, 'CANNOT_EDIT', 'A request can only be edited before the technician departs.');
+          }
+          if (request.preferred_time && new Date(request.preferred_time).getTime() - Date.now() <= CANCEL_CUTOFF_MS) {
+            throw new AppError(409, 'EDIT_TOO_LATE', 'Requests cannot be changed within 1 hour of the appointment; please call the hotline.');
+          }
+          const assigned = request.request_status === 'ASSIGNED';
+          if (assigned) {
+            const job = await dispatch(client).activeAssignment(requestId);
+            if (job && (job.travel_started_at || job.visit?.visit_status !== 'SCHEDULED')) {
+              throw new AppError(409, 'CANNOT_EDIT', 'The technician has already departed; please call the hotline.');
+            }
+            // FE gửi lại cả form: chỉ chặn khi thật sự đổi thợ chỉ định.
+            if (data.preferred_technician_code !== undefined
+              && (data.preferred_technician_code || null) !== (request.preferred_technician_code || null)) {
+              throw new AppError(409, 'CANNOT_EDIT', 'The technician cannot be changed after assignment.');
+            }
+          }
+          if (data.preferred_time !== undefined && new Date(data.preferred_time).getTime() - Date.now() <= CANCEL_CUTOFF_MS) {
+            throw new AppError(400, 'VALIDATION_ERROR', 'The new appointment must be more than 1 hour from now.',
+              [{ field: 'preferred_time', message: 'Too soon.' }]);
           }
           const start = data.preferred_time !== undefined ? new Date(data.preferred_time) : (request.preferred_time ? new Date(request.preferred_time) : null);
           let end = data.preferred_time_end !== undefined
@@ -819,12 +863,20 @@ export function createCustomerRequestsService({
           if (data.preferred_payment_method !== undefined) fields.preferred_payment_method = data.preferred_payment_method;
           if (data.preferred_technician_code !== undefined) fields.preferred_technician_code = data.preferred_technician_code || null;
           const visitFields = 'preferred_time' in fields ? { scheduled_start: start, scheduled_end: end } : null;
-          const changed = await repo.updatePendingRequest(requestId, request.customer_id, fields, visitFields);
-          if (!changed) throw new AppError(409, 'CANNOT_EDIT', 'A request can only be edited before a technician accepts it.');
+          const previousTime = request.preferred_time;
+          const changed = await repo.updatePendingRequest(requestId, request.customer_id, fields, visitFields, EDITABLE_STATUSES);
+          if (!changed) throw new AppError(409, 'CANNOT_EDIT', 'A request can only be edited before the technician departs.');
+          // Đã có thợ mà đổi giờ: thợ rảnh ở giờ mới thì giữ, trùng lịch thì phân lại thợ.
+          const reschedule = assigned && visitFields && !sameMoment(start, previousTime)
+            ? await dispatch(client).afterReschedule(requestId, { actorId: userId, timeText: formatVnTime(start) })
+            : null;
           const updated = await repo.findRequestById(requestId, { customerId: request.customer_id });
-          return { request: toCustomerRequestDetail(updated) };
+          return {
+            request: toCustomerRequestDetail(updated),
+            ...(reschedule ? { technician_kept: reschedule.kept, reassigned: reschedule.reassigned } : {}),
+          };
         });
-        log.operation('UPDATE', 'service_request', { action: 'edit_pending', serviceRequestId: requestId });
+        log.operation('UPDATE', 'service_request', { action: result.technician_kept === undefined ? 'edit_pending' : 'reschedule', serviceRequestId: requestId });
         return result;
       },
 

@@ -205,6 +205,9 @@ export function getModels(database = sequelize) {
     warranty_end_date: DataTypes.DATEONLY,
     // Có giá trị = đơn được mở cho thợ tự nhận (giao việc 2 chế độ).
     opened_to_technicians_at: DataTypes.DATE,
+    // Nguồn tạo đơn APP / HOTLINE / REWORK và mốc đã báo văn phòng "chưa có thợ nhận" (schema PHẦN 24).
+    request_source: DataTypes.STRING(20),
+    unassigned_alerted_at: DataTypes.DATE,
     // Màn "Xác nhận đặt lịch" của app (migration 20261110).
     preferred_time_end: DataTypes.DATE,
     site_condition: DataTypes.STRING(30),
@@ -306,6 +309,8 @@ export function getModels(database = sequelize) {
     check_in_latitude: DataTypes.DECIMAL(10, 7),
     check_in_longitude: DataTypes.DECIMAL(10, 7),
     check_in_accuracy: DataTypes.DECIMAL(10, 2),
+    // Tác vụ định kỳ đã báo "quá giờ hẹn thợ chưa xuất phát" (schema PHẦN 24).
+    late_alerted_at: DataTypes.DATE,
     ...times,
   });
   const Diagnosis = database.define("diagnosis", {
@@ -351,6 +356,8 @@ export function getModels(database = sequelize) {
     rejection_reason: DataTypes.TEXT,
     // Khách bấm "Yêu cầu báo giá lại" (quotation_status = REVISION_REQUESTED).
     revision_note: DataTypes.TEXT,
+    // Tác vụ định kỳ đã nhắc khách trả lời báo giá (schema PHẦN 24).
+    reminded_at: DataTypes.DATE,
     ...times,
   });
   const QuotationItem = database.define("quotation_item", {
@@ -362,6 +369,9 @@ export function getModels(database = sequelize) {
     description_snapshot: DataTypes.STRING(255),
     quantity: DataTypes.DECIMAL(12, 3),
     unit_price: DataTypes.DECIMAL(15, 2),
+    // Linh kiện thợ mua ngoài (khách duyệt trong báo giá) và ảnh biên lai mua hàng (schema PHẦN 25).
+    is_external_purchase: DataTypes.BOOLEAN,
+    receipt_attachment_id: DataTypes.BIGINT,
     ...times,
   });
   const CustomerReview = database.define("customer_review", {

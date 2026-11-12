@@ -50,7 +50,7 @@ function fakeRepo() {
         preferred_payment_method: 'CASH', customer_voucher_id: 9 },
       { request_id: 7, request_code: 'BH-7', customer_id: 1, request_type: 'WARRANTY', request_status: 'COMPLETED', warranty_days: null },
     ],
-    payments: [], online: [], points: [],
+    payments: [], online: [], points: [], history: [],
     wallet: [
       { customer_voucher_id: 9, customer_id: 1, voucher_id: 3, voucher_code: 'DIEM20KAAA111', voucher_status: 'USED', used_request_id: 6, used_at: new Date() },
       { customer_voucher_id: 10, customer_id: 1, voucher_id: 3, voucher_code: 'DIEM20KBBB222', voucher_status: 'AVAILABLE', expires_at: new Date('2099-01-01') },
@@ -75,6 +75,10 @@ function fakeRepo() {
     async findCustomerByUser(uid) { return state.customers.find((c) => String(c.user_id) === String(uid)) ?? null; },
     async listApprovedQuotations() { return []; },
     async updateRequest(id, f) { Object.assign(state.requests.find((r) => String(r.request_id) === String(id)), f); },
+    async changeStatus({ requestId, from, to, changedBy, reason }) {
+      state.requests.find((r) => String(r.request_id) === String(requestId)).request_status = to;
+      state.history.push({ requestId, from, to, changedBy, reason });
+    },
     async listPayments(id) { return state.payments.filter((p) => String(p.request_id) === String(id)); },
     async findPaymentById(id) { return state.payments.find((p) => Number(p.payment_id) === Number(id)) ?? null; },
     async findPaymentByReference(ref) { return state.payments.find((p) => p.transaction_reference === ref) ?? null; },
@@ -389,4 +393,48 @@ test('Repository: listPayments lấy cả request_id (confirmTransfer cần đ�
   assert.ok(captured, 'listPayments phải gọi Payment.findAll');
   assert.ok(captured.attributes.includes('request_id'));
   assert.ok(captured.attributes.includes('payment_status'));
+});
+
+test('Sửa xong -> khách kiểm tra máy và thanh toán: chưa trả PENDING_PAYMENT, trả thiếu PARTIALLY_PAID_RECEIVABLE, đủ READY_FOR_ACCEPTANCE', async () => {
+  const repo = fakeRepo();
+  const ops = createBillingOps(repo, { formulas: fakeFormulas });
+  const req = repo.state.requests[0];
+  req.request_status = 'PENDING_PAYMENT';
+  assert.equal(await ops.settleAfterWork(5, 40), 'PENDING_PAYMENT', 'chưa trả gì: giữ nguyên');
+  assert.equal(repo.state.history.length, 0);
+  await repo.insertPayment({ request_id: 5, amount: 100000, payment_status: 'CONFIRMED' });
+  assert.equal(await ops.settleAfterWork(5, 40), 'PARTIALLY_PAID_RECEIVABLE');
+  assert.deepEqual(await ops.outstanding(5), { amount_due: 300000, paid: 100000, remaining: 200000 });
+  await repo.insertPayment({ request_id: 5, amount: 200000, payment_status: 'CONFIRMED' });
+  assert.equal(await ops.settleAfterWork(5, null), 'READY_FOR_ACCEPTANCE');
+  assert.deepEqual(repo.state.history.map((h) => [h.from, h.to, h.changedBy]),
+    [['PENDING_PAYMENT', 'PARTIALLY_PAID_RECEIVABLE', 40], ['PARTIALLY_PAID_RECEIVABLE', 'READY_FOR_ACCEPTANCE', null]]);
+  // Đơn chưa sửa xong (trả trước khi đang sửa) / đã hoàn thành: không đổi trạng thái.
+  req.request_status = 'READY_FOR_REPAIR';
+  assert.equal(await ops.settleAfterWork(5, 40), 'READY_FOR_REPAIR');
+  // Đơn bảo hành 0đ sửa xong -> chờ nghiệm thu ngay.
+  repo.state.requests[2].request_status = 'PENDING_PAYMENT';
+  assert.equal(await ops.settleAfterWork(7, 40), 'READY_FOR_ACCEPTANCE');
+});
+
+test('Khách xác nhận trả tiền mặt / văn phòng xác nhận: đơn đã sửa xong chuyển sang chờ nghiệm thu, response trả trạng thái mới', async () => {
+  const repo = fakeRepo();
+  repo.state.requests[0].request_status = 'PENDING_PAYMENT';
+  const { server, call } = await start(repo);
+  try {
+    const paid = await call('C1', 'POST', '/5/payments/confirm', { method: 'CASH' });
+    assert.equal(paid.status, 200);
+    assert.equal(paid.body.data.request_status, 'READY_FOR_ACCEPTANCE');
+    assert.equal(paid.body.data.payment_status, 'PAID');
+
+    const repo2 = fakeRepo();
+    repo2.state.requests[0].request_status = 'PARTIALLY_PAID_RECEIVABLE';
+    const s2 = await start(repo2);
+    try {
+      const office = await s2.call('S1', 'POST', '/office/requests/5/payments/confirm', { method: 'CASH', note: 'Khách nộp tại quầy' });
+      assert.equal(office.status, 200);
+      assert.equal(office.body.data.request_status, 'READY_FOR_ACCEPTANCE');
+      assert.equal(repo2.state.history[0].changedBy, 3);
+    } finally { s2.server.close(); }
+  } finally { server.close(); }
 });

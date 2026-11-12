@@ -195,3 +195,26 @@ test('Thợ bật / tắt nhận việc; đang tắt thì không tự nhận đ�
   await assert.rejects(service.updateAvailability('54', { is_accepting_jobs: 'no' }), (e) => e.status === 400);
   await assert.rejects(service.acceptOpenRequest('54', '9'), (e) => e.status === 409 && e.code === 'NOT_ACCEPTING_JOBS');
 });
+
+test('Dispatch: khách đổi giờ khi đã có thợ -> thợ rảnh ở giờ mới thì giữ; trùng lịch thì trả đơn và tự gán thợ khác', async () => {
+  const current = { assignment_id: 5, technician_id: 1, travel_started_at: null, visit: { visit_status: 'SCHEDULED' } };
+  const build = (rows) => {
+    const repo = { ...fakeRepo({ rows }), ended: [], reopened: [] };
+    repo.findActiveAssignment = async () => current;
+    repo.endAssignment = async (id, reason) => { repo.ended.push([id, reason]); };
+    repo.reopen = async (id, opts) => { repo.reopened.push([id, opts.changedBy]); return true; };
+    const sent = [];
+    return { repo, sent, ops: createDispatchOps({ repo, notify: fakeNotify(sent) }) };
+  };
+
+  const free = build([row(1), row(2)]);
+  assert.deepEqual(await free.ops.afterReschedule(9, { actorId: 10, timeText: '08:00 14/11/2026' }), { kept: true, reassigned: false });
+  assert.equal(free.repo.ended.length, 0);
+  assert.deepEqual(free.sent[0], ['users', '1', 'JOB_RESCHEDULED'], 'báo thợ giờ mới');
+
+  const clash = build([row(1, { time_conflict: true }), row(2)]);
+  assert.deepEqual(await clash.ops.afterReschedule(9, { actorId: 10, timeText: '08:00 14/11/2026' }), { kept: false, reassigned: true });
+  assert.deepEqual(clash.repo.ended, [[5, 'Khách đổi giờ hẹn, thợ trùng lịch']]);
+  assert.deepEqual(clash.repo.reopened, [[9, 10]]);
+  assert.equal(clash.repo.calls.assignments[0].technicianId, 2, 'gán thợ khác không trùng lịch');
+});

@@ -43,6 +43,15 @@ export function extractPaymentId(text) {
 // Như app (confirmPayment cho phép khi repairing / pending_review / done).
 const PAYABLE_STATUSES = new Set(['READY_FOR_REPAIR', 'PENDING_REVIEW', 'READY_FOR_ACCEPTANCE', 'COMPLETED', 'PENDING_PAYMENT', 'PARTIALLY_PAID_RECEIVABLE']);
 
+// Sửa xong -> khách kiểm tra máy rồi thanh toán -> văn phòng nghiệm thu.
+// Các trạng thái "đã sửa xong, chờ tiền" (PENDING_REVIEW: đơn cũ trước khi có bước thanh toán).
+export const AWAITING_PAYMENT_STATUSES = Object.freeze(['PENDING_PAYMENT', 'PARTIALLY_PAID_RECEIVABLE', 'PENDING_REVIEW']);
+const SETTLE_REASONS = {
+  READY_FOR_ACCEPTANCE: 'Khách đã thanh toán đủ, chờ văn phòng nghiệm thu',
+  PARTIALLY_PAID_RECEIVABLE: 'Khách đã thanh toán một phần, còn thiếu',
+  PENDING_PAYMENT: 'Chờ khách kiểm tra thiết bị và thanh toán',
+};
+
 function parse(schema, input, message) {
   const r = schema.safeParse(input ?? {});
   if (!r.success) {
@@ -72,6 +81,28 @@ export function createBillingOps(repo, { formulas = defaultFormulas, inspectionF
       const paid = payments.filter((p) => p.payment_status === 'CONFIRMED').reduce((s, p) => s + money(p.amount), 0);
       const pending = payments.find((p) => p.payment_status === 'PENDING') ?? null;
       return { payments, paid, pending };
+    },
+
+    // Số tiền khách còn phải trả (0 = đã đủ hoặc không phải trả). Nhận đơn đã đọc đủ cột hóa đơn hoặc request_id.
+    async outstanding(requestOrId) {
+      const request = typeof requestOrId === 'object' ? requestOrId : await repo.findRequest(requestOrId);
+      const bill = await ops.bill(request);
+      const { paid } = await ops.paymentState(request.request_id);
+      return { amount_due: bill.amount_due, paid, remaining: Math.max(0, bill.amount_due - paid) };
+    },
+
+    // Đơn đã sửa xong: chốt trạng thái theo tiền đã trả. Gọi sau khi thợ hoàn thành và sau mỗi khoản thanh toán.
+    //   trả đủ (hoặc 0đ) -> READY_FOR_ACCEPTANCE; trả một phần -> PARTIALLY_PAID_RECEIVABLE; chưa trả -> PENDING_PAYMENT.
+    // Đơn chưa sửa xong (trả trước khi đang sửa) giữ nguyên trạng thái. Trả về trạng thái sau cùng.
+    async settleAfterWork(requestId, byUserId = null) {
+      const request = await repo.findRequest(requestId, { forUpdate: true });
+      if (!request || !AWAITING_PAYMENT_STATUSES.includes(request.request_status)) return request?.request_status ?? null;
+      const { paid, remaining } = await ops.outstanding(request);
+      const next = remaining <= 0 ? 'READY_FOR_ACCEPTANCE' : paid > 0 ? 'PARTIALLY_PAID_RECEIVABLE' : 'PENDING_PAYMENT';
+      if (next !== request.request_status) {
+        await repo.changeStatus({ requestId, from: request.request_status, to: next, changedBy: byUserId, reason: SETTLE_REASONS[next] });
+      }
+      return next;
     },
 
     // Đơn vừa được văn phòng nghiệm thu (app: officeApproveCompletion): ghi ngày bảo hành theo số ngày chụp lúc đặt, cộng điểm hoàn thành.
@@ -350,7 +381,8 @@ export function createBillingService({
           type: 'PAYMENT_CONFIRMED', icon: '💰', title: `Đơn ${request.request_code} đã thanh toán`,
           body: 'Khách xác nhận đã trả tiền mặt.',
         });
-        return summary(request, await ops.bill(request), await ops.paymentState(request.request_id));
+        await ops.settleAfterWork(request.request_id, userId);
+        return freshSummary(repo, ops, request.request_id);
       });
       log.operation('UPDATE', 'payment', { action: 'confirm', serviceRequestId: result.request_id });
       return result;
@@ -425,8 +457,9 @@ export function createBillingService({
             type: 'PAYMENT_RECEIVED', icon: '💰', title: `Đã nhận thanh toán đơn ${request.request_code}`,
             body: 'Văn phòng HRMSS đã xác nhận thanh toán của bạn.',
           });
+          await ops.settleAfterWork(request.request_id, staffId);
         }
-        return summary(request, await ops.bill(request), await ops.paymentState(request.request_id));
+        return freshSummary(repo, ops, request.request_id);
       });
       log.operation('UPDATE', 'payment', { action: 'office_confirm', serviceRequestId: result.request_id });
       return result;
@@ -448,5 +481,12 @@ export function createBillingService({
     await notifier(client).requestCustomer(payment.request_id, {
       type: 'PAYMENT_RECEIVED', icon: '💰', title: ('Đã nhận thanh toán đơn ' + (request?.request_code ?? '')).trim(), body: customerBody,
     });
+    await createBillingOps(repo, { formulas, inspectionFee }).settleAfterWork(payment.request_id, by);
+  }
+
+  // Tóm tắt thanh toán đọc lại sau khi ghi (trạng thái đơn có thể vừa đổi).
+  async function freshSummary(repo, ops, requestId) {
+    const request = await repo.findRequest(requestId);
+    return summary(request, await ops.bill(request), await ops.paymentState(requestId));
   }
 }

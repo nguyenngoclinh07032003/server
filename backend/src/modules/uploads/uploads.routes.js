@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import multer from 'multer';
 import { authenticate } from '../../shared/middlewares/authenticate.js';
-import { requirePermission } from '../../shared/middlewares/authorize.js';
+import { hasPermission, requireAnyPermission, requirePermission } from '../../shared/middlewares/authorize.js';
 import { PERMISSIONS } from '../../shared/constants/permissions.js';
 import { asyncHandler } from '../../shared/utils/async-handler.js';
 import { success } from '../../shared/utils/response.js';
@@ -33,24 +33,26 @@ function singleImage(maxBytes) {
 
 // POST /uploads          : tải 1 ảnh (khách: request_id; thợ: job_id + evidence_type)
 // GET  /uploads?request_id= | ?job_id= : danh sách ảnh
-// GET  /uploads/:id      : 1 ảnh (URL xem có chữ ký)
+// GET  /uploads/:id      : 1 ảnh (URL xem có chữ ký); văn phòng (request.manage) xem được để đối soát (biên lai linh kiện...)
 export function createUploadsRoutes(service, sessionService, { maxBytes = env.UPLOAD_MAX_BYTES } = {}) {
   const router = Router();
   router.use(authenticate(sessionService));
-  router.use(requirePermission(PERMISSIONS.ATTACHMENT_UPLOAD));
+  const own = requirePermission(PERMISSIONS.ATTACHMENT_UPLOAD);
+  const viewer = requireAnyPermission(PERMISSIONS.ATTACHMENT_UPLOAD, PERMISSIONS.REQUEST_MANAGE);
 
-  router.post('/', singleImage(maxBytes), asyncHandler(async (req, res) =>
+  router.post('/', own, singleImage(maxBytes), asyncHandler(async (req, res) =>
     success(res, {
       status: 201, code: 'ATTACHMENT_UPLOADED', message: 'Image uploaded.',
       data: await service.upload(req.auth.account, req.body, req.file),
     })));
-  router.get('/', asyncHandler(async (req, res) =>
+  router.get('/', own, asyncHandler(async (req, res) =>
     success(res, { code: 'ATTACHMENTS_RETRIEVED', message: 'Images retrieved.', data: await service.listAttachments(req.auth.account, req.query) })));
-  router.get('/:id', asyncHandler(async (req, res) =>
-    success(res, { code: 'ATTACHMENT_RETRIEVED', message: 'Image retrieved.', data: await service.getAttachment(req.auth.account, req.params.id) })));
-  router.patch('/:id', asyncHandler(async (req, res) =>
+  router.get('/:id', viewer, asyncHandler(async (req, res) =>
+    success(res, { code: 'ATTACHMENT_RETRIEVED', message: 'Image retrieved.',
+      data: await service.getAttachment(req.auth.account, req.params.id, { asStaff: hasPermission(req, PERMISSIONS.REQUEST_MANAGE) }) })));
+  router.patch('/:id', own, asyncHandler(async (req, res) =>
     success(res, { code: 'ATTACHMENT_UPDATED', message: 'Image note updated.', data: await service.updateAttachment(req.auth.account, req.params.id, req.body) })));
-  router.delete('/:id', asyncHandler(async (req, res) =>
+  router.delete('/:id', own, asyncHandler(async (req, res) =>
     success(res, { code: 'ATTACHMENT_DELETED', message: 'Image deleted.', data: await service.deleteAttachment(req.auth.account, req.params.id) })));
   return router;
 }

@@ -10,9 +10,9 @@ export const STATUS_DISPLAY_MAP = {
   DIAGNOSED_PENDING_QUOTATION: 'Chờ duyệt báo giá',
   READY_FOR_REPAIR: 'Đang sửa chữa',
   PENDING_REVIEW: 'Chờ nghiệm thu',
-  READY_FOR_ACCEPTANCE: 'Chờ nghiệm thu',
-  PENDING_PAYMENT: 'Chờ thanh toán',
-  PARTIALLY_PAID_RECEIVABLE: 'Chờ thu nợ bổ sung',
+  READY_FOR_ACCEPTANCE: 'Đã thanh toán · chờ nghiệm thu',
+  PENDING_PAYMENT: 'Sửa xong · chờ kiểm tra và thanh toán',
+  PARTIALLY_PAID_RECEIVABLE: 'Đã trả một phần · còn thiếu',
   COMPLETED: 'Hoàn thành',
   CANCELLED_BY_CUSTOMER: 'Khách hàng đã hủy',
   CANCELLED_BY_STAFF: 'Tổng đài đã hủy',
@@ -67,6 +67,8 @@ export function toCustomerRequestSummary(row) {
     warranty_start_date: row.warranty_start_date ?? null,
     warranty_end_date: row.warranty_end_date ?? null,
     request_type: row.request_type ?? 'STANDARD',
+    // APP: khách đặt; HOTLINE: văn phòng đặt hộ; REWORK: đơn khắc phục văn phòng tạo.
+    request_source: row.request_source ?? 'APP',
     original_request_id: safeId(row.original_request_id),
     item_count: items.reduce((sum, it) => sum + qtyOf(it), 0),
     services_summary: items.map((it) => it.service_name_snapshot),
@@ -110,10 +112,14 @@ export function toCustomerRequestSummary(row) {
       decision_time: toIso(q.decided_at),
       rejection_reason: q.rejection_reason ?? null,
       items: (q.items || []).map((qi) => ({
+        quotation_item_id: safeId(qi.quotation_item_id),
         item_type: qi.item_type,
         description_snapshot: qi.description_snapshot,
         quantity: Number(qi.quantity),
         unit_price: Number(qi.unit_price).toFixed(2),
+        // Linh kiện thợ mua ngoài; ảnh biên lai xem bằng GET /uploads/:receipt_attachment_id.
+        is_external_purchase: Boolean(qi.is_external_purchase),
+        receipt_attachment_id: safeId(qi.receipt_attachment_id),
       })),
     })),
     review: row.review

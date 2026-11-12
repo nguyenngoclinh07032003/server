@@ -4,7 +4,7 @@ import { AppError } from '../../shared/utils/app-error.js';
 import { logger } from '../../shared/utils/logger.js';
 import { sanitizeRichText } from '../../shared/utils/security.js';
 import { notifier as defaultNotifier } from '../notifications/notifications.notifier.js';
-import { createBillingOps } from '../billing/billing.service.js';
+import { createBillingOps, AWAITING_PAYMENT_STATUSES } from '../billing/billing.service.js';
 import { createBillingRepository } from '../billing/billing.repository.js';
 import { createOfficeReviewsRepository } from './office-reviews.repository.js';
 import { defaultDispatch } from '../dispatch/dispatch.service.js';
@@ -13,15 +13,17 @@ const log = logger.child('OfficeReviews');
 
 const idSchema = z.object({ id: z.coerce.number().int().positive() });
 const note = z.string().trim().max(1000, 'Note must be at most 1000 characters.');
-// Nghiệm thu: hiện chỉ có "đạt" như app (officeApproveCompletion). Yêu cầu làm lại cần điều phối lại thợ -> làm cùng web.
+// Nghiệm thu: chỉ có "đạt" (app: officeApproveCompletion). Khắc phục sau khi xong: POST /office/requests/:id/rework.
 const acceptanceSchema = z.object({ decision: z.literal('APPROVED'), note: note.optional().nullable() }).strict();
 const warrantySchema = z.object({
   decision: z.enum(['APPROVED', 'REJECTED']),
   note: note.optional().nullable(),
 }).strict().refine((d) => d.decision === 'APPROVED' || (d.note && d.note.length >= 5),
   { message: 'Rejecting a warranty requires a reason (at least 5 characters).', path: ['note'] });
+// Hàng chờ văn phòng: chờ nghiệm thu (đã trả đủ), chờ thẩm định bảo hành; lọc thêm được đơn đang chờ khách trả tiền.
+const QUEUE_DEFAULT = ['READY_FOR_ACCEPTANCE', 'PENDING_REVIEW', 'WARRANTY_PENDING'];
 const queueSchema = z.object({
-  status: z.enum(['PENDING_REVIEW', 'WARRANTY_PENDING']).optional(),
+  status: z.enum([...QUEUE_DEFAULT, 'PENDING_PAYMENT', 'PARTIALLY_PAID_RECEIVABLE']).optional(),
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(20),
 });
@@ -53,10 +55,10 @@ export function createOfficeReviewsService({
   }
 
   return {
-    // GET /office/requests?status= — hàng chờ văn phòng (mặc định cả hai loại).
+    // GET /office/requests?status= — hàng chờ văn phòng (mặc định: chờ nghiệm thu + chờ thẩm định bảo hành).
     async listQueue(query) {
       const q = parse(queueSchema, query, 'Invalid parameters.');
-      const statuses = q.status ? [q.status] : ['PENDING_REVIEW', 'WARRANTY_PENDING'];
+      const statuses = q.status ? [q.status] : QUEUE_DEFAULT;
       const { rows, count } = await repository().listQueue(statuses, { limit: q.limit, offset: (q.page - 1) * q.limit });
       return {
         items: rows.map((r) => ({
@@ -70,14 +72,20 @@ export function createOfficeReviewsService({
     },
 
     // POST /office/requests/:id/acceptance — văn phòng duyệt biên bản (app: officeApproveCompletion):
-    // ghi repair_result_review, đơn COMPLETED, bắt đầu bảo hành, cộng điểm hoàn thành, báo khách và thợ.
+    // chỉ khi khách đã thanh toán đủ; ghi repair_result_review, đơn COMPLETED, bắt đầu bảo hành, cộng điểm, báo khách và thợ.
     async decideAcceptance(staffId, rawId, input) {
       const data = parse(acceptanceSchema, input, 'Invalid acceptance decision.');
       const result = await transaction(async (client) => {
         const repo = repository(client);
         const request = await lockRequest(repo, rawId);
-        if (!['PENDING_REVIEW', 'READY_FOR_ACCEPTANCE'].includes(request.request_status)) {
+        if (!['READY_FOR_ACCEPTANCE', ...AWAITING_PAYMENT_STATUSES].includes(request.request_status)) {
           throw new AppError(409, 'NOT_PENDING_REVIEW', 'The request is not awaiting acceptance.');
+        }
+        const ops = billing(client);
+        const { remaining } = await ops.outstanding(request.request_id);
+        if (remaining > 0) {
+          throw new AppError(409, 'PAYMENT_REQUIRED', 'The customer has not paid in full yet; accept the request after payment.',
+            [{ field: 'remaining_amount', message: String(remaining) }]);
         }
         const visit = await repo.latestVisit(request.request_id);
         if (visit) {
@@ -86,7 +94,7 @@ export function createOfficeReviewsService({
         }
         await repo.changeStatus({ requestId: request.request_id, from: request.request_status, to: 'COMPLETED',
           changedBy: staffId, reason: 'Văn phòng nghiệm thu đạt' + (data.note ? `: ${clean(data.note)}` : '') });
-        const completion = await billing(client).onCompleted(request.request_id, staffId);
+        const completion = await ops.onCompleted(request.request_id, staffId);
         const notify = notifier(client);
         await notify.requestCustomer(request.request_id, {
           type: 'REQUEST_COMPLETED', icon: '✅', title: `Văn phòng đã nghiệm thu đơn ${request.request_code}`,

@@ -34,6 +34,8 @@ const schema = z.object({
   INSPECTION_FEE_VND: z.coerce.number().int().min(0).default(0),
   // Bán kính (mét) thợ phải ở trong để check-in tại nhà khách; 0 = tắt kiểm tra (dev / demo tại bàn).
   CHECKIN_RADIUS_M: z.coerce.number().int().min(0).max(10000).default(200),
+  // Tác vụ định kỳ (tự hủy đơn quá giờ chưa có thợ, nhắc / hết hạn báo giá, cảnh báo thợ chưa xuất phát). false = tắt.
+  SCHEDULER_ENABLED: z.enum(['true', 'false']).default('true'),
   // Tài khoản nhận chuyển khoản VietQR (app hiển thị QR). Để trống -> API tạo QR trả 503 VIETQR_NOT_CONFIGURED.
   VIETQR_BANK_BIN: z.string().regex(/^\d{6}$/, 'Bank BIN must be 6 digits').optional().or(z.literal('')).default(''),
   VIETQR_ACCOUNT_NO: z.string().regex(/^\d{6,19}$/, 'Account number must be 6-19 digits').optional().or(z.literal('')).default(''),
