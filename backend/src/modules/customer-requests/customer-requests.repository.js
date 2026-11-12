@@ -301,7 +301,8 @@ export function createCustomerRequestsRepository(context) {
         attributes: ['request_id', 'request_code', 'preferred_time', 'service_address_snapshot'],
         where: {
           customer_id: customerId,
-          request_status: 'RECEIVED',
+          // Đơn vừa đặt có thể đã được tự gán thợ ngay (ASSIGNED) -> vẫn tính là bấm lặp.
+          request_status: { [Op.in]: ['RECEIVED', 'ASSIGNED'] },
           request_type: 'STANDARD',
           created_at: { [Op.gte]: new Date(Date.now() - sinceMs) },
         },

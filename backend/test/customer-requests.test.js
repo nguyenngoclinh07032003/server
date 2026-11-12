@@ -734,7 +734,7 @@ test('Chống bấm "Đặt" 2 lần: đơn y hệt trong 2 phút -> 409 DUPLICA
   const locked = [];
   fakeRepo.lockCustomer = async (customerId) => { locked.push(String(customerId)); };
   fakeRepo.findRecentPendingRequests = async (customerId) => [...fakeRepo.requests.values()]
-    .filter((r) => r.customer_id === String(customerId) && r.request_status === 'RECEIVED');
+    .filter((r) => r.customer_id === String(customerId) && ['RECEIVED', 'ASSIGNED'].includes(r.request_status));
   const { server, request } = await startServer(service);
   const body = { service_address_id: '101', preferred_time: '2026-12-01T09:00:00.000Z', items: [{ service_id: '1' }, { service_id: '3' }] };
   try {
@@ -743,6 +743,9 @@ test('Chống bấm "Đặt" 2 lần: đơn y hệt trong 2 phút -> 409 DUPLICA
     const again = await request('', { method: 'POST', body: { ...body, preferred_time: '2026-12-01T09:00:00.400Z', items: [{ service_id: '3' }, { service_id: '1' }] } });
     assert.deepEqual([again.status, again.body.code], [409, 'DUPLICATE_REQUEST']);
     assert.equal(again.body.errors?.[0]?.message ?? again.body.details?.[0]?.message, '1', 'trả về id đơn đã tạo để app mở lại');
+    // Đơn đầu đã được hệ thống tự gán thợ ngay (ASSIGNED) -> bấm lại vẫn bị chặn.
+    fakeRepo.requests.get('1').request_status = 'ASSIGNED';
+    assert.equal((await request('', { method: 'POST', body })).body.code, 'DUPLICATE_REQUEST');
     // Khác giờ hẹn / khác dịch vụ = đơn mới hợp lệ.
     assert.equal((await request('', { method: 'POST', body: { ...body, preferred_time: '2026-12-02T09:00:00.000Z' } })).status, 201);
     assert.equal((await request('', { method: 'POST', body: { ...body, items: [{ service_id: '1' }] } })).status, 201);

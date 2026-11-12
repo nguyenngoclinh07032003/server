@@ -176,7 +176,7 @@ export function createBookingOps({
     // 2-3. Dòng dịch vụ + tiền lúc đặt + voucher.
     const { lines: snapshotItems, pricing } = await priceBooking(client, repo, data.items, data.voucher_code, customer.customer_id);
 
-    // 3b. Chặn đặt trùng: đơn y hệt (dịch vụ + giờ hẹn + địa chỉ) vừa tạo trong 2 phút, chưa ai nhận.
+    // 3b. Chặn đặt trùng: đơn y hệt (dịch vụ + giờ hẹn + địa chỉ) vừa tạo trong 2 phút, chưa bắt đầu (kể cả đã tự gán thợ).
     if (typeof repo.findRecentPendingRequests === 'function') {
       const key = serviceKey(snapshotItems.map((l) => l.service_id));
       const recent = await repo.findRecentPendingRequests(customer.customer_id, DUPLICATE_BOOKING_WINDOW_MS);
