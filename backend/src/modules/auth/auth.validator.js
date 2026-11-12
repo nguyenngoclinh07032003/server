@@ -21,6 +21,11 @@ export const internalAccountSchema = z.object({ ...accountFields,
   role: z.string().trim().toUpperCase().regex(/^[A-Z][A-Z0-9_]{1,39}$/, 'Invalid role code.')
     .refine((code) => code !== 'CUSTOMER', 'Internal accounts cannot use the CUSTOMER role.'),
 }).strict().refine(passwordsMatch, mismatch);
+// Nhân viên tạo tài khoản KHÁCH HÀNG hộ khách: như đăng ký công khai nhưng bắt buộc SĐT (hồ sơ khách cần SĐT,
+// dùng để nối với khách đã gọi tổng đài). Không nhận role/status.
+export const customerAccountSchema = z.object({ ...accountFields,
+  phone: accountFields.phone.unwrap().unwrap(),
+}).strict().refine(passwordsMatch, mismatch);
 // Chấp nhận username/email và mật khẩu; không chấp nhận tham số thừa.
 export const loginSchema = z.object({
   identifier: z.string().trim().toLowerCase().min(1).max(254),

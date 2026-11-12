@@ -1,5 +1,6 @@
 import { logger } from '../../shared/utils/logger.js';
-import { internalAccountSchema } from '../auth/auth.validator.js';
+import { internalAccountSchema, customerAccountSchema } from '../auth/auth.validator.js';
+import { phoneVariants } from '../../shared/utils/phone.js';
 import {
   userIdSchema,
   accountListSchema,
@@ -59,6 +60,46 @@ export function createAdminAccountService({
           });
           log.auth('ACCOUNT_CREATED', created.account?.user_id ?? '-', `${parsed.data.role} by ${id.data}`,
             { meta: { actor: id.data, role: parsed.data.role } });
+          return created;
+        } catch (error) {
+          if (error.name === 'SequelizeUniqueConstraintError' || error.code === '23505')
+            throw new AppError(409, 'ACCOUNT_ALREADY_EXISTS', 'Username or email is already in use.');
+          throw error;
+        }
+      },
+      // POST /admin/accounts/customers — nhân viên (customer.create) tạo tài khoản KHÁCH HÀNG hộ khách.
+      // Email coi như đã xác thực (nhân viên tạo, khách đặt đơn được ngay). Hồ sơ khách nối với khách tổng đài
+      // cùng SĐT (chưa có tài khoản) nếu có, không thì tạo mới. Không có trường nhân sự.
+      async createCustomerAccount(actorId, input) {
+        const id = userIdSchema.safeParse(actorId);
+        if (!id.success) throw new AppError(401, 'UNAUTHENTICATED', 'Please log in.');
+        const parsed = customerAccountSchema.safeParse(input);
+        if (!parsed.success)
+          throw new AppError(400, 'VALIDATION_ERROR', 'Invalid data.',
+            parsed.error.issues.map((issue) => ({ field: issue.path.join('.'), message: issue.message })));
+        const { username, email, password, full_name, phone, address = null } = parsed.data;
+        const passwordHash = await hashPassword(password);
+        try {
+          const created = await transaction(async (client) => {
+            const users = repository(client);
+            const actor = await users.findAccountByIdForShare(id.data);
+            if (!actor || actor.account_status !== 'ACTIVE')
+              throw new AppError(401, 'UNAUTHENTICATED', 'Account is not available.');
+            assertPermission(await accountScope.actorOf(actor), PERMISSIONS.CUSTOMER_CREATE);
+            const phones = phoneVariants(phone);
+            const userId = await users.insertAccount({ username, email, passwordHash, roleCode: 'CUSTOMER' });
+            if (!userId) throw new AppError(503, 'ROLE_NOT_CONFIGURED', 'The customer role is not configured.');
+            await users.insertProfile({ userId, full_name, phone: phones[0], address });
+            await users.markEmailVerified(userId);
+            const customer = await users.linkOrCreateCustomer({ userId, name: full_name, phones, email });
+            return {
+              account: toPublicAccount(await users.findAccountById(userId)),
+              profile: toPublicProfile(await users.findProfileByUserId(userId)),
+              customer: { customer_id: Number(customer.customer_id), linked_existing: customer.linked },
+            };
+          });
+          log.auth('ACCOUNT_CREATED', created.account?.user_id ?? '-', `CUSTOMER by ${id.data}`,
+            { meta: { actor: id.data, role: 'CUSTOMER', customerId: created.customer.customer_id, linkedExisting: created.customer.linked_existing } });
           return created;
         } catch (error) {
           if (error.name === 'SequelizeUniqueConstraintError' || error.code === '23505')

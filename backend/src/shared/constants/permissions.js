@@ -19,6 +19,8 @@ export const PERMISSIONS = Object.freeze({
   ACCOUNT_READ: 'account.read',
   // Chỉ xem tài khoản KHÁCH HÀNG qua /admin/accounts (không thấy nhân viên, ADMIN).
   CUSTOMER_READ: 'customer.read',
+  // Tạo tài khoản KHÁCH HÀNG hộ khách (POST /admin/accounts/customers).
+  CUSTOMER_CREATE: 'customer.create',
   ACCOUNT_DELETE: 'account.delete',
   USER_READ_ALL: 'user.read.all',
   USER_CREATE: 'user.create',
@@ -108,6 +110,7 @@ const STAFF = ['ADMIN', 'MANAGER', 'OFFICE_STAFF', 'TECHNICIAN'];
 export const DEFAULT_GRANTS = Object.freeze({
   [P.ACCOUNT_READ]: ['ADMIN'],
   [P.CUSTOMER_READ]: ['ADMIN', 'MANAGER', 'OFFICE_STAFF'],
+  [P.CUSTOMER_CREATE]: ['ADMIN', 'MANAGER', 'OFFICE_STAFF'],
   [P.ACCOUNT_DELETE]: ['ADMIN'],
   [P.USER_READ_ALL]: ['ADMIN', 'MANAGER'],
   [P.USER_CREATE]: ['ADMIN', 'MANAGER'],

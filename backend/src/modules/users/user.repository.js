@@ -61,6 +61,21 @@ export function createUserRepository(context) {
       return String(account.user_id);
     },
     // Tạo hồ sơ trên cùng transaction với tài khoản.
+    // Hồ sơ khách cho tài khoản CUSTOMER vừa tạo: nối với khách tổng đài cùng SĐT chưa có tài khoản
+    // (giữ lịch sử đơn, sổ địa chỉ), không có thì tạo mới. phones: các dạng 0… / +84… của cùng một SĐT.
+    async linkOrCreateCustomer({ userId, name, phones, email }) {
+      const Customer = models.customer;
+      const existing = await Customer.findOne({
+        ...options, where: { phone: { [Op.in]: phones }, user_id: null }, order: [['customer_id', 'DESC']],
+        ...(options.transaction ? { lock: Transaction.LOCK.UPDATE } : {}),
+      });
+      if (existing) {
+        await existing.update({ user_id: userId, customer_name: name, email }, { ...options });
+        return { customer_id: String(existing.customer_id), linked: true };
+      }
+      const created = await Customer.create({ user_id: userId, customer_name: name, phone: phones[0], email }, { ...options });
+      return { customer_id: String(created.customer_id), linked: false };
+    },
     async insertProfile({ userId, full_name, phone, address = null }) {
       await Profile.create(
         { user_id: userId, full_name, phone, address },

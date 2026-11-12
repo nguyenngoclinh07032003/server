@@ -19,6 +19,16 @@ export function createAdminAccountController(service, sessionService) {
       });
     }),
 
+    createCustomer: asyncHandler(async (req, res) => {
+      const result = await service.createCustomerAccount(req.auth.account.user_id, req.body);
+      return success(res, {
+        status: 201,
+        code: 'CUSTOMER_ACCOUNT_CREATED',
+        message: 'Customer account created.',
+        data: result,
+      });
+    }),
+
     list: asyncHandler(async (req, res) => {
       const result = await service.listAccounts(req.query, readScope(req));
       return success(res, {

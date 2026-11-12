@@ -5,6 +5,7 @@ import { logger } from '../../shared/utils/logger.js';
 import { parseOrThrow } from '../../shared/utils/validation.js';
 import { sanitizeRichText } from '../../shared/utils/security.js';
 import { toId } from '../../shared/utils/format.js';
+import { phoneVariants } from '../../shared/utils/phone.js';
 import { notifier as defaultNotifier } from '../notifications/notifications.notifier.js';
 import { defaultDispatch } from '../dispatch/dispatch.service.js';
 import { INELIGIBLE } from '../dispatch/dispatch.policy.js';
@@ -22,11 +23,6 @@ const log = logger.child('OfficeRequests');
 export const REWORK_WINDOW_DAYS = 3;
 const idSchema = z.object({ id: z.string().regex(/^[1-9]\d{0,18}$/, 'ID must be a valid positive integer.') });
 const parseId = (raw) => parseOrThrow(idSchema, { id: String(raw ?? '') }, 'Invalid request ID.', 'params').id;
-// SĐT lưu dạng 0xxxxxxxxx; tìm cả dạng +84.
-const phoneVariants = (phone) => {
-  const local = phone.startsWith('+84') ? `0${phone.slice(3)}` : phone;
-  return [local, `+84${local.slice(1)}`];
-};
 const toListItem = (r) => ({
   request_id: toId(r.request_id), request_code: r.request_code, request_type: r.request_type,
   request_source: r.request_source ?? 'APP', request_status: r.request_status,

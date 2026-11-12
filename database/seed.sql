@@ -354,6 +354,12 @@ INSERT INTO hrmss.permission (permission_code, description) VALUES
 ('category.read', 'Read service category list and detail, including hidden categories (no create/update)')
 ON CONFLICT DO NOTHING;
 
+-- 2d. customer.create (11/2026): ADMIN, MANAGER, OFFICE_STAFF tạo tài khoản KHÁCH HÀNG hộ khách
+--     (POST /admin/accounts/customers). Id lấy từ bộ đếm.
+INSERT INTO hrmss.permission (permission_code, description) VALUES
+('customer.create', 'Create customer accounts on behalf of customers (/admin/accounts/customers)')
+ON CONFLICT DO NOTHING;
+
 -- 3. Vai trò gốc (DB mới: migration chạy trước seed). Trùng với seed_master_data_final.sql -> bỏ qua.
 INSERT INTO hrmss.role (role_id, role_code, role_name, description, is_internal) VALUES
 (1, 'CUSTOMER',     'Khách hàng',          'Khách hàng sử dụng ứng dụng di động để đặt và theo dõi dịch vụ sửa chữa', FALSE),
@@ -405,6 +411,9 @@ FROM (VALUES
   ('MANAGER', 'category.read'),
   ('OFFICE_STAFF', 'category.read'),
   ('TECHNICIAN', 'category.read'),
+  ('ADMIN', 'customer.create'),
+  ('MANAGER', 'customer.create'),
+  ('OFFICE_STAFF', 'customer.create'),
   ('ADMIN', 'specialty.read'),
   ('MANAGER', 'specialty.read'),
   ('OFFICE_STAFF', 'specialty.read'),

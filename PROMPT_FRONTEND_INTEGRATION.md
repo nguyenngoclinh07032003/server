@@ -255,10 +255,30 @@ Tất cả các API của hệ thống đều tuân thủ chặt chẽ định d
   }
   ```
 * **Lưu ý nghiệp vụ**:
-  - Endpoint này **chỉ dành cho nhân sự nội bộ**, không chấp nhận `CUSTOMER` (khách hàng tự đăng ký qua `/auth/signup`).
+  - Endpoint này **chỉ dành cho nhân sự nội bộ**, không chấp nhận `CUSTOMER`. Tạo tài khoản khách hàng dùng mục 4c.
   - Mật khẩu: Tối thiểu 8 ký tự, bao gồm ít nhất 1 chữ hoa, 1 chữ thường, 1 số và 1 ký tự đặc biệt.
   - `confirm_password` bắt buộc phải trùng khớp với `password`.
   - Nếu `username` hoặc `email` đã tồn tại, backend trả lỗi `409 ACCOUNT_ALREADY_EXISTS`.
+
+#### 4c. Tạo tài khoản khách hàng hộ khách (12/11/2026)
+* **Endpoint**: `POST /admin/accounts/customers`
+* **Quyền**: `customer.create` (mặc định **ADMIN, MANAGER, OFFICE_STAFF**). Thiếu quyền → 403: ẩn nút "Tạo khách hàng" theo `permissions` của `GET /auth/me`. Mục menu "Quản lý khách hàng" giữ `customer.read`.
+* **Body** (JSON, không nhận `role`, không có trường nhân sự):
+  ```json
+  { "username": "khachmoi", "email": "khachmoi@gmail.com", "password": "Matkhau@123", "confirm_password": "Matkhau@123",
+    "full_name": "Nguyễn Văn A", "phone": "0912345678", "address": "12 Phố Huế, Hà Nội" }
+  ```
+  `phone` **bắt buộc** (9–15 chữ số, có thể bắt đầu bằng `+`); `address` tùy chọn.
+* **Thành công** 201 `CUSTOMER_ACCOUNT_CREATED`:
+  ```json
+  { "account": { "user_id": 120, "username": "khachmoi", "email": "khachmoi@gmail.com", "account_status": "ACTIVE", "role": { "role_code": "CUSTOMER" } },
+    "profile": { "full_name": "Nguyễn Văn A", "phone": "0912345678", "address": "12 Phố Huế, Hà Nội" },
+    "customer": { "customer_id": 70, "linked_existing": true } }
+  ```
+* **Nghiệp vụ**:
+  - Email coi như **đã xác thực** (nhân viên tạo hộ) → khách đăng nhập app và đặt đơn được ngay; gửi khách username + mật khẩu, nhắc đổi mật khẩu.
+  - SĐT trùng **khách tổng đài chưa có tài khoản** (nhận cả `0…` và `+84…`) → tài khoản được nối vào hồ sơ khách đó (`linked_existing: true`), giữ nguyên lịch sử đơn và sổ địa chỉ; không tạo hồ sơ trùng. Hiện thông báo "Đã nối với khách hàng có sẵn".
+  - Lỗi: `400 VALIDATION_ERROR` (thiếu SĐT, sai mật khẩu xác nhận, trường lạ), `409 ACCOUNT_ALREADY_EXISTS` (trùng username / email), `403` thiếu quyền.
 
 #### 4b. Avatar tài khoản (tải ảnh khi tạo/sửa)
 Ba API sau nhận avatar **cùng lúc** với dữ liệu tài khoản:
