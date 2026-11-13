@@ -26,6 +26,12 @@ const unauthorized = () =>
 const USER_ACTION_LIMITS = Object.freeze({
   'delete-account': { limit: 5, windowSeconds: 900 },
   'change-password': { limit: 5, windowSeconds: 900 },
+  // Gửi OTP email: chống spam hộp thư người khác và "đổi OTP mới để có thêm lượt đoán".
+  'email-otp-send': { limit: 3, windowSeconds: 900 },
+  // Nhập OTP: chặn đoán dò 6 chữ số qua nhiều mã.
+  'email-otp-verify': { limit: 10, windowSeconds: 900 },
+  // Tải ảnh: chặn làm đầy kho ảnh (giới hạn 20 ảnh/đơn chỉ tính theo từng đơn).
+  upload: { limit: 60, windowSeconds: 600 },
   'redeem-points': { limit: 20, windowSeconds: 600 },
 });
 const accessSeconds = 900;

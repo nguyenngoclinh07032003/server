@@ -57,6 +57,17 @@ test('voucherDiscount khớp app với mọi voucher của app và nhiều mức
 
 test('comboDiscount khớp app (comboDiscountFor) với các giỏ 1..6 thiết bị', { skip: !hasApp && 'không có thư mục appmobile' }, async () => {
   const app = await loadAppData();
+  // Bản app mới không có danh mục cứng (nạp từ GET /customer/services): nạp vài dịch vụ mẫu bằng chính hàm của app.
+  if (!app.ALL_SERVICES.length && typeof app.syncCatalogFromBackend === 'function') {
+    app.syncCatalogFromBackend({ services: [
+      { service_id: 80, category_id: 1, service_name: 'Vệ sinh máy lạnh', base_price: '180000.00' },
+      { service_id: 81, category_id: 1, service_name: 'Nạp gas máy lạnh', base_price: '400000.00' },
+      { service_id: 86, category_id: 3, service_name: 'Vệ sinh tủ lạnh', base_price: '200000.00' },
+      { service_id: 91, category_id: 2, service_name: 'Vệ sinh máy giặt', base_price: '300000.00' },
+      { service_id: 79, category_id: 1, service_name: 'Sửa chữa điều hòa', base_price: '250000.00' },
+      { service_id: 103, category_id: 6, service_name: 'Vệ sinh quạt điều hòa', base_price: '100000.00' },
+    ] });
+  }
   const ids = app.ALL_SERVICES.map((s) => s.id);
   const carts = [];
   for (let n = 0; n < 60; n += 1) {

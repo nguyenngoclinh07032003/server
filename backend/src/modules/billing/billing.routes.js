@@ -11,6 +11,9 @@ export function createTechnicianBillingRoutes(service, sessionService) {
   router.use(authenticate(sessionService));
   router.get('/:id/bill', requirePermission(PERMISSIONS.REQUEST_READ_ASSIGNED), asyncHandler(async (req, res) =>
     success(res, { code: 'BILL_RETRIEVED', message: 'Bill retrieved.', data: await service.getTechnicianBill(req.auth.account.user_id, req.params.id) })));
+  // Thợ xác nhận đã nhận tiền mặt (khách bấm "đã trả tiền mặt" chỉ tạo khoản chờ xác nhận).
+  router.post('/:id/payments/confirm-cash', requirePermission(PERMISSIONS.VISIT_UPDATE_ASSIGNED), asyncHandler(async (req, res) =>
+    success(res, { code: 'CASH_CONFIRMED', message: 'Cash payment confirmed.', data: await service.confirmCashByTechnician(req.auth.account.user_id, req.params.id) })));
   return router;
 }
 

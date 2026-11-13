@@ -68,10 +68,11 @@ export function createCustomerRequestsRepository(context) {
           'SELECT COALESCE(email_verified, FALSE) AS email_verified FROM hrmss.user_account WHERE user_id = :userId LIMIT 1',
           { ...options, replacements: { userId } }
         );
-        if (!rows || !rows[0]) return true;
+        // Fail-closed: không đọc được thì coi như CHƯA xác thực (trước đây trả true -> lách cổng xác thực email).
+        if (!rows || !rows[0]) return false;
         return Boolean(rows[0].email_verified);
       } catch (_err) {
-        return true;
+        return false;
       }
     },
 

@@ -20,7 +20,7 @@ const SEPAY_SECRET = 'test-sepay-secret-0123456789abcdef';
 const ACCOUNTS = {
   C1: { user_id: 10, username: 'customer01', role: { role_code: 'CUSTOMER' }, permissions: ['request.read.own', 'request.create.own'] },
   C2: { user_id: 11, username: 'customer02', role: { role_code: 'CUSTOMER' }, permissions: ['request.read.own', 'request.create.own'] },
-  T1: { user_id: 40, username: 'tech01', role: { role_code: 'TECHNICIAN' }, permissions: ['request.read.assigned'] },
+  T1: { user_id: 40, username: 'tech01', role: { role_code: 'TECHNICIAN' }, permissions: ['request.read.assigned', 'visit.update.assigned'] },
   S1: { user_id: 3, username: 'staff01', role: { role_code: 'OFFICE_STAFF' }, permissions: ['request.manage'] },
 };
 const sessionService = {
@@ -194,27 +194,34 @@ test('VietQR + SePay: mã HRMSS<id>, khách không tự xác nhận chuyển kho
     assert.equal(repo.state.payments[0].transaction_reference, 'SEPAY-9007');
     assert.equal(repo.state.online[0].transaction_status, 'SUCCESS');
     assert.equal((await webhook(tx(9007, { code: null, content: 'MBVCB.123456.HRMSS1.NGUYEN VAN AN CT' }))).body.result, 'DUPLICATE', 'SePay gửi lại');
-    assert.equal((await webhook(tx(9008))).body.result, 'ALREADY_PAID');
-    assert.equal((await call('C1', 'GET', '/5/bill')).body.data.payment_status, 'PAID');
+    // Chuyển thêm vào mã đã trả xong: tiền thật đã về -> ghi vào đơn thành tiền dư (văn phòng hoàn), không bỏ qua.
+    const again = await webhook(tx(9008));
+    assert.equal(again.body.result, 'ALREADY_PAID_CREDITED');
+    assert.equal(repo.state.payments.find((p) => p.transaction_reference === 'SEPAY-9008')?.payment_status, 'CONFIRMED');
+    const billAfter = (await call('C1', 'GET', '/5/bill')).body.data;
+    assert.deepEqual([billAfter.payment_status, billAfter.overpaid_amount], ['PAID', 300000]);
+    assert.equal((await webhook(tx(9008))).body.result, 'DUPLICATE', 'SePay gửi lại không ghi 2 lần');
     assert.equal((await call('C1', 'POST', '/5/payments/confirm', { method: 'CARD' })).status, 400);
   } finally { server.close(); }
 });
 
-test('SePay chuyển thiếu -> ghi nhận một phần, tạo mã mới cho phần còn lại; chuyển dư -> ghi dư để văn phòng hoàn', async () => {
+test('SePay chuyển thiếu -> ghi khoản đã nhận riêng, GIỮ mã cũ cho phần còn lại; chuyển dư -> ghi dư để văn phòng hoàn', async () => {
   const repo = fakeRepo();
   const { server, call, webhook } = await start(repo);
   try {
     await call('C1', 'POST', '/5/payments/vietqr');
     const partial = await webhook(tx(9101, { transferAmount: 200000 }));
     assert.deepEqual([partial.body.result, partial.body.received_amount, partial.body.requested_amount], ['PARTIAL', 200000, 300000]);
-    assert.equal(repo.state.payments[0].amount, 200000, 'ghi đúng số thực nhận');
+    const got = repo.state.payments.find((p) => p.transaction_reference === 'SEPAY-9101');
+    assert.deepEqual([got.amount, got.payment_status], [200000, 'CONFIRMED'], 'ghi đúng số thực nhận, dòng riêng');
+    assert.deepEqual([repo.state.payments[0].amount, repo.state.payments[0].payment_status], [100000, 'PENDING'], 'mã cũ còn chờ phần thiếu');
     let bill = (await call('C1', 'GET', '/5/bill')).body.data;
     assert.deepEqual([bill.payment_status, bill.paid_amount, bill.remaining_amount], ['PARTIALLY_PAID', 200000, 100000]);
 
     const qr2 = await call('C1', 'POST', '/5/payments/vietqr');
     assert.equal(qr2.status, 201);
-    assert.deepEqual([qr2.body.data.amount, qr2.body.data.transfer_content], [100000, 'HRMSS2'], 'mã mới cho phần còn lại');
-    const rest = await webhook(tx(9102, { code: 'HRMSS2', content: 'HRMSS2', transferAmount: 100000 }));
+    assert.deepEqual([qr2.body.data.amount, qr2.body.data.transfer_content], [100000, 'HRMSS1'], 'cùng mã, đúng số còn thiếu');
+    const rest = await webhook(tx(9102, { code: 'HRMSS1', content: 'HRMSS1', transferAmount: 100000 }));
     assert.equal(rest.body.result, 'CONFIRMED');
     bill = (await call('C1', 'GET', '/5/bill')).body.data;
     assert.deepEqual([bill.payment_status, bill.paid_amount, bill.remaining_amount, bill.overpaid_amount], ['PAID', 300000, 0, 0]);
@@ -229,8 +236,34 @@ test('SePay chuyển thiếu -> ghi nhận một phần, tạo mã mới cho ph�
     assert.match(repo2.state.payments[0].notes, /chuyển dư/);
     const bill = (await s2.call('C1', 'GET', '/5/bill')).body.data;
     assert.deepEqual([bill.payment_status, bill.overpaid_amount], ['PAID', 50000]);
-    assert.equal((await s2.webhook(tx(9202, { transferAmount: 0 }))).body.result, 'ALREADY_PAID');
+    assert.equal((await s2.webhook(tx(9202, { transferAmount: 0 }))).body.result, 'IGNORED_ZERO_AMOUNT');
   } finally { s2.server.close(); }
+});
+
+test('SePay: người khác chuyển 1.000đ với mã của khách KHÔNG làm mất khoản thanh toán thật của khách', async () => {
+  const repo = fakeRepo();
+  const { server, call, webhook } = await start(repo);
+  try {
+    await call('C1', 'POST', '/5/payments/vietqr');
+    // Kẻ xấu đoán mã HRMSS1, chuyển 1.000đ.
+    assert.equal((await webhook(tx(9301, { transferAmount: 1000 }))).body.result, 'PARTIAL');
+    // Khách thật vẫn quét QR cũ và chuyển đủ 300.000đ.
+    const real = await webhook(tx(9302, { transferAmount: 300000 }));
+    assert.equal(real.body.result, 'OVERPAID', 'tiền của khách được ghi nhận (dư 1.000đ để hoàn)');
+    const bill = (await call('C1', 'GET', '/5/bill')).body.data;
+    assert.deepEqual([bill.payment_status, bill.paid_amount, bill.overpaid_amount], ['PAID', 301000, 1000]);
+
+    // Mã cũ đã bị thay (FAILED) mà tiền vẫn về: ghi vào đơn, không bỏ qua.
+    const repo2 = fakeRepo();
+    const s2 = await start(repo2);
+    try {
+      await s2.call('C1', 'POST', '/5/payments/vietqr');
+      repo2.state.payments[0].payment_status = 'FAILED';
+      const stale = await s2.webhook(tx(9401, { transferAmount: 300000 }));
+      assert.equal(stale.body.result, 'STALE_CODE_CREDITED');
+      assert.equal((await s2.call('C1', 'GET', '/5/bill')).body.data.paid_amount, 300000);
+    } finally { s2.server.close(); }
+  } finally { server.close(); }
 });
 
 test('SePay chưa cấu hình khóa -> 503; văn phòng xác nhận tay khi webhook lỗi; khách/thợ không dùng được API văn phòng', async () => {
@@ -255,7 +288,7 @@ test('SePay chưa cấu hình khóa -> 503; văn phòng xác nhận tay khi webh
   } finally { server.close(); }
 });
 
-test('Thanh toán tiền mặt: khách xác nhận; chưa cấu hình VietQR -> 503; đơn bảo hành không phải trả', async () => {
+test('Thanh toán tiền mặt: khách chỉ BÁO đã trả (chờ xác nhận), thợ xác nhận mới tính là đã trả; chưa cấu hình VietQR -> 503; đơn bảo hành không phải trả', async () => {
   const repo = fakeRepo();
   const { server, call } = await start(repo, { vietqr: { bin: '', accountNo: '' } });
   try {
@@ -263,7 +296,27 @@ test('Thanh toán tiền mặt: khách xác nhận; chưa cấu hình VietQR -> 
     const cash = await call('C1', 'POST', '/5/payments/confirm', { method: 'CASH' });
     assert.equal(cash.status, 200);
     assert.equal(repo.state.payments[0].payment_channel, 'DIRECT');
+    // Khách tự bấm không làm đơn thành "đã trả": chỉ là khoản chờ xác nhận.
+    assert.equal(repo.state.payments[0].payment_status, 'PENDING');
+    assert.equal(cash.body.data.payment_status, 'PENDING');
+    assert.equal(cash.body.data.paid_amount, 0);
+    assert.equal(cash.body.data.cash_claim_pending, true);
+    // Bấm lại không tạo khoản thứ 2.
+    await call('C1', 'POST', '/5/payments/confirm', { method: 'CASH' });
+    assert.equal(repo.state.payments.length, 1);
+    // Thợ của việc khác / việc đã bị huỷ không xác nhận được.
+    assert.equal((await call('T1', 'POST', '/technician/jobs/501/payments/confirm-cash')).status, 404);
+    assert.equal((await call('T1', 'POST', '/technician/jobs/502/payments/confirm-cash')).status, 404);
+    assert.equal((await call('C1', 'POST', '/technician/jobs/500/payments/confirm-cash')).status, 403);
+    // Thợ của việc xác nhận đã nhận -> xác nhận ĐÚNG khoản đang chờ (không ghi trùng), hoá đơn thành PAID.
+    const tech = await call('T1', 'POST', '/technician/jobs/500/payments/confirm-cash');
+    assert.equal(tech.status, 200);
+    assert.equal(tech.body.data.cash_collected, 300000);
+    assert.equal(tech.body.data.payment_status, 'PAID');
+    assert.equal(repo.state.payments.length, 1);
     assert.equal(repo.state.payments[0].payment_status, 'CONFIRMED');
+    assert.equal(repo.state.payments[0].received_by, 40);
+    assert.equal((await call('T1', 'POST', '/technician/jobs/500/payments/confirm-cash')).body.code, 'ALREADY_PAID');
     const warranty = await call('C1', 'GET', '/7/bill');
     assert.equal(warranty.body.data.payment_status, 'NOTHING_TO_PAY');
     assert.equal((await call('C1', 'POST', '/7/payments/confirm', { method: 'CASH' })).status, 409);
@@ -422,10 +475,17 @@ test('Khách xác nhận trả tiền mặt / văn phòng xác nhận: đơn đ�
   repo.state.requests[0].request_status = 'PENDING_PAYMENT';
   const { server, call } = await start(repo);
   try {
-    const paid = await call('C1', 'POST', '/5/payments/confirm', { method: 'CASH' });
+    // Khách báo đã trả: đơn VẪN chờ thanh toán cho tới khi có người xác nhận đã nhận tiền.
+    const claim = await call('C1', 'POST', '/5/payments/confirm', { method: 'CASH' });
+    assert.equal(claim.status, 200);
+    assert.equal(claim.body.data.request_status, 'PENDING_PAYMENT');
+    assert.equal(claim.body.data.payment_status, 'PENDING');
+    // Văn phòng xác nhận tiền mặt -> dùng đúng khoản khách báo, đơn chuyển sang chờ nghiệm thu.
+    const paid = await call('S1', 'POST', '/office/requests/5/payments/confirm', { method: 'CASH', note: 'Thợ nộp tiền về' });
     assert.equal(paid.status, 200);
     assert.equal(paid.body.data.request_status, 'READY_FOR_ACCEPTANCE');
     assert.equal(paid.body.data.payment_status, 'PAID');
+    assert.equal(repo.state.payments.length, 1, 'không ghi 2 khoản cho 1 lần trả');
 
     const repo2 = fakeRepo();
     repo2.state.requests[0].request_status = 'PARTIALLY_PAID_RECEIVABLE';

@@ -550,6 +550,13 @@ export function createCustomerRequestsService({
                 : `Only ${minsLeft} minutes until the appointment. Requests cannot be cancelled within 1 hour of the appointment; please call the hotline.`);
             }
           }
+          // Thợ đã xuất phát / bắt đầu làm thì khách không tự huỷ (như khi sửa đơn), kể cả đơn không có giờ hẹn.
+          if (request.request_status === 'ASSIGNED') {
+            const job = await dispatch(client).activeAssignment(requestId);
+            if (job && (job.travel_started_at || job.visit?.visit_status !== 'SCHEDULED')) {
+              throw new AppError(409, 'CANCEL_TOO_LATE', 'The technician has already departed; please call the hotline to cancel.');
+            }
+          }
 
           await notifier(client).requestTechnicians(requestId, {
             type: 'REQUEST_CANCELLED', icon: '✖️', title: `Khách đã hủy đơn ${request.request_code}`,

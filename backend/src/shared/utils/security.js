@@ -40,15 +40,28 @@ export function escapeHtml(str) {
  * Khử bỏ các thẻ script, thẻ iframe, javascript: pseudo-protocol và event handlers nguy hiểm (onload, onerror, ...)
  * Dùng để làm sạch các trường văn bản tự do (ghi chú đơn hàng, mô tả yêu cầu sửa chữa).
  */
+const sanitizeRichTextOnce = (s) => s
+  .replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, '')
+  .replace(/<iframe\b[^<]*(?:(?!<\/iframe>)<[^<]*)*<\/iframe>/gi, '')
+  .replace(/javascript:[^\s"'>]+/gi, '')
+  .replace(/\s*on\w+\s*=\s*(['"]).*?\1/gi, '')
+  .replace(/\s*on\w+\s*=\s*[^>\s]+/gi, '')
+  // Thẻ mở / đóng nguy hiểm lẻ (không có cặp).
+  .replace(/<\/?\s*(script|iframe|object|embed|svg|math|style|link|meta|base)\b[^>]*>?/gi, '');
+
 export function sanitizeRichText(str) {
   if (typeof str !== 'string') return '';
-  return str
-    .replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, '')
-    .replace(/<iframe\b[^<]*(?:(?!<\/iframe>)<[^<]*)*<\/iframe>/gi, '')
-    .replace(/javascript:[^\s"'>]+/gi, '')
-    .replace(/\s*on\w+\s*=\s*(['"]).*?\1/gi, '')
-    .replace(/\s*on\w+\s*=\s*[^>\s]+/gi, '')
-    .trim();
+  // Lặp tới khi ổn định: 1 lượt regex bị lách bằng thẻ lồng nhau
+  // ("<scr<script></script>ipt>" -> "<script>" sau khi xoá thẻ trong).
+  let out = str;
+  for (let i = 0; i < 20; i += 1) {
+    const next = sanitizeRichTextOnce(out);
+    if (next === out) break;
+    out = next;
+  }
+  // Vẫn chưa ổn định sau 20 lượt (chuỗi cố tình lồng rất sâu): bỏ hẳn dấu < > cho an toàn.
+  if (sanitizeRichTextOnce(out) !== out) out = out.replace(/[<>]/g, '');
+  return out.trim();
 }
 
 /**

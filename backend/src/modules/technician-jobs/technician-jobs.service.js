@@ -31,6 +31,19 @@ import {
 import { TECH_POLICY, assessLateness, assessRelease, LATE_VOUCHER_PREFIX, RELEASE_VOUCHER_PREFIX } from './technician-jobs.policy.js';
 import { generateWalletCode } from '../../shared/utils/voucher-code.js';
 import { toGeoPoint, distanceMeters } from '../../shared/utils/geo.js';
+
+// SĐT che giữa: 0912345678 -> 091****678.
+const maskPhoneNumber = (phone) => {
+  const s = String(phone || '').trim();
+  return s.length < 7 ? s : `${s.slice(0, 3)}****${s.slice(-3)}`;
+};
+// Địa chỉ chỉ còn khu vực: bỏ phần đầu có số nhà / ngõ ("12 ngõ 34, Phường Láng, Hà Nội" -> "Phường Láng, Hà Nội").
+const areaOnlyAddress = (text) => {
+  const parts = String(text || '').split(',').map((p) => p.trim()).filter(Boolean);
+  if (parts.length <= 1) return parts[0] && /\d/.test(parts[0]) ? 'Hà Nội' : (parts[0] || null);
+  const rest = parts.filter((p, i) => !(i === 0 && /\d/.test(p)));
+  return rest.join(', ');
+};
 import { env } from '../../config/env.js';
 import { realtimeHub } from '../../shared/realtime/realtime-hub.js';
 import { defaultDispatch, techAssignedNotice } from '../dispatch/dispatch.service.js';
@@ -762,9 +775,11 @@ export function createTechnicianJobsService({
           request_status: r.request_status,
           problem_description: r.problem_description ?? null,
           preferred_time: r.preferred_time ? new Date(r.preferred_time).toISOString() : null,
-          address_text: r.service_address_snapshot,
+          // Chợ việc: thợ CHƯA nhận việc -> chỉ thấy khu vực (bỏ số nhà) và SĐT che; nhận việc xong mới thấy đầy đủ
+          // (toTechnicianJob). Tránh thợ gom hàng loạt SĐT / địa chỉ khách từ danh sách đơn mở.
+          address_text: areaOnlyAddress(r.service_address_snapshot),
           contact_name: r.contact_name_snapshot,
-          contact_phone: r.contact_phone_snapshot,
+          contact_phone: maskPhoneNumber(r.contact_phone_snapshot),
           created_at: r.created_at ? new Date(r.created_at).toISOString() : null,
           services: (r.items || []).map((it) => ({
             request_service_id: Number.isSafeInteger(Number(it.request_service_id)) ? Number(it.request_service_id) : String(it.request_service_id),
@@ -849,6 +864,12 @@ export function createTechnicianJobsService({
         const noReceipt = externalPartsWithoutReceipt(job);
         if (noReceipt.length) {
           throw new AppError(409, 'RECEIPT_REQUIRED', 'Attach the purchase receipt for every externally bought part before submitting the report.', noReceipt);
+        }
+        // Đơn bảo hành thợ đã chuyển "ngoài bảo hành": phải có báo giá khách DUYỆT rồi mới nộp biên bản
+        // (nếu không, hoá đơn tính theo đơn bảo hành 0đ -> sửa có phí thành miễn phí).
+        if (job.visit.request.out_of_warranty_at
+          && !(job.visit.request.quotations || []).some((q) => q.quotation_status === 'APPROVED')) {
+          throw new AppError(409, 'QUOTATION_REQUIRED', 'An out-of-warranty repair needs a customer-approved quotation before the report can be submitted.');
         }
         await repo.updateVisit(job.visit_id, {
           visit_status: 'WORK_COMPLETED', work_performed: clean(data.work_performed),

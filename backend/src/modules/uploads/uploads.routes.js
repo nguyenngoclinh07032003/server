@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import multer from 'multer';
 import { authenticate } from '../../shared/middlewares/authenticate.js';
+import { limitUserAction } from '../../shared/middlewares/rate-limit.js';
 import { hasPermission, requireAnyPermission, requirePermission } from '../../shared/middlewares/authorize.js';
 import { PERMISSIONS } from '../../shared/constants/permissions.js';
 import { asyncHandler } from '../../shared/utils/async-handler.js';
@@ -40,7 +41,7 @@ export function createUploadsRoutes(service, sessionService, { maxBytes = env.UP
   const own = requirePermission(PERMISSIONS.ATTACHMENT_UPLOAD);
   const viewer = requireAnyPermission(PERMISSIONS.ATTACHMENT_UPLOAD, PERMISSIONS.REQUEST_MANAGE);
 
-  router.post('/', own, singleImage(maxBytes), asyncHandler(async (req, res) =>
+  router.post('/', own, limitUserAction(sessionService, 'upload'), singleImage(maxBytes), asyncHandler(async (req, res) =>
     success(res, {
       status: 201, code: 'ATTACHMENT_UPLOADED', message: 'Image uploaded.',
       data: await service.upload(req.auth.account, req.body, req.file),

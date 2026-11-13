@@ -75,12 +75,38 @@ export function createBillingOps(repo, { formulas = defaultFormulas, inspectionF
       return buildBill(formulas, { request, quotations, inspectionFee: feeOwed ? inspectionFee : 0 });
     },
 
-    // Tổng đã thanh toán (CONFIRMED) và khoản online đang chờ.
+    // Tổng đã thanh toán (CONFIRMED), khoản chuyển khoản đang chờ (pending) và khoản tiền mặt khách BÁO đã trả
+    // nhưng chưa có thợ / văn phòng xác nhận (cashClaim — chưa tính vào tiền đã trả).
     async paymentState(requestId) {
       const payments = await repo.listPayments(requestId);
       const paid = payments.filter((p) => p.payment_status === 'CONFIRMED').reduce((s, p) => s + money(p.amount), 0);
-      const pending = payments.find((p) => p.payment_status === 'PENDING') ?? null;
-      return { payments, paid, pending };
+      const pending = payments.find((p) => p.payment_status === 'PENDING' && p.payment_method !== 'CASH') ?? null;
+      const cashClaim = payments.find((p) => p.payment_status === 'PENDING' && p.payment_method === 'CASH') ?? null;
+      return { payments, paid, pending, cashClaim };
+    },
+
+    // Ghi nhận tiền mặt ĐÃ NHẬN (thợ hoặc văn phòng xác nhận): có khoản khách báo đang chờ thì xác nhận khoản đó
+    // (đúng số còn thiếu hiện tại), không thì ghi khoản mới. Không ghi 2 khoản cho cùng 1 lần trả.
+    async collectCash(requestId, receiverId, note, now = new Date()) {
+      const request = await repo.findRequest(requestId, { forUpdate: true });
+      const bill = await ops.bill(request);
+      const { paid, cashClaim } = await ops.paymentState(requestId);
+      const remaining = bill.amount_due - paid;
+      if (remaining <= 0) {
+        if (cashClaim) await repo.updatePayment(cashClaim.payment_id, { payment_status: 'FAILED', notes: 'Huỷ: đơn đã đủ tiền' });
+        return { amount: 0 };
+      }
+      if (cashClaim) {
+        await repo.updatePayment(cashClaim.payment_id, {
+          payment_status: 'CONFIRMED', amount: remaining, paid_at: now, received_by: receiverId, notes: note,
+        });
+      } else {
+        await repo.insertPayment({
+          request_id: requestId, amount: remaining, payment_method: 'CASH', payment_channel: 'DIRECT',
+          payment_status: 'CONFIRMED', paid_at: now, recorded_by: receiverId, received_by: receiverId, notes: note,
+        });
+      }
+      return { amount: remaining };
     },
 
     // Số tiền khách còn phải trả (0 = đã đủ hoặc không phải trả). Nhận đơn đã đọc đủ cột hóa đơn hoặc request_id.
@@ -144,19 +170,10 @@ export function createBillingOps(repo, { formulas = defaultFormulas, inspectionF
       if (request.preferred_payment_method === 'BANK_TRANSFER') {
         throw new AppError(409, 'CUSTOMER_PAYS_BY_QR', 'The customer chose VietQR bank transfer; the technician must not collect cash.');
       }
-      const bill = await ops.bill(request);
-      const { paid } = await ops.paymentState(requestId);
-      const remaining = bill.amount_due - paid;
-      if (remaining <= 0) return { amount: 0 };
-      await repo.insertPayment({
-        request_id: requestId, amount: remaining, payment_method: 'CASH', payment_channel: 'DIRECT',
-        payment_status: 'CONFIRMED', paid_at: now, recorded_by: technicianId, received_by: technicianId,
-        notes: 'Thợ thu tiền mặt khi bàn giao',
-      });
-      return { amount: remaining };
+      return ops.collectCash(requestId, technicianId, 'Thợ thu tiền mặt khi bàn giao', now);
     },
 
-    // Trả voucher về ví khi đơn bị hủy / khách từ chối báo giá (app: AppContext.js:1545, :2113).
+    // Trả voucher về ví
     async releaseWalletVoucher(requestId) {
       const request = await repo.findRequest(requestId);
       if (!request?.customer_voucher_id) return false;
@@ -238,12 +255,15 @@ export function createBillingService({
     let status = 'UNPAID';
     if (due <= 0) status = 'NOTHING_TO_PAY';
     else if (remaining <= 0) status = 'PAID';
-    else if (state.pending) status = 'PENDING';
-    else if (state.paid > 0) status = 'PARTIALLY_PAID'; // chuyển thiếu: tạo mã VietQR mới cho phần còn lại
+    // Đã trả một phần (kể cả đang có mã QR chờ phần còn lại) -> PARTIALLY_PAID để app lấy mã đúng số còn thiếu.
+    else if (state.paid > 0) status = 'PARTIALLY_PAID';
+    else if (state.pending || state.cashClaim) status = 'PENDING'; // chờ ngân hàng / chờ thợ xác nhận tiền mặt
     return {
       request_id: Number(request.request_id), request_code: request.request_code, request_status: request.request_status,
       payment_method: request.preferred_payment_method ?? null,
       bill, paid_amount: state.paid, remaining_amount: remaining, payment_status: status,
+      // Khách đã bấm "đã trả tiền mặt", chờ thợ / văn phòng xác nhận đã nhận.
+      cash_claim_pending: Boolean(state.cashClaim),
       // Khách chuyển dư: văn phòng hoàn lại phần này (hệ thống chưa có hoàn tiền tự động).
       overpaid_amount: due > 0 ? Math.max(0, state.paid - due) : 0,
       payments: state.payments.map((p) => ({
@@ -305,6 +325,10 @@ export function createBillingService({
         const ops = createBillingOps(repo, { formulas, inspectionFee });
         const state = await ops.paymentState(request.request_id);
         if (state.pending) throw new AppError(409, 'PAYMENT_IN_PROGRESS', 'A bank transfer is awaiting confirmation.');
+        // Đổi sang chuyển khoản: bỏ khoản "khách báo đã trả tiền mặt" đang chờ (không còn thu tiền mặt).
+        if (method === 'BANK_TRANSFER' && state.cashClaim) {
+          await repo.updatePayment(state.cashClaim.payment_id, { payment_status: 'FAILED', notes: 'Huỷ: khách đổi sang chuyển khoản' });
+        }
         await repo.updateRequest(request.request_id, { preferred_payment_method: method });
         return { request_id: Number(request.request_id), payment_method: method };
       });
@@ -322,6 +346,10 @@ export function createBillingService({
         const ops = createBillingOps(repo, { formulas, inspectionFee });
         const request = await ownRequest(repo, userId, rawId, { forUpdate: true });
         const { state, remaining } = await payable(repo, request, ops);
+        // Khách chuyển sang trả bằng QR: bỏ khoản tiền mặt đang chờ xác nhận.
+        if (state.cashClaim) {
+          await repo.updatePayment(state.cashClaim.payment_id, { payment_status: 'FAILED', notes: 'Huỷ: khách trả bằng VietQR' });
+        }
         let payment = state.pending;
         let txn = payment ? await repo.findOnlineTxnByPayment(payment.payment_id) : null;
         if (payment && money(payment.amount) !== remaining) {
@@ -360,7 +388,9 @@ export function createBillingService({
     },
 
     // POST /customer/requests/:id/payments/confirm — app: nút "Tôi đã thanh toán tiền mặt".
-    // Chuyển khoản KHÔNG do khách tự xác nhận: ghi nhận khi SePay báo tiền về (webhook) hoặc văn phòng xác nhận tay.
+    // Khách KHÔNG tự xác nhận được tiền: chỉ ghi 1 khoản tiền mặt CHỜ XÁC NHẬN (PENDING) và báo thợ; đơn chỉ tính là
+    // đã trả khi thợ (POST /technician/jobs/:id/payments/confirm-cash) hoặc văn phòng xác nhận đã nhận tiền.
+    // Chuyển khoản do SePay báo tiền về (webhook) hoặc văn phòng xác nhận tay.
     async confirmPayment(userId, rawId, input) {
       const { method } = parse(methodSchema, input, 'Invalid payment method.');
       const result = await transaction(async (client) => {
@@ -373,18 +403,54 @@ export function createBillingService({
             'Bank transfers are confirmed automatically when the money arrives. Please wait a moment.');
         }
         if (state.pending) throw new AppError(409, 'PAYMENT_IN_PROGRESS', 'A bank transfer is awaiting confirmation.');
-        await repo.insertPayment({
-          request_id: request.request_id, amount: remaining, payment_method: 'CASH', payment_channel: 'DIRECT',
-          payment_status: 'CONFIRMED', paid_at: now(), recorded_by: userId, notes: 'Khách xác nhận đã trả tiền mặt trên app',
-        });
-        await notifier(client).requestTechnicians(request.request_id, {
-          type: 'PAYMENT_CONFIRMED', icon: '💰', title: `Đơn ${request.request_code} đã thanh toán`,
-          body: 'Khách xác nhận đã trả tiền mặt.',
-        });
-        await ops.settleAfterWork(request.request_id, userId);
+        if (state.cashClaim) {
+          // Bấm lại: chỉ cập nhật số tiền đang chờ cho đúng số còn thiếu hiện tại.
+          await repo.updatePayment(state.cashClaim.payment_id, { amount: remaining });
+        } else {
+          await repo.insertPayment({
+            request_id: request.request_id, amount: remaining, payment_method: 'CASH', payment_channel: 'DIRECT',
+            payment_status: 'PENDING', recorded_by: userId,
+            notes: 'Khách báo đã trả tiền mặt trên app, chờ thợ / văn phòng xác nhận',
+          });
+          await notifier(client).requestTechnicians(request.request_id, {
+            type: 'CASH_PAYMENT_CLAIMED', icon: '💵', title: `Khách báo đã trả tiền mặt · ${request.request_code}`,
+            body: `Khách báo đã trả ${Math.round(remaining).toLocaleString('vi-VN')}đ. Mở việc và xác nhận nếu bạn đã nhận đủ tiền.`,
+          });
+        }
+        if (request.preferred_payment_method !== 'CASH') await repo.updateRequest(request.request_id, { preferred_payment_method: 'CASH' });
         return freshSummary(repo, ops, request.request_id);
       });
-      log.operation('UPDATE', 'payment', { action: 'confirm', serviceRequestId: result.request_id });
+      log.operation('UPDATE', 'payment', { action: 'cash_claim', serviceRequestId: result.request_id });
+      return result;
+    },
+
+    // POST /technician/jobs/:id/payments/confirm-cash — thợ xác nhận ĐÃ NHẬN tiền mặt của khách (sau khi nộp biên bản,
+    // hoặc khi khách bấm "đã trả tiền mặt"). id = assignment_id; chỉ thợ của việc (đang làm hoặc vừa xong) được xác nhận.
+    async confirmCashByTechnician(technicianId, rawAssignmentId) {
+      const { id } = parse(idSchema, { id: rawAssignmentId }, 'Invalid job ID.');
+      const result = await transaction(async (client) => {
+        const repo = repository(client);
+        const job = await repo.findAssignmentRequest(id);
+        if (!job || String(job.technician_id) !== String(technicianId) || job.assignment_status === 'CANCELLED') {
+          throw new AppError(404, 'JOB_NOT_FOUND', 'Job not found.');
+        }
+        const ops = createBillingOps(repo, { formulas, inspectionFee });
+        const request = await repo.findRequest(job.request_id, { forUpdate: true });
+        if (request.preferred_payment_method === 'BANK_TRANSFER') {
+          throw new AppError(409, 'CUSTOMER_PAYS_BY_QR', 'The customer chose VietQR bank transfer; the technician must not collect cash.');
+        }
+        const { state } = await payable(repo, request, ops);
+        if (state.pending) throw new AppError(409, 'PAYMENT_IN_PROGRESS', 'A bank transfer is awaiting confirmation.');
+        const { amount } = await ops.collectCash(request.request_id, technicianId, 'Thợ xác nhận đã nhận tiền mặt');
+        await notifier(client).requestCustomer(request.request_id, {
+          type: 'PAYMENT_RECEIVED', icon: '💰', title: `Đã nhận thanh toán đơn ${request.request_code}`,
+          body: `Thợ đã xác nhận nhận ${Math.round(amount).toLocaleString('vi-VN')}đ tiền mặt.`,
+        });
+        await ops.settleAfterWork(request.request_id, technicianId);
+        const summaryOut = await freshSummary(repo, ops, request.request_id);
+        return { ...summaryOut, assignment_id: Number(job.assignment_id), cash_collected: amount };
+      });
+      log.operation('UPDATE', 'payment', { action: 'technician_cash_confirm', serviceRequestId: result.request_id });
       return result;
     },
 
@@ -405,26 +471,58 @@ export function createBillingService({
         if (!paymentId) return { result: 'NO_PAYMENT_CODE' };
         const payment = await repo.findPaymentById(paymentId, { forUpdate: true });
         if (!payment || payment.payment_method !== 'BANK_TRANSFER') return { result: 'UNKNOWN_PAYMENT' };
-        if (payment.payment_status === 'CONFIRMED') return { result: 'ALREADY_PAID', payment_id: paymentId };
-        if (payment.payment_status !== 'PENDING') return { result: 'PAYMENT_NOT_PENDING', payment_id: paymentId };
         const received = Number(tx.transferAmount);
         if (!(received > 0)) return { result: 'IGNORED_ZERO_AMOUNT', payment_id: paymentId };
-        const requested = money(payment.amount);
         const vnd = (n) => Math.round(n).toLocaleString('vi-VN') + 'đ';
+        const sepayNote = (extra) => ['SePay #' + tx.id, tx.referenceCode, tx.gateway, extra].filter(Boolean).join(' · ');
+
+        // Mã đã trả xong / mã cũ đã bị thay (FAILED): tiền vẫn về tài khoản -> GHI VÀO ĐƠN thành tiền dư để văn phòng hoàn,
+        // không bỏ qua (trước đây trả ALREADY_PAID / PAYMENT_NOT_PENDING và tiền thật không có trong sổ).
+        if (payment.payment_status !== 'PENDING') {
+          const extra = await repo.insertPayment({
+            request_id: payment.request_id, amount: received, payment_method: 'BANK_TRANSFER', payment_channel: 'ONLINE',
+            payment_status: 'CONFIRMED', paid_at: now(), transaction_reference: reference,
+            notes: sepayNote(`chuyển vào mã ${PAYMENT_CODE_PREFIX}${paymentId} ${payment.payment_status === 'CONFIRMED' ? 'đã thanh toán' : 'đã huỷ'} - kiểm tra / hoàn tiền`),
+          });
+          log.warn('SePay transfer to a closed payment code; credited to the request', { paymentId, serviceRequestId: Number(payment.request_id) });
+          await notifier(client).requestCustomer(payment.request_id, {
+            type: 'PAYMENT_RECEIVED', icon: '💰', title: 'HRMSS đã nhận thêm tiền chuyển khoản',
+            body: `HRMSS đã nhận ${vnd(received)}. Nếu bạn chuyển dư, văn phòng sẽ liên hệ hoàn lại.`,
+          });
+          await createBillingOps(repo, { formulas, inspectionFee }).settleAfterWork(payment.request_id, null);
+          return { result: payment.payment_status === 'CONFIRMED' ? 'ALREADY_PAID_CREDITED' : 'STALE_CODE_CREDITED', payment_id: paymentId,
+            credited_payment_id: Number(extra.payment_id), received_amount: received };
+        }
+
+        const requested = money(payment.amount);
+        // Chuyển thiếu (kể cả người khác cố tình chuyển ít với mã của khách): ghi khoản đã nhận thành DÒNG RIÊNG và GIỮ khoản
+        // đang chờ với số còn thiếu -> cùng mã QR vẫn nhận được phần còn lại, tiền khách thật chuyển sau không bị bỏ qua.
+        if (received < requested) {
+          await repo.insertPayment({
+            request_id: payment.request_id, amount: received, payment_method: 'BANK_TRANSFER', payment_channel: 'ONLINE',
+            payment_status: 'CONFIRMED', paid_at: now(), transaction_reference: reference,
+            notes: sepayNote(`chuyển thiếu ${vnd(requested - received)} so với mã ${PAYMENT_CODE_PREFIX}${paymentId}`),
+          });
+          await repo.updatePayment(payment.payment_id, { amount: requested - received });
+          const txn = await repo.findOnlineTxnByPayment(payment.payment_id);
+          if (txn) await repo.updateOnlineTxn(txn.online_transaction_id, { requested_amount: requested - received });
+          log.warn('SePay transfer below the requested amount', { paymentId, serviceRequestId: Number(payment.request_id) });
+          await notifier(client).requestCustomer(payment.request_id, {
+            type: 'PAYMENT_RECEIVED', icon: '💰', title: 'HRMSS đã nhận một phần tiền chuyển khoản',
+            body: `HRMSS đã nhận ${vnd(received)}, còn thiếu ${vnd(requested - received)}. Mở đơn để quét mã thanh toán phần còn lại.`,
+          });
+          await createBillingOps(repo, { formulas, inspectionFee }).settleAfterWork(payment.request_id, null);
+          return { result: 'PARTIAL', payment_id: paymentId, received_amount: received, requested_amount: requested };
+        }
+
         let outcome = 'CONFIRMED';
         let customerBody = 'HRMSS đã nhận được tiền chuyển khoản của bạn. Cảm ơn bạn!';
-        if (received < requested) {
-          outcome = 'PARTIAL';
-          customerBody = `HRMSS đã nhận ${vnd(received)}, còn thiếu ${vnd(requested - received)}. Mở đơn để tạo mã thanh toán phần còn lại.`;
-          log.warn('SePay transfer below the requested amount', { paymentId, serviceRequestId: Number(payment.request_id) });
-        } else if (received > requested) {
+        if (received > requested) {
           outcome = 'OVERPAID';
           customerBody = `HRMSS đã nhận ${vnd(received)}, dư ${vnd(received - requested)} so với số cần trả. Văn phòng sẽ liên hệ hoàn lại phần dư.`;
           log.warn('SePay transfer above the requested amount', { paymentId, serviceRequestId: Number(payment.request_id) });
         }
-        const note = ['SePay #' + tx.id, tx.referenceCode, tx.gateway,
-          outcome === 'PARTIAL' ? 'chuyển thiếu ' + vnd(requested - received) : null,
-          outcome === 'OVERPAID' ? 'chuyển dư ' + vnd(received - requested) + ' - cần hoàn' : null].filter(Boolean).join(' · ');
+        const note = sepayNote(outcome === 'OVERPAID' ? 'chuyển dư ' + vnd(received - requested) + ' - cần hoàn' : null);
         await confirmTransfer(repo, client, payment, { reference, by: null, note, amount: received, customerBody });
         return { result: outcome, payment_id: paymentId, received_amount: received, requested_amount: requested };
       });
@@ -448,11 +546,16 @@ export function createBillingService({
             customerBody: 'Văn phòng HRMSS đã xác nhận nhận được tiền chuyển khoản của bạn.' });
         } else {
           if (state.pending) throw new AppError(409, 'PAYMENT_IN_PROGRESS', 'A bank transfer is awaiting confirmation.');
-          await repo.insertPayment({
-            request_id: request.request_id, amount: remaining, payment_method: data.method,
-            payment_channel: data.method === 'CASH' ? 'DIRECT' : 'ONLINE', payment_status: 'CONFIRMED', paid_at: now(),
-            recorded_by: staffId, received_by: staffId, notes: note,
-          });
+          if (data.method === 'CASH') {
+            // Có khoản tiền mặt khách báo đang chờ thì xác nhận khoản đó (không ghi trùng).
+            await ops.collectCash(request.request_id, staffId, note);
+          } else {
+            await repo.insertPayment({
+              request_id: request.request_id, amount: remaining, payment_method: data.method,
+              payment_channel: 'ONLINE', payment_status: 'CONFIRMED', paid_at: now(),
+              recorded_by: staffId, received_by: staffId, notes: note,
+            });
+          }
           await notifier(client).requestCustomer(request.request_id, {
             type: 'PAYMENT_RECEIVED', icon: '💰', title: `Đã nhận thanh toán đơn ${request.request_code}`,
             body: 'Văn phòng HRMSS đã xác nhận thanh toán của bạn.',

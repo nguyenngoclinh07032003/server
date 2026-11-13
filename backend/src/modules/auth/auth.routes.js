@@ -35,10 +35,12 @@ export function createAuthRoutes(service, sessionService) {
 
   // Xác thực địa chỉ Email bằng mã OTP 6 chữ số trước khi cho phép đặt lịch dịch vụ
   router.get('/email-verification/status', authenticate(sessionService), controller.emailVerificationStatus);
-  router.post('/email-verification/send', authenticate(sessionService), controller.sendEmailVerificationOtp);
-  router.post('/email-verification', authenticate(sessionService), controller.sendEmailVerificationOtp);
-  router.post('/email-verification/verify', authenticate(sessionService), controller.verifyEmailOtp);
-  router.post('/verify-email', authenticate(sessionService), controller.verifyEmailOtp);
+  const otpSend = limitUserAction(sessionService, 'email-otp-send');
+  const otpVerify = limitUserAction(sessionService, 'email-otp-verify');
+  router.post('/email-verification/send', authenticate(sessionService), otpSend, controller.sendEmailVerificationOtp);
+  router.post('/email-verification', authenticate(sessionService), otpSend, controller.sendEmailVerificationOtp);
+  router.post('/email-verification/verify', authenticate(sessionService), otpVerify, controller.verifyEmailOtp);
+  router.post('/verify-email', authenticate(sessionService), otpVerify, controller.verifyEmailOtp);
 
   // Có Bearer thì xác thực Bearer; nếu không có thì controller dùng refresh cookie đã kiểm tra Origin.
   router.post('/logout', checkAuthOrigin, authenticateIfBearer(sessionService), session.logout);
