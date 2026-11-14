@@ -47,6 +47,10 @@ export function createNotifier(repository = createNotificationsRepository, hub =
       async requestTechnicians(requestId, n) {
         await send(await repo.activeTechnicianIdsOfRequest(requestId), requestId, n);
       },
+      // Thông báo về tiền của đơn: thợ đang phân công + thợ vừa nộp biên bản (đang chờ khách thanh toán).
+      async requestPaymentTechnicians(requestId, n) {
+        await send(await repo.paymentTechnicianIdsOfRequest(requestId), requestId, n);
+      },
     };
   };
 }
@@ -54,4 +58,4 @@ export function createNotifier(repository = createNotificationsRepository, hub =
 export const notifier = createNotifier();
 
 // Dùng trong test: không ghi gì.
-export const noopNotifier = () => ({ async users() {}, async requestCustomer() {}, async requestTechnicians() {} });
+export const noopNotifier = () => ({ async users() {}, async requestCustomer() {}, async requestTechnicians() {}, async requestPaymentTechnicians() {} });

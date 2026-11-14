@@ -498,3 +498,31 @@ test('Khách xác nhận trả tiền mặt / văn phòng xác nhận: đơn đ�
     } finally { s2.server.close(); }
   } finally { server.close(); }
 });
+
+test('Thợ vừa nộp biên bản nhận thông báo tiền: khách báo trả tiền mặt, SePay báo tiền về, văn phòng xác nhận', async () => {
+  const sent = [];
+  const notifier = () => ({
+    ...noopNotifier(),
+    async requestPaymentTechnicians(requestId, n) { sent.push([String(requestId), n.type]); },
+  });
+
+  const repo = fakeRepo();
+  repo.state.requests[0].request_status = 'PENDING_PAYMENT';
+  const s1 = await start(repo, { notifier });
+  try {
+    assert.equal((await s1.call('C1', 'POST', '/5/payments/confirm', { method: 'CASH' })).status, 200);
+    assert.equal((await s1.call('S1', 'POST', '/office/requests/5/payments/confirm', { method: 'CASH' })).status, 200);
+  } finally { s1.server.close(); }
+  assert.deepEqual(sent, [['5', 'CASH_PAYMENT_CLAIMED'], ['5', 'PAYMENT_RECEIVED']]);
+
+  sent.length = 0;
+  const repo2 = fakeRepo();
+  repo2.state.requests[0].request_status = 'PENDING_PAYMENT';
+  repo2.state.requests[0].preferred_payment_method = 'BANK_TRANSFER';
+  const s2 = await start(repo2, { notifier });
+  try {
+    assert.equal((await s2.call('C1', 'POST', '/5/payments/vietqr')).status, 201);
+    assert.equal((await s2.webhook(tx(9101))).body.result, 'CONFIRMED');
+  } finally { s2.server.close(); }
+  assert.deepEqual(sent, [['5', 'PAYMENT_RECEIVED']]);
+});

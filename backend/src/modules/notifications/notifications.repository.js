@@ -45,6 +45,28 @@ export function createNotificationsRepository(context) {
       return [...new Set(rows.map((r) => String(r.technician_id)))];
     },
 
+    // Thợ cần biết tiền của đơn: thợ đang phân công (ACTIVE) + thợ vừa nộp biên bản hoàn thành (phân công đã ENDED,
+    // có completed_at). Sau khi nộp biên bản thợ không còn ACTIVE nhưng vẫn chờ khách trả tiền / xác nhận tiền mặt.
+    async paymentTechnicianIdsOfRequest(requestId) {
+      const visits = await RepairVisit.findAll({ ...options, attributes: ['visit_id'], where: { request_id: requestId }, raw: true });
+      if (!visits.length) return [];
+      const visitIds = visits.map((v) => v.visit_id);
+      const active = await Assignment.findAll({
+        ...options,
+        attributes: ['technician_id'],
+        where: { visit_id: { [Op.in]: visitIds }, assignment_status: 'ACTIVE' },
+        raw: true,
+      });
+      const lastCompleted = await Assignment.findOne({
+        ...options,
+        attributes: ['technician_id'],
+        where: { visit_id: { [Op.in]: visitIds }, completed_at: { [Op.ne]: null } },
+        order: [['completed_at', 'DESC']],
+        raw: true,
+      });
+      return [...new Set([...active, ...(lastCompleted ? [lastCompleted] : [])].map((r) => String(r.technician_id)))];
+    },
+
     async list({ recipientId, unreadOnly, page, limit }) {
       const where = { recipient_id: recipientId, ...(unreadOnly ? { is_read: false } : {}) };
       const { rows, count } = await Notification.findAndCountAll({

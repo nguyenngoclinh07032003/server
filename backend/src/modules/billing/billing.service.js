@@ -412,7 +412,7 @@ export function createBillingService({
             payment_status: 'PENDING', recorded_by: userId,
             notes: 'Khách báo đã trả tiền mặt trên app, chờ thợ / văn phòng xác nhận',
           });
-          await notifier(client).requestTechnicians(request.request_id, {
+          await notifier(client).requestPaymentTechnicians(request.request_id, {
             type: 'CASH_PAYMENT_CLAIMED', icon: '💵', title: `Khách báo đã trả tiền mặt · ${request.request_code}`,
             body: `Khách báo đã trả ${Math.round(remaining).toLocaleString('vi-VN')}đ. Mở việc và xác nhận nếu bạn đã nhận đủ tiền.`,
           });
@@ -560,6 +560,7 @@ export function createBillingService({
             type: 'PAYMENT_RECEIVED', icon: '💰', title: `Đã nhận thanh toán đơn ${request.request_code}`,
             body: 'Văn phòng HRMSS đã xác nhận thanh toán của bạn.',
           });
+          await notifyTechniciansPaid(client, request);
           await ops.settleAfterWork(request.request_id, staffId);
         }
         return freshSummary(repo, ops, request.request_id);
@@ -584,7 +585,16 @@ export function createBillingService({
     await notifier(client).requestCustomer(payment.request_id, {
       type: 'PAYMENT_RECEIVED', icon: '💰', title: ('Đã nhận thanh toán đơn ' + (request?.request_code ?? '')).trim(), body: customerBody,
     });
+    await notifyTechniciansPaid(client, request ?? { request_id: payment.request_id });
     await createBillingOps(repo, { formulas, inspectionFee }).settleAfterWork(payment.request_id, by);
+  }
+
+  // Báo thợ (đang làm hoặc vừa nộp biên bản) là khách đã thanh toán, để màn chờ thanh toán của thợ tự cập nhật.
+  async function notifyTechniciansPaid(client, request) {
+    await notifier(client).requestPaymentTechnicians(request.request_id, {
+      type: 'PAYMENT_RECEIVED', icon: '💰', title: ('Khách đã thanh toán đơn ' + (request.request_code ?? '')).trim(),
+      body: 'HRMSS đã xác nhận khoản thanh toán của khách cho đơn này.',
+    });
   }
 
   // Tóm tắt thanh toán đọc lại sau khi ghi (trạng thái đơn có thể vừa đổi).
