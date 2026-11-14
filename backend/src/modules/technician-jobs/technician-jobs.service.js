@@ -641,6 +641,14 @@ export function createTechnicianJobsService({
           throw new AppError(409, 'QUOTATION_PENDING', 'A quotation is already awaiting customer approval.');
         if (isPreVisit && quotes.some((q) => q.quotation_status === 'APPROVED'))
           throw new AppError(409, 'QUOTATION_ALREADY_APPROVED', 'The customer has approved the quotation. Please head to the customer location.');
+        // Loại báo giá do server quyết theo lượt đến; app gửi loại khác -> báo lỗi thay vì âm thầm đổi
+        // (INITIAL thay giá đã đặt, SUPPLEMENTAL cộng thêm: hiểu nhầm là tính sai tiền).
+        const quotationType = isPreVisit ? 'INITIAL' : 'SUPPLEMENTAL';
+        if (data.quotation_type && data.quotation_type !== quotationType) {
+          throw new AppError(400, 'QUOTATION_TYPE_MISMATCH',
+            `This quotation is ${quotationType}: ${isPreVisit ? 'before departure it replaces the booked price' : 'after check-in it is added on top of the booked price'}.`,
+            [{ field: 'quotation_type', message: `Expected ${quotationType}.` }]);
+        }
         // Báo giá phát sinh được CỘNG THÊM vào giá đã đặt (shared/pricing/bill.js), nên không được chứa lại
         // dịch vụ khách đã đặt (theo request_service_id hoặc trùng tên dịch vụ), nếu không khách bị tính 2 lần.
         if (!isPreVisit) {
@@ -686,7 +694,7 @@ export function createTechnicianJobsService({
           requestId: job.visit.request_id,
           createdBy: technicianId,
           quotationCode,
-          quotationType: isPreVisit ? 'INITIAL' : 'SUPPLEMENTAL',
+          quotationType,
           totalAmount: totalAmount.toFixed(2),
           items: sanitizedItems,
         });

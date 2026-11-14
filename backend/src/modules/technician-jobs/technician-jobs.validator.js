@@ -63,7 +63,9 @@ export const receiptSchema = z.object({ attachment_id: idSchema }).strict();
 export const quotationItemParamsSchema = z.object({ id: idSchema, itemId: idSchema });
 
 export const submitQuotationSchema = z.object({
-  quotation_type: z.enum(['INITIAL', 'SUPPLEMENTAL']).default('INITIAL'),
+  // Không bắt buộc: server tự xác định (trước khi xuất phát = INITIAL, sau check-in = SUPPLEMENTAL).
+  // Gửi lên thì phải khớp, để app không hiểu nhầm báo giá thay thế giá đã đặt hay cộng thêm.
+  quotation_type: z.enum(['INITIAL', 'SUPPLEMENTAL']).optional(),
   items: z.array(quotationItemInputSchema).min(1, 'A quotation must have at least 1 item.').max(20),
 }).strict();
 

@@ -210,9 +210,15 @@ test('Technician jobs: gửi báo giá phát sinh, danh mục vật tư & cập 
       assert.equal(dup.body.code, 'QUOTATION_DUPLICATES_BOOKED_SERVICE');
       assert.equal(dup.body.errors[0].field, 'items.1');
     }
+    // Sau check-in báo giá là SUPPLEMENTAL (cộng thêm); app gửi INITIAL (thay giá đã đặt) -> báo lỗi, không âm thầm đổi.
+    const mismatch = await call('/3/quotation', { method: 'POST', body: { quotation_type: 'INITIAL', items: [gas] } });
+    assert.equal(mismatch.status, 400);
+    assert.equal(mismatch.body.code, 'QUOTATION_TYPE_MISMATCH');
+    assert.equal(mismatch.body.errors[0].field, 'quotation_type');
     const quoteRes = await call('/3/quotation', {
       method: 'POST',
       body: {
+        quotation_type: 'SUPPLEMENTAL',
         items: [
           // Công thêm trùng tên nhưng loại LABOR (không phải dịch vụ đã đặt) vẫn được.
           { item_type: 'LABOR', description_snapshot: 'Vệ sinh điều hòa', quantity: 1, unit_price: 50000 },
