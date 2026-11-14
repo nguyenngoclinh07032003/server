@@ -463,6 +463,9 @@ export function createCustomerRequestsService({
         const result = await repo.listCustomerRequests({
           customerId: customer.customer_id,
           status: filters.status,
+          search: filters.search || null,
+          from: filters.from,
+          to: filters.to,
           page: filters.page,
           limit: filters.limit,
         });

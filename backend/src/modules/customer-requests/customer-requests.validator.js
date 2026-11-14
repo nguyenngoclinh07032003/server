@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { historyFilterFields, checkDateRange } from '../../shared/utils/history-filter.js';
 
 // Ánh xạ 1-1 mã slug dịch vụ trên App Mobile sang service_id chuẩn trong bảng hrmss.service (1..28)
 export const MOBILE_SERVICE_SLUG_MAP = {
@@ -203,13 +204,16 @@ export const customerReviewSchema = z.object({
   expertise_rating: z.coerce.number().int().min(1).max(5).optional().nullable(),
 });
 
+// Lịch sử đơn của khách: lọc nhóm / trạng thái, tìm theo mã đơn, khoảng ngày tạo đơn (giờ VN).
 export const customerRequestListQuerySchema = z.object({
   status: z.enum([
     'ALL', 'ACTIVE', 'COMPLETED', 'CANCELLED',
     'RECEIVED', 'ASSIGNED', 'IN_PROGRESS',
-    'DIAGNOSED_PENDING_QUOTATION', 'READY_FOR_REPAIR',
-    'PENDING_PAYMENT', 'PARTIALLY_PAID_RECEIVABLE', 'READY_FOR_ACCEPTANCE',
+    'DIAGNOSED_PENDING_QUOTATION', 'READY_FOR_REPAIR', 'OUT_OF_WARRANTY', 'WARRANTY_PENDING',
+    'PENDING_REVIEW', 'PENDING_PAYMENT', 'PARTIALLY_PAID_RECEIVABLE', 'READY_FOR_ACCEPTANCE',
+    'CANCELLED_BY_CUSTOMER', 'CANCELLED_BY_STAFF',
   ]).default('ALL'),
+  ...historyFilterFields,
   page: z.coerce.number().int().min(1, 'Page must start from 1.').default(1),
   limit: z.coerce.number().int().min(1).max(50, 'Limit must be at most 50 records per page.').default(10),
-});
+}).superRefine(checkDateRange);

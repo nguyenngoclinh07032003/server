@@ -198,18 +198,30 @@ test('Technician jobs: gửi báo giá phát sinh, danh mục vật tư & cập 
 
     // Check-in và gửi báo giá phát sinh
     await call('/3/start', { method: 'PATCH' });
+    const gas = { item_type: 'MATERIAL', material_id: '1', description_snapshot: 'Gas R32 bổ sung', quantity: 1, unit_price: 250000 };
+    // Phát sinh được cộng thêm vào giá đã đặt -> không được chứa lại dịch vụ khách đã đặt (tránh tính 2 lần),
+    // dù gửi theo request_service_id hay chỉ trùng tên (khác hoa thường / khoảng trắng).
+    for (const booked of [
+      { item_type: 'SERVICE', request_service_id: '1', description_snapshot: 'Dịch vụ đã đặt', quantity: 1, unit_price: 180000 },
+      { item_type: 'SERVICE', description_snapshot: '  vệ sinh  ĐIỀU HÒA ', quantity: 1, unit_price: 180000 },
+    ]) {
+      const dup = await call('/3/quotation', { method: 'POST', body: { items: [gas, booked] } });
+      assert.equal(dup.status, 400);
+      assert.equal(dup.body.code, 'QUOTATION_DUPLICATES_BOOKED_SERVICE');
+      assert.equal(dup.body.errors[0].field, 'items.1');
+    }
     const quoteRes = await call('/3/quotation', {
       method: 'POST',
       body: {
-        quotation_type: 'INITIAL',
         items: [
-          { item_type: 'SERVICE', request_service_id: '1', description_snapshot: 'Vệ sinh điều hòa', quantity: 1, unit_price: 180000 },
-          { item_type: 'MATERIAL', material_id: '1', description_snapshot: 'Gas R32 bổ sung', quantity: 1, unit_price: 250000 },
+          // Công thêm trùng tên nhưng loại LABOR (không phải dịch vụ đã đặt) vẫn được.
+          { item_type: 'LABOR', description_snapshot: 'Vệ sinh điều hòa', quantity: 1, unit_price: 50000 },
+          gas,
         ],
       },
     });
     assert.equal(quoteRes.status, 201);
-    assert.equal(quoteRes.body.data.job.quotations[0].total_amount, '430000.00');
+    assert.equal(quoteRes.body.data.job.quotations[0].total_amount, '300000.00');
     assert.equal(repo.job.visit.request.request_status, 'DIAGNOSED_PENDING_QUOTATION');
 
     // Đang chờ khách duyệt báo giá thì chặn hoàn thành

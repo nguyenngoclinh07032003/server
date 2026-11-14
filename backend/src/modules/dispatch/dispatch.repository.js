@@ -2,7 +2,8 @@ import { QueryTypes, Transaction } from 'sequelize';
 import { ormContext } from '../../db/orm-context.js';
 
 // Mọi thợ ACTIVE kèm dữ liệu để xét điều kiện / chấm điểm cho 1 đơn.
-// - specialty_ok: thợ chưa gán chuyên môn (nhận mọi đơn) hoặc mọi danh mục của đơn nằm trong chuyên môn của thợ.
+// - specialty_ok: thợ đã được gán chuyên môn và mọi danh mục của đơn nằm trong chuyên môn của thợ
+//   (thợ chưa gán chuyên môn nào -> không được bắn đơn).
 // - time_conflict: thợ có việc ACTIVE khác trùng khung giờ hẹn (không có giờ kết thúc -> tính 2 giờ).
 // - tọa độ thợ: vị trí GPS đang chia sẻ, chưa hết hạn phiên.
 // Thời gian trong DB là UTC không múi giờ -> so với now() AT TIME ZONE 'UTC'.
@@ -18,8 +19,8 @@ WITH req AS (
 )
 SELECT u.user_id, u.employee_code, COALESCE(p.full_name, u.username) AS full_name,
        COALESCE(p.is_accepting_jobs, TRUE) AS accepting,
-       (NOT EXISTS (SELECT 1 FROM hrmss.technician_specialty ts WHERE ts.technician_id = u.user_id)
-        OR NOT EXISTS (SELECT 1 FROM req_cats rc WHERE NOT EXISTS (
+       (EXISTS (SELECT 1 FROM hrmss.technician_specialty ts WHERE ts.technician_id = u.user_id)
+        AND NOT EXISTS (SELECT 1 FROM req_cats rc WHERE NOT EXISTS (
              SELECT 1 FROM hrmss.technician_specialty ts WHERE ts.technician_id = u.user_id AND ts.category_id = rc.category_id))) AS specialty_ok,
        (SELECT count(*) FROM hrmss.technician_assignment a
          WHERE a.technician_id = u.user_id AND a.assignment_status = 'ACTIVE')::int AS active_jobs,

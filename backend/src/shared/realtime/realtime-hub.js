@@ -3,6 +3,8 @@ import { Transaction } from 'sequelize';
 // Phòng (room) Socket.IO: mỗi tài khoản 1 phòng riêng, mỗi đơn 1 phòng cho người đang mở đơn đó.
 export const userRoom = (userId) => `user:${userId}`;
 export const requestRoom = (requestId) => `request:${requestId}`;
+// Phòng chung của nhân viên điều phối (quyền request.manage: ADMIN, MANAGER, OFFICE_STAFF mặc định).
+export const OFFICE_ROOM = 'office';
 
 /**
  * Điểm phát sự kiện realtime dùng chung cho mọi module.
@@ -29,6 +31,10 @@ export function createRealtimeHub() {
     toRequest(requestId, event, payload, context) {
       if (!io || requestId == null) return;
       afterCommit(context, () => io.to(requestRoom(requestId)).emit(event, payload));
+    },
+    toOffice(event, payload, context) {
+      if (!io) return;
+      afterCommit(context, () => io.to(OFFICE_ROOM).emit(event, payload));
     },
   };
 }

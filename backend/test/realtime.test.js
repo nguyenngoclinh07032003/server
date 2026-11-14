@@ -12,13 +12,18 @@ import { noopDispatch } from '../src/modules/dispatch/dispatch.service.js';
 
 const CUSTOMER = 'c3'.repeat(32);
 const OTHER = 'd4'.repeat(32);
+const STAFF = 'e5'.repeat(32);
 
-// Phiên giả: 2 khách; revoked chứa token đã bị thu hồi (logout / khóa).
+// Phiên giả: 2 khách + 1 nhân viên văn phòng (request.manage); revoked chứa token đã bị thu hồi (logout / khóa).
 function fakeSessions() {
-  const accounts = { [CUSTOMER]: { user_id: '57' }, [OTHER]: { user_id: '58' } };
+  const accounts = {
+    [CUSTOMER]: { user_id: '57' }, [OTHER]: { user_id: '58' },
+    [STAFF]: { user_id: '70', permissions: ['request.manage'] },
+  };
   const revoked = new Set();
   return {
     revoked,
+    accounts,
     async authenticate(token) {
       if (accounts[token] && !revoked.has(token)) return accounts[token];
       throw Object.assign(new Error('x'), { status: 401, code: 'UNAUTHENTICATED' });
@@ -117,18 +122,73 @@ test('Realtime: xác thực lại định kỳ - phiên bị thu hồi thì ng�
   } finally { stop(); }
 });
 
-test('Realtime: notifier phát notification:new cho người nhận và request:updated cho phòng đơn', async () => {
+test('Realtime: notifier phát notification:new cho người nhận và request:updated cho phòng đơn + phòng office', async () => {
   const sent = [];
   const hub = {
     toUser: (userId, event, payload) => sent.push(['user', userId, event, payload]),
     toRequest: (requestId, event, payload) => sent.push(['request', requestId, event, payload]),
+    toOffice: (event, payload) => sent.push(['office', event, payload]),
   };
   const repo = { async insertMany() {}, async customerUserIdOfRequest() { return '57'; } };
   await createNotifier(() => repo, hub)({}).requestCustomer('9', { type: 'TECH_ARRIVED', title: 'Thợ đã đến', body: 'b', icon: 'i' });
   assert.deepEqual(sent, [
     ['user', '57', 'notification:new', { type: 'TECH_ARRIVED', title: 'Thợ đã đến', body: 'b', icon: 'i', request_id: 9 }],
     ['request', '9', 'request:updated', { request_id: 9, type: 'TECH_ARRIVED' }],
+    ['office', 'request:updated', { request_id: 9, type: 'TECH_ARRIVED' }],
   ]);
+});
+
+test('Realtime: nhân viên request.manage vào phòng office, subscribe được mọi đơn; khách không nghe phòng office', async () => {
+  const { client, hub, stop } = await start();
+  try {
+    const staff = client(STAFF);
+    const customer = client(CUSTOMER);
+    await Promise.all([connected(staff), connected(customer)]);
+
+    const leaked = nextEvent(customer, 'request:status', 300);
+    const got = nextEvent(staff, 'request:status');
+    hub.toOffice('request:status', { request_id: 9, new_status: 'ASSIGNED' });
+    assert.deepEqual(await got, { request_id: 9, new_status: 'ASSIGNED' });
+    await assert.rejects(leaked, /no request:status/);
+
+    // Không phải chủ đơn / thợ được gán nhưng có request.manage -> vẫn subscribe được.
+    assert.deepEqual(await staff.emitWithAck('request:subscribe', { request_id: 123 }), { ok: true });
+    const room = nextEvent(staff, 'request:updated');
+    hub.toRequest('123', 'request:updated', { request_id: 123 });
+    assert.deepEqual(await room, { request_id: 123 });
+  } finally { stop(); }
+});
+
+test('Realtime: mất quyền request.manage thì rời phòng office và phòng đơn ở lần xác thực lại', async () => {
+  const { client, hub, sessions, stop } = await start({ reauthMs: 50 });
+  try {
+    const staff = client(STAFF);
+    await connected(staff);
+    await staff.emitWithAck('request:subscribe', { request_id: 123 });
+
+    sessions.accounts[STAFF].permissions = [];
+    await new Promise((r) => setTimeout(r, 120));
+    const office = nextEvent(staff, 'request:status', 300);
+    const room = nextEvent(staff, 'request:updated', 300);
+    hub.toOffice('request:status', { request_id: 9 });
+    hub.toRequest('123', 'request:updated', { request_id: 123 });
+    await assert.rejects(office, /no request:status/);
+    await assert.rejects(room, /no request:updated/);
+  } finally { stop(); }
+});
+
+test('Realtime: ghi lịch sử trạng thái đơn thì phát request:status cho phòng đơn và phòng office', async () => {
+  const { realtimeHub } = await import('../src/shared/realtime/realtime-hub.js');
+  const { getModels } = await import('../src/db/sequelize.models.js');
+  const emitted = [];
+  realtimeHub.attach({ to: (room) => ({ emit: (event, payload) => emitted.push([room, event, payload]) }) });
+  try {
+    const { request_status_history: History } = getModels();
+    const row = History.build({ request_id: 9, previous_status: 'RECEIVED', new_status: 'ASSIGNED', changed_at: new Date('2026-11-14T10:00:00Z') });
+    await History.runHooks('afterCreate', row, {});
+    const payload = { request_id: 9, previous_status: 'RECEIVED', new_status: 'ASSIGNED', changed_at: '2026-11-14T10:00:00.000Z' };
+    assert.deepEqual(emitted, [['request:9', 'request:status', payload], ['office', 'request:status', payload]]);
+  } finally { realtimeHub.detach(); }
 });
 
 test('Realtime: vị trí thợ chỉ phát cho đơn thợ đang trên đường tới, tắt chia sẻ thì không phát', async () => {

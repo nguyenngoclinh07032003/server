@@ -9,7 +9,7 @@ const clip = (s, n) => (s == null ? null : String(s).slice(0, n));
 
 // Mỗi thông báo cũng được phát realtime SAU KHI commit:
 //   notification:new -> phòng của người nhận (payload = nội dung thông báo);
-//   request:updated  -> phòng của đơn ({ request_id, type }), app gọi lại API chi tiết đơn.
+//   request:updated  -> phòng của đơn và phòng office ({ request_id, type }), client gọi lại API chi tiết đơn.
 export function createNotifier(repository = createNotificationsRepository, hub = realtimeHub) {
   return (context) => {
     const repo = repository(context);
@@ -29,7 +29,11 @@ export function createNotifier(repository = createNotificationsRepository, hub =
           type: row.notification_type, title: row.title, body: row.body, icon: row.icon, request_id: toId(requestId),
         }, context);
       }
-      if (requestId != null) hub.toRequest(requestId, 'request:updated', { request_id: toId(requestId), type: n.type }, context);
+      if (requestId != null) {
+        const updated = { request_id: toId(requestId), type: n.type };
+        hub.toRequest(requestId, 'request:updated', updated, context);
+        hub.toOffice('request:updated', updated, context);
+      }
     }
     return {
       async users(userIds, n, requestId = null) {

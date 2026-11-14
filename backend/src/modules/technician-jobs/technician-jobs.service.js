@@ -68,6 +68,8 @@ function parseOrThrow(schema, input, message) {
 }
 
 const clean = (v) => (v ? sanitizeRichText(v) : null);
+// So tên dịch vụ: bỏ khoảng trắng thừa, không phân biệt hoa thường.
+const normalizeName = (v) => String(v ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
 
 // Bộ lọc chuyên môn (đặc tả điều phối: "Chuyên môn — O.category ∈ t.skills"):
 // đơn hợp với thợ khi MỌI dịch vụ trong đơn thuộc danh mục thợ có chuyên môn.
@@ -639,6 +641,22 @@ export function createTechnicianJobsService({
           throw new AppError(409, 'QUOTATION_PENDING', 'A quotation is already awaiting customer approval.');
         if (isPreVisit && quotes.some((q) => q.quotation_status === 'APPROVED'))
           throw new AppError(409, 'QUOTATION_ALREADY_APPROVED', 'The customer has approved the quotation. Please head to the customer location.');
+        // Báo giá phát sinh được CỘNG THÊM vào giá đã đặt (shared/pricing/bill.js), nên không được chứa lại
+        // dịch vụ khách đã đặt (theo request_service_id hoặc trùng tên dịch vụ), nếu không khách bị tính 2 lần.
+        if (!isPreVisit) {
+          const booked = job.visit.request.items || [];
+          const bookedIds = new Set(booked.map((b) => String(b.request_service_id)));
+          const bookedNames = new Set(booked.map((b) => normalizeName(b.service_name_snapshot)));
+          const duplicated = data.items
+            .map((it, index) => ({ it, index }))
+            .filter(({ it }) => (it.request_service_id && bookedIds.has(String(it.request_service_id)))
+              || (it.item_type === 'SERVICE' && bookedNames.has(normalizeName(it.description_snapshot))));
+          if (duplicated.length) {
+            throw new AppError(400, 'QUOTATION_DUPLICATES_BOOKED_SERVICE',
+              'A supplemental quotation must only contain additional work; booked services are already charged.',
+              duplicated.map(({ index }) => ({ field: `items.${index}`, message: 'This service is already in the booked order.' })));
+          }
+        }
 
         const sanitizedItems = data.items.map((it) => ({
           ...it,

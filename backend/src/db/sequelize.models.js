@@ -1,5 +1,7 @@
 import { DataTypes } from "sequelize";
 import { sequelize } from "../config/sequelize.js";
+import { realtimeHub } from "../shared/realtime/realtime-hub.js";
+import { toId } from "../shared/utils/format.js";
 
 const registry = new WeakMap();
 // Khai báo kiểu dữ liệu và quan hệ theo schema hiện có; DB vẫn quản lý identity, default và trigger.
@@ -257,6 +259,18 @@ export function getModels(database = sequelize) {
     reason: DataTypes.TEXT,
     changed_at: DataTypes.DATE,
     created_at: DataTypes.DATE,
+  });
+  // Mọi lần đổi trạng thái đơn đều ghi 1 dòng lịch sử -> phát realtime tại đây cho đủ mọi luồng
+  // (đặt đơn, gán thợ, thợ làm việc, thanh toán, hủy, scheduler...). Chỉ phát sau khi commit.
+  RequestStatusHistory.addHook("afterCreate", (row, options) => {
+    const payload = {
+      request_id: toId(row.request_id),
+      previous_status: row.previous_status ?? null,
+      new_status: row.new_status,
+      changed_at: new Date(row.changed_at ?? row.created_at ?? Date.now()).toISOString(),
+    };
+    realtimeHub.toRequest(row.request_id, "request:status", payload, options);
+    realtimeHub.toOffice("request:status", payload, options);
   });
   const RepairVisit = database.define("repair_visit", {
     visit_id: id(true),

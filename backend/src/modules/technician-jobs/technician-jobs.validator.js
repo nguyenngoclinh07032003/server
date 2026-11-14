@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { historyFilterFields, checkDateRange } from '../../shared/utils/history-filter.js';
 
 const idSchema = z.union([
   z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
@@ -9,11 +10,13 @@ const text = (max, label) => z.string().trim().max(max, `${label} must be at mos
 
 export const assignmentIdSchema = z.object({ id: idSchema });
 
+// ACTIVE: đang giữ; ENDED: đã nộp biên bản hoàn thành; CANCELLED: đã trả việc / bị đổi thợ; ALL: tất cả.
 export const jobListQuerySchema = z.object({
-  status: z.enum(['ACTIVE', 'ENDED', 'ALL']).default('ACTIVE'),
+  status: z.enum(['ACTIVE', 'ENDED', 'CANCELLED', 'ALL']).default('ACTIVE'),
+  ...historyFilterFields,
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(50).default(20),
-}).strict();
+}).strict().superRefine(checkDateRange);
 
 export const diagnosisSchema = z.object({
   symptoms: text(1000, 'Symptoms').optional().nullable(),

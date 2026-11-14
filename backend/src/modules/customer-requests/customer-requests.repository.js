@@ -1,5 +1,6 @@
 import { Op } from 'sequelize';
 import { ormContext } from '../../db/orm-context.js';
+import { containsLike, dateRangeWhere } from '../../shared/utils/history-filter.js';
 
 // Cột sổ địa chỉ trả về cho service (kèm tọa độ do app gửi - schema PHẦN 20).
 const ADDRESS_FIELDS = [
@@ -230,14 +231,18 @@ export function createCustomerRequestsRepository(context) {
       return requestId;
     },
 
-    async listCustomerRequests({ customerId, status, page, limit }) {
+    async listCustomerRequests({ customerId, status, search, from, to, page, limit }) {
       const where = { customer_id: customerId };
+      if (search) where.request_code = containsLike(search);
+      const created = dateRangeWhere({ from, to });
+      if (created) where.created_at = created;
 
       if (status === 'ACTIVE') {
+        // Mọi trạng thái chưa kết thúc, gồm cả đơn bảo hành đang chờ thẩm định / ngoài bảo hành.
         where.request_status = {
           [Op.in]: [
             'RECEIVED', 'ASSIGNED', 'IN_PROGRESS',
-            'DIAGNOSED_PENDING_QUOTATION', 'READY_FOR_REPAIR',
+            'DIAGNOSED_PENDING_QUOTATION', 'READY_FOR_REPAIR', 'OUT_OF_WARRANTY', 'WARRANTY_PENDING',
             'PENDING_REVIEW', 'READY_FOR_ACCEPTANCE', 'PENDING_PAYMENT', 'PARTIALLY_PAID_RECEIVABLE',
           ],
         };

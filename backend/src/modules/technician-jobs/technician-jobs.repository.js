@@ -1,6 +1,7 @@
 import { Op, Transaction } from 'sequelize';
 import { ormContext } from '../../db/orm-context.js';
 import { createDispatchRepository } from '../dispatch/dispatch.repository.js';
+import { containsLike, dateRangeWhere } from '../../shared/utils/history-filter.js';
 
 // Truy vấn việc được giao cho thợ; mọi SQL của phân hệ Technician nằm ở tầng này.
 export function createTechnicianJobsRepository(context) {
@@ -113,9 +114,22 @@ export function createTechnicianJobsRepository(context) {
   });
 
   return {
-    async listJobs({ technicianId, status, page, limit }) {
+    // Lịch sử việc của thợ: lọc trạng thái phân công, tìm theo mã đơn, khoảng ngày nhận việc (giờ VN).
+    async listJobs({ technicianId, status, search = null, from, to, page, limit }) {
       const where = { technician_id: technicianId };
       if (status !== 'ALL') where.assignment_status = status;
+      const assigned = dateRangeWhere({ from, to });
+      if (assigned) where.assigned_at = assigned;
+      if (search) {
+        // Lọc trước visit của các đơn khớp mã: tránh điều kiện cột lồng ($visit.request...$) bị lỗi khi có limit.
+        const visits = await Visit.findAll({
+          ...options,
+          attributes: ['visit_id'],
+          include: [{ model: Request, as: 'request', required: true, attributes: [], where: { request_code: containsLike(search) } }],
+          raw: true,
+        });
+        where.visit_id = { [Op.in]: visits.map((v) => v.visit_id) };
+      }
       const { rows, count } = await Assignment.findAndCountAll({
         ...options,
         where,

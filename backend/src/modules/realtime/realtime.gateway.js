@@ -2,7 +2,8 @@ import { Server } from 'socket.io';
 import { logger } from '../../shared/utils/logger.js';
 import { isAllowedOrigin } from '../auth/refresh-cookie.js';
 import { createSessionService } from '../auth/session.service.js';
-import { realtimeHub, userRoom, requestRoom } from '../../shared/realtime/realtime-hub.js';
+import { realtimeHub, userRoom, requestRoom, OFFICE_ROOM } from '../../shared/realtime/realtime-hub.js';
+import { PERMISSIONS, defaultPermissionsForRole } from '../../shared/constants/permissions.js';
 import { createRealtimeRepository } from './realtime.repository.js';
 
 // Đi qua Caddy (/api/* -> backend) nên đường dẫn socket nằm dưới /api.
@@ -24,6 +25,22 @@ function tokenOf(socket) {
   return typeof token === 'string' && TOKEN_PATTERN.test(token) ? token : null;
 }
 
+// Người điều phối đơn (request.manage) nghe được mọi đơn: vào phòng office và subscribe đơn bất kỳ.
+// Quyền lấy giống middleware authenticate (theo role hiện tại, đọc lại mỗi lần xác thực lại).
+async function canManageRequests(sessionService, account) {
+  const codes = typeof sessionService.permissionsFor === 'function'
+    ? await sessionService.permissionsFor(account)
+    : (Array.isArray(account.permissions) ? account.permissions : defaultPermissionsForRole(account.role?.role_code));
+  return new Set(codes).has(PERMISSIONS.REQUEST_MANAGE);
+}
+
+// Vào / rời phòng office theo quyền hiện tại.
+function syncOfficeRoom(socket, allowed) {
+  socket.data.office = allowed;
+  if (allowed) socket.join(OFFICE_ROOM);
+  else socket.leave(OFFICE_ROOM);
+}
+
 // Lỗi handshake trả cho client qua connect_error: err.message + err.data.code (giống mã lỗi HTTP).
 function handshakeError(code, message) {
   return Object.assign(new Error(message), { data: { code } });
@@ -33,6 +50,8 @@ function handshakeError(code, message) {
  * Kênh realtime Socket.IO gắn vào HTTP server của API.
  *  - Xác thực bằng chính sessionService của HTTP (JWT + Redis blacklist); Redis lỗi -> từ chối.
  *  - Mỗi tài khoản tự vào phòng user:<id>; vào phòng request:<id> qua 'request:subscribe' sau khi kiểm tra quyền.
+ *  - Người có request.manage tự vào phòng office (nhận request:status / request:updated của mọi đơn)
+ *    và subscribe được đơn bất kỳ; mất quyền thì rời phòng ở lần xác thực lại kế tiếp.
  *  - Mỗi reauthMs xác thực lại token (hết hạn / logout / khóa -> ngắt) và kiểm tra lại quyền các phòng đơn đang nghe.
  */
 export function createRealtimeGateway(httpServer, {
@@ -56,6 +75,7 @@ export function createRealtimeGateway(httpServer, {
       socket.data.account = await sessionService.authenticate(token);
       socket.data.token = token;
       socket.data.requests = new Set();
+      socket.data.office = await canManageRequests(sessionService, socket.data.account);
       return next();
     } catch (error) {
       const code = error.status === 503 ? 'SERVICE_UNAVAILABLE' : (error.code ?? 'UNAUTHENTICATED');
@@ -67,12 +87,14 @@ export function createRealtimeGateway(httpServer, {
   io.on('connection', (socket) => {
     const userId = socket.data.account.user_id;
     socket.join(userRoom(userId));
-    log.debug('Socket connected', { userId });
+    syncOfficeRoom(socket, socket.data.office);
+    log.debug('Socket connected', { userId, office: socket.data.office });
 
     // Xác thực lại định kỳ; quyền nghe đơn có thể mất (thợ trả việc / bị đổi thợ) -> rời phòng.
     const timer = setInterval(async () => {
       try {
-        await sessionService.authenticate(socket.data.token);
+        const account = await sessionService.authenticate(socket.data.token);
+        syncOfficeRoom(socket, await canManageRequests(sessionService, account));
       } catch (error) {
         socket.emit('session:expired', { code: error.code ?? 'UNAUTHENTICATED' });
         socket.disconnect(true);
@@ -80,7 +102,7 @@ export function createRealtimeGateway(httpServer, {
       }
       for (const requestId of socket.data.requests) {
         try {
-          if (await repository().canAccessRequest(userId, requestId)) continue;
+          if (socket.data.office || await repository().canAccessRequest(userId, requestId)) continue;
         } catch (error) {
           log.error('Socket room re-check failed', error);
         }
@@ -95,7 +117,7 @@ export function createRealtimeGateway(httpServer, {
       const requestId = String(payload?.request_id ?? '');
       if (!ID_PATTERN.test(requestId)) return reply({ ok: false, code: 'VALIDATION_ERROR', message: 'Invalid request ID.' });
       try {
-        if (!await repository().canAccessRequest(userId, requestId)) {
+        if (!socket.data.office && !await repository().canAccessRequest(userId, requestId)) {
           return reply({ ok: false, code: 'FORBIDDEN', message: 'You do not have access to this request.' });
         }
       } catch (error) {
