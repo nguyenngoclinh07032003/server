@@ -506,14 +506,23 @@ test('Thợ vừa nộp biên bản nhận thông báo tiền: khách báo trả
     async requestPaymentTechnicians(requestId, n) { sent.push([String(requestId), n.type]); },
   });
 
+  const emitted = [];
+  const realtime = {
+    toRequest(requestId, event, payload) { emitted.push(['request', String(requestId), event, payload.type]); },
+    toOffice(event, payload) { emitted.push(['office', event, payload.type]); },
+  };
+
   const repo = fakeRepo();
   repo.state.requests[0].request_status = 'PENDING_PAYMENT';
-  const s1 = await start(repo, { notifier });
+  const s1 = await start(repo, { notifier, realtime });
   try {
+    assert.equal((await s1.call('C1', 'POST', '/5/payments/confirm', { method: 'CASH' })).status, 200);
+    // Bấm lại: không tạo thông báo mới nhưng vẫn phát realtime để màn thợ / văn phòng tải lại.
     assert.equal((await s1.call('C1', 'POST', '/5/payments/confirm', { method: 'CASH' })).status, 200);
     assert.equal((await s1.call('S1', 'POST', '/office/requests/5/payments/confirm', { method: 'CASH' })).status, 200);
   } finally { s1.server.close(); }
   assert.deepEqual(sent, [['5', 'CASH_PAYMENT_CLAIMED'], ['5', 'PAYMENT_RECEIVED']]);
+  assert.deepEqual(emitted, [['request', '5', 'request:updated', 'CASH_PAYMENT_CLAIMED'], ['office', 'request:updated', 'CASH_PAYMENT_CLAIMED']]);
 
   sent.length = 0;
   const repo2 = fakeRepo();

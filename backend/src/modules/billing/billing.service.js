@@ -6,6 +6,8 @@ import { logger } from '../../shared/utils/logger.js';
 import { formulas as defaultFormulas, isFormulaNotImplemented } from '../../shared/pricing/formulas.js';
 import { buildBill, bookingAmounts, effectiveRequestType, isCancelled } from '../../shared/pricing/bill.js';
 import { notifier as defaultNotifier } from '../notifications/notifications.notifier.js';
+import { realtimeHub } from '../../shared/realtime/realtime-hub.js';
+import { toId } from '../../shared/utils/format.js';
 import { createBillingRepository } from './billing.repository.js';
 
 const log = logger.child('Billing');
@@ -233,6 +235,7 @@ export function createBillingService({
   formulas = defaultFormulas,
   inspectionFee = env.INSPECTION_FEE_VND,
   notifier = defaultNotifier,
+  realtime = realtimeHub,
   vietqr = { bin: env.VIETQR_BANK_BIN, accountNo: env.VIETQR_ACCOUNT_NO, accountName: env.VIETQR_ACCOUNT_NAME },
   now = () => new Date(),
   // Khóa HMAC webhook SePay (route payments.routes.js đọc từ đây; test truyền khóa riêng).
@@ -404,8 +407,12 @@ export function createBillingService({
         }
         if (state.pending) throw new AppError(409, 'PAYMENT_IN_PROGRESS', 'A bank transfer is awaiting confirmation.');
         if (state.cashClaim) {
-          // Bấm lại: chỉ cập nhật số tiền đang chờ cho đúng số còn thiếu hiện tại.
+          // Bấm lại: chỉ cập nhật số tiền đang chờ cho đúng số còn thiếu hiện tại. Không tạo thông báo mới (tránh làm
+          // phiền thợ) nhưng vẫn phát realtime để màn của thợ / văn phòng tải lại số tiền.
           await repo.updatePayment(state.cashClaim.payment_id, { amount: remaining });
+          const updated = { request_id: toId(request.request_id), type: 'CASH_PAYMENT_CLAIMED' };
+          realtime.toRequest(request.request_id, 'request:updated', updated, client);
+          realtime.toOffice('request:updated', updated, client);
         } else {
           await repo.insertPayment({
             request_id: request.request_id, amount: remaining, payment_method: 'CASH', payment_channel: 'DIRECT',

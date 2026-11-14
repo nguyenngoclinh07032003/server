@@ -14,6 +14,14 @@ export function createNotificationsRepository(context) {
     technician_assignment: Assignment,
   } = models;
 
+  const visitIdsOf = async (requestId) => (await RepairVisit.findAll({
+    ...options, attributes: ['visit_id'], where: { request_id: requestId }, raw: true,
+  })).map((v) => v.visit_id);
+  const activeAssignments = (visitIds) => Assignment.findAll({
+    ...options, attributes: ['technician_id'], where: { visit_id: { [Op.in]: visitIds }, assignment_status: 'ACTIVE' }, raw: true,
+  });
+  const technicianIds = (rows) => [...new Set(rows.map((r) => String(r.technician_id)))];
+
   return {
     async insertMany(rows) {
       if (rows.length) await Notification.bulkCreate(rows, { ...options });
@@ -34,29 +42,15 @@ export function createNotificationsRepository(context) {
 
     // Thợ đang được phân công (ACTIVE) cho đơn.
     async activeTechnicianIdsOfRequest(requestId) {
-      const visits = await RepairVisit.findAll({ ...options, attributes: ['visit_id'], where: { request_id: requestId }, raw: true });
-      if (!visits.length) return [];
-      const rows = await Assignment.findAll({
-        ...options,
-        attributes: ['technician_id'],
-        where: { visit_id: { [Op.in]: visits.map((v) => v.visit_id) }, assignment_status: 'ACTIVE' },
-        raw: true,
-      });
-      return [...new Set(rows.map((r) => String(r.technician_id)))];
+      const visitIds = await visitIdsOf(requestId);
+      return visitIds.length ? technicianIds(await activeAssignments(visitIds)) : [];
     },
 
     // Thợ cần biết tiền của đơn: thợ đang phân công (ACTIVE) + thợ vừa nộp biên bản hoàn thành (phân công đã ENDED,
     // có completed_at). Sau khi nộp biên bản thợ không còn ACTIVE nhưng vẫn chờ khách trả tiền / xác nhận tiền mặt.
     async paymentTechnicianIdsOfRequest(requestId) {
-      const visits = await RepairVisit.findAll({ ...options, attributes: ['visit_id'], where: { request_id: requestId }, raw: true });
-      if (!visits.length) return [];
-      const visitIds = visits.map((v) => v.visit_id);
-      const active = await Assignment.findAll({
-        ...options,
-        attributes: ['technician_id'],
-        where: { visit_id: { [Op.in]: visitIds }, assignment_status: 'ACTIVE' },
-        raw: true,
-      });
+      const visitIds = await visitIdsOf(requestId);
+      if (!visitIds.length) return [];
       const lastCompleted = await Assignment.findOne({
         ...options,
         attributes: ['technician_id'],
@@ -64,7 +58,7 @@ export function createNotificationsRepository(context) {
         order: [['completed_at', 'DESC']],
         raw: true,
       });
-      return [...new Set([...active, ...(lastCompleted ? [lastCompleted] : [])].map((r) => String(r.technician_id)))];
+      return technicianIds([...await activeAssignments(visitIds), ...(lastCompleted ? [lastCompleted] : [])]);
     },
 
     async list({ recipientId, unreadOnly, page, limit }) {

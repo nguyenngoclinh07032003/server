@@ -1,4 +1,4 @@
-import { STATUS_DISPLAY_MAP, toProcedure } from '../customer-requests/customer-requests.mapper.js';
+import { STATUS_DISPLAY_MAP, toProcedure, sortById } from '../customer-requests/customer-requests.mapper.js';
 import { toGeoPoint } from '../../shared/utils/geo.js';
 
 const safeId = (v) => (v == null ? null : Number.isSafeInteger(Number(v)) ? Number(v) : String(v));
@@ -99,7 +99,7 @@ export function toTechnicianJob(row) {
       notes: mu.notes ?? null,
       recorded_at: iso(mu.recorded_at),
     })),
-    quotations: (req.quotations || []).map((q) => ({
+    quotations: sortById(req.quotations, 'quotation_id').map((q) => ({
       quotation_id: safeId(q.quotation_id),
       quotation_code: q.quotation_code,
       quotation_type: q.quotation_type,
@@ -107,7 +107,7 @@ export function toTechnicianJob(row) {
       total_amount: Number(q.total_amount || 0).toFixed(2),
       sent_at: iso(q.sent_at),
       customer_decision: q.customer_decision ?? null,
-      items: (q.items || []).map((qi) => ({
+      items: sortById(q.items, 'quotation_item_id').map((qi) => ({
         quotation_item_id: safeId(qi.quotation_item_id),
         item_type: qi.item_type,
         description_snapshot: qi.description_snapshot,

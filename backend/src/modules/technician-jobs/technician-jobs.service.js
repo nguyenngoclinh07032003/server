@@ -1,3 +1,4 @@
+import { randomInt } from 'node:crypto';
 import { logger } from '../../shared/utils/logger.js';
 import { AppError } from '../../shared/utils/app-error.js';
 import { withTransaction } from '../../db/transaction.js';
@@ -161,13 +162,21 @@ export function createTechnicianJobsService({
     return job;
   }
 
+  // Trước khi xuất phát / check-in: báo giá trước khi đi phải được khách chốt. Đang chờ duyệt (SENT) hoặc khách yêu cầu
+  // báo giá lại (INITIAL REVISION_REQUESTED) -> chặn; nếu không, đơn bị tính theo giá đã đặt, bỏ qua yêu cầu của khách.
+  function assertQuotationSettled(job) {
+    const quotes = job.visit.request.quotations || [];
+    if (quotes.some((q) => q.quotation_status === 'SENT'))
+      throw new AppError(409, 'QUOTATION_PENDING', 'The customer has not approved the quotation yet.');
+    if (quotes.some((q) => q.quotation_type === 'INITIAL' && q.quotation_status === 'REVISION_REQUESTED'))
+      throw new AppError(409, 'QUOTATION_REVISION_PENDING', 'The customer asked for a revised quotation. Send the new quotation first.');
+  }
+
   // visit SCHEDULED -> IN_PROGRESS, ghi started_at, đơn ASSIGNED/READY_FOR_REPAIR -> IN_PROGRESS.
   async function startVisit(repo, job, technicianId) {
     if (job.visit.visit_status !== 'SCHEDULED')
       throw new AppError(409, 'INVALID_VISIT_STATE', 'The visit is not waiting to start.');
-    const quotes = job.visit.request.quotations || [];
-    if (quotes.some((q) => q.quotation_status === 'SENT'))
-      throw new AppError(409, 'QUOTATION_PENDING', 'The customer has not approved the quotation in the app yet, so the job cannot start.');
+    assertQuotationSettled(job);
     await repo.updateVisit(job.visit_id, { visit_status: 'IN_PROGRESS' });
     if (!job.started_at) await repo.updateAssignment(job.assignment_id, { started_at: new Date() });
     const reqStatus = job.visit.request.request_status;
@@ -278,8 +287,7 @@ export function createTechnicianJobsService({
         const job = await lockOwnActiveJob(repo, technicianId, rawId);
         if (job.visit.visit_status !== 'SCHEDULED')
           throw new AppError(409, 'INVALID_VISIT_STATE', 'The visit is not waiting for departure.');
-        if ((job.visit.request.quotations || []).some((q) => q.quotation_status === 'SENT'))
-          throw new AppError(409, 'QUOTATION_PENDING', 'The customer has not approved the quotation yet, so you cannot depart.');
+        assertQuotationSettled(job);
         if (!job.travel_started_at) {
           await repo.updateAssignment(job.assignment_id, { travel_started_at: new Date() });
           await notifier(client).requestCustomer(job.visit.request_id, {
@@ -641,13 +649,12 @@ export function createTechnicianJobsService({
           throw new AppError(409, 'QUOTATION_PENDING', 'A quotation is already awaiting customer approval.');
         if (isPreVisit && quotes.some((q) => q.quotation_status === 'APPROVED'))
           throw new AppError(409, 'QUOTATION_ALREADY_APPROVED', 'The customer has approved the quotation. Please head to the customer location.');
-        // Loại báo giá do server quyết theo lượt đến; app gửi loại khác -> báo lỗi thay vì âm thầm đổi
-        // (INITIAL thay giá đã đặt, SUPPLEMENTAL cộng thêm: hiểu nhầm là tính sai tiền).
+        // Loại báo giá do server quyết theo lượt đến (INITIAL thay giá đã đặt, SUPPLEMENTAL cộng thêm).
+        // quotation_type của app chỉ để tham khảo: app cũ luôn gửi INITIAL, chặn 400 làm thợ không gửi được báo giá
+        // phát sinh -> dùng loại của server và ghi log để biết app còn gửi sai.
         const quotationType = isPreVisit ? 'INITIAL' : 'SUPPLEMENTAL';
         if (data.quotation_type && data.quotation_type !== quotationType) {
-          throw new AppError(400, 'QUOTATION_TYPE_MISMATCH',
-            `This quotation is ${quotationType}: ${isPreVisit ? 'before departure it replaces the booked price' : 'after check-in it is added on top of the booked price'}.`,
-            [{ field: 'quotation_type', message: `Expected ${quotationType}.` }]);
+          log.warn('Client quotation type ignored', { assignmentId: Number(rawId), sent: data.quotation_type, used: quotationType });
         }
         // Báo giá phát sinh được CỘNG THÊM vào giá đã đặt (shared/pricing/bill.js), nên không được chứa lại
         // dịch vụ khách đã đặt (theo request_service_id hoặc trùng tên dịch vụ), nếu không khách bị tính 2 lần.
@@ -688,7 +695,8 @@ export function createTechnicianJobsService({
           return { job: toTechnicianJob(await repo.findJob(job.assignment_id)) };
         }
 
-        const quotationCode = `QT-${Date.now().toString().slice(-6)}${Math.floor(100 + Math.random() * 900)}`;
+        // quotation_code UNIQUE: 6 số cuối thời gian + 6 số ngẫu nhiên (crypto) để 2 báo giá gửi cùng lúc không trùng mã.
+        const quotationCode = `QT-${Date.now().toString().slice(-6)}${randomInt(100000, 1000000)}`;
 
         await repo.insertQuotation({
           requestId: job.visit.request_id,

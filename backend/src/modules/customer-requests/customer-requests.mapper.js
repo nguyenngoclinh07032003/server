@@ -27,6 +27,15 @@ const safeId = (val) => {
 };
 
 const toIso = (date) => (date ? new Date(date).toISOString() : null);
+
+// Sắp tăng dần theo cột ID (BIGINT, có thể là chuỗi). Query include không ORDER BY nên Postgres trả thứ tự bất kỳ;
+// app lấy phần tử cuối làm báo giá mới nhất -> báo giá và dòng báo giá luôn trả theo thứ tự tạo.
+export const sortById = (list, key) => [...(list || [])].sort((a, b) => {
+  const x = BigInt(a[key]);
+  const y = BigInt(b[key]);
+  return x < y ? -1 : x > y ? 1 : 0;
+});
+
 // DECIMAL từ DB (chuỗi) -> số đồng; thiếu cột -> 0.
 const money = (v) => (v == null ? 0 : Number(v));
 
@@ -100,7 +109,7 @@ export function toCustomerRequestSummary(row) {
       scheduled_end: toIso(v.scheduled_end),
       work_performed: v.work_performed,
     })),
-    quotations: (row.quotations || []).map((q) => ({
+    quotations: sortById(row.quotations, 'quotation_id').map((q) => ({
       quotation_id: safeId(q.quotation_id),
       quotation_code: q.quotation_code,
       quotation_type: q.quotation_type,
@@ -111,7 +120,7 @@ export function toCustomerRequestSummary(row) {
       // Giữ tên trường API decision_time cho App; cột DB là decided_at (RP3).
       decision_time: toIso(q.decided_at),
       rejection_reason: q.rejection_reason ?? null,
-      items: (q.items || []).map((qi) => ({
+      items: sortById(q.items, 'quotation_item_id').map((qi) => ({
         quotation_item_id: safeId(qi.quotation_item_id),
         item_type: qi.item_type,
         description_snapshot: qi.description_snapshot,

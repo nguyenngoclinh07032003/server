@@ -210,15 +210,11 @@ test('Technician jobs: gửi báo giá phát sinh, danh mục vật tư & cập 
       assert.equal(dup.body.code, 'QUOTATION_DUPLICATES_BOOKED_SERVICE');
       assert.equal(dup.body.errors[0].field, 'items.1');
     }
-    // Sau check-in báo giá là SUPPLEMENTAL (cộng thêm); app gửi INITIAL (thay giá đã đặt) -> báo lỗi, không âm thầm đổi.
-    const mismatch = await call('/3/quotation', { method: 'POST', body: { quotation_type: 'INITIAL', items: [gas] } });
-    assert.equal(mismatch.status, 400);
-    assert.equal(mismatch.body.code, 'QUOTATION_TYPE_MISMATCH');
-    assert.equal(mismatch.body.errors[0].field, 'quotation_type');
+    // Sau check-in báo giá là SUPPLEMENTAL (cộng thêm) do server quyết; app cũ gửi INITIAL vẫn được nhận và lưu SUPPLEMENTAL.
     const quoteRes = await call('/3/quotation', {
       method: 'POST',
       body: {
-        quotation_type: 'SUPPLEMENTAL',
+        quotation_type: 'INITIAL',
         items: [
           // Công thêm trùng tên nhưng loại LABOR (không phải dịch vụ đã đặt) vẫn được.
           { item_type: 'LABOR', description_snapshot: 'Vệ sinh điều hòa', quantity: 1, unit_price: 50000 },
@@ -228,6 +224,7 @@ test('Technician jobs: gửi báo giá phát sinh, danh mục vật tư & cập 
     });
     assert.equal(quoteRes.status, 201);
     assert.equal(quoteRes.body.data.job.quotations[0].total_amount, '300000.00');
+    assert.equal(quoteRes.body.data.job.quotations[0].quotation_type, 'SUPPLEMENTAL');
     assert.equal(repo.job.visit.request.request_status, 'DIAGNOSED_PENDING_QUOTATION');
 
     // Đang chờ khách duyệt báo giá thì chặn hoàn thành
@@ -266,5 +263,37 @@ test('Linh kiện mua ngoài: báo giá phát sinh đánh dấu mua ngoài, khá
     assert.equal(attached.status, 200);
     assert.equal(attached.body.data.job.quotations[0].items[0].receipt_attachment_id, 70);
     assert.equal((await call('/3/complete', { method: 'PATCH', body: { work_performed: 'Thay tụ nguồn mới' } })).status, 200);
+  } finally { server.close(); }
+});
+
+test('Khách yêu cầu báo giá lại báo giá trước khi đi: thợ không xuất phát / check-in được tới khi gửi báo giá mới', async () => {
+  const repo = fakeRepo();
+  repo.job.visit.request.quotations.push({
+    quotation_id: '1', quotation_code: 'QT-1', quotation_type: 'INITIAL', quotation_status: 'REVISION_REQUESTED',
+    total_amount: '180000.00', items: [],
+  });
+  const { server, call } = await start(repo);
+  try {
+    for (const path of ['/3/travel', '/3/start']) {
+      const r = await call(path, { method: 'PATCH' });
+      assert.equal(r.status, 409, path);
+      assert.equal(r.body.code, 'QUOTATION_REVISION_PENDING', path);
+    }
+    assert.equal(repo.job.visit.visit_status, 'SCHEDULED', 'không đổi trạng thái lượt đến');
+  } finally { server.close(); }
+});
+
+test('Báo giá và dòng báo giá luôn trả theo thứ tự tạo (DB không ORDER BY include)', async () => {
+  const repo = fakeRepo();
+  const item = (id) => ({ quotation_item_id: id, item_type: 'LABOR', description_snapshot: `Dòng ${id}`, quantity: 1, unit_price: '1000' });
+  repo.job.visit.request.quotations.push(
+    { quotation_id: '12', quotation_code: 'QT-12', quotation_type: 'SUPPLEMENTAL', quotation_status: 'SENT', total_amount: '2000', items: [item('21'), item('3')] },
+    { quotation_id: '9', quotation_code: 'QT-9', quotation_type: 'INITIAL', quotation_status: 'APPROVED', total_amount: '1000', items: [] },
+  );
+  const { server, call } = await start(repo);
+  try {
+    const { quotations } = (await call('/3')).body.data.job;
+    assert.deepEqual(quotations.map((q) => q.quotation_id), [9, 12]);
+    assert.deepEqual(quotations[1].items.map((i) => i.quotation_item_id), [3, 21]);
   } finally { server.close(); }
 });
