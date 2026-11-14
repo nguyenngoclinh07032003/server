@@ -29,6 +29,3 @@ export function dateRangeWhere({ from, to }) {
   if (to) range[Op.lt] = new Date(new Date(`${to}T00:00:00${VN_OFFSET}`).getTime() + DAY_MS);
   return range;
 }
-
-// ILIKE an toàn: thoát ký tự đại diện % _ \ do người dùng gõ.
-export const containsLike = (text) => ({ [Op.iLike]: `%${text.replace(/[\\%_]/g, (c) => `\\${c}`)}%` });

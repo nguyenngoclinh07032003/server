@@ -1,5 +1,6 @@
 import { Op, Transaction } from 'sequelize';
 import { getModels } from '../../db/sequelize.models.js';
+import { likePattern } from '../../shared/utils/sql-like.js';
 
 // Truy vấn tài khoản/hồ sơ/chức vụ cho màn quản trị nhân sự; service truyền transaction khi cần khóa dòng.
 export function createUsersRepository({ models = getModels() } = {}) {
@@ -37,7 +38,7 @@ export function createUsersRepository({ models = getModels() } = {}) {
       const profileWhere = employmentStatus ? { employment_status: employmentStatus } : undefined;
       if (search) {
         // Thoát ký tự đại diện LIKE để tìm đúng chuỗi người dùng nhập.
-        const pattern = `%${search.replace(/[\\%_]/g, '\\$&')}%`;
+        const pattern = likePattern(search);
         where[Op.or] = ['username', 'email', 'employee_code', '$profile.full_name$', '$profile.department$',
           '$profile.phone$'].map(column => ({ [column]: { [Op.iLike]: pattern } }));
       }

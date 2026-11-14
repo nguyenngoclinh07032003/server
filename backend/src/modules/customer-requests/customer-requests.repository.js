@@ -1,6 +1,7 @@
 import { Op } from 'sequelize';
 import { ormContext } from '../../db/orm-context.js';
-import { containsLike, dateRangeWhere } from '../../shared/utils/history-filter.js';
+import { dateRangeWhere } from '../../shared/utils/history-filter.js';
+import { containsLike } from '../../shared/utils/sql-like.js';
 
 // Cột sổ địa chỉ trả về cho service (kèm tọa độ do app gửi - schema PHẦN 20).
 const ADDRESS_FIELDS = [

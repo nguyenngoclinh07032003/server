@@ -1,5 +1,6 @@
 import { Op, Transaction, literal } from 'sequelize';
 import { ormContext } from '../../db/orm-context.js';
+import { likePattern } from '../../shared/utils/sql-like.js';
 import { toOwnProfile } from './user.mapper.js';
 import { toAccountRow } from './repository.mapper.js';
 
@@ -110,7 +111,7 @@ export function createUserRepository(context) {
         const where = {};
         if (status) where.account_status = status;
         if (search) {
-          const pattern = '%' + search.replace(/[\\%_]/g, '\\$&') + '%';
+          const pattern = likePattern(search);
           where[Op.or] = ['username', 'email', '$profile.full_name$', '$profile.phone$'].map((column) => ({
             [column]: { [Op.iLike]: pattern },
           }));

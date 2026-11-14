@@ -10,7 +10,7 @@ import { defaultPermissionsForRole } from '../constants/permissions.js';
  * cho sessionService giả được inject trong test: dùng ma trận mặc định - đúng bộ dữ liệu
  * migration seed - để test route không phải dựng Redis/DB chỉ để có quyền.
  */
-async function loadPermissions(sessionService, account) {
+export async function loadPermissions(sessionService, account) {
   if (typeof sessionService.permissionsFor === 'function') return sessionService.permissionsFor(account);
   if (Array.isArray(account.permissions)) return account.permissions;
   return defaultPermissionsForRole(account.role?.role_code);

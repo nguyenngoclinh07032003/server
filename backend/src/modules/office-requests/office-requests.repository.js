@@ -1,5 +1,6 @@
 import { Op } from 'sequelize';
 import { ormContext } from '../../db/orm-context.js';
+import { containsLike } from '../../shared/utils/sql-like.js';
 
 const LIST_ATTRIBUTES = ['request_id', 'request_code', 'request_type', 'request_source', 'request_status', 'original_request_id',
   'contact_name_snapshot', 'contact_phone_snapshot', 'service_address_snapshot', 'preferred_time', 'preferred_time_end',
@@ -20,7 +21,7 @@ export function createOfficeRequestsRepository(context) {
       if (requestType) where.request_type = requestType;
       if (source) where.request_source = source;
       if (search) {
-        const like = { [Op.iLike]: `%${search.replace(/[\\%_]/g, (c) => `\\${c}`)}%` };
+        const like = containsLike(search);
         where[Op.or] = [{ request_code: like }, { contact_name_snapshot: like }, { contact_phone_snapshot: like }];
       }
       const { rows, count } = await Request.findAndCountAll({

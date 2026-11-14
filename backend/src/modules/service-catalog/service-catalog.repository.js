@@ -1,5 +1,6 @@
 import { Op, Transaction, fn, col, literal, where } from 'sequelize';
 import { ormContext } from '../../db/orm-context.js';
+import { likePattern } from '../../shared/utils/sql-like.js';
 
 const serviceFields = ['category_id', 'service_name', 'description', 'base_price', 'is_active'];
 
@@ -52,7 +53,7 @@ export function createServiceCatalogRepository(context) {
       if (category_id) filter.category_id = category_id;
       if (is_active !== undefined) filter.is_active = is_active;
       if (search) {
-        const pattern = '%' + search.replace(/[\\%_]/g, '\\$&') + '%';
+        const pattern = likePattern(search);
         filter[Op.or] = ['service_name', 'description'].map((column) => ({ [column]: { [Op.iLike]: pattern } }));
       }
       const result = await Service.findAndCountAll({

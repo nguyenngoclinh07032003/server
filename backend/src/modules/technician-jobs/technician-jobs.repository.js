@@ -1,7 +1,8 @@
 import { Op, Transaction } from 'sequelize';
 import { ormContext } from '../../db/orm-context.js';
 import { createDispatchRepository } from '../dispatch/dispatch.repository.js';
-import { containsLike, dateRangeWhere } from '../../shared/utils/history-filter.js';
+import { dateRangeWhere } from '../../shared/utils/history-filter.js';
+import { containsLike } from '../../shared/utils/sql-like.js';
 
 // Truy vấn việc được giao cho thợ; mọi SQL của phân hệ Technician nằm ở tầng này.
 export function createTechnicianJobsRepository(context) {

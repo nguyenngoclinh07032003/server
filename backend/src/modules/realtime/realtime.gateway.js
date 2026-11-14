@@ -3,7 +3,8 @@ import { logger } from '../../shared/utils/logger.js';
 import { isAllowedOrigin } from '../auth/refresh-cookie.js';
 import { createSessionService } from '../auth/session.service.js';
 import { realtimeHub, userRoom, requestRoom, OFFICE_ROOM } from '../../shared/realtime/realtime-hub.js';
-import { PERMISSIONS, defaultPermissionsForRole } from '../../shared/constants/permissions.js';
+import { PERMISSIONS } from '../../shared/constants/permissions.js';
+import { loadPermissions } from '../../shared/middlewares/authenticate.js';
 import { createRealtimeRepository } from './realtime.repository.js';
 
 // Đi qua Caddy (/api/* -> backend) nên đường dẫn socket nằm dưới /api.
@@ -26,12 +27,9 @@ function tokenOf(socket) {
 }
 
 // Người điều phối đơn (request.manage) nghe được mọi đơn: vào phòng office và subscribe đơn bất kỳ.
-// Quyền lấy giống middleware authenticate (theo role hiện tại, đọc lại mỗi lần xác thực lại).
+// Quyền nạp giống middleware authenticate (theo role hiện tại, đọc lại mỗi lần xác thực lại).
 async function canManageRequests(sessionService, account) {
-  const codes = typeof sessionService.permissionsFor === 'function'
-    ? await sessionService.permissionsFor(account)
-    : (Array.isArray(account.permissions) ? account.permissions : defaultPermissionsForRole(account.role?.role_code));
-  return new Set(codes).has(PERMISSIONS.REQUEST_MANAGE);
+  return (await loadPermissions(sessionService, account)).includes(PERMISSIONS.REQUEST_MANAGE);
 }
 
 // Vào / rời phòng office theo quyền hiện tại.

@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Op } from 'sequelize';
-import { dateRangeWhere, containsLike } from '../src/shared/utils/history-filter.js';
+import { dateRangeWhere } from '../src/shared/utils/history-filter.js';
+import { containsLike } from '../src/shared/utils/sql-like.js';
 import { customerRequestListQuerySchema } from '../src/modules/customer-requests/customer-requests.validator.js';
 import { jobListQuerySchema } from '../src/modules/technician-jobs/technician-jobs.validator.js';
 import { createCustomerRequestsService } from '../src/modules/customer-requests/customer-requests.service.js';

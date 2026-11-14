@@ -1,5 +1,6 @@
 import { Op, Transaction, fn, col, literal, where } from 'sequelize';
 import { ormContext } from '../../db/orm-context.js';
+import { likePattern } from '../../shared/utils/sql-like.js';
 
 const categoryFields = ['category_name', 'description', 'type_icon', 'icon', 'color_icon', 'is_active'];
 
@@ -12,8 +13,7 @@ export function createServiceCategoryRepository(context) {
       const filter = {};
       if (is_active !== undefined) filter.is_active = is_active;
       if (search) {
-        // Thoát ký tự đại diện LIKE để tìm đúng chuỗi người dùng nhập.
-        const pattern = '%' + search.replace(/[\\%_]/g, '\\$&') + '%';
+        const pattern = likePattern(search);
         filter[Op.or] = ['category_name', 'description'].map((column) => ({ [column]: { [Op.iLike]: pattern } }));
       }
       const result = await Category.findAndCountAll({
