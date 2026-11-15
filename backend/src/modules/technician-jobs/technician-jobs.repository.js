@@ -58,7 +58,7 @@ export function createTechnicianJobsRepository(context) {
             model: RequestService,
             as: 'items',
             required: false,
-            attributes: ['request_service_id', 'service_id', 'service_name_snapshot', 'selected_price', 'quantity'],
+            attributes: ['request_service_id', 'request_id', 'service_id', 'service_name_snapshot', 'selected_price', 'quantity'],
             // Các bước thực hiện của dòng dịch vụ + id ảnh minh chứng đã gắn vào từng bước.
             include: [{
               model: ProcedureStep,
@@ -72,14 +72,14 @@ export function createTechnicianJobsRepository(context) {
             as: 'quotations',
             required: false,
             attributes: [
-              'quotation_id', 'quotation_code', 'quotation_type', 'quotation_status',
+              'quotation_id', 'request_id', 'quotation_code', 'quotation_type', 'quotation_status',
               'total_amount', 'sent_at', 'customer_decision',
             ],
             include: [{
               model: QuotationItem,
               as: 'items',
               required: false,
-              attributes: ['quotation_item_id', 'item_type', 'description_snapshot', 'quantity', 'unit_price',
+              attributes: ['quotation_item_id', 'quotation_id', 'item_type', 'description_snapshot', 'quantity', 'unit_price',
                 'is_external_purchase', 'receipt_attachment_id'],
             }],
           }] : []),
@@ -90,13 +90,13 @@ export function createTechnicianJobsRepository(context) {
           model: Diagnosis,
           as: 'diagnoses',
           required: false,
-          attributes: ['diagnosis_id', 'symptoms', 'findings', 'repair_recommendation', 'recorded_at'],
+          attributes: ['diagnosis_id', 'visit_id', 'symptoms', 'findings', 'repair_recommendation', 'recorded_at'],
         },
         {
           model: MaterialUsage,
           as: 'material_usages',
           required: false,
-          attributes: ['usage_id', 'material_id', 'used_quantity', 'notes', 'recorded_at'],
+          attributes: ['usage_id', 'visit_id', 'material_id', 'used_quantity', 'notes', 'recorded_at'],
           include: [{
             model: Material,
             as: 'material',
@@ -108,7 +108,7 @@ export function createTechnicianJobsRepository(context) {
           model: ProgressUpdate,
           as: 'progress_updates',
           required: false,
-          attributes: ['progress_id', 'progress_percent', 'note', 'recorded_at'],
+          attributes: ['progress_id', 'visit_id', 'progress_percent', 'note', 'recorded_at'],
         },
       ] : []),
     ],

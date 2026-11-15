@@ -31,8 +31,10 @@ const toIso = (date) => (date ? new Date(date).toISOString() : null);
 // Sắp tăng dần theo cột ID (BIGINT, có thể là chuỗi). Query include không ORDER BY nên Postgres trả thứ tự bất kỳ;
 // app lấy phần tử cuối làm báo giá mới nhất -> báo giá và dòng báo giá luôn trả theo thứ tự tạo.
 export const sortById = (list, key) => [...(list || [])].sort((a, b) => {
-  const x = BigInt(a[key]);
-  const y = BigInt(b[key]);
+  const va = a?.[key];
+  const vb = b?.[key];
+  const x = (va != null && !Number.isNaN(Number(va))) ? BigInt(va) : 0n;
+  const y = (vb != null && !Number.isNaN(Number(vb))) ? BigInt(vb) : 0n;
   return x < y ? -1 : x > y ? 1 : 0;
 });
 

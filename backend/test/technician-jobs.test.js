@@ -287,13 +287,13 @@ test('Báo giá và dòng báo giá luôn trả theo thứ tự tạo (DB không
   const repo = fakeRepo();
   const item = (id) => ({ quotation_item_id: id, item_type: 'LABOR', description_snapshot: `Dòng ${id}`, quantity: 1, unit_price: '1000' });
   repo.job.visit.request.quotations.push(
-    { quotation_id: '12', quotation_code: 'QT-12', quotation_type: 'SUPPLEMENTAL', quotation_status: 'SENT', total_amount: '2000', items: [item('21'), item('3')] },
+    { quotation_id: '12', quotation_code: 'QT-12', quotation_type: 'SUPPLEMENTAL', quotation_status: 'SENT', total_amount: '2000', items: [item('21'), item('3'), { item_type: 'OTHER', description_snapshot: 'Dòng không ID', quantity: 1, unit_price: '500' }] },
     { quotation_id: '9', quotation_code: 'QT-9', quotation_type: 'INITIAL', quotation_status: 'APPROVED', total_amount: '1000', items: [] },
   );
   const { server, call } = await start(repo);
   try {
     const { quotations } = (await call('/3')).body.data.job;
     assert.deepEqual(quotations.map((q) => q.quotation_id), [9, 12]);
-    assert.deepEqual(quotations[1].items.map((i) => i.quotation_item_id), [3, 21]);
+    assert.deepEqual(quotations[1].items.map((i) => i.quotation_item_id), [null, 3, 21]);
   } finally { server.close(); }
 });
