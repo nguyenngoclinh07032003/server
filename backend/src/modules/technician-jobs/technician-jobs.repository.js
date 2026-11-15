@@ -328,11 +328,17 @@ export function createTechnicianJobsRepository(context) {
       const quotationId = createdQuote.quotation_id;
 
       if (items && items.length > 0) {
+        const matIds = [...new Set(items.map((it) => it.material_id).filter(Boolean))];
+        let validMatIds = new Set();
+        if (matIds.length > 0) {
+          const existing = await Material.findAll({ ...options, attributes: ['material_id'], where: { material_id: matIds }, raw: true });
+          validMatIds = new Set(existing.map((m) => String(m.material_id)));
+        }
         const rows = items.map((it) => ({
           quotation_id: quotationId,
           item_type: it.item_type,
           request_service_id: it.request_service_id || null,
-          material_id: it.material_id || null,
+          material_id: it.material_id && validMatIds.has(String(it.material_id)) ? it.material_id : null,
           description_snapshot: it.description_snapshot,
           quantity: it.quantity,
           unit_price: it.unit_price,

@@ -18,9 +18,7 @@ const HOUR = 60 * MIN;
 const APP_POLICY = new URL('../../appmobile/src/constants/techPolicy.js', import.meta.url);
 test('Chính sách: mức trễ khớp assessLateness của app (cuối khung giờ, 45 phút sau nhận ca, ca gấp, trần 60 phút)',
   { skip: !fs.existsSync(APP_POLICY) && 'không có thư mục appmobile' }, async () => {
-  const tmp = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'hrmss-pol-')), 'techPolicy.mjs');
-  fs.copyFileSync(APP_POLICY, tmp);
-  const app = await import(pathToFileURL(tmp).href);
+  const app = await import(APP_POLICY.href);
   const order = { dateKey: '2026-11-10', slot: '08h00 - 10h00' };
   const startTs = app.slotStartTs(order); const endTs = app.slotEndTs(order);
   const at = (m) => endTs + m * MIN;
