@@ -10,8 +10,8 @@ pg.types.setTypeParser(1114, (value) => (value == null ? null : new Date(`${valu
 export function createSequelize(url) {
   const options = {
     dialect: 'postgres', logging: false, timezone: '+00:00',
-    pool: { max: 10, min: 0, acquire: 3000, idle: 10000 },
-    dialectOptions: { connectionTimeoutMillis: 3000, query_timeout: 3000 },
+    pool: { max: 10, min: 0, acquire: 10000, idle: 10000 },
+    dialectOptions: { connectionTimeoutMillis: 10000, query_timeout: 15000 },
     define: { schema: 'hrmss', timestamps: false, freezeTableName: true },
   };
   return url ? new Sequelize(url, options) : new Sequelize(env.DB_NAME, env.DB_USER, env.DB_PASSWORD,
