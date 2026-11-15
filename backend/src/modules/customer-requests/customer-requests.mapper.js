@@ -121,7 +121,8 @@ export function toCustomerRequestSummary(row) {
       customer_decision: q.customer_decision ?? null,
       // Giữ tên trường API decision_time cho App; cột DB là decided_at (RP3).
       decision_time: toIso(q.decided_at),
-      rejection_reason: q.rejection_reason ?? null,
+      rejection_reason: q.rejection_reason ?? q.revision_note ?? null,
+      revision_note: q.revision_note ?? null,
       items: sortById(q.items, 'quotation_item_id').map((qi) => ({
         quotation_item_id: safeId(qi.quotation_item_id),
         item_type: qi.item_type,

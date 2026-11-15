@@ -624,6 +624,11 @@ export function createTechnicianJobsService({
             requestId: job.visit.request_id, from: reqStatus, to: 'DIAGNOSED_PENDING_QUOTATION',
             changedBy: technicianId, reason: 'Thợ chẩn đoán có phát sinh, chờ lập báo giá',
           });
+        } else if (!data.needs_quotation && reqStatus === 'DIAGNOSED_PENDING_QUOTATION') {
+          await repo.changeRequestStatus({
+            requestId: job.visit.request_id, from: reqStatus, to: 'READY_FOR_REPAIR',
+            changedBy: technicianId, reason: 'Thợ xác nhận làm theo dịch vụ gốc, không phát sinh chi phí',
+          });
         }
         return { job: toTechnicianJob(await repo.findJob(job.assignment_id)) };
       });
@@ -686,12 +691,19 @@ export function createTechnicianJobsService({
           type: 'QUOTATION_SENT', icon: '🧾', title: `Báo giá cho đơn ${job.visit.request.request_code}`,
           body: `Tổng ${Math.round(totalAmount).toLocaleString('vi-VN')}đ. Vui lòng xem và duyệt báo giá.`,
         });
-        // Khách đã yêu cầu báo giá lại báo giá INITIAL -> gửi lại chính báo giá đó.
-        const toRevise = isPreVisit
-          ? quotes.find((q) => q.quotation_type === 'INITIAL' && q.quotation_status === 'REVISION_REQUESTED')
-          : null;
+        // Khách đã yêu cầu báo giá lại -> cập nhật và gửi lại chính báo giá đó.
+        const toRevise = quotes.find((q) => q.quotation_status === 'REVISION_REQUESTED');
         if (toRevise) {
           await repo.reviseQuotation({ quotationId: toRevise.quotation_id, totalAmount: totalAmount.toFixed(2), items: sanitizedItems });
+          if (!isPreVisit && reqStatus !== 'DIAGNOSED_PENDING_QUOTATION') {
+            await repo.changeRequestStatus({
+              requestId: job.visit.request_id,
+              from: reqStatus,
+              to: 'DIAGNOSED_PENDING_QUOTATION',
+              changedBy: technicianId,
+              reason: `Thợ gửi lại báo giá ${toRevise.quotation_code} chờ khách hàng duyệt`,
+            });
+          }
           return { job: toTechnicianJob(await repo.findJob(job.assignment_id)) };
         }
 

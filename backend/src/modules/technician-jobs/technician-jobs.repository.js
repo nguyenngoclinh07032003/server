@@ -73,7 +73,7 @@ export function createTechnicianJobsRepository(context) {
             required: false,
             attributes: [
               'quotation_id', 'request_id', 'quotation_code', 'quotation_type', 'quotation_status',
-              'total_amount', 'sent_at', 'customer_decision',
+              'total_amount', 'sent_at', 'customer_decision', 'rejection_reason', 'revision_note',
             ],
             include: [{
               model: QuotationItem,
@@ -506,7 +506,15 @@ export function createTechnicianJobsRepository(context) {
     // (mỗi đơn chỉ 1 báo giá INITIAL - ux_quotation_one_initial).
     async reviseQuotation({ quotationId, totalAmount, items }) {
       await Quotation.update(
-        { quotation_status: 'SENT', total_amount: totalAmount, sent_at: new Date(), customer_decision: null, decided_at: null },
+        {
+          quotation_status: 'SENT',
+          total_amount: totalAmount,
+          sent_at: new Date(),
+          customer_decision: null,
+          decided_at: null,
+          rejection_reason: null,
+          revision_note: null,
+        },
         { ...options, where: { quotation_id: quotationId, quotation_status: 'REVISION_REQUESTED' } },
       );
       await QuotationItem.destroy({ ...options, where: { quotation_id: quotationId } });

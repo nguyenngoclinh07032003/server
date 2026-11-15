@@ -107,6 +107,8 @@ export function toTechnicianJob(row) {
       total_amount: Number(q.total_amount || 0).toFixed(2),
       sent_at: iso(q.sent_at),
       customer_decision: q.customer_decision ?? null,
+      rejection_reason: q.rejection_reason ?? q.revision_note ?? null,
+      revision_note: q.revision_note ?? null,
       items: sortById(q.items, 'quotation_item_id').map((qi) => ({
         quotation_item_id: safeId(qi.quotation_item_id),
         item_type: qi.item_type,
