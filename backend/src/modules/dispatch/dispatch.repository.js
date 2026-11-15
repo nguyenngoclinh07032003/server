@@ -8,40 +8,88 @@ import { ormContext } from '../../db/orm-context.js';
 // - tọa độ thợ: vị trí GPS đang chia sẻ, chưa hết hạn phiên.
 // Thời gian trong DB là UTC không múi giờ -> so với now() AT TIME ZONE 'UTC'.
 const CANDIDATE_SQL = `
-WITH req AS (
+WITH
+-- Đơn đang xét: khung giờ hẹn (thiếu giờ kết thúc -> +2 giờ), tọa độ nhà khách, mã thợ khách chỉ định.
+req AS (
   SELECT r.request_id, r.preferred_time AS t_start,
          COALESCE(r.preferred_time_end, r.preferred_time + interval '2 hours') AS t_end,
          r.service_latitude AS lat, r.service_longitude AS lng, r.preferred_technician_code AS preferred_code
-  FROM hrmss.service_request r WHERE r.request_id = :requestId
-), req_cats AS (
-  SELECT DISTINCT s.category_id FROM hrmss.service_request_service rs
-  JOIN hrmss.service s ON s.service_id = rs.service_id WHERE rs.request_id = :requestId
+  FROM hrmss.service_request r
+  WHERE r.request_id = :requestId
+),
+-- Các danh mục dịch vụ có trong đơn.
+req_cats AS (
+  SELECT DISTINCT s.category_id
+  FROM hrmss.service_request_service rs
+  JOIN hrmss.service s ON s.service_id = rs.service_id
+  WHERE rs.request_id = :requestId
+),
+-- Thợ đang làm việc: tài khoản ACTIVE, role TECHNICIAN, chưa nghỉ việc.
+techs AS (
+  SELECT u.user_id, u.employee_code, COALESCE(p.full_name, u.username) AS full_name,
+         COALESCE(p.is_accepting_jobs, TRUE) AS accepting
+  FROM hrmss.user_account u
+  JOIN hrmss.role ro ON ro.role_id = u.role_id AND ro.role_code = 'TECHNICIAN'
+  LEFT JOIN hrmss.user_information p ON p.user_id = u.user_id
+  WHERE u.account_status = 'ACTIVE' AND COALESCE(p.employment_status, 'active') = 'active'
+),
+-- Mỗi thợ có chuyên môn: số danh mục của đơn mà thợ phủ được.
+specialty AS (
+  SELECT ts.technician_id,
+         count(DISTINCT ts.category_id) FILTER (WHERE ts.category_id IN (SELECT category_id FROM req_cats)) AS covered
+  FROM hrmss.technician_specialty ts
+  GROUP BY ts.technician_id
+),
+-- Số việc ACTIVE và lần được giao việc gần nhất (mọi trạng thái).
+assign_stats AS (
+  SELECT a.technician_id,
+         count(*) FILTER (WHERE a.assignment_status = 'ACTIVE')::int AS active_jobs,
+         max(a.assigned_at) AS last_assigned_at
+  FROM hrmss.technician_assignment a
+  GROUP BY a.technician_id
+),
+-- Thợ có việc ACTIVE khác chồng lên khung giờ hẹn của đơn.
+busy AS (
+  SELECT DISTINCT a.technician_id
+  FROM hrmss.technician_assignment a
+  JOIN hrmss.repair_visit v ON v.visit_id = a.visit_id
+  CROSS JOIN req
+  WHERE a.assignment_status = 'ACTIVE' AND v.request_id <> req.request_id
+    AND req.t_start IS NOT NULL AND v.scheduled_start IS NOT NULL
+    AND v.scheduled_start < req.t_end
+    AND COALESCE(v.scheduled_end, v.scheduled_start + interval '2 hours') > req.t_start
+),
+-- Thợ đã từ chối / trả đơn này.
+declines AS (
+  SELECT DISTINCT d.technician_id
+  FROM hrmss.open_request_decline d
+  WHERE d.request_id = :requestId
+),
+-- Số sao trung bình của thợ.
+ratings AS (
+  SELECT cr.technician_id, avg(cr.rating) AS rating_avg
+  FROM hrmss.customer_review cr
+  GROUP BY cr.technician_id
 )
-SELECT u.user_id, u.employee_code, COALESCE(p.full_name, u.username) AS full_name,
-       COALESCE(p.is_accepting_jobs, TRUE) AS accepting,
-       (EXISTS (SELECT 1 FROM hrmss.technician_specialty ts WHERE ts.technician_id = u.user_id)
-        AND NOT EXISTS (SELECT 1 FROM req_cats rc WHERE NOT EXISTS (
-             SELECT 1 FROM hrmss.technician_specialty ts WHERE ts.technician_id = u.user_id AND ts.category_id = rc.category_id))) AS specialty_ok,
-       (SELECT count(*) FROM hrmss.technician_assignment a
-         WHERE a.technician_id = u.user_id AND a.assignment_status = 'ACTIVE')::int AS active_jobs,
-       EXISTS (SELECT 1 FROM hrmss.technician_assignment a JOIN hrmss.repair_visit v ON v.visit_id = a.visit_id
-         WHERE a.technician_id = u.user_id AND a.assignment_status = 'ACTIVE' AND v.request_id <> req.request_id
-           AND req.t_start IS NOT NULL AND v.scheduled_start IS NOT NULL
-           AND v.scheduled_start < req.t_end
-           AND COALESCE(v.scheduled_end, v.scheduled_start + interval '2 hours') > req.t_start) AS time_conflict,
-       EXISTS (SELECT 1 FROM hrmss.open_request_decline d
-         WHERE d.request_id = req.request_id AND d.technician_id = u.user_id) AS declined,
-       (SELECT avg(cr.rating) FROM hrmss.customer_review cr WHERE cr.technician_id = u.user_id) AS rating_avg,
-       (SELECT max(a.assigned_at) FROM hrmss.technician_assignment a WHERE a.technician_id = u.user_id) AS last_assigned_at,
-       (u.employee_code IS NOT NULL AND u.employee_code = req.preferred_code) AS preferred,
+SELECT t.user_id, t.employee_code, t.full_name, t.accepting,
+       -- Có chuyên môn và phủ đủ mọi danh mục của đơn.
+       (sp.technician_id IS NOT NULL AND sp.covered = (SELECT count(*) FROM req_cats)) AS specialty_ok,
+       COALESCE(st.active_jobs, 0) AS active_jobs,
+       (b.technician_id IS NOT NULL) AS time_conflict,
+       (dc.technician_id IS NOT NULL) AS declined,
+       rt.rating_avg,
+       st.last_assigned_at,
+       (t.employee_code IS NOT NULL AND t.employee_code = req.preferred_code) AS preferred,
        req.lat AS request_lat, req.lng AS request_lng, l.latitude AS tech_lat, l.longitude AS tech_lng
-FROM hrmss.user_account u
-JOIN hrmss.role ro ON ro.role_id = u.role_id AND ro.role_code = 'TECHNICIAN'
-LEFT JOIN hrmss.user_information p ON p.user_id = u.user_id
-LEFT JOIN hrmss.user_location_state l ON l.user_id = u.user_id AND l.location_sharing_enabled AND l.latitude IS NOT NULL
-  AND (l.location_session_expires_at IS NULL OR l.location_session_expires_at > (now() AT TIME ZONE 'UTC'))
+FROM techs t
 CROSS JOIN req
-WHERE u.account_status = 'ACTIVE' AND COALESCE(p.employment_status, 'active') = 'active'`;
+LEFT JOIN specialty sp    ON sp.technician_id = t.user_id
+LEFT JOIN assign_stats st ON st.technician_id = t.user_id
+LEFT JOIN busy b          ON b.technician_id = t.user_id
+LEFT JOIN declines dc     ON dc.technician_id = t.user_id
+LEFT JOIN ratings rt      ON rt.technician_id = t.user_id
+LEFT JOIN hrmss.user_location_state l ON l.user_id = t.user_id AND l.location_sharing_enabled AND l.latitude IS NOT NULL
+  AND (l.location_session_expires_at IS NULL OR l.location_session_expires_at > (now() AT TIME ZONE 'UTC'))`;
 
 // Truy vấn phân việc: ứng viên, khóa, tạo / kết thúc phân công, mở đơn cho thợ tự nhận.
 export function createDispatchRepository(context) {
