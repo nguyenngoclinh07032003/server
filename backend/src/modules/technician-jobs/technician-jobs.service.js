@@ -937,8 +937,8 @@ export function createTechnicianJobsService({
         const status = await ops.settleAfterWork(job.visit.request_id, technicianId);
         const code = job.visit.request.request_code;
         await notifier(client).requestCustomer(job.visit.request_id, status === 'READY_FOR_ACCEPTANCE' ? {
-          type: 'JOB_SUBMITTED', icon: '🏢', title: `Đơn ${code} đang chờ văn phòng nghiệm thu`,
-          body: 'Kỹ thuật viên đã nộp biên bản và hình ảnh. Văn phòng HRMSS đang đối soát chất lượng.',
+          type: 'JOB_SUBMITTED', icon: '🎉', title: `Đơn ${code} đã hoàn thành`,
+          body: 'Kỹ thuật viên đã nộp biên bản và bạn đã thanh toán đủ. Điểm tích lũy đã được cộng và bảo hành bắt đầu tính từ hôm nay.',
         } : {
           type: 'PAYMENT_DUE', icon: '💳', title: `Thợ đã sửa xong đơn ${code}`,
           body: 'Bạn kiểm tra thiết bị hoạt động bình thường rồi thanh toán trên ứng dụng hoặc trả tiền mặt cho thợ.',

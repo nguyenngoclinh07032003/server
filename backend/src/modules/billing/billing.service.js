@@ -129,6 +129,11 @@ export function createBillingOps(repo, { formulas = defaultFormulas, inspectionF
       const next = remaining <= 0 ? 'READY_FOR_ACCEPTANCE' : paid > 0 ? 'PARTIALLY_PAID_RECEIVABLE' : 'PENDING_PAYMENT';
       if (next !== request.request_status) {
         await repo.changeStatus({ requestId, from: request.request_status, to: next, changedBy: byUserId, reason: SETTLE_REASONS[next] });
+        // App coi READY_FOR_ACCEPTANCE (sửa xong + trả đủ) là "Hoàn thành": cộng điểm + bắt đầu bảo hành ngay.
+        // onCompleted idempotent (không cộng điểm 2 lần, giữ ngày bảo hành đã ghi) nên văn phòng nghiệm thu sau vẫn an toàn.
+        if (next === 'READY_FOR_ACCEPTANCE' && typeof repo.hasPointTransaction === 'function') {
+          await ops.onCompleted(requestId, byUserId);
+        }
       }
       return next;
     },
@@ -139,7 +144,10 @@ export function createBillingOps(repo, { formulas = defaultFormulas, inspectionF
       const request = await repo.findRequest(requestId, { forUpdate: true });
       const out = { warranty_start_date: null, warranty_end_date: null, points_awarded: 0, points_pending_formula: false };
       const type = effectiveRequestType(request);
-      if (type === 'STANDARD' && request.warranty_days) {
+      if (type === 'STANDARD' && request.warranty_days && request.warranty_start_date) {
+        out.warranty_start_date = isoDate(new Date(request.warranty_start_date));
+        out.warranty_end_date = request.warranty_end_date ? isoDate(new Date(request.warranty_end_date)) : null;
+      } else if (type === 'STANDARD' && request.warranty_days) {
         const start = todayUtc(now);
         const end = new Date(start.getTime() + Number(request.warranty_days) * 86_400_000);
         out.warranty_start_date = isoDate(start);

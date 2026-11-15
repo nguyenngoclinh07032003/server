@@ -349,7 +349,9 @@ export function createCustomerRequestsService({
           if (!original) throw new AppError(404, 'REQUEST_NOT_FOUND', 'Repair request not found.');
           if (original.request_type === 'WARRANTY')
             throw new AppError(409, 'NOT_WARRANTABLE', 'This is a warranty request; request warranty on the original request.');
-          if (original.request_status !== 'COMPLETED')
+          // Sửa xong + trả đủ (READY_FOR_ACCEPTANCE) app đã coi là hoàn thành và bảo hành đã bắt đầu.
+          const DONE = ['COMPLETED', 'READY_FOR_ACCEPTANCE'];
+          if (!DONE.includes(original.request_status))
             throw new AppError(409, 'WARRANTY_NOT_STARTED', 'Warranty only starts once the request is completed.');
 
           const open = await repo.findOpenWarrantyOf(original.request_id);
@@ -358,8 +360,8 @@ export function createCustomerRequestsService({
               [{ field: 'request_id', message: String(open.request_id) }]);
           }
 
-          // Ngày bắt đầu: warranty_start_date (văn phòng ghi khi nghiệm thu) hoặc lúc đơn chuyển COMPLETED.
-          const completedAt = [...(original.status_history || [])].reverse().find((h) => h.new_status === 'COMPLETED')?.changed_at;
+          // Ngày bắt đầu: warranty_start_date (ghi khi hoàn thành) hoặc lúc đơn chuyển COMPLETED / READY_FOR_ACCEPTANCE.
+          const completedAt = [...(original.status_history || [])].reverse().find((h) => DONE.includes(h.new_status))?.changed_at;
           const start = original.warranty_start_date ? new Date(`${original.warranty_start_date}T00:00:00Z`) : (completedAt ? new Date(completedAt) : null);
           if (!start) throw new AppError(409, 'WARRANTY_NOT_STARTED', 'The warranty start date of this request is unknown.');
           const days = original.warranty_days ?? tierForPoints(customer.lifetime_points ?? 0).warranty_days;

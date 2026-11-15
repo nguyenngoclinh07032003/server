@@ -182,6 +182,20 @@ FROM (VALUES
 ) AS v(material_id, price)
 WHERE m.material_id = v.material_id AND m.unit_price IS NULL;
 
+-- 7b. Mẫu voucher (PHẦN voucher của schema.sql). Phải có trong seed: re-seed từng để bảng voucher rỗng
+--     -> app không đổi điểm được, không phát được voucher bồi thường / xin lỗi. Trùng mã/prefix thì bỏ qua.
+INSERT INTO hrmss.voucher (voucher_source, voucher_code, code_prefix, label, discount_amount, discount_percent, max_discount_amount, min_order_amount, point_cost) VALUES
+  ('PUBLIC',            'THO20',   NULL,       'Giảm 20.000đ cho đơn từ 150.000đ',                    20000, NULL, NULL,   150000, NULL),
+  ('PUBLIC',            'HRMSS10', NULL,       'Giảm 10% tối đa 50.000đ',                             NULL,  10,   50000,  0,      NULL),
+  ('REDEEM',            NULL,      'DIEM20K',  'Giảm 20.000đ (đổi điểm)',                             20000, NULL, NULL,   0,      100),
+  ('REDEEM',            NULL,      'DIEM50K',  'Giảm 50.000đ (đổi điểm)',                             50000, NULL, NULL,   0,      250),
+  ('REDEEM',            NULL,      'DIEM15',   'Giảm 15% tối đa 100.000đ (đổi điểm)',                 NULL,  15,   100000, 0,      500),
+  ('LATE_COMPENSATION', NULL,      'TRE20',    'Bồi thường thợ đến muộn · giảm 20% tối đa 100.000đ',  NULL,  20,   100000, 0,      NULL),
+  ('LATE_COMPENSATION', NULL,      'TRE50',    'Bồi thường thợ đến muộn · giảm 50% NC tối đa 200.000đ', NULL, 50,  200000, 0,      NULL),
+  ('APOLOGY',           NULL,      'XINLOI',   'Xin lỗi đổi thợ · giảm 30.000đ',                      30000, NULL, NULL,   0,      NULL),
+  ('APOLOGY',           NULL,      'XINLOI20', 'Xin lỗi đổi thợ · giảm 20.000đ',                      20000, NULL, NULL,   0,      NULL)
+ON CONFLICT DO NOTHING;
+
 -- 8. Bộ đếm id: đẩy lên ít nhất bằng id lớn nhất (không bao giờ kéo lùi) để bản ghi tạo từ app không trùng id.
 DO $$
 DECLARE t record; seq text; mx bigint;

@@ -460,6 +460,12 @@ test('Sửa xong -> khách kiểm tra máy và thanh toán: chưa trả PENDING_
   assert.deepEqual(await ops.outstanding(5), { amount_due: 300000, paid: 100000, remaining: 200000 });
   await repo.insertPayment({ request_id: 5, amount: 200000, payment_status: 'CONFIRMED' });
   assert.equal(await ops.settleAfterWork(5, null), 'READY_FOR_ACCEPTANCE');
+  // Trả đủ = app hiển thị "Hoàn thành": cộng điểm hoàn thành 1 lần + ghi ngày bảo hành ngay.
+  assert.deepEqual(repo.state.points.map((p) => [p.reason_type, p.points_delta]), [['ORDER_COMPLETED', 30]]);
+  assert.ok(req.warranty_start_date && req.warranty_end_date, 'đã ghi ngày bảo hành');
+  const startedAt = req.warranty_start_date;
+  assert.equal((await ops.onCompleted(5, 3)).points_awarded, 0, 'văn phòng nghiệm thu sau không cộng lần 2');
+  assert.equal(req.warranty_start_date, startedAt, 'giữ ngày bảo hành đã ghi');
   assert.deepEqual(repo.state.history.map((h) => [h.from, h.to, h.changedBy]),
     [['PENDING_PAYMENT', 'PARTIALLY_PAID_RECEIVABLE', 40], ['PARTIALLY_PAID_RECEIVABLE', 'READY_FOR_ACCEPTANCE', null]]);
   // Đơn chưa sửa xong (trả trước khi đang sửa) / đã hoàn thành: không đổi trạng thái.
