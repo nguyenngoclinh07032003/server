@@ -55,12 +55,13 @@ export function buildBill(formulas, { request, quotations = [], inspectionFee = 
   // App (AppContext.js:76 bookedValue): max(0, goods − productDiscount − combo).
   const booked = Math.max(0, goods - productDiscount - combo);
 
-  // Báo giá ban đầu (INITIAL, trước khi thợ đi) thay tiền đã đặt; báo giá phát sinh (SUPPLEMENTAL: sửa thêm,
-  // linh kiện mua ngoài...) CỘNG THÊM vào tiền dịch vụ / báo giá ban đầu.
+  // Báo giá ban đầu (INITIAL, trước khi thợ đi) thay tiền đã đặt (sau giảm giá dịch vụ + combo);
+  // báo giá phát sinh (SUPPLEMENTAL: sửa thêm, linh kiện mua ngoài...) CỘNG THÊM vào tiền dịch vụ / báo giá ban đầu.
   const sum = (list) => list.reduce((s, q) => s + money(q.total_amount), 0);
   const initial = approved.filter((q) => q.quotation_type !== 'SUPPLEMENTAL');
   const supplementalTotal = sum(approved.filter((q) => q.quotation_type === 'SUPPLEMENTAL'));
-  const quotationTotal = hasQuote ? (initial.length ? sum(initial) : booked) + supplementalTotal : null;
+  const initialBase = initial.length ? Math.max(0, sum(initial) - productDiscount - combo) : booked;
+  const quotationTotal = hasQuote ? initialBase + supplementalTotal : null;
   const externalPurchaseTotal = items.filter((i) => i.is_external_purchase)
     .reduce((s, i) => s + money(i.unit_price) * Number(i.quantity), 0);
   const voucher = money(request.voucher_discount_amount);

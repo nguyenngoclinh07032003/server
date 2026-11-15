@@ -23,6 +23,19 @@ test('Hóa đơn: chưa có báo giá -> tiền đã đặt; phát sinh cộng t
   // Báo giá chưa duyệt / bị từ chối không tính.
   const rejected = buildBill(formulas, { request, quotations: [{ ...quote('SUPPLEMENTAL', 150000), quotation_status: 'REJECTED' }] });
   assert.equal(rejected.amount_due, 300000);
+
+  // Đơn có ưu đãi Combo 2 thiết bị (-5% = 16.500đ trên 330.000đ -> đã đặt 313.500đ):
+  // Báo giá ban đầu giữ nguyên 2 dịch vụ (330.000đ) vẫn phải trừ ưu đãi combo -> còn 313.500đ.
+  const comboReq = {
+    ...request,
+    goods_amount: '330000',
+    combo_discount_amount: '16500',
+    combo_label: 'Combo 2 thiết bị (-5%)',
+  };
+  const comboQuoted = buildBill(formulas, { comboReq, request: comboReq, quotations: [quote('INITIAL', 330000)] });
+  assert.equal(comboQuoted.booked_amount, 313500);
+  assert.equal(comboQuoted.quotation_total, 313500);
+  assert.equal(comboQuoted.amount_due, 313500);
 });
 
 test('Báo giá: chỉ dòng MATERIAL / OTHER được đánh dấu mua ngoài', () => {
