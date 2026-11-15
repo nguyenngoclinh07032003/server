@@ -58,7 +58,6 @@ export function createTechnicianJobsRepository(context) {
             model: RequestService,
             as: 'items',
             required: false,
-            separate: true,
             attributes: ['request_service_id', 'request_id', 'service_id', 'service_name_snapshot', 'selected_price', 'quantity'],
             // Các bước thực hiện của dòng dịch vụ + id ảnh minh chứng đã gắn vào từng bước.
             include: [{
@@ -72,7 +71,6 @@ export function createTechnicianJobsRepository(context) {
             model: Quotation,
             as: 'quotations',
             required: false,
-            separate: true,
             attributes: [
               'quotation_id', 'request_id', 'quotation_code', 'quotation_type', 'quotation_status',
               'total_amount', 'sent_at', 'customer_decision',
@@ -92,14 +90,12 @@ export function createTechnicianJobsRepository(context) {
           model: Diagnosis,
           as: 'diagnoses',
           required: false,
-          separate: true,
           attributes: ['diagnosis_id', 'visit_id', 'symptoms', 'findings', 'repair_recommendation', 'recorded_at'],
         },
         {
           model: MaterialUsage,
           as: 'material_usages',
           required: false,
-          separate: true,
           attributes: ['usage_id', 'visit_id', 'material_id', 'used_quantity', 'notes', 'recorded_at'],
           include: [{
             model: Material,
@@ -112,7 +108,6 @@ export function createTechnicianJobsRepository(context) {
           model: ProgressUpdate,
           as: 'progress_updates',
           required: false,
-          separate: true,
           attributes: ['progress_id', 'visit_id', 'progress_percent', 'note', 'recorded_at'],
         },
       ] : []),

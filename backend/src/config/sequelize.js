@@ -11,7 +11,7 @@ export function createSequelize(url) {
   const options = {
     dialect: 'postgres', logging: false, timezone: '+00:00',
     pool: { max: 10, min: 0, acquire: 10000, idle: 10000 },
-    dialectOptions: { connectionTimeoutMillis: 10000, query_timeout: 15000 },
+    dialectOptions: { connectionTimeoutMillis: 10000, query_timeout: 15000, options: '-c jit=off' },
     define: { schema: 'hrmss', timestamps: false, freezeTableName: true },
   };
   return url ? new Sequelize(url, options) : new Sequelize(env.DB_NAME, env.DB_USER, env.DB_PASSWORD,
