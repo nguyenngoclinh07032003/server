@@ -297,3 +297,48 @@ test('Báo giá và dòng báo giá luôn trả theo thứ tự tạo (DB không
     assert.deepEqual(quotations[1].items.map((i) => i.quotation_item_id), [null, 3, 21]);
   } finally { server.close(); }
 });
+
+test('Ghi chú sửa chữa: thêm, sửa và xóa ghi chú lưu DB qua /progress', async () => {
+  const repo = fakeRepo();
+  repo.job.visit.visit_status = 'IN_PROGRESS';
+  repo.job.visit.request.request_status = 'IN_PROGRESS';
+  const progressRows = [];
+  repo.lastProgressPercent = async () => 0;
+  repo.insertProgress = async ({ visitId, percent, note }) => {
+    const row = { progress_id: String(progressRows.length + 1), visit_id: visitId, progress_percent: percent, note, recorded_at: new Date().toISOString() };
+    progressRows.push(row);
+    repo.job.visit.progress_updates = [...progressRows];
+    return row;
+  };
+  repo.findProgress = async (progressId, visitId) =>
+    progressRows.find((r) => String(r.progress_id) === String(progressId) && String(r.visit_id) === String(visitId)) ?? null;
+  repo.updateProgress = async (progressId, fields) => {
+    const row = progressRows.find((r) => String(r.progress_id) === String(progressId));
+    if (row) Object.assign(row, fields);
+  };
+  repo.deleteProgress = async (progressId) => {
+    const idx = progressRows.findIndex((r) => String(r.progress_id) === String(progressId));
+    if (idx >= 0) progressRows.splice(idx, 1);
+    repo.job.visit.progress_updates = [...progressRows];
+  };
+  const { server, call } = await start(repo);
+  try {
+    const add = await call('/3/progress', { method: 'POST', body: { note: 'Đã kiểm tra tụ <script>x</script>' } });
+    assert.equal(add.status, 201);
+    assert.equal(add.body.data.job.progress[0].progress_id, 1);
+    assert.ok(!add.body.data.job.progress[0].note.includes('<script>'));
+
+    assert.equal((await call('/3/progress/1', { method: 'PATCH', body: { note: '' } })).status, 400);
+    assert.equal((await call('/3/progress/999', { method: 'PATCH', body: { note: 'x' } })).status, 404);
+    assert.equal((await call('/3/progress/1', { method: 'PATCH', token: tokens.TECH_B, body: { note: 'x' } })).status, 403);
+
+    const upd = await call('/3/progress/1', { method: 'PATCH', body: { note: 'Đã thay tụ mới 400V' } });
+    assert.equal(upd.status, 200);
+    assert.equal(upd.body.data.job.progress[0].note, 'Đã thay tụ mới 400V');
+
+    const del = await call('/3/progress/1', { method: 'DELETE' });
+    assert.equal(del.status, 200);
+    assert.equal(del.body.data.job.progress.length, 0);
+    assert.equal((await call('/3/progress/1', { method: 'DELETE' })).status, 404);
+  } finally { server.close(); }
+});

@@ -83,7 +83,12 @@ export function toTechnicianJob(row) {
     progress: (visit.progress_updates || [])
       .slice()
       .sort((a, b) => new Date(a.recorded_at) - new Date(b.recorded_at))
-      .map((p) => ({ progress_percent: Number(p.progress_percent), note: p.note ?? null, recorded_at: iso(p.recorded_at) })),
+      .map((p) => ({
+        progress_id: safeId(p.progress_id),
+        progress_percent: Number(p.progress_percent),
+        note: p.note ?? null,
+        recorded_at: iso(p.recorded_at),
+      })),
     diagnoses: (visit.diagnoses || []).map((d) => ({
       symptoms: d.symptoms,
       findings: d.findings,

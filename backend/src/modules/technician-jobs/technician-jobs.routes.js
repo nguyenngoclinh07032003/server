@@ -49,6 +49,10 @@ export function createTechnicianJobsRoutes(service, sessionService) {
     success(res, { code: 'JOB_RELEASED', message: 'Job released.', data: await service.releaseJob(me(req), req.params.id, req.body) })));
   router.post('/:id/progress', canWrite, asyncHandler(async (req, res) =>
     success(res, { status: 201, code: 'PROGRESS_RECORDED', message: 'Progress updated.', data: await service.addProgress(me(req), req.params.id, req.body) })));
+  router.patch('/:id/progress/:progressId', canWrite, asyncHandler(async (req, res) =>
+    success(res, { code: 'PROGRESS_UPDATED', message: 'Progress note updated.', data: await service.updateProgress(me(req), req.params.id, req.params.progressId, req.body) })));
+  router.delete('/:id/progress/:progressId', canWrite, asyncHandler(async (req, res) =>
+    success(res, { code: 'PROGRESS_REMOVED', message: 'Progress note removed.', data: await service.removeProgress(me(req), req.params.id, req.params.progressId) })));
   router.patch('/:id/materials/:usageId', canWrite, asyncHandler(async (req, res) =>
     success(res, { code: 'MATERIAL_USAGE_UPDATED', message: 'Material usage updated.', data: await service.updateMaterialUsage(me(req), req.params.id, req.params.usageId, req.body) })));
   router.delete('/:id/materials/:usageId', canWrite, asyncHandler(async (req, res) =>

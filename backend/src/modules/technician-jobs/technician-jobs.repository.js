@@ -458,6 +458,23 @@ export function createTechnicianJobsRepository(context) {
       return created.get({ plain: true });
     },
 
+    findProgress(progressId, visitId) {
+      return ProgressUpdate.findOne({
+        ...options,
+        where: { progress_id: progressId, visit_id: visitId },
+        ...(options.transaction ? { lock: { level: Transaction.LOCK.UPDATE, of: ProgressUpdate } } : {}),
+        raw: true,
+      });
+    },
+
+    async updateProgress(progressId, fields) {
+      await ProgressUpdate.update(fields, { ...options, where: { progress_id: progressId } });
+    },
+
+    async deleteProgress(progressId) {
+      await ProgressUpdate.destroy({ ...options, where: { progress_id: progressId } });
+    },
+
     // ---- Các bước thực hiện ----
     findProcedureStep(stepId, requestId) {
       return ProcedureStep.findOne({

@@ -17,6 +17,8 @@ import {
   releaseSchema,
   arriveSchema,
   progressSchema,
+  progressParamsSchema,
+  updateProgressSchema,
   reviewListQuerySchema,
   workAreaSchema,
   availabilitySchema,
@@ -234,6 +236,15 @@ export function createTechnicianJobsService({
     const usage = await repo.findMaterialUsage(usageId, job.visit_id);
     if (!usage) throw new AppError(404, 'MATERIAL_USAGE_NOT_FOUND', 'Recorded material usage not found.');
     return usage;
+  }
+
+  async function lockOwnProgress(repo, technicianId, rawId, progressId) {
+    const job = await lockOwnActiveJob(repo, technicianId, rawId);
+    if (job.visit.visit_status !== 'IN_PROGRESS')
+      throw new AppError(409, 'INVALID_VISIT_STATE', 'Progress notes can only be edited while the job is in progress.');
+    const row = await repo.findProgress(progressId, job.visit_id);
+    if (!row) throw new AppError(404, 'PROGRESS_NOT_FOUND', 'Progress note not found for this job.');
+    return { job, row };
   }
 
   return {
@@ -512,6 +523,32 @@ export function createTechnicianJobsService({
         return { job: toTechnicianJob(await repo.findJob(job.assignment_id)) };
       });
       log.operation('CREATE', 'repair_progress_update', { assignmentId: Number(rawId), percent: data.progress_percent });
+      return result;
+    },
+
+    // Sửa / xóa ghi chú sửa chữa (PATCH / DELETE /technician/jobs/:id/progress/:progressId).
+    async updateProgress(technicianId, rawId, rawProgressId, input) {
+      const { progressId } = parseOrThrow(progressParamsSchema, { id: rawId, progressId: rawProgressId }, 'Invalid ID.');
+      const data = parseOrThrow(updateProgressSchema, input, 'Invalid progress note.');
+      const result = await transaction(async (client) => {
+        const repo = repository(client);
+        const { job, row } = await lockOwnProgress(repo, technicianId, rawId, progressId);
+        await repo.updateProgress(row.progress_id, { note: clean(data.note) });
+        return { job: toTechnicianJob(await repo.findJob(job.assignment_id)) };
+      });
+      log.operation('UPDATE', 'repair_progress_update', { assignmentId: Number(rawId), progressId: Number(rawProgressId) });
+      return result;
+    },
+
+    async removeProgress(technicianId, rawId, rawProgressId) {
+      const { progressId } = parseOrThrow(progressParamsSchema, { id: rawId, progressId: rawProgressId }, 'Invalid ID.');
+      const result = await transaction(async (client) => {
+        const repo = repository(client);
+        const { job, row } = await lockOwnProgress(repo, technicianId, rawId, progressId);
+        await repo.deleteProgress(row.progress_id);
+        return { job: toTechnicianJob(await repo.findJob(job.assignment_id)) };
+      });
+      log.operation('DELETE', 'repair_progress_update', { assignmentId: Number(rawId), progressId: Number(rawProgressId) });
       return result;
     },
 

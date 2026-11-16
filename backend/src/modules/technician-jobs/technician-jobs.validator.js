@@ -104,6 +104,14 @@ export const progressSchema = z.object({
   message: 'Provide a progress percentage or a note.', path: ['note'],
 });
 
+export const progressParamsSchema = z.object({ id: idSchema, progressId: idSchema });
+
+export const updateProgressSchema = z.object({
+  note: text(1000, 'Progress note'),
+}).strict().refine((d) => d.note.length > 0, {
+  message: 'Progress note cannot be empty.', path: ['note'],
+});
+
 // Khu vực nhận việc của thợ (app: techProfile.area). Tên/SĐT sửa qua /auth/me/profile.
 export const workAreaSchema = z.object({
   work_area: text(200, 'Work area').min(2, 'Work area must be at least 2 characters.'),
