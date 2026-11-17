@@ -1,4 +1,4 @@
-import { PERMISSIONS } from '../../shared/constants/permissions.js';
+import { PERMISSIONS, OFFICE_WORK_PERMISSIONS } from '../../shared/constants/permissions.js';
 import { createReportsService, vnDay } from '../reports/reports.service.js';
 import { createActivityLogService } from '../activity-logs/activity-log.service.js';
 import { createDashboardRepository } from './dashboard.repository.js';
@@ -98,7 +98,7 @@ export function createDashboardService({
         jobs.technicians = technicianBlock();
         jobs.overdue_jobs = overdueBlock();
       }
-      if (can(PERMISSIONS.REQUEST_MANAGE)) jobs.office_queue = officeQueueBlock();
+      if (OFFICE_WORK_PERMISSIONS.some(can)) jobs.office_queue = officeQueueBlock();
       if (can(PERMISSIONS.ACCOUNT_READ)) {
         jobs.accounts = accountsBlock();
         // Nhật ký lấy mới mỗi lần (1 LRANGE nhỏ), không cache.

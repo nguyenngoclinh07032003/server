@@ -8,7 +8,9 @@ import { createRequestLifecycleOps } from '../src/modules/office-requests/reques
 import { AppError } from '../src/shared/utils/app-error.js';
 
 const ACCOUNTS = {
-  STAFF: { user_id: 3, username: 'staff01', role: { role_code: 'OFFICE_STAFF' }, permissions: ['request.manage'] },
+  STAFF: { user_id: 3, username: 'staff01', role: { role_code: 'OFFICE_STAFF' }, permissions: ['request.manage', 'request.read.all'] },
+  MANAGE_ONLY: { user_id: 4, username: 'staff02', role: { role_code: 'OFFICE_STAFF' }, permissions: ['request.manage'] },
+  READ_ONLY: { user_id: 5, username: 'staff03', role: { role_code: 'OFFICE_STAFF' }, permissions: ['request.read.all'] },
   CUST: { user_id: 10, username: 'customer01', role: { role_code: 'CUSTOMER' }, permissions: ['request.read.own'] },
 };
 const sessionService = {
@@ -30,12 +32,17 @@ function fixture() {
     ],
     completedAt: { 3: new Date(Date.now() - DAY), 4: new Date(Date.now() - DAY) },
     customers: [{ customer_id: 1, customer_name: 'Khách App', phone: '0912345678', user_id: 10 }],
-    cancelled: [], inserted: [], assigned: [], booked: [], sent: [], vouchersReleased: [], listCalls: [],
+    cancelled: [], inserted: [], assigned: [], booked: [], sent: [], vouchersReleased: [], listCalls: [], technicianLookups: [],
     openWarranty: null, eligibility: [], latestTechnician: 40,
   };
   const find = (id) => state.requests.find((r) => String(r.request_id) === String(id)) ?? null;
   const officeRepo = {
-    async listRequests(args) { state.listCalls.push(args); return { rows: [], count: 0 }; },
+    async listRequests(args) { state.listCalls.push(args); return { rows: state.requests.slice(0, 2), count: 2 }; },
+    // Đơn 1 đang có thợ 40; đơn 2 chưa phân công.
+    async latestTechnicians(ids) {
+      state.technicianLookups.push(ids.map(String));
+      return new Map([['1', { technician_id: 40, full_name: 'Thợ A', employee_code: 'TECH01', assignment_status: 'ACTIVE' }]]);
+    },
     async findRequest(id) { return find(id); },
     async completedAt(id) { return state.completedAt[id] ?? null; },
     async findCustomerById(id) { return state.customers.find((c) => String(c.customer_id) === String(id)) ?? null; },
@@ -101,8 +108,18 @@ test('Văn phòng: danh sách mọi đơn lọc theo nhóm trạng thái / tìm 
   try {
     assert.equal((await call(null, 'GET', '/all')).status, 401);
     assert.equal((await call('CUST', 'GET', '/all')).status, 403);
+    // Bảng nhóm chốt 18/11: request.read.all (Staff) hoặc request.manage (Manager) đều xem + thao tác văn phòng được.
+    for (const who of ['MANAGE_ONLY', 'READ_ONLY']) {
+      assert.equal((await call(who, 'GET', '/all')).status, 200, who);
+      assert.equal((await call(who, 'GET', '/1')).status, 200, who);
+    }
+    state.listCalls.length = 0; state.technicianLookups.length = 0;
     const list = await call('STAFF', 'GET', '/all?status=AWAITING_PAYMENT&search=REQ-1&page=2&limit=10');
     assert.equal(list.status, 200);
+    // Mỗi dòng có thợ của đơn (1 query cho cả trang); chưa phân công -> null.
+    assert.deepEqual(state.technicianLookups[0], ['1', '2']);
+    assert.deepEqual(list.body.data.items[0].technician, { technician_id: 40, full_name: 'Thợ A', employee_code: 'TECH01', assignment_status: 'ACTIVE' });
+    assert.equal(list.body.data.items[1].technician, null);
     assert.deepEqual(state.listCalls[0], { statuses: ['PENDING_PAYMENT', 'PARTIALLY_PAID_RECEIVABLE', 'PENDING_REVIEW'],
       search: 'REQ-1', requestType: undefined, source: undefined, customerId: undefined, limit: 10, offset: 10 });
     await call('STAFF', 'GET', '/all?status=COMPLETED&source=HOTLINE');

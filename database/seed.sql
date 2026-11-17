@@ -73,7 +73,6 @@ FROM (VALUES
   ('TECHNICIAN', 'profile.read.own'), ('TECHNICIAN', 'profile.update.own'), ('TECHNICIAN', 'location.update.own'),
   ('TECHNICIAN', 'request.read.assigned'),
   ('OFFICE_STAFF', 'profile.read.own'),
-  ('OFFICE_STAFF', 'request.manage'),
   ('MANAGER', 'profile.read.own'), ('MANAGER', 'profile.update.own'), ('MANAGER', 'user.read.all'),
   ('MANAGER', 'location.read.all'),
   ('MANAGER', 'request.manage'), ('MANAGER', 'report.read'),
@@ -374,6 +373,11 @@ INSERT INTO hrmss.permission (permission_code, description) VALUES
 ('customer.create', 'Create customer accounts on behalf of customers (/admin/accounts/customers)')
 ON CONFLICT DO NOTHING;
 
+-- 2e. request.read.all: việc văn phòng không gồm giao / đổi thợ (cấp ở mục 4). Có trên VPS. Id lấy từ bộ đếm.
+INSERT INTO hrmss.permission (permission_code, description) VALUES
+('request.read.all', 'Read all service requests (menu visibility)')
+ON CONFLICT DO NOTHING;
+
 -- 3. Vai trò gốc (DB mới: migration chạy trước seed). Trùng với seed_master_data_final.sql -> bỏ qua.
 INSERT INTO hrmss.role (role_id, role_code, role_name, description, is_internal) VALUES
 (1, 'CUSTOMER',     'Khách hàng',          'Khách hàng sử dụng ứng dụng di động để đặt và theo dõi dịch vụ sửa chữa', FALSE),
@@ -445,23 +449,14 @@ FROM (VALUES
   ('CUSTOMER', 'attachment.upload'),
   ('TECHNICIAN', 'attachment.upload'),
   ('MANAGER', 'request.manage'),
-  ('OFFICE_STAFF', 'request.manage'),
+  ('MANAGER', 'request.read.all'),
+  ('OFFICE_STAFF', 'request.read.all'),
   ('MANAGER', 'report.read')
 ) AS g(role_code, permission_code)
 JOIN hrmss.role r ON r.role_code = g.role_code
 JOIN hrmss.permission p ON p.permission_code = g.permission_code
 ON CONFLICT DO NOTHING;
 
--- 4b. request.read.all: mã chỉ dùng để gắn menu của FE (backend không chặn route bằng mã này). Có trên VPS,
---     cấp MANAGER + OFFICE_STAFF. Id lấy từ bộ đếm.
-INSERT INTO hrmss.permission (permission_code, description) VALUES
-('request.read.all', 'Read all service requests (menu visibility)')
-ON CONFLICT DO NOTHING;
-INSERT INTO hrmss.role_permission (role_id, permission_id)
-SELECT r.role_id, p.permission_id
-FROM hrmss.role r JOIN hrmss.permission p ON p.permission_code = 'request.read.all'
-WHERE r.role_code IN ('MANAGER', 'OFFICE_STAFF')
-ON CONFLICT DO NOTHING;
 
 -- 5. Menu sidebar mặc định (đúng 8 dòng đang chạy trên VPS)
 INSERT INTO hrmss.menu (menu_key, type, title, path, icon, permission_id, sort_order, is_active)

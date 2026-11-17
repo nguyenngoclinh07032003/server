@@ -1,16 +1,16 @@
 import { Router } from 'express';
 import { authenticate } from '../../shared/middlewares/authenticate.js';
-import { requirePermission } from '../../shared/middlewares/authorize.js';
-import { PERMISSIONS } from '../../shared/constants/permissions.js';
+import { requireAnyPermission } from '../../shared/middlewares/authorize.js';
+import { OFFICE_WORK_PERMISSIONS } from '../../shared/constants/permissions.js';
 import { asyncHandler } from '../../shared/utils/async-handler.js';
 import { success } from '../../shared/utils/response.js';
 
-// /office/requests/:id/acceptance-records, /office/requests/:id/invoices — văn phòng (quyền request.manage)
+// /office/requests/:id/acceptance-records, /office/requests/:id/invoices — văn phòng (request.read.all hoặc request.manage)
 // ghi biên bản nghiệm thu và hóa đơn chứng từ cho đơn đã sửa xong.
 export function createOfficeRecordsRoutes(service, sessionService) {
   const router = Router();
   router.use(authenticate(sessionService));
-  const canManage = requirePermission(PERMISSIONS.REQUEST_MANAGE);
+  const canManage = requireAnyPermission(...OFFICE_WORK_PERMISSIONS);
   const me = (req) => req.auth.account.user_id;
 
   router.get('/:id/acceptance-records', canManage, asyncHandler(async (req, res) =>

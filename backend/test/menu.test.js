@@ -28,6 +28,9 @@ function fakeRepository(rows, log = []) {
     createMenu: async (input) => { log.push(['create', input]); return '100'; },
     updateMenu: async (id, patch) => log.push(['update', id, patch]),
     reorder: async (items) => log.push(['reorder', items]),
+    findPermissions: async () => [
+      { id: '19', code: 'request.read.all' }, { id: '20', code: 'request.manage' }, { id: '7', code: 'account.read' },
+    ],
   });
 }
 
@@ -129,4 +132,29 @@ test('tạo / sửa / kéo thả: khóa cây rồi mới đọc và kiểm vòng
   assert.deepEqual(order.slice(0, 4), ['tx', 'lock', 'read', 'write']);
   assert.equal(order.filter((x) => x === 'tx').length, 3);
   assert.deepEqual(order.filter((x) => x !== 'tx'), ['lock', 'read', 'write', 'lock', 'read', 'write', 'lock', 'read', 'write']);
+});
+
+test('trang đã biết: sidebar ẩn/hiện theo quyền API của trang, không theo quyền lưu sai trong DB', async () => {
+  // Lỗi thật 18/11: mục "Yêu cầu dịch vụ" gắn request.read.all, API đòi request.manage.
+  const rows = [
+    row(1, 'orders', { path: '/admin/orders', permission: 'request.read.all', permissionId: '19' }),
+    row(2, 'technicians', { path: '/admin/technicians/', permission: null }),
+    row(3, 'other', { permission: 'request.read.all', permissionId: '19' }),
+    // Dòng thật trên VPS: menu_key service_requests, path /service-requests.
+    row(4, 'service_requests', { path: '/service-requests', permission: 'request.read.all', permissionId: '19' }),
+  ];
+  const keys = (tree) => tree.map((n) => n.key);
+  // Chỉ có request.read.all: không thấy 2 trang cần request.manage; mục lạ vẫn theo quyền trong DB.
+  // Có 1 trong 2 quyền (request.read.all / request.manage) là hiện menu Yêu cầu dịch vụ.
+  assert.deepEqual(keys(await service(rows).forUser(['request.read.all'])), ['orders', 'other', 'service_requests']);
+  // Điều phối & Lịch hẹn: chỉ request.manage (Manager); Staff có request.read.all thấy Yêu cầu dịch vụ, không thấy Điều phối.
+  assert.deepEqual(keys(await service(rows).forUser(['request.manage'])), ['orders', 'technicians', 'service_requests']);
+  // Mục trang đã biết KHÔNG gắn quyền cũng không còn hiện cho mọi người.
+  assert.deepEqual(keys(await service(rows).forUser([])), []);
+  // Mục đang tắt trên VPS, gắn NULL: bật lên thì vẫn theo quyền của trang.
+  const vps = [row(1, 'payment_management', { path: '/payments' }), row(2, 'job_monitoring', { path: '/jobs/monitoring' })];
+  assert.deepEqual(keys(await service(vps).forUser(['report.read'])).includes('payment_management'), false);
+  assert.deepEqual(keys(await service(vps).forUser(['request.read.all'])), ['payment_management']);
+  assert.deepEqual(keys(await service(vps).forUser(['request.manage'])), ['payment_management']);
+  assert.deepEqual(keys(await service(vps).forUser(['report.read'])), ['job_monitoring']);
 });

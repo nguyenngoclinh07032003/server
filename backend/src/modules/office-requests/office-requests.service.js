@@ -66,12 +66,22 @@ export function createOfficeRequestsService({
     async listRequests(query) {
       const q = parseOrThrow(officeListQuerySchema, query ?? {}, 'Invalid parameters.', 'query');
       const statuses = q.status === 'ALL' ? null : (STATUS_GROUPS[q.status] ?? [q.status]);
-      const { rows, count } = await repository().listRequests({
+      const repo = repository();
+      const { rows, count } = await repo.listRequests({
         statuses, search: q.search || null, requestType: q.request_type, source: q.source, customerId: q.customer_id,
         limit: q.limit, offset: (q.page - 1) * q.limit,
       });
+      // Thợ đang làm / đã làm mỗi đơn (null = chưa phân công hoặc mọi phân công đã bị hủy).
+      const technicians = await repo.latestTechnicians(rows.map((r) => r.request_id));
       return {
-        items: rows.map(toListItem),
+        items: rows.map((r) => {
+          const t = technicians.get(String(r.request_id));
+          return {
+            ...toListItem(r),
+            technician: t ? { technician_id: toId(t.technician_id), full_name: t.full_name, employee_code: t.employee_code,
+              assignment_status: t.assignment_status } : null,
+          };
+        }),
         pagination: { page: q.page, limit: q.limit, total: count, totalPages: Math.ceil(count / q.limit) || 1 },
       };
     },

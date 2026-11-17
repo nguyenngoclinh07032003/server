@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { authenticate } from '../../shared/middlewares/authenticate.js';
-import { requirePermission } from '../../shared/middlewares/authorize.js';
-import { PERMISSIONS } from '../../shared/constants/permissions.js';
+import { requireAnyPermission, requirePermission } from '../../shared/middlewares/authorize.js';
+import { PERMISSIONS, OFFICE_WORK_PERMISSIONS } from '../../shared/constants/permissions.js';
 import { asyncHandler } from '../../shared/utils/async-handler.js';
 import { success } from '../../shared/utils/response.js';
 
@@ -23,11 +23,11 @@ export function createTechnicianHandoverRoutes(service, sessionService) {
   return router;
 }
 
-// /office/handovers — văn phòng (quyền request.manage) đối soát và xác nhận / từ chối tiền thợ nộp.
+// /office/handovers — văn phòng (request.read.all hoặc request.manage) đối soát và xác nhận / từ chối tiền thợ nộp.
 export function createOfficeHandoverRoutes(service, sessionService) {
   const router = Router();
   router.use(authenticate(sessionService));
-  router.use(requirePermission(PERMISSIONS.REQUEST_MANAGE));
+  router.use(requireAnyPermission(...OFFICE_WORK_PERMISSIONS));
   const me = (req) => req.auth.account.user_id;
 
   router.get('/', asyncHandler(async (req, res) =>

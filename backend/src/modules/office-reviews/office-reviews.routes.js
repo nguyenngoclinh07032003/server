@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { authenticate } from '../../shared/middlewares/authenticate.js';
-import { requirePermission } from '../../shared/middlewares/authorize.js';
-import { PERMISSIONS } from '../../shared/constants/permissions.js';
+import { requireAnyPermission } from '../../shared/middlewares/authorize.js';
+import { OFFICE_WORK_PERMISSIONS } from '../../shared/constants/permissions.js';
 import { asyncHandler } from '../../shared/utils/async-handler.js';
 import { success } from '../../shared/utils/response.js';
 
@@ -9,14 +9,16 @@ import { success } from '../../shared/utils/response.js';
 export function createOfficeReviewsRoutes(service, sessionService) {
   const router = Router();
   router.use(authenticate(sessionService));
-  router.use(requirePermission(PERMISSIONS.REQUEST_MANAGE));
+  // Gắn quyền ở từng route, không ở router.use: router dùng chung tiền tố /office/requests, router.use sẽ chặn
+  // nhầm route của router khác cùng tiền tố (vd giao thợ chỉ cho request.manage).
+  const canManage = requireAnyPermission(...OFFICE_WORK_PERMISSIONS);
   const me = (req) => req.auth.account.user_id;
 
-  router.get('/', asyncHandler(async (req, res) =>
+  router.get('/', canManage, asyncHandler(async (req, res) =>
     success(res, { code: 'OFFICE_QUEUE_RETRIEVED', message: 'Office queue retrieved.', data: await service.listQueue(req.query) })));
-  router.post('/:id/acceptance', asyncHandler(async (req, res) =>
+  router.post('/:id/acceptance', canManage, asyncHandler(async (req, res) =>
     success(res, { code: 'ACCEPTANCE_APPROVED', message: 'Request accepted.', data: await service.decideAcceptance(me(req), req.params.id, req.body) })));
-  router.post('/:id/warranty-decision', asyncHandler(async (req, res) =>
+  router.post('/:id/warranty-decision', canManage, asyncHandler(async (req, res) =>
     success(res, { code: 'WARRANTY_DECIDED', message: 'Warranty decision recorded.', data: await service.decideWarranty(me(req), req.params.id, req.body) })));
   return router;
 }

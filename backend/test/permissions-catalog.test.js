@@ -46,7 +46,10 @@ test('ma trận mặc định giữ nguyên quyền truy cập trước khi chuy
   assert.ok(defaultPermissionsForRole('MANAGER').includes(PERMISSIONS.ROLE_PERMISSION_MANAGE));
   // ADMIN không có quyền nghiệp vụ đơn (RP3 4.4); MANAGER và OFFICE_STAFF dùng chung request.manage.
   assert.ok(!defaultPermissionsForRole('ADMIN').includes(PERMISSIONS.REQUEST_MANAGE));
-  assert.ok(defaultPermissionsForRole('OFFICE_STAFF').includes(PERMISSIONS.REQUEST_MANAGE));
+  // Staff: request.read.all (xem + thu tiền, không điều phối); Manager: request.manage (thêm giao / đổi thợ).
+  assert.ok(defaultPermissionsForRole('OFFICE_STAFF').includes(PERMISSIONS.REQUEST_READ_ALL));
+  assert.ok(!defaultPermissionsForRole('OFFICE_STAFF').includes(PERMISSIONS.REQUEST_MANAGE));
+  assert.ok(defaultPermissionsForRole('MANAGER').includes(PERMISSIONS.REQUEST_MANAGE));
   assert.deepEqual(DEFAULT_GRANTS[PERMISSIONS.REPORT_READ], ['MANAGER']);
 });
 

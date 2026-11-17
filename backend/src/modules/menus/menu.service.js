@@ -11,6 +11,7 @@ import { AppError } from '../../shared/utils/app-error.js';
 import { parseOrThrow } from '../../shared/utils/validation.js';
 import { withTransaction } from '../../db/transaction.js';
 import { logger } from '../../shared/utils/logger.js';
+import { pagePermission } from './menu.policy.js';
 
 const log = logger.child('MenuService');
 
@@ -64,7 +65,11 @@ export function createMenuService({ repository = createMenuRepository, transacti
       }
       // Cha bị từ chối kéo theo cả nhánh, kể cả con mà người dùng có quyền - quyền trên
       // mục cha sinh ra để làm đúng việc đó.
-      if (row.permission !== null && !granted.has(row.permission)) continue;
+      // Trang đã biết (menu.policy.js): ẩn/hiện theo đúng quyền API của trang, không theo quyền lưu trong DB,
+      // để không còn cảnh "thấy menu nhưng bấm vào 403".
+      const required = pagePermission(row.path) ?? row.permission;
+      const allowed = required === null || (Array.isArray(required) ? required.some((c) => granted.has(c)) : granted.has(required));
+      if (!allowed) continue;
       const children = buildLevel(row.key, rows, granted);
       // Mục cha không có path và không còn con nào: một dropdown mở ra khoảng trống.
       if (row.path === null && children.length === 0) continue;

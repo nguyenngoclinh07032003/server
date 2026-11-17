@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { authenticate } from '../../shared/middlewares/authenticate.js';
-import { requirePermission } from '../../shared/middlewares/authorize.js';
-import { PERMISSIONS } from '../../shared/constants/permissions.js';
+import { requireAnyPermission, requirePermission } from '../../shared/middlewares/authorize.js';
+import { PERMISSIONS, OFFICE_WORK_PERMISSIONS } from '../../shared/constants/permissions.js';
 import { asyncHandler } from '../../shared/utils/async-handler.js';
 import { success } from '../../shared/utils/response.js';
 
@@ -21,9 +21,9 @@ export function createTechnicianBillingRoutes(service, sessionService) {
 export function createOfficePaymentRoutes(service, sessionService) {
   const router = Router();
   router.use(authenticate(sessionService));
-  router.get('/:id/bill', requirePermission(PERMISSIONS.REQUEST_MANAGE), asyncHandler(async (req, res) =>
+  router.get('/:id/bill', requireAnyPermission(...OFFICE_WORK_PERMISSIONS), asyncHandler(async (req, res) =>
     success(res, { code: 'BILL_RETRIEVED', message: 'Bill retrieved.', data: await service.getOfficeBill(req.params.id) })));
-  router.post('/:id/payments/confirm', requirePermission(PERMISSIONS.REQUEST_MANAGE), asyncHandler(async (req, res) =>
+  router.post('/:id/payments/confirm', requireAnyPermission(...OFFICE_WORK_PERMISSIONS), asyncHandler(async (req, res) =>
     success(res, { code: 'PAYMENT_CONFIRMED', message: 'Payment recorded.', data: await service.officeConfirmPayment(req.auth.account.user_id, req.params.id, req.body) })));
   return router;
 }

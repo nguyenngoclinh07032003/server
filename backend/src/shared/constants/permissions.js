@@ -54,6 +54,9 @@ export const PERMISSIONS = Object.freeze({
   ATTACHMENT_UPLOAD: 'attachment.upload',
   // Văn phòng: nghiệm thu đơn, thẩm định bảo hành (/office/requests). Mã có sẵn trong seed gốc.
   REQUEST_MANAGE: 'request.manage',
+  // Nhân viên văn phòng: xem đơn + thao tác (thu tiền, nghiệm thu, hủy, hotline...), KHÔNG giao / đổi thợ.
+  // request.manage = như trên + điều phối (giao / đổi thợ). Bảng nhóm chốt 18/11/2026.
+  REQUEST_READ_ALL: 'request.read.all',
   // Báo cáo vận hành (/reports). Mã có sẵn trong seed gốc; mặc định chỉ MANAGER.
   REPORT_READ: 'report.read',
 });
@@ -91,6 +94,9 @@ export const SELF_SERVICE_PERMISSIONS = Object.freeze([
 ]);
 
 const P = PERMISSIONS;
+
+/** Việc văn phòng với đơn (xem, thu tiền, nghiệm thu, hủy, hotline, biên bản, bàn giao tiền): 1 trong 2 quyền là đủ. */
+export const OFFICE_WORK_PERMISSIONS = Object.freeze([P.REQUEST_READ_ALL, P.REQUEST_MANAGE]);
 const STAFF = ['ADMIN', 'MANAGER', 'OFFICE_STAFF', 'TECHNICIAN'];
 
 /**
@@ -127,8 +133,10 @@ export const DEFAULT_GRANTS = Object.freeze({
   [P.VISIT_UPDATE_ASSIGNED]: ['TECHNICIAN'],
   [P.LOCATION_UPDATE_OWN]: ['TECHNICIAN'],
   [P.ATTACHMENT_UPLOAD]: ['CUSTOMER', 'TECHNICIAN'],
-  // ADMIN không có quyền nghiệp vụ đơn (RP3 4.4); MANAGER và OFFICE_STAFF dùng chung (nhóm chốt 17/11/2026).
-  [P.REQUEST_MANAGE]: ['MANAGER', 'OFFICE_STAFF'],
+  // ADMIN không có quyền nghiệp vụ đơn (RP3 4.4). request.manage: MANAGER (văn phòng + giao / đổi thợ);
+  // request.read.all: OFFICE_STAFF (văn phòng, không điều phối).
+  [P.REQUEST_MANAGE]: ['MANAGER'],
+  [P.REQUEST_READ_ALL]: ['MANAGER', 'OFFICE_STAFF'],
   [P.REPORT_READ]: ['MANAGER'],
 });
 

@@ -3,7 +3,7 @@ import multer from 'multer';
 import { authenticate } from '../../shared/middlewares/authenticate.js';
 import { limitUserAction } from '../../shared/middlewares/rate-limit.js';
 import { hasPermission, requireAnyPermission, requirePermission } from '../../shared/middlewares/authorize.js';
-import { PERMISSIONS } from '../../shared/constants/permissions.js';
+import { PERMISSIONS, OFFICE_WORK_PERMISSIONS } from '../../shared/constants/permissions.js';
 import { asyncHandler } from '../../shared/utils/async-handler.js';
 import { success } from '../../shared/utils/response.js';
 import { AppError } from '../../shared/utils/app-error.js';
@@ -39,7 +39,7 @@ export function createUploadsRoutes(service, sessionService, { maxBytes = env.UP
   const router = Router();
   router.use(authenticate(sessionService));
   const own = requirePermission(PERMISSIONS.ATTACHMENT_UPLOAD);
-  const viewer = requireAnyPermission(PERMISSIONS.ATTACHMENT_UPLOAD, PERMISSIONS.REQUEST_MANAGE);
+  const viewer = requireAnyPermission(PERMISSIONS.ATTACHMENT_UPLOAD, ...OFFICE_WORK_PERMISSIONS);
 
   router.post('/', own, limitUserAction(sessionService, 'upload'), singleImage(maxBytes), asyncHandler(async (req, res) =>
     success(res, {
@@ -50,7 +50,7 @@ export function createUploadsRoutes(service, sessionService, { maxBytes = env.UP
     success(res, { code: 'ATTACHMENTS_RETRIEVED', message: 'Images retrieved.', data: await service.listAttachments(req.auth.account, req.query) })));
   router.get('/:id', viewer, asyncHandler(async (req, res) =>
     success(res, { code: 'ATTACHMENT_RETRIEVED', message: 'Image retrieved.',
-      data: await service.getAttachment(req.auth.account, req.params.id, { asStaff: hasPermission(req, PERMISSIONS.REQUEST_MANAGE) }) })));
+      data: await service.getAttachment(req.auth.account, req.params.id, { asStaff: hasPermission(req, ...OFFICE_WORK_PERMISSIONS) }) })));
   router.patch('/:id', own, asyncHandler(async (req, res) =>
     success(res, { code: 'ATTACHMENT_UPDATED', message: 'Image note updated.', data: await service.updateAttachment(req.auth.account, req.params.id, req.body) })));
   router.delete('/:id', own, asyncHandler(async (req, res) =>

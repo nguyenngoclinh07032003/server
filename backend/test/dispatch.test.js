@@ -90,10 +90,12 @@ test('Dispatch: không ai đủ điều kiện -> mở cho thợ tự nhận, ch
 });
 
 // ---- API văn phòng ----
-const tokens = { STAFF: 'e5'.repeat(32), TECH: 'f6'.repeat(32) };
+// Điều phối (candidates / assign) cần schedule.manage: chỉ MANAGER mặc định; OFFICE_STAFF chỉ xem đơn, thu tiền.
+const tokens = { MANAGER: 'd4'.repeat(32), STAFF: 'e5'.repeat(32), TECH: 'f6'.repeat(32) };
 const sessionService = {
   async authenticate(t) {
-    if (t === tokens.STAFF) return { user_id: '30', role: { role_code: 'OFFICE_STAFF' } };
+    if (t === tokens.MANAGER) return { user_id: '30', role: { role_code: 'MANAGER' } };
+    if (t === tokens.STAFF) return { user_id: '31', role: { role_code: 'OFFICE_STAFF' } };
     if (t === tokens.TECH) return { user_id: '54', role: { role_code: 'TECHNICIAN' } };
     throw Object.assign(new Error('x'), { status: 401, code: 'UNAUTHENTICATED' });
   },
@@ -118,7 +120,7 @@ async function startOffice(repo, sent = []) {
   const server = createApp({ sessionService, dispatchService }).listen(0, '127.0.0.1');
   await once(server, 'listening');
   const base = `http://127.0.0.1:${server.address().port}/api/v1/office/requests`;
-  const call = async (path, { method = 'GET', token = tokens.STAFF, body } = {}) => {
+  const call = async (path, { method = 'GET', token = tokens.MANAGER, body } = {}) => {
     const r = await fetch(base + path, { method, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: body && JSON.stringify(body) });
     return { status: r.status, body: await r.json() };
   };
@@ -131,6 +133,10 @@ test('Văn phòng: xem thợ phù hợp và gán thợ (MANAGER); thợ không �
   const { server, call } = await startOffice(repo, sent);
   try {
     assert.equal((await call('/9/candidates', { token: tokens.TECH })).status, 403);
+    // Nhân viên văn phòng không điều phối.
+    assert.equal((await call('/9/candidates', { token: tokens.STAFF })).status, 403);
+    assert.equal((await call('/9/assign', { method: 'POST', token: tokens.STAFF, body: { technician_id: 54 } })).status, 403);
+    assert.equal(repo.state.assignments.length, 0);
     const list = await call('/9/candidates');
     assert.equal(list.status, 200);
     assert.deepEqual(list.body.data.candidates.map((c) => [c.technician_id, c.eligible]), [[54, true], [55, false], [56, false]]);

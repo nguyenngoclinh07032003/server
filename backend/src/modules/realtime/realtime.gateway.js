@@ -3,7 +3,7 @@ import { logger } from '../../shared/utils/logger.js';
 import { isAllowedOrigin } from '../auth/refresh-cookie.js';
 import { createSessionService } from '../auth/session.service.js';
 import { realtimeHub, userRoom, requestRoom, OFFICE_ROOM } from '../../shared/realtime/realtime-hub.js';
-import { PERMISSIONS } from '../../shared/constants/permissions.js';
+import { PERMISSIONS, OFFICE_WORK_PERMISSIONS } from '../../shared/constants/permissions.js';
 import { loadPermissions } from '../../shared/middlewares/authenticate.js';
 import { createRealtimeRepository } from './realtime.repository.js';
 
@@ -29,7 +29,8 @@ function tokenOf(socket) {
 // Người điều phối đơn (request.manage) nghe được mọi đơn: vào phòng office và subscribe đơn bất kỳ.
 // Quyền nạp giống middleware authenticate (theo role hiện tại, đọc lại mỗi lần xác thực lại).
 async function canManageRequests(sessionService, account) {
-  return (await loadPermissions(sessionService, account)).includes(PERMISSIONS.REQUEST_MANAGE);
+  const granted = await loadPermissions(sessionService, account);
+  return OFFICE_WORK_PERMISSIONS.some((code) => granted.includes(code));
 }
 
 // Vào / rời phòng office theo quyền hiện tại.
