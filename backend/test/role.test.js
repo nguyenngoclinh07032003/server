@@ -37,11 +37,14 @@ test('Roles & Permissions: đọc theo role.read, sửa ma trận cần role.per
   const adminToken = 'b'.repeat(64);
   const managerWithPermToken = 'd'.repeat(64);
   const customerToken = 'c'.repeat(64);
+  const techToken = 'e'.repeat(64);
   const sessionService = {
     authenticate: async (token) => {
       if (token === adminToken) return { user_id: '1', role: { role_code: 'ADMIN' } };
       if (token === managerWithPermToken) return { user_id: '7', role: { role_code: 'MANAGER' } };
-      if (token === staffToken) return { user_id: '5', role: { role_code: 'TECHNICIAN' } };
+      // Ma trận VPS 17/11/2026: role.read chỉ ADMIN, MANAGER; MANAGER sửa được ma trận quyền.
+      if (token === staffToken) return { user_id: '5', role: { role_code: 'MANAGER' } };
+      if (token === techToken) return { user_id: '8', role: { role_code: 'TECHNICIAN' } };
       if (token === customerToken) return { user_id: '6', role: { role_code: 'CUSTOMER' } };
       throw new AppError(401, 'UNAUTHENTICATED', 'Vui lòng đăng nhập.');
     },
@@ -71,6 +74,7 @@ test('Roles & Permissions: đọc theo role.read, sửa ma trận cần role.per
   for (const path of ['/roles', '/roles/permissions', '/roles/1', '/permissions']) {
     assert.equal((await get(path, null)).status, 401, path);
     assert.equal((await get(path, customerToken)).status, 403, path);
+    assert.equal((await get(path, techToken)).status, 403, path);
   }
   const badId = await get('/roles/abc');
   assert.equal(badId.status, 400);
@@ -107,14 +111,13 @@ test('Roles & Permissions: đọc theo role.read, sửa ma trận cần role.per
   assert.equal(dataRole1.code, 'ROLE_DETAIL');
   assert.equal(dataRole1.data.role_id, 1);
 
-  // 5. Sửa ma trận quyền cần role.permission.manage: MANAGER mặc định không có -> 403;
-  //    TECHNICIAN cũng không. ADMIN qua được cửa quyền, body sai khóa (strict) -> 400.
-  for (const token of [managerWithPermToken, staffToken]) {
-    const putRes = await put('/roles/1/permissions', { permission_ids: ['1'] }, token);
-    assert.equal(putRes.status, 403);
+  // 5. Sửa ma trận quyền cần role.permission.manage: TECHNICIAN không có -> 403.
+  //    ADMIN và MANAGER qua được cửa quyền, body sai khóa (strict) -> 400.
+  assert.equal((await put('/roles/1/permissions', { permission_ids: ['1'] }, techToken)).status, 403);
+  for (const token of [adminToken, managerWithPermToken]) {
+    const badBody = await put('/roles/1/permissions', { permissionIds: [1, 2] }, token);
+    assert.equal(badBody.status, 400);
+    assert.equal((await badBody.json()).code, 'VALIDATION_ERROR');
   }
-  const badBody = await put('/roles/1/permissions', { permissionIds: [1, 2] }, adminToken);
-  assert.equal(badBody.status, 400);
-  assert.equal((await badBody.json()).code, 'VALIDATION_ERROR');
   assert.deepEqual(mockRoles[0].permissionIds, ['1', '2']);
 });

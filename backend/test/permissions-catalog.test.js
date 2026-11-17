@@ -42,7 +42,12 @@ test('ma trận mặc định giữ nguyên quyền truy cập trước khi chuy
   // ADMIN không tự có quyền app thợ: các API đó gắn với danh tính thợ.
   assert.ok(!defaultPermissionsForRole('ADMIN').includes(PERMISSIONS.VISIT_UPDATE_ASSIGNED));
   assert.ok(defaultPermissionsForRole('ADMIN').includes(PERMISSIONS.ROLE_PERMISSION_MANAGE));
-  assert.ok(!defaultPermissionsForRole('MANAGER').includes(PERMISSIONS.ROLE_PERMISSION_MANAGE));
+  // Theo VPS 17/11/2026: MANAGER sửa được ma trận quyền (không cấp được quyền mình không có - role.service).
+  assert.ok(defaultPermissionsForRole('MANAGER').includes(PERMISSIONS.ROLE_PERMISSION_MANAGE));
+  // ADMIN không có quyền nghiệp vụ đơn (RP3 4.4); MANAGER và OFFICE_STAFF dùng chung request.manage.
+  assert.ok(!defaultPermissionsForRole('ADMIN').includes(PERMISSIONS.REQUEST_MANAGE));
+  assert.ok(defaultPermissionsForRole('OFFICE_STAFF').includes(PERMISSIONS.REQUEST_MANAGE));
+  assert.deepEqual(DEFAULT_GRANTS[PERMISSIONS.REPORT_READ], ['MANAGER']);
 });
 
 test('requirePermission: 401 khi chưa đăng nhập, 403 khi thiếu BẤT KỲ quyền nào (AND), quyền lấy theo request', async (t) => {

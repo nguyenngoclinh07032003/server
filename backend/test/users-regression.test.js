@@ -8,7 +8,13 @@ import { createUsersService } from '../src/modules/users/users.service.js';
 import { createAccountScope } from '../src/modules/roles/account-scope.js';
 import { defaultPermissionsForRole } from '../src/shared/constants/permissions.js';
 // Phạm vi theo ma trận quyền mặc định (giống dữ liệu migration seed), không chạm Redis thật.
-const accountScope = createAccountScope({ permissionsForRole: async (code) => defaultPermissionsForRole(code) });
+// Ma trận VPS 17/11/2026 không cấp user.create / user.update / user.role.assign cho MANAGER và có cấp specialty.manage.
+// Các test dưới kiểm tra LUẬT PHẠM VI khi một MANAGER được cấp quyền nhân sự nhưng không có specialty.manage.
+const MANAGER_HR = [...new Set([...defaultPermissionsForRole('MANAGER'), 'user.create', 'user.update', 'user.role.assign'])]
+  .filter((code) => code !== 'specialty.manage');
+const accountScope = createAccountScope({
+  permissionsForRole: async (code) => (code === 'MANAGER' ? MANAGER_HR : defaultPermissionsForRole(code)),
+});
 import { errorHandler, notFound } from '../src/shared/middlewares/error-handler.js';
 import { verifyPassword } from '../src/shared/utils/password.js';
 import { createImageStorage } from '../src/shared/utils/image-storage.js';

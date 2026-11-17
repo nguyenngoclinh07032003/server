@@ -64,18 +64,18 @@ INSERT INTO hrmss.permission (permission_id, permission_code, description) VALUE
 ON CONFLICT DO NOTHING;
 
 -- 3. Gán quyền theo MÃ (không phụ thuộc id) — gồm cả quyền MANAGER của migration 20261106.
+--    Khớp bảng role_permission trên VPS ngày 17/11/2026: không cấp các quyền nhóm đã gỡ trên web.
 INSERT INTO hrmss.role_permission (role_id, permission_id)
 SELECT r.role_id, p.permission_id
 FROM (VALUES
   ('CUSTOMER', 'profile.read.own'), ('CUSTOMER', 'profile.update.own'),
   ('CUSTOMER', 'request.read.own'), ('CUSTOMER', 'request.create.own'),
   ('TECHNICIAN', 'profile.read.own'), ('TECHNICIAN', 'profile.update.own'), ('TECHNICIAN', 'location.update.own'),
-  ('TECHNICIAN', 'request.update.assigned'), ('TECHNICIAN', 'request.read.assigned'),
-  ('OFFICE_STAFF', 'profile.read.own'), ('OFFICE_STAFF', 'profile.update.own'),
-  ('OFFICE_STAFF', 'request.manage'), ('OFFICE_STAFF', 'report.read'),
+  ('TECHNICIAN', 'request.read.assigned'),
+  ('OFFICE_STAFF', 'profile.read.own'),
+  ('OFFICE_STAFF', 'request.manage'),
   ('MANAGER', 'profile.read.own'), ('MANAGER', 'profile.update.own'), ('MANAGER', 'user.read.all'),
-  ('MANAGER', 'user.create'), ('MANAGER', 'user.update'), ('MANAGER', 'user.role.assign'),
-  ('MANAGER', 'location.read.all'), ('MANAGER', 'shift.manage'), ('MANAGER', 'schedule.manage'),
+  ('MANAGER', 'location.read.all'),
   ('MANAGER', 'request.manage'), ('MANAGER', 'report.read'),
   ('ADMIN', 'profile.read.own'), ('ADMIN', 'profile.update.own'), ('ADMIN', 'user.read.all'),
   ('ADMIN', 'user.create'), ('ADMIN', 'user.update'), ('ADMIN', 'user.role.assign'),
@@ -383,7 +383,8 @@ INSERT INTO hrmss.role (role_id, role_code, role_name, description, is_internal)
 (5, 'ADMIN',        'Quản trị viên',       'Quản trị hệ thống, danh mục, tài khoản nhân viên và cấu hình', TRUE)
 ON CONFLICT DO NOTHING;
 
--- 4. Ma trận mặc định role -> quyền (= DEFAULT_GRANTS). Chỉ thêm; quyền ADMIN đã chỉnh trên web được giữ.
+-- 4. Ma trận mặc định role -> quyền (= DEFAULT_GRANTS = bảng role_permission trên VPS ngày 17/11/2026).
+--    Chỉ thêm, không gỡ: chạy lại trên DB đã chỉnh quyền qua web thì không cấp lại quyền đã gỡ ngoài danh sách này.
 INSERT INTO hrmss.role_permission (role_id, permission_id)
 SELECT r.role_id, p.permission_id
 FROM (VALUES
@@ -395,24 +396,20 @@ FROM (VALUES
   ('ADMIN', 'user.read.all'),
   ('MANAGER', 'user.read.all'),
   ('ADMIN', 'user.create'),
-  ('MANAGER', 'user.create'),
   ('ADMIN', 'user.update'),
-  ('MANAGER', 'user.update'),
   ('ADMIN', 'user.manage'),
   ('ADMIN', 'user.role.assign'),
-  ('MANAGER', 'user.role.assign'),
   ('ADMIN', 'position.manage'),
   ('ADMIN', 'role.read'),
   ('MANAGER', 'role.read'),
-  ('OFFICE_STAFF', 'role.read'),
-  ('TECHNICIAN', 'role.read'),
   ('ADMIN', 'permission.read'),
   ('MANAGER', 'permission.read'),
-  ('OFFICE_STAFF', 'permission.read'),
-  ('TECHNICIAN', 'permission.read'),
   ('ADMIN', 'role.manage'),
+  ('MANAGER', 'role.manage'),
   ('ADMIN', 'role.permission.manage'),
+  ('MANAGER', 'role.permission.manage'),
   ('ADMIN', 'menu.manage'),
+  ('MANAGER', 'menu.manage'),
   ('ADMIN', 'service.manage'),
   ('MANAGER', 'service.manage'),
   ('ADMIN', 'category.manage'),
@@ -427,27 +424,43 @@ FROM (VALUES
   ('TECHNICIAN', 'category.read'),
   ('ADMIN', 'customer.create'),
   ('MANAGER', 'customer.create'),
-  ('OFFICE_STAFF', 'customer.create'),
   ('ADMIN', 'specialty.read'),
   ('MANAGER', 'specialty.read'),
-  ('OFFICE_STAFF', 'specialty.read'),
   ('ADMIN', 'specialty.manage'),
+  ('MANAGER', 'specialty.manage'),
   ('CUSTOMER', 'request.read.own'),
   ('ADMIN', 'request.read.own'),
+  ('MANAGER', 'request.read.own'),
+  ('OFFICE_STAFF', 'request.read.own'),
   ('CUSTOMER', 'request.create.own'),
   ('ADMIN', 'request.create.own'),
+  ('MANAGER', 'request.create.own'),
+  ('OFFICE_STAFF', 'request.create.own'),
   ('CUSTOMER', 'address.manage.own'),
   ('TECHNICIAN', 'request.read.assigned'),
+  ('MANAGER', 'request.read.assigned'),
+  ('OFFICE_STAFF', 'request.read.assigned'),
   ('TECHNICIAN', 'visit.update.assigned'),
   ('TECHNICIAN', 'location.update.own'),
   ('CUSTOMER', 'attachment.upload'),
   ('TECHNICIAN', 'attachment.upload'),
-  ('ADMIN', 'request.manage'),
   ('MANAGER', 'request.manage'),
-  ('OFFICE_STAFF', 'request.manage')
+  ('OFFICE_STAFF', 'request.manage'),
+  ('MANAGER', 'report.read')
 ) AS g(role_code, permission_code)
 JOIN hrmss.role r ON r.role_code = g.role_code
 JOIN hrmss.permission p ON p.permission_code = g.permission_code
+ON CONFLICT DO NOTHING;
+
+-- 4b. request.read.all: mã chỉ dùng để gắn menu của FE (backend không chặn route bằng mã này). Có trên VPS,
+--     cấp MANAGER + OFFICE_STAFF. Id lấy từ bộ đếm.
+INSERT INTO hrmss.permission (permission_code, description) VALUES
+('request.read.all', 'Read all service requests (menu visibility)')
+ON CONFLICT DO NOTHING;
+INSERT INTO hrmss.role_permission (role_id, permission_id)
+SELECT r.role_id, p.permission_id
+FROM hrmss.role r JOIN hrmss.permission p ON p.permission_code = 'request.read.all'
+WHERE r.role_code IN ('MANAGER', 'OFFICE_STAFF')
 ON CONFLICT DO NOTHING;
 
 -- 5. Menu sidebar mặc định (đúng 8 dòng đang chạy trên VPS)

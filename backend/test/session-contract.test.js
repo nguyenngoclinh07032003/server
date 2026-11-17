@@ -99,8 +99,11 @@ test('login contract, shared Bearer across endpoints and live role enforcement',
     for (const role of ['ADMIN', 'MANAGER', 'OFFICE_STAFF', 'TECHNICIAN']) {
       user.role_code = role;
       const settings = await fetch(base + '/settings/roles', { headers });
-      assert.equal(settings.status, 200);
-      assert.deepEqual((await settings.json()).data, { roles: ['ADMIN'] });
+      // role.read theo ma trận VPS 17/11/2026: chỉ ADMIN, MANAGER.
+      if (['ADMIN', 'MANAGER'].includes(role)) {
+        assert.equal(settings.status, 200, role);
+        assert.deepEqual((await settings.json()).data, { roles: ['ADMIN'] });
+      } else assert.equal(settings.status, 403, role);
       // Danh sách: ADMIN (account.read) xem mọi tài khoản; MANAGER/OFFICE_STAFF (customer.read) chỉ khách hàng; thợ bị chặn.
       const list = await fetch(base + '/admin/accounts', { headers });
       if (role === 'TECHNICIAN') assert.equal(list.status, 403);

@@ -1,4 +1,5 @@
 // Nhân viên tạo tài khoản KHÁCH HÀNG hộ khách: POST /admin/accounts/customers (quyền customer.create).
+// Ma trận VPS 17/11/2026: customer.create = ADMIN, MANAGER (OFFICE_STAFF không có).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
@@ -12,7 +13,8 @@ import { verifyPassword } from '../src/shared/utils/password.js';
 
 function fixture() {
   const state = {
-    accounts: { 3: { user_id: '3', role_code: 'OFFICE_STAFF', account_status: 'ACTIVE' }, 4: { user_id: '4', role_code: 'TECHNICIAN', account_status: 'ACTIVE' } },
+    accounts: { 3: { user_id: '3', role_code: 'MANAGER', account_status: 'ACTIVE' }, 4: { user_id: '4', role_code: 'TECHNICIAN', account_status: 'ACTIVE' },
+      5: { user_id: '5', role_code: 'OFFICE_STAFF', account_status: 'ACTIVE' } },
     profiles: {}, verified: [], customers: [{ customer_id: '70', user_id: null, phone: '0987654321', customer_name: 'Bà Lan (tổng đài)' }],
     nextId: 100,
   };
@@ -67,7 +69,7 @@ test('Tạo khách hộ: role CUSTOMER, email đã xác thực, có hồ sơ kh�
   assert.equal(state.profiles[String(linked.account.user_id)].phone, '0987654321', 'SĐT chuẩn hóa về dạng 0…');
 });
 
-test('Tạo khách hộ: thiếu SĐT / sai xác nhận mật khẩu / gửi role -> 400; trùng username -> 409; thợ không có quyền -> 403', async () => {
+test('Tạo khách hộ: thiếu SĐT / sai xác nhận mật khẩu / gửi role -> 400; trùng username -> 409; thợ, nhân viên văn phòng không có quyền -> 403', async () => {
   const { service } = fixture();
   await assert.rejects(service.createCustomerAccount('3', body({ phone: undefined })), { status: 400 });
   await assert.rejects(service.createCustomerAccount('3', body({ confirm_password: 'Khac@1234' })), { status: 400 });
@@ -75,12 +77,14 @@ test('Tạo khách hộ: thiếu SĐT / sai xác nhận mật khẩu / gửi rol
   await service.createCustomerAccount('3', body());
   await assert.rejects(service.createCustomerAccount('3', body()), { status: 409, code: 'ACCOUNT_ALREADY_EXISTS' });
   await assert.rejects(service.createCustomerAccount('4', body({ username: 'x2', email: 'x2@example.test' })), { status: 403 });
+  await assert.rejects(service.createCustomerAccount('5', body({ username: 'x3', email: 'x3@example.test' })), { status: 403 });
 });
 
 test('Route POST /admin/accounts/customers: 401 chưa đăng nhập, 403 thiếu customer.create, 201 CUSTOMER_ACCOUNT_CREATED', async (t) => {
   const { service } = fixture();
   const sessionService = {
-    authenticate: async (token) => ({ user_id: token === 'staff' ? '3' : '4', role: { role_code: token === 'staff' ? 'OFFICE_STAFF' : 'TECHNICIAN' } }),
+    authenticate: async (token) => ({ manager: { user_id: '3', role: { role_code: 'MANAGER' } }, office: { user_id: '5', role: { role_code: 'OFFICE_STAFF' } } }[token]
+      ?? { user_id: '4', role: { role_code: 'TECHNICIAN' } }),
     permissionsFor: async (account) => defaultPermissionsForRole(account.role.role_code),
   };
   const app = express();
@@ -95,7 +99,8 @@ test('Route POST /admin/accounts/customers: 401 chưa đăng nhập, 403 thiếu
   });
   assert.equal((await call(null)).status, 401);
   assert.equal((await call('tech')).status, 403);
-  const ok = await call('staff');
+  assert.equal((await call('office')).status, 403);
+  const ok = await call('manager');
   assert.equal(ok.status, 201);
   assert.equal((await ok.json()).code, 'CUSTOMER_ACCOUNT_CREATED');
 });

@@ -4,7 +4,7 @@ import { once } from 'node:events';
 import { createApp } from '../src/app.js';
 import { createTechnicianSpecialtyService } from '../src/modules/technician-specialties/technician-specialty.service.js';
 
-const tokens = { ADMIN: 'a'.repeat(64), MANAGER: 'b'.repeat(64), TECHNICIAN: 'c'.repeat(64) };
+const tokens = { ADMIN: 'a'.repeat(64), MANAGER: 'b'.repeat(64), TECHNICIAN: 'c'.repeat(64), OFFICE_STAFF: 'd'.repeat(64) };
 
 // Repository giả: transaction sao lưu/khôi phục dữ liệu để kiểm tra rollback khi lỗi giữa chừng.
 function createFake() {
@@ -76,8 +76,8 @@ function createFake() {
 }
 
 async function startServer(service) {
-  const accounts = { [tokens.ADMIN]: '1', [tokens.MANAGER]: '2', [tokens.TECHNICIAN]: '11' };
-  const roles = { [tokens.ADMIN]: 'ADMIN', [tokens.MANAGER]: 'MANAGER', [tokens.TECHNICIAN]: 'TECHNICIAN' };
+  const accounts = { [tokens.ADMIN]: '1', [tokens.MANAGER]: '2', [tokens.TECHNICIAN]: '11', [tokens.OFFICE_STAFF]: '3' };
+  const roles = { [tokens.ADMIN]: 'ADMIN', [tokens.MANAGER]: 'MANAGER', [tokens.TECHNICIAN]: 'TECHNICIAN', [tokens.OFFICE_STAFF]: 'OFFICE_STAFF' };
   const sessionService = {
     async authenticate(token) {
       if (accounts[token]) return { user_id: accounts[token], account_status: 'ACTIVE', role: { role_code: roles[token] } };
@@ -96,12 +96,13 @@ async function startServer(service) {
   return { server, request };
 }
 
-test('Chuyên môn thợ: chỉ ADMIN, đọc và lỗi tài khoản', async () => {
+test('Chuyên môn thợ: ADMIN, MANAGER (specialty.manage theo ma trận VPS 17/11/2026), đọc và lỗi tài khoản', async () => {
   const { service } = createFake();
   const { server, request } = await startServer(service);
   try {
     assert.equal((await request('/11/specialties', { role: null })).status, 401);
-    for (const role of ['MANAGER', 'TECHNICIAN']) {
+    assert.equal((await request('/11/specialties', { role: 'MANAGER' })).status, 200);
+    for (const role of ['OFFICE_STAFF', 'TECHNICIAN']) {
       assert.equal((await request('/11/specialties', { role })).status, 403, role);
       assert.equal((await request('/11/specialties', { method: 'PUT', role, body: { category_ids: [] } })).status, 403, role);
     }
@@ -185,13 +186,14 @@ test('Thợ theo dịch vụ: lấy category_id của dịch vụ rồi tìm th�
   };
   try {
     assert.equal((await get('/5/technicians', null)).status, 401);
-    for (const role of ['TECHNICIAN', 'CUSTOMER']) assert.equal((await get('/5/technicians', role)).status, 403, role);
+    // specialty.read theo ma trận VPS 17/11/2026: ADMIN, MANAGER (văn phòng giao thợ dùng /office/requests/:id/candidates).
+    for (const role of ['OFFICE_STAFF', 'TECHNICIAN', 'CUSTOMER']) assert.equal((await get('/5/technicians', role)).status, 403, role);
     // Route công khai /services/:id không bị guard của route mới chặn.
     assert.notEqual((await get('/5', null)).status, 401);
 
     // Gán thợ 11 vào danh mục 1 của dịch vụ 5.
     await service.replaceSpecialties('1', '11', { category_ids: ['1'] });
-    for (const role of ['ADMIN', 'MANAGER', 'OFFICE_STAFF']) {
+    for (const role of ['ADMIN', 'MANAGER']) {
       const result = await get('/5/technicians', role);
       assert.equal(result.status, 200, role);
       assert.equal(result.body.code, 'SERVICE_TECHNICIANS_RETRIEVED');

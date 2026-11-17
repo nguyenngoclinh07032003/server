@@ -6,7 +6,7 @@ const log = logger.child('RealtimeHub');
 // Phòng (room) Socket.IO: mỗi tài khoản 1 phòng riêng, mỗi đơn 1 phòng cho người đang mở đơn đó.
 export const userRoom = (userId) => `user:${userId}`;
 export const requestRoom = (requestId) => `request:${requestId}`;
-// Phòng chung của nhân viên điều phối (quyền request.manage: ADMIN, MANAGER, OFFICE_STAFF mặc định).
+// Phòng chung của nhân viên điều phối (quyền request.manage: mặc định MANAGER, OFFICE_STAFF).
 export const OFFICE_ROOM = 'office';
 
 /**

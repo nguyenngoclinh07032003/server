@@ -5,7 +5,7 @@ import { PERMISSIONS } from '../../shared/constants/permissions.js';
 import { asyncHandler } from '../../shared/utils/async-handler.js';
 import { success } from '../../shared/utils/response.js';
 
-// /reports — báo cáo vận hành (quyền report.read: mặc định MANAGER, OFFICE_STAFF). Chỉ đọc.
+// /reports — báo cáo vận hành (quyền report.read: mặc định MANAGER). Chỉ đọc.
 export function createReportsRoutes(service, sessionService) {
   const router = Router();
   router.use(authenticate(sessionService));

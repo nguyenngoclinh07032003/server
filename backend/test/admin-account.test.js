@@ -259,11 +259,16 @@ test('MANAGER: chỉ xóa mềm (LOCKED/INACTIVE) role thấp hơn; xóa cứng 
   });
   const listedRoles = [];
   const revoked = [];
+  // Ma trận VPS 17/11/2026 không cấp user.update cho MANAGER; test luật phạm vi khi MANAGER ĐƯỢC cấp quyền này.
+  const managerPermissions = async (code) => (code === 'MANAGER'
+    ? [...defaultPermissionsForRole(code), 'user.update'] : defaultPermissionsForRole(code));
   const sessionService = {
     authenticate: async token => ({ user_id: token[0], role: { role_code: accounts.get(token[0]).role_code } }),
+    permissionsFor: async account => managerPermissions(account.role.role_code),
     logoutAll: async id => revoked.push(id),
   };
-  const service = createAdminAccountService({ transaction: work => work({}), repository, accountScope,
+  const service = createAdminAccountService({ transaction: work => work({}), repository,
+    accountScope: createAccountScope({ permissionsForRole: managerPermissions }),
     permissionRepository: () => ({ hasPermission: async (_id, code) => code === 'user.create',
       findPermissionsByUserId: async () => [] }) });
   const app = express(); app.use(express.json());

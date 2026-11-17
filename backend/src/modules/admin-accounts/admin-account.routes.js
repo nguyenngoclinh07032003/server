@@ -15,7 +15,7 @@ export function createAdminAccountRoutes(service, sessionService) {
   router.get('/', canRead, controller.list);
   router.get('/:id', canRead, controller.detail);
   // Tạo tài khoản nhân sự: dùng POST /users (trang Nhân sự). Ở đây chỉ còn tạo tài khoản khách hàng.
-  // Tạo tài khoản KHÁCH HÀNG hộ khách (ADMIN, MANAGER, OFFICE_STAFF mặc định); service kiểm tra lại quyền.
+  // Tạo tài khoản KHÁCH HÀNG hộ khách (mặc định ADMIN, MANAGER); service kiểm tra lại quyền.
   router.post('/customers', requirePermission(PERMISSIONS.CUSTOMER_CREATE), controller.createCustomer);
   // MANAGER chỉ đặt LOCKED/INACTIVE cho role thấp hơn; service kiểm tra lại trong transaction.
   router.patch('/:id/status', requirePermission(PERMISSIONS.USER_UPDATE), controller.updateStatus);

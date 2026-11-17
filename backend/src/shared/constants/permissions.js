@@ -54,7 +54,7 @@ export const PERMISSIONS = Object.freeze({
   ATTACHMENT_UPLOAD: 'attachment.upload',
   // Văn phòng: nghiệm thu đơn, thẩm định bảo hành (/office/requests). Mã có sẵn trong seed gốc.
   REQUEST_MANAGE: 'request.manage',
-  // Báo cáo vận hành (/reports). Mã có sẵn trong seed gốc (MANAGER, OFFICE_STAFF).
+  // Báo cáo vận hành (/reports). Mã có sẵn trong seed gốc; mặc định chỉ MANAGER.
   REPORT_READ: 'report.read',
 });
 
@@ -93,37 +93,43 @@ export const SELF_SERVICE_PERMISSIONS = Object.freeze([
 const P = PERMISSIONS;
 const STAFF = ['ADMIN', 'MANAGER', 'OFFICE_STAFF', 'TECHNICIAN'];
 
-/** permission_code -> các role được cấp mặc định. */
+/**
+ * permission_code -> các role được cấp mặc định.
+ * Khớp bảng role_permission trên DB VPS ngày 17/11/2026 (nhóm đã chỉnh qua màn phân quyền).
+ * Đổi quyền trên VPS thì sửa cả ở đây và database/seed.sql (PHẦN 2, mục 4) để DB dựng mới giống production.
+ */
 export const DEFAULT_GRANTS = Object.freeze({
   [P.ACCOUNT_READ]: ['ADMIN'],
   [P.CUSTOMER_READ]: ['ADMIN', 'MANAGER', 'OFFICE_STAFF'],
-  [P.CUSTOMER_CREATE]: ['ADMIN', 'MANAGER', 'OFFICE_STAFF'],
+  [P.CUSTOMER_CREATE]: ['ADMIN', 'MANAGER'],
   [P.ACCOUNT_DELETE]: ['ADMIN'],
   [P.USER_READ_ALL]: ['ADMIN', 'MANAGER'],
-  [P.USER_CREATE]: ['ADMIN', 'MANAGER'],
-  [P.USER_UPDATE]: ['ADMIN', 'MANAGER'],
+  [P.USER_CREATE]: ['ADMIN'],
+  [P.USER_UPDATE]: ['ADMIN'],
   [P.USER_MANAGE]: ['ADMIN'],
-  [P.USER_ROLE_ASSIGN]: ['ADMIN', 'MANAGER'],
+  [P.USER_ROLE_ASSIGN]: ['ADMIN'],
   [P.POSITION_MANAGE]: ['ADMIN'],
-  [P.ROLE_READ]: STAFF,
-  [P.PERMISSION_READ]: STAFF,
-  [P.ROLE_MANAGE]: ['ADMIN'],
-  [P.ROLE_PERMISSION_MANAGE]: ['ADMIN'],
-  [P.MENU_MANAGE]: ['ADMIN'],
+  [P.ROLE_READ]: ['ADMIN', 'MANAGER'],
+  [P.PERMISSION_READ]: ['ADMIN', 'MANAGER'],
+  [P.ROLE_MANAGE]: ['ADMIN', 'MANAGER'],
+  [P.ROLE_PERMISSION_MANAGE]: ['ADMIN', 'MANAGER'],
+  [P.MENU_MANAGE]: ['ADMIN', 'MANAGER'],
   [P.SERVICE_MANAGE]: ['ADMIN', 'MANAGER'],
   [P.CATEGORY_MANAGE]: ['ADMIN', 'MANAGER'],
   [P.SERVICE_READ]: STAFF,
   [P.CATEGORY_READ]: STAFF,
-  [P.SPECIALTY_READ]: ['ADMIN', 'MANAGER', 'OFFICE_STAFF'],
-  [P.SPECIALTY_MANAGE]: ['ADMIN'],
-  [P.REQUEST_READ_OWN]: ['CUSTOMER', 'ADMIN'],
-  [P.REQUEST_CREATE_OWN]: ['CUSTOMER', 'ADMIN'],
+  [P.SPECIALTY_READ]: ['ADMIN', 'MANAGER'],
+  [P.SPECIALTY_MANAGE]: ['ADMIN', 'MANAGER'],
+  [P.REQUEST_READ_OWN]: ['CUSTOMER', 'ADMIN', 'MANAGER', 'OFFICE_STAFF'],
+  [P.REQUEST_CREATE_OWN]: ['CUSTOMER', 'ADMIN', 'MANAGER', 'OFFICE_STAFF'],
   [P.ADDRESS_MANAGE_OWN]: ['CUSTOMER'],
-  [P.REQUEST_READ_ASSIGNED]: ['TECHNICIAN'],
+  [P.REQUEST_READ_ASSIGNED]: ['TECHNICIAN', 'MANAGER', 'OFFICE_STAFF'],
   [P.VISIT_UPDATE_ASSIGNED]: ['TECHNICIAN'],
   [P.LOCATION_UPDATE_OWN]: ['TECHNICIAN'],
   [P.ATTACHMENT_UPLOAD]: ['CUSTOMER', 'TECHNICIAN'],
-  [P.REQUEST_MANAGE]: ['ADMIN', 'MANAGER', 'OFFICE_STAFF'],
+  // ADMIN không có quyền nghiệp vụ đơn (RP3 4.4); MANAGER và OFFICE_STAFF dùng chung (nhóm chốt 17/11/2026).
+  [P.REQUEST_MANAGE]: ['MANAGER', 'OFFICE_STAFF'],
+  [P.REPORT_READ]: ['MANAGER'],
 });
 
 /** Quyền mặc định của một role theo ma trận trên (đã sắp xếp). */

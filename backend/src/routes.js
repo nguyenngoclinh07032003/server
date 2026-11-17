@@ -91,7 +91,7 @@ export function createRoutes(
   router.get("/customer/services", serviceCatalogController.publicList);
   router.get("/customer/services/:id", serviceCatalogController.publicDetail);
   router.get("/customer/services/:id/procedure", serviceCatalogController.publicProcedure);
-  // Thợ phù hợp với dịch vụ theo chuyên môn (ADMIN, MANAGER, OFFICE_STAFF).
+  // Thợ phù hợp với dịch vụ theo chuyên môn (specialty.read: mặc định ADMIN, MANAGER).
   router.use("/services", createServiceTechnicianRoutes(technicianSpecialtyService, sessionService));
 
   // #2 Phân hệ Khách hàng tạo & quản lý đơn sửa chữa (Customer Requests - Mobile App)

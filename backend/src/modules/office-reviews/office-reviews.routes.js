@@ -5,7 +5,7 @@ import { PERMISSIONS } from '../../shared/constants/permissions.js';
 import { asyncHandler } from '../../shared/utils/async-handler.js';
 import { success } from '../../shared/utils/response.js';
 
-// /office/requests — bước văn phòng (nhân viên văn phòng, quản lý, admin có quyền request.manage).
+// /office/requests — bước văn phòng (quyền request.manage: mặc định MANAGER, OFFICE_STAFF).
 export function createOfficeReviewsRoutes(service, sessionService) {
   const router = Router();
   router.use(authenticate(sessionService));
