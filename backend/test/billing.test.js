@@ -161,7 +161,6 @@ test('VietQR + SePay: mã HRMSS<id>, khách không tự xác nhận chuyển kho
     assert.equal(qr.body.data.transfer_content, 'HRMSS1');
     assert.match(qr.body.data.qr_image_url, /^https:\/\/img\.vietqr\.io\/image\/970422-0123456789-compact2\.png\?amount=300000&addInfo=HRMSS1/);
     assert.equal((await call('C1', 'POST', '/5/payments/vietqr')).body.data.payment_id, qr.body.data.payment_id, 'không tạo trùng');
-    assert.equal((await call('C1', 'PATCH', '/5/payment-method', { method: 'CASH' })).status, 409, 'đang chờ chuyển khoản');
 
     const self = await call('C1', 'POST', '/5/payments/confirm', { method: 'BANK_TRANSFER' });
     assert.equal(self.status, 409, 'khách không tự xác nhận chuyển khoản');
@@ -563,4 +562,36 @@ test('Thợ vừa nộp biên bản nhận thông báo tiền: khách báo trả
     assert.equal((await s2.webhook(tx(9101))).body.result, 'CONFIRMED');
   } finally { s2.server.close(); }
   assert.deepEqual(sent, [['5', 'PAYMENT_RECEIVED']]);
+});
+
+test('Đổi 2 chiều VietQR <-> Tiền mặt khi QR chưa trả: hủy giao dịch QR chờ, cho phép thợ thu tiền mặt', async () => {
+  const repo = fakeRepo();
+  const { server, call } = await start(repo);
+  try {
+    const qr = await call('C1', 'POST', '/5/payments/vietqr');
+    assert.equal(qr.status, 201);
+    assert.equal(repo.state.payments[0].payment_status, 'PENDING');
+    assert.equal(repo.state.online[0].transaction_status, 'INITIATED');
+
+    // Đổi sang CASH -> hủy giao dịch QR đang chờ, preferred_payment_method = CASH
+    const switched = await call('C1', 'PATCH', '/5/payment-method', { method: 'CASH' });
+    assert.equal(switched.status, 200);
+    assert.equal(switched.body.data.payment_method, 'CASH');
+    assert.equal(repo.state.payments[0].payment_status, 'FAILED');
+    assert.equal(repo.state.online[0].transaction_status, 'FAILED');
+
+    // Tạo lại QR rồi bấm xác nhận đã trả tiền mặt luôn -> hủy QR mới và ghi nhận cashClaim
+    const qr2 = await call('C1', 'POST', '/5/payments/vietqr');
+    assert.equal(qr2.status, 201);
+    const cashClaim = await call('C1', 'POST', '/5/payments/confirm', { method: 'CASH' });
+    assert.equal(cashClaim.status, 200);
+    assert.equal(cashClaim.body.data.payment_method, 'CASH');
+    assert.equal(cashClaim.body.data.cash_claim_pending, true);
+    assert.equal(repo.state.payments[1].payment_status, 'FAILED');
+    assert.equal(repo.state.online[1].transaction_status, 'FAILED');
+    assert.equal(repo.state.payments[2].payment_method, 'CASH');
+    assert.equal(repo.state.payments[2].payment_status, 'PENDING');
+  } finally {
+    server.close();
+  }
 });

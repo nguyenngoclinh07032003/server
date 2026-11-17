@@ -192,8 +192,15 @@ export const updatePendingRequestSchema = z.object({
 }).strict().refine((d) => Object.keys(d).length > 0, { message: 'No information to update.' });
 
 // Khách yêu cầu bảo hành cho đơn đã hoàn thành (app: requestWarranty).
+// Hỗ trợ cả payload cũ ({ note }) lẫn payload đặt lịch đầy đủ (scheduled_date, time_slot, issue_description...).
 export const warrantyRequestSchema = z.object({
   note: z.string().trim().max(1000, 'Problem description must be at most 1000 characters.').optional().nullable(),
+  issue_description: z.string().trim().max(1000, 'Issue description must be at most 1000 characters.').optional().nullable(),
+  scheduled_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'scheduled_date must use YYYY-MM-DD format.').optional().nullable(),
+  time_slot: z.string().trim().max(30).optional().nullable(),
+  contact_phone: z.string().trim().regex(/^(0|\+84)[3|5|7|8|9][0-9]{8}$/, 'Invalid contact phone number.').optional().nullable(),
+  contact_address: z.string().trim().min(5, 'Contact address must be at least 5 characters.').max(500).optional().nullable(),
+  attachment_urls: z.array(z.string().trim().url().max(1000)).max(10).optional().nullable(),
 }).strict();
 
 export const customerReviewSchema = z.object({

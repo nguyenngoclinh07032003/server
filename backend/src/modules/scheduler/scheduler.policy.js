@@ -13,4 +13,7 @@ export const SCHEDULER_POLICY = Object.freeze({
   quoteExpireAfterHours: 24,
   // Đã tới giờ hẹn mà thợ chưa bấm xuất phát: báo văn phòng, thợ và khách (một lần).
   lateDepartureAfterMin: 0,
+  // Nhắc hạn bảo hành (D-7, D-3, D-1) mỗi ngày sau 08:30 giờ VN.
+  warrantyReminderDays: [7, 3, 1],
+  warrantyReminderHourVn: 8.5,
 });

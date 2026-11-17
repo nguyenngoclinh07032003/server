@@ -13,6 +13,12 @@ import { normalizeServiceAddress, findHanoiWard } from '../locations/locations.s
 import { toGeoPoint } from '../../shared/utils/geo.js';
 import { defaultDispatch } from '../dispatch/dispatch.service.js';
 import {
+  evaluateWarrantyEligibility,
+  availableSlotsForDate,
+  parseSlotRangeUtc,
+  WORKING_SLOT_IDS,
+} from './warranty-policy.js';
+import {
   toCustomerRequestSummary,
   toCustomerRequestDetail,
 } from './customer-requests.mapper.js';
@@ -321,6 +327,22 @@ export function createCustomerRequestsService({
 
       // Yêu cầu bảo hành (app: requestWarranty / warrantyInfo). Điều kiện giống app:
       // đơn thường của chính khách, đã COMPLETED, còn trong số ngày bảo hành chụp lúc đặt, chưa có đơn bảo hành đang mở.
+      // Kiểm tra điều kiện bảo hành + trả về danh sách ngày/ca khả dụng theo giờ máy chủ (VN UTC+7).
+      async getWarrantyEligibility(userId, rawRequestId) {
+        const { id: originalId } = parseOrThrow(requestIdParamSchema, { id: rawRequestId }, 'Invalid request ID.', 'params');
+        const repo = repository();
+        const customer = await repo.findOrCreateCustomer(userId);
+        const original = await repo.findRequestById(originalId, { customerId: customer.customer_id });
+        if (!original) throw new AppError(404, 'REQUEST_NOT_FOUND', 'Repair request not found.');
+        const open = await repo.findOpenWarrantyOf(original.request_id);
+        const result = evaluateWarrantyEligibility(original, {
+          openWarranty: open,
+          customerLifetimePoints: customer.lifetime_points ?? 0,
+        });
+        const { untilUtc: _until, ...publicEligibility } = result;
+        return publicEligibility;
+      },
+
       // Tạo đơn WARRANTY trỏ về đơn gốc, giữ địa chỉ và dịch vụ của đơn gốc, giá 0đ.
       async requestWarranty(userId, rawRequestId, input) {
         const { id: originalId } = parseOrThrow(requestIdParamSchema, { id: rawRequestId }, 'Invalid request ID.', 'params');
@@ -332,32 +354,54 @@ export function createCustomerRequestsService({
           await lockRequestRow(repo, originalId);
           const original = await repo.findRequestById(originalId, { customerId: customer.customer_id });
           if (!original) throw new AppError(404, 'REQUEST_NOT_FOUND', 'Repair request not found.');
-          if (original.request_type === 'WARRANTY')
-            throw new AppError(409, 'NOT_WARRANTABLE', 'This is a warranty request; request warranty on the original request.');
-          // Sửa xong + trả đủ (READY_FOR_ACCEPTANCE) app đã coi là hoàn thành và bảo hành đã bắt đầu.
-          const DONE = ['COMPLETED', 'READY_FOR_ACCEPTANCE'];
-          if (!DONE.includes(original.request_status))
-            throw new AppError(409, 'WARRANTY_NOT_STARTED', 'Warranty only starts once the request is completed.');
 
           const open = await repo.findOpenWarrantyOf(original.request_id);
-          if (open) {
-            throw new AppError(409, 'WARRANTY_ALREADY_OPEN', `Warranty request ${open.request_code} is already in progress.`,
-              [{ field: 'request_id', message: String(open.request_id) }]);
+          const now = new Date();
+          const eligibility = evaluateWarrantyEligibility(original, {
+            openWarranty: open,
+            customerLifetimePoints: customer.lifetime_points ?? 0,
+            now,
+          });
+          if (!eligibility.eligible) {
+            if (eligibility.reason_code === 'WARRANTY_ALREADY_OPEN') {
+              throw new AppError(409, 'WARRANTY_ALREADY_OPEN', eligibility.message,
+                [{ field: 'request_id', message: eligibility.open_request_id }]);
+            }
+            if (eligibility.reason_code === 'WARRANTY_FINAL_DAY_CUTOFF') {
+              throw new AppError(400, 'WARRANTY_FINAL_DAY_CUTOFF', eligibility.message);
+            }
+            throw new AppError(409, eligibility.reason_code, eligibility.message);
           }
 
-          // Ngày bắt đầu: warranty_start_date (ghi khi hoàn thành) hoặc lúc đơn chuyển COMPLETED / READY_FOR_ACCEPTANCE.
-          const completedAt = [...(original.status_history || [])].reverse().find((h) => DONE.includes(h.new_status))?.changed_at;
-          const start = original.warranty_start_date ? new Date(`${original.warranty_start_date}T00:00:00Z`) : (completedAt ? new Date(completedAt) : null);
-          if (!start) throw new AppError(409, 'WARRANTY_NOT_STARTED', 'The warranty start date of this request is unknown.');
-          const days = original.warranty_days ?? tierForPoints(customer.lifetime_points ?? 0).warranty_days;
-          const until = original.warranty_end_date
-            ? new Date(`${original.warranty_end_date}T23:59:59Z`)
-            : new Date(start.getTime() + days * 86400000);
-          if (until <= new Date())
-            throw new AppError(409, 'WARRANTY_EXPIRED', `The ${days}-day warranty of this request has expired.`);
+          if (Boolean(data.scheduled_date) !== Boolean(data.time_slot)) {
+            throw new AppError(400, 'VALIDATION_ERROR', 'Both scheduled_date and time_slot are required when scheduling a warranty visit.');
+          }
+
+          let scheduledStart = null;
+          let scheduledEnd = null;
+          if (data.scheduled_date && data.time_slot) {
+            if (!WORKING_SLOT_IDS.includes(data.time_slot)) {
+              throw new AppError(400, 'INVALID_TIME_SLOT', 'Invalid time slot.');
+            }
+            if (eligibility.is_final_day && data.scheduled_date !== eligibility.server_today) {
+              throw new AppError(400, 'WARRANTY_MUST_BE_TODAY', 'On the final day of warranty, the visit must be scheduled for today.');
+            }
+            if (data.scheduled_date < eligibility.server_today || data.scheduled_date > eligibility.max_selectable_date) {
+              throw new AppError(400, 'DATE_OUT_OF_RANGE', 'Selected date is outside the allowed warranty booking range.');
+            }
+            const validSlots = availableSlotsForDate(data.scheduled_date, now);
+            if (!validSlots.includes(data.time_slot)) {
+              throw new AppError(400, 'INVALID_TIME_SLOT', 'The selected time slot is no longer available.');
+            }
+            ({ scheduled_start: scheduledStart, scheduled_end: scheduledEnd } = parseSlotRangeUtc(data.scheduled_date, data.time_slot));
+          }
 
           const requestCode = `BH-${Date.now().toString().slice(-6)}${Math.floor(1000 + Math.random() * 9000)}`;
-          const note = data.note ? sanitizeRichText(data.note) : null;
+          const rawDescription = data.issue_description ?? data.note ?? null;
+          const sanitizedDesc = rawDescription ? sanitizeRichText(rawDescription) : null;
+          const contactPhone = data.contact_phone ? sanitizeRichText(data.contact_phone) : original.contact_phone_snapshot;
+          const contactAddress = data.contact_address ? sanitizeRichText(data.contact_address) : original.service_address_snapshot;
+
           const requestId = await repo.insertServiceRequest({
             request: {
               request_code: requestCode,
@@ -365,12 +409,14 @@ export function createCustomerRequestsService({
               created_by: userId,
               request_type: 'WARRANTY',
               original_request_id: original.request_id,
-              problem_description: note || `Yêu cầu bảo hành cho đơn ${original.request_code}`,
-              service_address_snapshot: original.service_address_snapshot,
+              problem_description: sanitizedDesc || `Yêu cầu bảo hành cho đơn ${original.request_code}`,
+              preferred_time: scheduledStart,
+              preferred_time_end: scheduledEnd,
+              service_address_snapshot: contactAddress,
               service_latitude: original.service_latitude ?? null,
               service_longitude: original.service_longitude ?? null,
               contact_name_snapshot: original.contact_name_snapshot,
-              contact_phone_snapshot: original.contact_phone_snapshot,
+              contact_phone_snapshot: contactPhone,
               site_condition: original.site_condition ?? null,
               // App WF4: văn phòng thẩm định hồ sơ trước, duyệt xong mới mở cho thợ (POST /office/requests/:id/warranty-decision).
               request_status: 'WARRANTY_PENDING',
@@ -383,7 +429,7 @@ export function createCustomerRequestsService({
               quantity: it.quantity || 1,
               notes: 'Bảo hành',
             })),
-            visit: { visit_number: 1, scheduled_start: null, scheduled_end: null, visit_status: 'SCHEDULED' },
+            visit: { visit_number: 1, scheduled_start: scheduledStart, scheduled_end: scheduledEnd, visit_status: 'SCHEDULED' },
             history: {
               changed_by: userId,
               previous_status: null,
@@ -397,7 +443,15 @@ export function createCustomerRequestsService({
           }, requestId);
 
           const created = await repo.findRequestById(requestId, { customerId: customer.customer_id });
-          return { request: toCustomerRequestDetail(created), warranty_until: until.toISOString() };
+          return {
+            request: toCustomerRequestDetail(created),
+            warranty_until: eligibility.untilUtc.toISOString(),
+            eligibility: {
+              days_remaining: eligibility.days_remaining,
+              is_final_day: eligibility.is_final_day,
+              warranty_end_date: eligibility.warranty_end_date,
+            },
+          };
         });
       },
 

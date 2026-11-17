@@ -91,5 +91,31 @@ export function createSchedulerRepository(context) {
         JOIN hrmss.permission p ON p.permission_id = rp.permission_id AND p.permission_code = 'request.manage'
         WHERE u.account_status = 'ACTIVE'`).then((rows) => rows.map((r) => r.user_id));
     },
+
+    // Đơn sắp hết hạn bảo hành đúng mốc D-7, D-3, D-1 (giờ VN) chưa được gửi thông báo trong ngày hôm nay.
+    expiringWarranties({ daysList = [7, 3, 1], limit = 50 } = {}) {
+      return select(`SELECT r.request_id, r.request_code, r.warranty_end_date,
+          (r.warranty_end_date - (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date)::int AS days_left,
+          c.user_id AS customer_user_id,
+          (SELECT s.service_name_snapshot FROM hrmss.service_request_service s
+            WHERE s.request_id = r.request_id ORDER BY s.request_service_id LIMIT 1) AS service_name
+        FROM hrmss.service_request r
+        JOIN hrmss.customer c ON c.customer_id = r.customer_id
+        WHERE r.request_type = 'STANDARD'
+          AND r.request_status IN ('COMPLETED', 'READY_FOR_ACCEPTANCE')
+          AND r.warranty_end_date IS NOT NULL
+          AND c.user_id IS NOT NULL
+          AND (r.warranty_end_date - (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date) IN (:daysList)
+          AND NOT EXISTS (
+            SELECT 1 FROM hrmss.notification n
+            WHERE n.user_id = c.user_id
+              AND n.request_id = r.request_id
+              AND n.notification_type = 'WARRANTY_EXPIRING_SOON'
+              AND ((n.created_at AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Ho_Chi_Minh')::date
+                  = (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date
+          )
+        ORDER BY r.warranty_end_date, r.request_id
+        LIMIT :limit`, { daysList, limit });
+    },
   };
 }

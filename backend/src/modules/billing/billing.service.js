@@ -290,6 +290,13 @@ export function createBillingService({
     return { bill, state, remaining };
   }
 
+  async function cancelPendingBankTransfer(repo, pendingPayment, notes) {
+    if (!pendingPayment) return;
+    await repo.updatePayment(pendingPayment.payment_id, { payment_status: 'FAILED', notes });
+    const txn = await repo.findOnlineTxnByPayment(pendingPayment.payment_id);
+    if (txn) await repo.updateOnlineTxn(txn.online_transaction_id, { transaction_status: 'FAILED' });
+  }
+
   return {
     sepayWebhookSecret,
 
@@ -353,7 +360,10 @@ export function createBillingService({
         if (isCancelled(request)) throw new AppError(409, 'REQUEST_CLOSED', 'The request has been cancelled.');
         const ops = createBillingOps(repo, { formulas, inspectionFee });
         const state = await ops.paymentState(request.request_id);
-        if (state.pending) throw new AppError(409, 'PAYMENT_IN_PROGRESS', 'A bank transfer is awaiting confirmation.');
+        // Đổi sang tiền mặt khi đang có giao dịch VietQR chờ: hủy giao dịch QR chưa thanh toán để thợ thu tiền mặt được.
+        if (method === 'CASH' && state.pending) {
+          await cancelPendingBankTransfer(repo, state.pending, 'Huỷ: khách đổi sang tiền mặt');
+        }
         // Đổi sang chuyển khoản: bỏ khoản "khách báo đã trả tiền mặt" đang chờ (không còn thu tiền mặt).
         if (method === 'BANK_TRANSFER' && state.cashClaim) {
           await repo.updatePayment(state.cashClaim.payment_id, { payment_status: 'FAILED', notes: 'Huỷ: khách đổi sang chuyển khoản' });
@@ -431,7 +441,10 @@ export function createBillingService({
           throw new AppError(409, 'BANK_TRANSFER_AUTO_CONFIRMED',
             'Bank transfers are confirmed automatically when the money arrives. Please wait a moment.');
         }
-        if (state.pending) throw new AppError(409, 'PAYMENT_IN_PROGRESS', 'A bank transfer is awaiting confirmation.');
+        // Khách báo đã trả tiền mặt khi trước đó lỡ tạo mã VietQR -> hủy giao dịch QR đang chờ để thợ xác nhận thu tiền mặt.
+        if (state.pending) {
+          await cancelPendingBankTransfer(repo, state.pending, 'Huỷ: khách đổi sang trả tiền mặt');
+        }
         if (state.cashClaim) {
           // Bấm lại: chỉ cập nhật số tiền đang chờ cho đúng số còn thiếu hiện tại. Không tạo thông báo mới (tránh làm
           // phiền thợ) nhưng vẫn phát realtime để màn của thợ / văn phòng tải lại số tiền.

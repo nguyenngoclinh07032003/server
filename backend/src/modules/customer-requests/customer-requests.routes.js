@@ -26,6 +26,8 @@ export function createCustomerRequestsRoutes(service, sessionService) {
   router.patch('/:id/cancel', canWrite, controller.cancel);
   router.post('/:id/quotation-decision', canWrite, controller.decideQuotation);
   router.post('/:id/review', canWrite, controller.submitReview);
+  router.get('/:id/warranty-eligibility', canRead, asyncHandler(async (req, res) =>
+    success(res, { code: 'WARRANTY_ELIGIBILITY_RETRIEVED', message: 'Warranty eligibility retrieved.', data: await service.getWarrantyEligibility(req.auth.account.user_id, req.params.id) })));
   router.post('/:id/warranty', canWrite, asyncHandler(async (req, res) =>
     success(res, { status: 201, code: 'WARRANTY_REQUESTED', message: 'Warranty request submitted.', data: await service.requestWarranty(req.auth.account.user_id, req.params.id, req.body) })));
 
