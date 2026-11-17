@@ -1,10 +1,12 @@
 import { logger } from '../../shared/utils/logger.js';
 import { AppError } from '../../shared/utils/app-error.js';
 import { sanitizeRichText } from '../../shared/utils/security.js';
-import { createCloudinaryStorage, toStorageReference } from '../../shared/utils/cloudinary.js';
+import { createCloudinaryStorage, toStorageReference, parseStorageReference } from '../../shared/utils/cloudinary.js';
 import { env } from '../../config/env.js';
+import { withTransaction } from '../../db/transaction.js';
 import { createUploadsRepository } from './uploads.repository.js';
 import { uploadFieldsSchema, attachmentIdParamSchema, updateAttachmentSchema, detectImageMime, cleanFileName } from './uploads.validator.js';
+import { parseOrThrow as sharedParse } from '../../shared/utils/validation.js';
 
 const log = logger.child('Uploads');
 
@@ -14,16 +16,10 @@ export const MAX_ATTACHMENTS_PER_OWNER = 20;
 const safeId = (v) => (v == null ? null : (Number.isSafeInteger(Number(v)) ? Number(v) : String(v)));
 const toIso = (d) => (d ? new Date(d).toISOString() : null);
 
-function parseOrThrow(schema, input, message) {
-  const parsed = schema.safeParse(input);
-  if (!parsed.success) {
-    throw new AppError(400, 'VALIDATION_ERROR', message,
-      parsed.error.issues.map((i) => ({ field: i.path.join('.') || 'body', message: i.message })));
-  }
-  return parsed.data;
-}
+const parseOrThrow = (schema, input, message) => sharedParse(schema, input, message, 'body');
 
 export function createUploadsService({
+  transaction = withTransaction,
   repository = createUploadsRepository,
   storage = createCloudinaryStorage({
     cloudName: env.CLOUDINARY_CLOUD_NAME, apiKey: env.CLOUDINARY_API_KEY, apiSecret: env.CLOUDINARY_API_SECRET,
@@ -45,6 +41,22 @@ export function createUploadsService({
     description: row.description ?? null,
     uploaded_at: toIso(row.uploaded_at),
   });
+
+  async function assertBelowLimit(repo, ownerKey) {
+    if (await repo.countAttachments(ownerKey) >= MAX_ATTACHMENTS_PER_OWNER) {
+      throw new AppError(409, 'ATTACHMENT_LIMIT', `At most ${MAX_ATTACHMENTS_PER_OWNER} images per request or repair visit.`);
+    }
+  }
+
+  // Xóa file trên Cloudinary; lỗi chỉ ghi log (không làm hỏng thao tác chính).
+  async function destroyStored(publicId) {
+    if (!publicId) return;
+    try {
+      await storage.destroyImage(publicId);
+    } catch (error) {
+      log.warn('Could not delete image from storage', { publicId, error: error.message });
+    }
+  }
 
   // Xác định đơn/lần sửa mà người dùng được phép gắn ảnh vào.
   async function resolveTarget(repo, account, data) {
@@ -122,12 +134,13 @@ export function createUploadsService({
       return { attachment: toDto({ ...row, description }) };
     },
 
-    // Xóa bản ghi ảnh. File trên Cloudinary (chế độ riêng tư) chưa xóa: cần thêm hàm destroy ở storage nếu muốn dọn.
+    // Xóa bản ghi ảnh rồi xóa file trên Cloudinary (lỗi xóa file chỉ ghi log, bản ghi đã xóa).
     async deleteAttachment(account, rawId) {
       const repo = repository();
-      const { id } = await findOwnEditable(repo, account, rawId);
+      const { id, row } = await findOwnEditable(repo, account, rawId);
       await repo.deleteAttachment(id);
       log.operation('DELETE', 'attachment', { attachmentId: id });
+      await destroyStored(parseStorageReference(row.storage_reference)?.publicId);
       return { attachment_id: safeId(id), deleted: true };
     },
 
@@ -142,25 +155,36 @@ export function createUploadsService({
         throw new AppError(415, 'UNSUPPORTED_FILE_TYPE', 'Only JPEG, PNG or WebP images are accepted.');
       }
 
-      const repo = repository();
-      const { owner, folder } = await resolveTarget(repo, account, data);
-      const count = await repo.countAttachments({ requestId: owner.request_id, visitId: owner.visit_id });
-      if (count >= MAX_ATTACHMENTS_PER_OWNER) {
-        throw new AppError(409, 'ATTACHMENT_LIMIT', `At most ${MAX_ATTACHMENTS_PER_OWNER} images per request or repair visit.`);
-      }
+      const { owner, folder } = await resolveTarget(repository(), account, data);
+      const ownerKey = { requestId: owner.request_id, visitId: owner.visit_id };
+      // Đếm trước để báo lỗi sớm, không đẩy file lên Cloudinary khi đã đủ ảnh.
+      await assertBelowLimit(repository(), ownerKey);
 
+      // Tải lên Cloudinary NGOÀI transaction (không giữ khóa DB khi chờ mạng); khóa theo đơn / lượt sửa rồi đếm lại và ghi DB.
       const stored = await storage.uploadImage({ buffer: file.buffer, mimeType, folder });
-      const row = await repo.insertAttachment({
-        request_id: owner.request_id ?? null,
-        visit_id: owner.visit_id ?? null,
-        evidence_type: owner.evidence_type ?? null,
-        uploaded_by: account.user_id,
-        original_file_name: cleanFileName(file.originalname),
-        storage_reference: toStorageReference(stored),
-        mime_type: mimeType,
-        file_size: file.buffer.length,
-        description: data.description ? sanitizeRichText(data.description) : null,
-      });
+      let row;
+      try {
+        row = await transaction(async (client) => {
+          const repo = repository(client);
+          await repo.lockOwner(ownerKey);
+          await assertBelowLimit(repo, ownerKey);
+          return repo.insertAttachment({
+            request_id: owner.request_id ?? null,
+            visit_id: owner.visit_id ?? null,
+            evidence_type: owner.evidence_type ?? null,
+            uploaded_by: account.user_id,
+            original_file_name: cleanFileName(file.originalname),
+            storage_reference: toStorageReference(stored),
+            mime_type: mimeType,
+            file_size: file.buffer.length,
+            description: data.description ? sanitizeRichText(data.description) : null,
+          });
+        });
+      } catch (error) {
+        // File đã lên Cloudinary nhưng không có bản ghi DB tham chiếu -> xóa để không bỏ rác.
+        await destroyStored(stored.public_id);
+        throw error;
+      }
       log.operation('CREATE', 'attachment', { attachmentId: row.attachment_id, serviceRequestId: owner.request_id, visitId: owner.visit_id, mimeType, bytes: file.buffer.length });
       return { attachment: toDto(row) };
     },

@@ -2212,6 +2212,42 @@ COMMIT;
 
 
 -- ==============================================================================
+-- PHẦN 26: 20261117_unique_guards (chống trùng ở tầng DB)
+-- ==============================================================================
+
+-- - payment.transaction_reference ('SEPAY-<id giao dịch>'): một giao dịch SePay chỉ ghi nhận một lần, kể cả khi webhook gửi lại song song.
+-- - Tên danh mục (không phân biệt hoa thường / khoảng trắng hai đầu) và tên dịch vụ trong cùng danh mục: khớp luật kiểm tra trùng
+--   ở repository (lower(btrim(...))), để hai lần tạo cùng lúc không lọt qua.
+-- Dữ liệu cũ đã có bản trùng thì KHÔNG tạo index (tránh làm hỏng cả lần chạy) mà báo WARNING; xử lý trùng rồi chạy lại. Chạy lại an toàn.
+BEGIN;
+
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM hrmss.payment WHERE transaction_reference IS NOT NULL
+             GROUP BY transaction_reference HAVING count(*) > 1) THEN
+    RAISE WARNING 'uq_payment_transaction_reference not created: duplicate payment.transaction_reference rows exist';
+  ELSE
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_payment_transaction_reference
+      ON hrmss.payment (transaction_reference) WHERE transaction_reference IS NOT NULL;
+  END IF;
+
+  IF EXISTS (SELECT 1 FROM hrmss.service_category GROUP BY lower(btrim(category_name)) HAVING count(*) > 1) THEN
+    RAISE WARNING 'uq_service_category_name not created: duplicate category names exist';
+  ELSE
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_service_category_name ON hrmss.service_category (lower(btrim(category_name)));
+  END IF;
+
+  IF EXISTS (SELECT 1 FROM hrmss.service GROUP BY category_id, lower(btrim(service_name)) HAVING count(*) > 1) THEN
+    RAISE WARNING 'uq_service_name_per_category not created: duplicate service names in a category exist';
+  ELSE
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_service_name_per_category ON hrmss.service (category_id, lower(btrim(service_name)));
+  END IF;
+END $$;
+
+COMMIT;
+
+
+-- ==============================================================================
 -- KIỂM TRA SAU KHI CHẠY (mong đợi 44 bảng)
 -- ==============================================================================
 SELECT count(*) AS so_bang FROM information_schema.tables WHERE table_schema = 'hrmss' AND table_type = 'BASE TABLE';

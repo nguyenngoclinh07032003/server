@@ -1,42 +1,11 @@
 /**
  * MODULE BẢO MẬT CHUYÊN SÂU (SECURITY DEFENSE UTILITIES)
  * Dự án: HRMSS (SEP490_G81)
- * Thiết kế phòng thủ đa tầng (Defense-in-Depth) chống XSS, Log Injection, Path Traversal, và Parameter Tampering.
+ * Thiết kế phòng thủ đa tầng (Defense-in-Depth) chống XSS và URL nguy hiểm.
  */
 
 /**
- * 1. PHÒNG VỆ LOG INJECTION & LOG FORGING (CRLF Injection)
- * Khử sạch các ký tự xuống dòng (\r, \n), ký tự điều khiển ASCII, Unicode bidi override và chuỗi thoát ANSI.
- * Đảm bảo mọi giá trị ghi vào log đều nằm trên 1 dòng đơn và không thể ngụy tạo dòng log giả trong SIEM/Terminal.
- */
-export function sanitizeLogValue(val) {
-  if (typeof val !== 'string') return val;
-  return val
-    .replace(/[\r\n\x00-\x1F\x7F-\x9F\x1B]/g, ' ')
-    .replace(/[\u202A-\u202E\u2066-\u2069]/g, '')
-    .trim()
-    .slice(0, 200);
-}
-
-/**
- * 2. PHÒNG VỆ CROSS-SITE SCRIPTING (XSS)
- * Mã hóa các ký tự đặc biệt nguy hiểm trước khi lưu trữ hoặc phản hồi.
- * Chuyển đổi &, <, >, ", ', / thành HTML Entities an toàn.
- */
-export function escapeHtml(str) {
-  if (typeof str !== 'string') return '';
-  const entityMap = {
-    '&': '&amp;',
-    '<': '&lt;',
-    '>': '&gt;',
-    '"': '&quot;',
-    "'": '&#x27;',
-    '/': '&#x2F;',
-  };
-  return str.replace(/[&<>"'/]/g, match => entityMap[match]);
-}
-
-/**
+ * 1. PHÒNG VỆ CROSS-SITE SCRIPTING (XSS)
  * Khử bỏ các thẻ script, thẻ iframe, javascript: pseudo-protocol và event handlers nguy hiểm (onload, onerror, ...)
  * Dùng để làm sạch các trường văn bản tự do (ghi chú đơn hàng, mô tả yêu cầu sửa chữa).
  */
@@ -65,7 +34,7 @@ export function sanitizeRichText(str) {
 }
 
 /**
- * 3. KIỂM TRA URL AN TOÀN (ANTI-OPEN REDIRECT & SSRF)
+ * 2. KIỂM TRA URL AN TOÀN (ANTI-OPEN REDIRECT & SSRF)
  * Chỉ chấp nhận protocol https: (hoặc http: cho localhost nội bộ trong dev).
  * Tuyệt đối từ chối javascript:, data:, file:, ftp:, vbscript:.
  */
@@ -77,17 +46,5 @@ export function isSafeHttpUrl(urlString) {
   } catch {
     return false;
   }
-}
-
-/**
- * 4. PHÒNG VỆ PATH TRAVERSAL (LỖ HỔNG ĐƯỜNG DẪN TỆP TIN)
- * Khử bỏ ký tự ../, ..\, và các ký tự null-byte để chống đọc/ghi file tùy ý trên server.
- */
-export function sanitizeFilePath(fileName) {
-  if (typeof fileName !== 'string') return '';
-  return fileName
-    .replace(/\0/g, '')
-    .replace(/(\.\.[\/\\])+/g, '')
-    .replace(/[^a-zA-Z0-9._-]/g, '_');
 }
 

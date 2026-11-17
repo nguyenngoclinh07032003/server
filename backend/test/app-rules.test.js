@@ -109,7 +109,7 @@ test('Trả việc sát giờ hẹn: phát XINLOI20; trả việc trong 15 phút
     };
     return {
       async findJob() { return structuredClone(job); },
-      async updateAssignment() {}, async updateVisit() {}, async changeRequestStatus() {}, async insertDecline() {},
+      async updateAssignment() {}, async updateVisit() {}, async changeRequestStatus() {}, async insertDecline() {}, async rejectPendingQuotations() {},
       async findActiveVoucherTemplate(p) { return p === 'XINLOI20' ? { voucher_id: '9', code_prefix: p, label: 'Xin lỗi 20k', valid_days: 30 } : null; },
       async customerIdOfRequest() { return '77'; },
       async hasIssuedVoucher() { return wallet.length > 0; },

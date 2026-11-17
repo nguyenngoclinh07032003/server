@@ -30,7 +30,9 @@ const ownProfileSchema = z.object({ profile: z.object({
   address: optionalText(500), dateOfBirth: z.string().date().nullable().optional(),
 }).strict().optional() }).strict();
 const createSchema = z.object({
-  username: z.string().trim().toLowerCase().min(1).max(100),
+  // Đăng nhập tìm theo username HOẶC email: username chứa @ có thể trùng email người khác -> chặn như auth.validator.js.
+  username: z.string().trim().toLowerCase().min(1).max(100)
+    .refine(value => !value.includes('@'), 'Username must not contain @.'),
   email: z.string().trim().toLowerCase().email().max(254),
   password: z.string().min(8).max(64), fullName: optionalText(200), employeeCode: optionalText(50),
   department: optionalText(100), positionId: id.nullable().optional(),
@@ -83,10 +85,11 @@ export function createUsersService({ models = getModels(), database = sequelize,
   repository = createUsersRepository({ models }), accountScope = createAccountScope(),
   storage = createImageStorage({ rootDir: env.UPLOAD_DIR }),
   specialtyRepository = createTechnicianSpecialtyRepository } = {}) {
-  async function read(userId, transaction) {
+  // viewerRole: role người thao tác (che CCCD/ngân hàng theo formatUser); bỏ trống = hồ sơ của chính mình.
+  async function read(userId, transaction, viewerRole) {
     const user = await repository.findUserById(userId, transaction);
     if (!user) throw new AppError(404, 'ACCOUNT_NOT_FOUND', 'User not found.');
-    return formatUser(user);
+    return formatUser(user, viewerRole);
   }
   // Dùng cùng khóa role ADMIN với admin-account service để bảo vệ giữa cả hai nhóm API.
   // Kiểm tra lại QUYỀN trong transaction (không chỉ ở route): đọc lại người thao tác và quyền theo
@@ -271,6 +274,8 @@ export function createUsersService({ models = getModels(), database = sequelize,
         }
         const accountUpdates = {};
         if (data.email !== undefined) accountUpdates.email = data.email;
+        // Email mới chưa được xác thực (cờ này chặn đặt đơn của khách) -> bắt xác thực lại.
+        if (data.email !== undefined && data.email !== user.email) accountUpdates.email_verified = false;
         if (data.employeeCode !== undefined) accountUpdates.employee_code = data.employeeCode || null;
         if (Object.keys(accountUpdates).length > 0) await repository.updateRecord(user, accountUpdates, transaction);
         const profile = data.profile ?? {};
@@ -290,7 +295,7 @@ export function createUsersService({ models = getModels(), database = sequelize,
           if (!updated && changingAvatar) throw new AppError(404, 'PROFILE_NOT_FOUND', 'Profile not found.');
         }
         if (data.categoryIds) await saveSpecialties(actor, user.user_id, data.categoryIds, transaction);
-        return read(user.user_id, transaction);
+        return read(user.user_id, transaction, actor.roleCode);
       }));
       logSpecialties(result.id, data.categoryIds);
       return result;
@@ -345,7 +350,7 @@ export function createUsersService({ models = getModels(), database = sequelize,
           bank_account: profile.bankAccount || null, bank_name: profile.bankName || null,
           ...(avatarKey && { ava_storage_reference: avatarKey }) }, transaction);
         if (data.categoryIds?.length) await saveSpecialties(actor, account.user_id, data.categoryIds, transaction);
-        return read(account.user_id, transaction);
+        return read(account.user_id, transaction, actor.roleCode);
       }));
       if (data.categoryIds?.length) logSpecialties(result.id, data.categoryIds);
       return result;
@@ -364,7 +369,7 @@ export function createUsersService({ models = getModels(), database = sequelize,
           await repository.updateProfile(user.user_id, { employment_status: data.employmentStatus }, transaction);
         }
         if (data.isActive === false) await sessionService.logoutAll(String(user.user_id));
-        return read(user.user_id, transaction);
+        return read(user.user_id, transaction, actor.roleCode);
       });
     },
     async resetPassword(actorId, userId, input) {

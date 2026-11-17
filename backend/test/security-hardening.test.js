@@ -104,14 +104,14 @@ test('Ngoài bảo hành: chưa có báo giá khách duyệt thì không nộp b
   assert.deepEqual(completed, [], 'không ghi biên bản khi bị chặn');
 });
 
-test('Cổng xác thực email: lỗi đọc DB thì coi như CHƯA xác thực (fail-closed)', async () => {
+test('Cổng xác thực email: lỗi đọc DB thì ném lỗi (fail-closed, không nuốt thành 403 sai)', async () => {
   const { createCustomerRequestsRepository } = await import('../src/modules/customer-requests/customer-requests.repository.js');
   const { createSequelize } = await import('../src/config/sequelize.js');
   // Repository lấy model từ context.sequelize: dùng instance riêng (không kết nối) và thay query,
   // để test không chạm DB thật (trước đây chạy qua DB thật nên kết quả phụ thuộc dữ liệu / tunnel).
   const stubbed = (query) => Object.assign(createSequelize('postgres://u:p@127.0.0.1:1/none'), { query });
   const repo = createCustomerRequestsRepository({ sequelize: stubbed(async () => { throw new Error('db down'); }) });
-  assert.equal(await repo.isCustomerEmailVerified('1'), false);
+  await assert.rejects(() => repo.isCustomerEmailVerified('1'), /db down/);
   const repo2 = createCustomerRequestsRepository({ sequelize: stubbed(async () => [[]]) });
   assert.equal(await repo2.isCustomerEmailVerified('1'), false);
   const repo3 = createCustomerRequestsRepository({ sequelize: stubbed(async () => [[{ email_verified: true }]]) });

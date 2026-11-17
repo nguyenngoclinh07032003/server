@@ -15,12 +15,6 @@ const passwordsMatch = value => value.password === value.confirm_password;
 const mismatch = { path: ['confirm_password'], message: 'Password confirmation does not match.' };
 // Schema strict từ chối trường lạ; đăng ký công khai không nhận role/status và không tự sinh/ép buộc phone, address.
 export const signupSchema = z.object({ ...accountFields }).strict().refine(passwordsMatch, mismatch);
-// Tài khoản nội bộ nhận mọi role_code nội bộ (kể cả role tự tạo qua /roles); service kiểm tra role
-// có tồn tại và is_internal trong transaction. CUSTOMER chỉ tạo qua đăng ký công khai.
-export const internalAccountSchema = z.object({ ...accountFields,
-  role: z.string().trim().toUpperCase().regex(/^[A-Z][A-Z0-9_]{1,39}$/, 'Invalid role code.')
-    .refine((code) => code !== 'CUSTOMER', 'Internal accounts cannot use the CUSTOMER role.'),
-}).strict().refine(passwordsMatch, mismatch);
 // Nhân viên tạo tài khoản KHÁCH HÀNG hộ khách: như đăng ký công khai nhưng bắt buộc SĐT (hồ sơ khách cần SĐT,
 // dùng để nối với khách đã gọi tổng đài). Không nhận role/status.
 export const customerAccountSchema = z.object({ ...accountFields,

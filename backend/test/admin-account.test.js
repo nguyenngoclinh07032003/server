@@ -236,7 +236,7 @@ test('Xóa cứng tài khoản: tự xóa, không tồn tại, bị tham chiếu
   assert.ok(calls.every(call => call === 'lock') && calls.length === 4);
 });
 
-test('MANAGER: chỉ tạo và xóa mềm (LOCKED/INACTIVE) role thấp hơn; xóa cứng và API khác chỉ ADMIN', async () => {
+test('MANAGER: chỉ xóa mềm (LOCKED/INACTIVE) role thấp hơn; xóa cứng và API khác chỉ ADMIN', async () => {
   const { createAdminAccountRoutes } = await import('../src/modules/admin-accounts/admin-account.routes.js');
   const { errorHandler, notFound } = await import('../src/shared/middlewares/error-handler.js');
   const express = (await import('express')).default;
@@ -254,12 +254,6 @@ test('MANAGER: chỉ tạo và xóa mềm (LOCKED/INACTIVE) role thấp hơn; x�
     updateAccountStatus: async (id, status) => { accounts.get(id).account_status = status; return accounts.get(id); },
     findProfileByUserId: async () => null,
     deleteAccount: async id => (accounts.delete(id) ? 1 : 0),
-    insertAccount: async ({ roleCode }) => {
-      const id = String(accounts.size + 1);
-      accounts.set(id, { user_id: id, role_code: roleCode, account_status: 'ACTIVE' });
-      return id;
-    },
-    insertProfile: async () => {},
     findAccountById: async id => accounts.get(id) ?? null,
     listAccounts: async filter => { listedRoles.push(filter.role); return { items: [], total: 0 }; },
   });
@@ -298,15 +292,8 @@ test('MANAGER: chỉ tạo và xóa mềm (LOCKED/INACTIVE) role thấp hơn; x�
     assert.equal((await send('GET', '?role=TECHNICIAN')).status, 403);
     assert.equal((await send('GET', '/4')).status, 404);
     assert.equal((await send('GET', '/5')).status, 200);
-    // Tạo tài khoản: chỉ OFFICE_STAFF/TECHNICIAN, không tạo ADMIN/MANAGER.
-    const account = (username, role) => ({ username, email: username + '@example.test', password: 'Password123!',
-      confirm_password: 'Password123!', full_name: 'Nhân sự ' + username, role });
-    for (const role of ['ADMIN', 'MANAGER']) {
-      assert.equal((await send('POST', '', account('blocked_' + role.toLowerCase(), role))).status, 403, role);
-    }
-    const created = await send('POST', '', account('new_staff', 'OFFICE_STAFF'));
-    assert.equal(created.status, 201);
-    assert.equal(accounts.get(created.body.data.account.user_id).role_code, 'OFFICE_STAFF');
+    // Tạo nhân sự đã chuyển sang POST /users (phạm vi MANAGER kiểm tra ở users-regression.test.js).
+    assert.equal((await send('POST', '', { username: 'x' })).status, 404);
   } finally {
     server.closeAllConnections(); await new Promise(resolve => server.close(resolve));
   }

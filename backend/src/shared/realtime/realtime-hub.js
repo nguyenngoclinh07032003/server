@@ -1,4 +1,7 @@
 import { Transaction } from 'sequelize';
+import { logger } from '../utils/logger.js';
+
+const log = logger.child('RealtimeHub');
 
 // Phòng (room) Socket.IO: mỗi tài khoản 1 phòng riêng, mỗi đơn 1 phòng cho người đang mở đơn đó.
 export const userRoom = (userId) => `user:${userId}`;
@@ -35,6 +38,18 @@ export function createRealtimeHub() {
     toOffice(event, payload, context) {
       if (!io) return;
       afterCommit(context, () => io.to(OFFICE_ROOM).emit(event, payload));
+    },
+    // Người dùng vừa mất quyền xem đơn (thợ trả việc / bị đổi): rời phòng đơn ngay sau commit, không chờ lượt
+    // kiểm tra lại quyền định kỳ của gateway (tới 60 giây). Socket văn phòng (request.manage) vẫn nghe mọi đơn.
+    leaveRequest(userId, requestId, context) {
+      if (!io || userId == null || requestId == null) return;
+      afterCommit(context, () => io.in(userRoom(userId)).fetchSockets().then((sockets) => {
+        for (const socket of sockets) {
+          if (socket.data?.office) continue;
+          socket.leave(requestRoom(requestId));
+          socket.data?.requests?.delete(String(requestId));
+        }
+      }).catch((error) => log.warn('Could not remove sockets from request room', { userId, requestId, error: error.message })));
     },
   };
 }

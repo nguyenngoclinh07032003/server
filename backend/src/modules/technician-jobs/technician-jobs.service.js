@@ -4,7 +4,7 @@ import { AppError } from '../../shared/utils/app-error.js';
 import { withTransaction } from '../../db/transaction.js';
 import { sanitizeRichText } from '../../shared/utils/security.js';
 import { createTechnicianJobsRepository } from './technician-jobs.repository.js';
-import { toTechnicianJob } from './technician-jobs.mapper.js';
+import { toTechnicianJob, maskPhone, areaOnlyAddress } from './technician-jobs.mapper.js';
 import {
   assignmentIdSchema,
   jobListQuerySchema,
@@ -35,18 +35,6 @@ import { TECH_POLICY, assessLateness, assessRelease, LATE_VOUCHER_PREFIX, RELEAS
 import { generateWalletCode } from '../../shared/utils/voucher-code.js';
 import { toGeoPoint, distanceMeters } from '../../shared/utils/geo.js';
 
-// SĐT che giữa: 0912345678 -> 091****678.
-const maskPhoneNumber = (phone) => {
-  const s = String(phone || '').trim();
-  return s.length < 7 ? s : `${s.slice(0, 3)}****${s.slice(-3)}`;
-};
-// Địa chỉ chỉ còn khu vực: bỏ phần đầu có số nhà / ngõ ("12 ngõ 34, Phường Láng, Hà Nội" -> "Phường Láng, Hà Nội").
-const areaOnlyAddress = (text) => {
-  const parts = String(text || '').split(',').map((p) => p.trim()).filter(Boolean);
-  if (parts.length <= 1) return parts[0] && /\d/.test(parts[0]) ? 'Hà Nội' : (parts[0] || null);
-  const rest = parts.filter((p, i) => !(i === 0 && /\d/.test(p)));
-  return rest.join(', ');
-};
 import { env } from '../../config/env.js';
 import { realtimeHub } from '../../shared/realtime/realtime-hub.js';
 import { defaultDispatch, techAssignedNotice } from '../dispatch/dispatch.service.js';
@@ -54,6 +42,7 @@ import { toId } from '../../shared/utils/format.js';
 import { notifier as defaultNotifier } from '../notifications/notifications.notifier.js';
 import { createBillingOps } from '../billing/billing.service.js';
 import { createBillingRepository } from '../billing/billing.repository.js';
+import { parseOrThrow as sharedParse } from '../../shared/utils/validation.js';
 
 // Nghiệp vụ hóa đơn dùng trong transaction của thợ (hoàn thành đơn, thu tiền mặt).
 const defaultBilling = (client) => createBillingOps(createBillingRepository(client));
@@ -61,14 +50,7 @@ const defaultBilling = (client) => createBillingOps(createBillingRepository(clie
 const REMIND_INTERVAL_MS = 10 * 60 * 1000;
 const log = logger.child('TechnicianJobs');
 
-function parseOrThrow(schema, input, message) {
-  const parsed = schema.safeParse(input ?? {});
-  if (!parsed.success) {
-    throw new AppError(400, 'VALIDATION_ERROR', message,
-      parsed.error.issues.map((i) => ({ field: i.path.join('.') || 'body', message: i.message })));
-  }
-  return parsed.data;
-}
+const parseOrThrow = (schema, input, message) => sharedParse(schema, input ?? {}, message, 'body');
 
 const clean = (v) => (v ? sanitizeRichText(v) : null);
 // So tên dịch vụ: bỏ khoảng trắng thừa, không phân biệt hoa thường.
@@ -268,6 +250,10 @@ export function createTechnicianJobsService({
       const result = await transaction(async (client) => {
         const repo = repository(client);
         const job = await lockOwnActiveJob(repo, technicianId, rawId);
+        // Bắt buộc check-in qua /arrive trước (kiểm tra bán kính GPS, ghi mức trễ, phát voucher bồi thường):
+        // trước đây /start bắt đầu việc thẳng, thợ ở xa / đến muộn vẫn làm được mà không bị ghi trễ.
+        if (!job.arrived_at)
+          throw new AppError(409, 'CHECK_IN_REQUIRED', 'Check in at the customer location before starting the job.');
         await startVisit(repo, job, technicianId);
         return { job: toTechnicianJob(await repo.findJob(job.assignment_id)) };
       });
@@ -402,6 +388,8 @@ export function createTechnicianJobsService({
             changedBy: technicianId, reason: `Thợ trả việc: ${cleanReason}`,
           });
         }
+        await repo.rejectPendingQuotations(job.visit.request_id, `Thợ trả việc: ${cleanReason}`);
+        realtime.leaveRequest(technicianId, job.visit.request_id, client);
         await repo.insertDecline({ requestId: job.visit.request_id, technicianId, reason: cleanReason });
         // Trả việc khi đã đi / sát giờ hẹn: phát voucher xin lỗi cho khách như app.
         const apology = await issueRequestVoucher(repo, job.visit.request_id, RELEASE_VOUCHER_PREFIX[assess.severity], now);
@@ -862,7 +850,7 @@ export function createTechnicianJobsService({
           // (toTechnicianJob). Tránh thợ gom hàng loạt SĐT / địa chỉ khách từ danh sách đơn mở.
           address_text: areaOnlyAddress(r.service_address_snapshot),
           contact_name: r.contact_name_snapshot,
-          contact_phone: maskPhoneNumber(r.contact_phone_snapshot),
+          contact_phone: maskPhone(r.contact_phone_snapshot),
           created_at: r.created_at ? new Date(r.created_at).toISOString() : null,
           services: (r.items || []).map((it) => ({
             request_service_id: Number.isSafeInteger(Number(it.request_service_id)) ? Number(it.request_service_id) : String(it.request_service_id),
@@ -879,7 +867,9 @@ export function createTechnicianJobsService({
       const { id: requestId } = parseOrThrow(assignmentIdSchema, { id: rawRequestId }, 'Invalid request ID.');
       const result = await transaction(async (client) => {
         const repo = repository(client);
-        // Đã giữ đủ việc thì không nhận thêm (khóa theo thợ trước để đếm đúng khi bấm nhận 2 đơn cùng lúc).
+        // Khóa đơn rồi mới khóa theo thợ: cùng thứ tự với văn phòng giao / hệ thống tự gán (tránh deadlock).
+        if (typeof repo.lockOpenRequest === 'function') await repo.lockOpenRequest(requestId);
+        // Đã giữ đủ việc thì không nhận thêm (khóa theo thợ để đếm đúng khi bấm nhận 2 đơn cùng lúc).
         if (typeof repo.lockTechnicianForAccept === 'function') await repo.lockTechnicianForAccept(technicianId);
         if (repo.countActiveJobs && await repo.countActiveJobs(technicianId) >= TECH_POLICY.maxActiveJobs) {
           throw new AppError(409, 'TOO_MANY_ACTIVE_JOBS', `You already hold the maximum of ${TECH_POLICY.maxActiveJobs} jobs. Complete or release a job before accepting more.`);
@@ -891,6 +881,15 @@ export function createTechnicianJobsService({
         const filter = await specialtyFilter(repo, technicianId);
         if (filter && !(await filter([await repo.findRequestServiceIds(requestId)]))[0]) {
           throw new AppError(403, 'SPECIALTY_MISMATCH', 'This request is outside your specialties.');
+        }
+        // Danh sách đã ẩn các đơn này, nhưng gọi thẳng API thì phải chặn ở đây: thợ vừa trả việc không tự nhận lại
+        // (khách đã nhận voucher xin lỗi), và không nhận 2 việc trùng khung giờ (giống luật khi văn phòng giao).
+        const blockers = await repo.acceptBlockers?.(technicianId, requestId);
+        if (blockers?.declined) {
+          throw new AppError(409, 'REQUEST_DECLINED', 'You declined or released this request and cannot accept it again.');
+        }
+        if (blockers?.timeConflict) {
+          throw new AppError(409, 'TIME_CONFLICT', 'This request overlaps the time slot of another job you hold.');
         }
         const assignmentId = await repo.acceptOpenRequest({ technicianId, requestId });
         if (!assignmentId) {

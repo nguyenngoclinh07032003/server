@@ -25,6 +25,9 @@ export function createApp({
   officeReviewsService,
   dispatchService,
   officeRequestsService,
+  reportsService,
+  activityLogService,
+  dashboardService,
   mediaDir = env.UPLOAD_DIR,
 } = {}) {
   const app = express();
@@ -86,6 +89,9 @@ export function createApp({
       officeReviewsService,
       dispatchService,
       officeRequestsService,
+      reportsService,
+      activityLogService,
+      dashboardService,
     ),
   );
   app.use(notFound);

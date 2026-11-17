@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 // Giữ ID BIGINT PostgreSQL dưới dạng chuỗi; chuyển qua Number có thể làm mất độ chính xác.
+// Chuẩn hóa bỏ số 0 đầu ("07" -> "7"): so sánh chuỗi (tự khóa / tự xóa) và khóa Redis theo user_id phải khớp.
 export const userIdSchema = z
   .string()
   .regex(/^\d{1,19}$/)
@@ -8,7 +9,8 @@ export const userIdSchema = z
     (value) =>
       /^\d{1,19}$/.test(value) && BigInt(value) <= 9223372036854775807n,
     "ID exceeds the BIGINT limit.",
-  );
+  )
+  .transform((value) => BigInt(value).toString());
 // Chuẩn hóa username/email dùng khi tra cứu đăng nhập.
 export const loginIdentifierSchema = z
   .string()

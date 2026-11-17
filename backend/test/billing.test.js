@@ -177,6 +177,7 @@ test('VietQR + SePay: mã HRMSS<id>, khách không tự xác nhận chuyển kho
     const cases = [
       [tx(9002, { transferType: 'out' }), 'IGNORED_OUTGOING'],
       [tx(9003, { accountNumber: '9999999999' }), 'IGNORED_OTHER_ACCOUNT'],
+      [tx(9013, { accountNumber: null }), 'IGNORED_OTHER_ACCOUNT'],
       [tx(9004, { code: null, content: 'chuyen tien sua may' }), 'NO_PAYMENT_CODE'],
       [tx(9005, { code: 'HRMSS77', content: 'HRMSS77' }), 'UNKNOWN_PAYMENT'],
     ];

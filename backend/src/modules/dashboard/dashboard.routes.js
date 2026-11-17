@@ -1,0 +1,13 @@
+import { Router } from 'express';
+import { authenticate } from '../../shared/middlewares/authenticate.js';
+import { asyncHandler } from '../../shared/utils/async-handler.js';
+import { success } from '../../shared/utils/response.js';
+
+// /dashboard — trang chủ web. Chỉ cần đăng nhập; từng khối được lọc theo quyền trong service.
+export function createDashboardRoutes(service, sessionService) {
+  const router = Router();
+  router.use(authenticate(sessionService));
+  router.get('/', asyncHandler(async (req, res) =>
+    success(res, { code: 'DASHBOARD_RETRIEVED', message: 'Dashboard retrieved.', data: await service.forViewer(req.auth.permissions) })));
+  return router;
+}

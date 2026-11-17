@@ -198,6 +198,41 @@ test('Thợ bật / tắt nhận việc; đang tắt thì không tự nhận đ�
   await assert.rejects(service.acceptOpenRequest('54', '9'), (e) => e.status === 409 && e.code === 'NOT_ACCEPTING_JOBS');
 });
 
+test('Thợ tự nhận đơn: khóa đơn trước khóa thợ; chặn đơn đã từ chối / trả và đơn trùng giờ', async () => {
+  const order = [];
+  let blockers = { declined: true, timeConflict: false };
+  const repo = {
+    async lockOpenRequest() { order.push('request'); },
+    async lockTechnicianForAccept() { order.push('technician'); },
+    async countActiveJobs() { return 0; },
+    async findWorkArea() { return { is_accepting_jobs: true }; },
+    async listOwnSpecialties() { return []; },
+    async acceptBlockers() { order.push('blockers'); return blockers; },
+    async acceptOpenRequest() { throw new Error('không được tạo phân công khi bị chặn'); },
+  };
+  const service = createTechnicianJobsService({ dispatch: noopDispatch, transaction: (w) => w({}), repository: () => repo, notifier: noopNotifier });
+  await assert.rejects(service.acceptOpenRequest('54', '9'), (e) => e.status === 409 && e.code === 'REQUEST_DECLINED');
+  assert.deepEqual(order, ['request', 'technician', 'blockers']);
+  blockers = { declined: false, timeConflict: true };
+  await assert.rejects(service.acceptOpenRequest('54', '9'), (e) => e.status === 409 && e.code === 'TIME_CONFLICT');
+});
+
+test('Dispatch: eligibility khóa theo thợ trước khi tính trùng giờ; tự gán bỏ qua thợ trùng giờ phát hiện sau khi khóa', async () => {
+  const order = [];
+  const repo = { ...fakeRepo({ rows: [row(1)] }) };
+  repo.lockTechnician = async () => { order.push('lock'); };
+  repo.candidateRows = async () => { order.push('rows'); return [row(1)]; };
+  await createDispatchOps({ repo, notify: fakeNotify([]) }).eligibility('9', 1);
+  assert.deepEqual(order, ['lock', 'rows']);
+
+  // Lần đọc đầu thợ 1 rảnh; sau khi khóa thì đã có việc trùng giờ -> gán thợ 2.
+  let reads = 0;
+  const auto = fakeRepo({ rows: [] });
+  auto.candidateRows = async () => (reads++ === 0 ? [row(1, { rating_avg: 5 }), row(2)] : [row(1, { time_conflict: true }), row(2)]);
+  const result = await createDispatchOps({ repo: auto, notify: fakeNotify([]) }).autoAssign('9', { actorId: '57' });
+  assert.equal(result.technician_id, 2);
+});
+
 test('Dispatch: khách đổi giờ khi đã có thợ -> thợ rảnh ở giờ mới thì giữ; trùng lịch thì trả đơn và tự gán thợ khác', async () => {
   const current = { assignment_id: 5, technician_id: 1, travel_started_at: null, visit: { visit_status: 'SCHEDULED' } };
   const build = (rows) => {

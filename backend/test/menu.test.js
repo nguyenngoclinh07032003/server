@@ -15,6 +15,7 @@ function row(id, key, extra = {}) {
 /** Repository giả: findActive áp đúng luật của repo thật (cha tắt, permission lạ). */
 function fakeRepository(rows, log = []) {
   return () => ({
+    lockTree: async () => {},
     findAllAdmin: async () => rows,
     findAdminById: async (id) => rows.find((r) => r.id === String(id)) ?? null,
     findActive: async () => {
@@ -107,4 +108,25 @@ test('path chỉ nhận đường dẫn nội bộ hoặc http(s): chặn javasc
   assert.equal(parse('javascript:alert(1)'), false);
   assert.equal(parse('//evil.example.com'), false);
   assert.equal(parse('/a"><script>'), false);
+});
+
+test('tạo / sửa / kéo thả: khóa cây rồi mới đọc và kiểm vòng lặp trong cùng transaction', async () => {
+  const order = [];
+  const rows = [row(1, 'a'), row(2, 'b', { parentId: '1' })];
+  const repo = {
+    lockTree: async () => { order.push('lock'); },
+    findAllAdmin: async () => { order.push('read'); return rows; },
+    findAdminById: async (id) => rows.find((r) => r.id === String(id)) ?? null,
+    createMenu: async () => { order.push('write'); return '9'; },
+    updateMenu: async () => { order.push('write'); },
+    reorder: async () => { order.push('write'); },
+  };
+  const svc = createMenuService({ repository: () => repo, transaction: (work) => { order.push('tx'); return work({}); } });
+  const who = { userId: '1' };
+  await svc.reorder(who, { items: [{ id: '2', parent_id: null, sort_order: 1 }] });
+  await svc.update(who, '2', { title: 'B' }).catch(() => {});
+  await svc.create(who, { menu_key: 'c', type: 'item', title: 'C', path: '/c' }).catch(() => {});
+  assert.deepEqual(order.slice(0, 4), ['tx', 'lock', 'read', 'write']);
+  assert.equal(order.filter((x) => x === 'tx').length, 3);
+  assert.deepEqual(order.filter((x) => x !== 'tx'), ['lock', 'read', 'write', 'lock', 'read', 'write', 'lock', 'read', 'write']);
 });

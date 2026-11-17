@@ -81,6 +81,7 @@ function fakeRepo({ scheduledStart = new Date(Date.now() - 150 * MIN), activeJob
     async updateRequest(_id, f) { Object.assign(state.requestFields, f); },
     async upsertTechnicianLocation() { return {}; },
     async insertDecline(d) { state.declines.push(d); },
+    async rejectPendingQuotations(requestId, reason) { state.rejectedQuotes = [requestId, reason]; },
     async findRequestStatus(id) { return { request_id: id, request_status: id === '7' ? 'RECEIVED' : 'ASSIGNED' }; },
     async insertProgress(p) { state.progress.push(p); },
     async findMaterialUsage(usageId, visitId) { return state.usages.find((u) => u.usage_id === String(usageId) && u.visit_id === String(visitId)) || null; },
@@ -181,6 +182,7 @@ test('Hành trình: đến đúng giờ không ghi trễ; trả việc khi đang
     assert.equal(repo.state.job.visit.visit_status, 'SCHEDULED');
     assert.equal(repo.state.job.visit.request.request_status, 'RECEIVED');
     assert.equal(repo.state.declines.length, 1, 'đơn không hiện lại cho thợ vừa trả');
+    assert.deepEqual(repo.state.rejectedQuotes, [repo.state.job.visit.request_id, 'Thợ trả việc: Xe hỏng giữa đường'], 'báo giá chờ của thợ cũ bị đóng');
     assert.equal((await call('PATCH', '/500/travel')).body.code, 'JOB_NOT_ACTIVE');
   } finally { server.close(); }
 });

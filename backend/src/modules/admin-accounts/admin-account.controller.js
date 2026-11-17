@@ -9,16 +9,6 @@ const readScope = (req) => ({ customersOnly: !hasPermission(req, PERMISSIONS.ACC
 // Điều phối các thao tác quản trị tài khoản từ HTTP sang service.
 export function createAdminAccountController(service, sessionService) {
   return {
-    create: asyncHandler(async (req, res) => {
-      const result = await service.createAccount(req.auth.account.user_id, req.body);
-      return success(res, {
-        status: 201,
-        code: 'ACCOUNT_CREATED',
-        message: 'Internal account created.',
-        data: result,
-      });
-    }),
-
     createCustomer: asyncHandler(async (req, res) => {
       const result = await service.createCustomerAccount(req.auth.account.user_id, req.body);
       return success(res, {

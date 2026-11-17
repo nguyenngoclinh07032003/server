@@ -9,6 +9,7 @@ import { notifier as defaultNotifier } from '../notifications/notifications.noti
 import { realtimeHub } from '../../shared/realtime/realtime-hub.js';
 import { toId } from '../../shared/utils/format.js';
 import { createBillingRepository } from './billing.repository.js';
+import { parseOrThrow as sharedParse } from '../../shared/utils/validation.js';
 
 const log = logger.child('Billing');
 
@@ -54,14 +55,7 @@ const SETTLE_REASONS = {
   PENDING_PAYMENT: 'Chờ khách kiểm tra thiết bị và thanh toán',
 };
 
-function parse(schema, input, message) {
-  const r = schema.safeParse(input ?? {});
-  if (!r.success) {
-    throw new AppError(400, 'VALIDATION_ERROR', message,
-      r.error.issues.map((i) => ({ field: i.path.join('.') || 'body', message: i.message })));
-  }
-  return r.data;
-}
+const parse = (schema, input, message) => sharedParse(schema, input ?? {}, message, 'body');
 const money = (v) => Number(v ?? 0);
 const todayUtc = (now) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
 const isoDate = (d) => d.toISOString().slice(0, 10);
@@ -477,15 +471,20 @@ export function createBillingService({
       const result = await transaction(async (client) => {
         const repo = repository(client);
         if (tx.transferType !== 'in') return { result: 'IGNORED_OUTGOING' };
-        if (vietqr.accountNo && tx.accountNumber != null && String(tx.accountNumber) !== String(vietqr.accountNo)) {
+        // Đã cấu hình tài khoản nhận thì giao dịch phải ghi rõ đúng tài khoản đó (thiếu accountNumber cũng bỏ qua).
+        if (vietqr.accountNo && String(tx.accountNumber ?? '') !== String(vietqr.accountNo)) {
           return { result: 'IGNORED_OTHER_ACCOUNT' };
         }
         const reference = `SEPAY-${tx.id}`;
-        if (await repo.findPaymentByReference(reference)) return { result: 'DUPLICATE' };
         const paymentId = extractPaymentId(tx.code) ?? extractPaymentId(tx.content);
         if (!paymentId) return { result: 'NO_PAYMENT_CODE' };
+        const target = await repo.findPaymentById(paymentId);
+        if (!target || target.payment_method !== 'BANK_TRANSFER') return { result: 'UNKNOWN_PAYMENT' };
+        // Khóa đơn rồi mới khóa khoản thanh toán: cùng thứ tự với luồng tạo QR / xác nhận của khách và văn phòng (tránh deadlock).
+        await repo.findRequest(target.request_id, { forUpdate: true });
         const payment = await repo.findPaymentById(paymentId, { forUpdate: true });
-        if (!payment || payment.payment_method !== 'BANK_TRANSFER') return { result: 'UNKNOWN_PAYMENT' };
+        // Kiểm tra trùng SAU khi giữ khóa: SePay gửi lại song song thì lượt sau chờ khóa và thấy dòng lượt trước đã commit.
+        if (await repo.findPaymentByReference(reference)) return { result: 'DUPLICATE' };
         const received = Number(tx.transferAmount);
         if (!(received > 0)) return { result: 'IGNORED_ZERO_AMOUNT', payment_id: paymentId };
         const vnd = (n) => Math.round(n).toLocaleString('vi-VN') + 'đ';

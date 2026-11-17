@@ -192,6 +192,14 @@ export function createMenuService({ repository = createMenuRepository, transacti
     }
   }
 
+  // Đọc cây, kiểm tra và ghi trong CÙNG transaction có khóa cây: hai thao tác đổi cha cùng lúc
+  // (A vào dưới B, B vào dưới A) không cùng lọt qua kiểm tra vòng lặp / độ sâu.
+  const withTreeLock = (work) => tryWrite(() => transaction(async (client) => {
+    const repo = repository(client);
+    await repo.lockTree();
+    return work(repo, await repo.findAllAdmin());
+  }));
+
   return {
     forUser,
 
@@ -210,7 +218,6 @@ export function createMenuService({ repository = createMenuRepository, transacti
 
     async create(actor, input) {
       const dto = parseOrThrow(createMenuSchema, input, 'Invalid menu data.', 'body');
-      const rows = await repository().findAllAdmin();
       const parentId = dto.parent_id ?? null;
       const shape = {
         type: dto.type,
@@ -220,22 +227,24 @@ export function createMenuService({ repository = createMenuRepository, transacti
         isCollapse: dto.is_collapse ?? false,
       };
       assertShape(shape);
-      assertTree(rows, [{ id: PENDING_ID, parentId }]);
 
-      const menuId = await tryWrite(() => repository().createMenu({
-        key: dto.menu_key,
-        parentId,
-        ...shape,
-        icon: dto.icon ?? null,
-        badge: dto.badge ?? null,
-        badgeVariant: dto.badge_variant ?? null,
-        permissionId: dto.permission_id ?? null,
-        sortOrder: dto.sort_order ?? nextSortOrder(rows, parentId),
-        isActive: dto.is_active ?? true,
-        collapseTitle: dto.collapse_title ?? null,
-        expandTitle: dto.expand_title ?? null,
-        actorId: actor.userId,
-      }));
+      const menuId = await withTreeLock((repo, rows) => {
+        assertTree(rows, [{ id: PENDING_ID, parentId }]);
+        return repo.createMenu({
+          key: dto.menu_key,
+          parentId,
+          ...shape,
+          icon: dto.icon ?? null,
+          badge: dto.badge ?? null,
+          badgeVariant: dto.badge_variant ?? null,
+          permissionId: dto.permission_id ?? null,
+          sortOrder: dto.sort_order ?? nextSortOrder(rows, parentId),
+          isActive: dto.is_active ?? true,
+          collapseTitle: dto.collapse_title ?? null,
+          expandTitle: dto.expand_title ?? null,
+          actorId: actor.userId,
+        });
+      });
       log.operation('CREATE', 'menu', { menuId, key: dto.menu_key });
       return getById(menuId);
     },
@@ -248,36 +257,38 @@ export function createMenuService({ repository = createMenuRepository, transacti
     async update(actor, id, input) {
       const menuId = parseMenuId(id);
       const dto = parseOrThrow(updateMenuSchema, input, 'Invalid menu data.', 'body');
-      const rows = await repository().findAllAdmin();
-      const current = rows.find((row) => row.id === menuId);
-      if (!current) throw menuNotFound();
+      const current = await withTreeLock(async (repo, rows) => {
+        const row = rows.find((r) => r.id === menuId);
+        if (!row) throw menuNotFound();
 
-      const pick = (key, fallback) => (dto[key] === undefined ? fallback : dto[key]);
-      assertShape({
-        type: pick('type', current.type),
-        title: pick('title', current.title),
-        path: pick('path', current.path),
-        isExternal: pick('is_external', current.isExternal),
-        isCollapse: pick('is_collapse', current.isCollapse),
+        const pick = (key, fallback) => (dto[key] === undefined ? fallback : dto[key]);
+        assertShape({
+          type: pick('type', row.type),
+          title: pick('title', row.title),
+          path: pick('path', row.path),
+          isExternal: pick('is_external', row.isExternal),
+          isCollapse: pick('is_collapse', row.isCollapse),
+        });
+        if (dto.parent_id !== undefined) assertTree(rows, [{ id: menuId, parentId: dto.parent_id }]);
+
+        await repo.updateMenu(menuId, {
+          parentId: dto.parent_id,
+          type: dto.type,
+          title: dto.title,
+          path: dto.path,
+          icon: dto.icon,
+          badge: dto.badge,
+          badgeVariant: dto.badge_variant,
+          permissionId: dto.permission_id,
+          sortOrder: dto.sort_order,
+          isActive: dto.is_active,
+          isExternal: dto.is_external,
+          isCollapse: dto.is_collapse,
+          collapseTitle: dto.collapse_title,
+          expandTitle: dto.expand_title,
+        }, actor.userId);
+        return row;
       });
-      if (dto.parent_id !== undefined) assertTree(rows, [{ id: menuId, parentId: dto.parent_id }]);
-
-      await tryWrite(() => repository().updateMenu(menuId, {
-        parentId: dto.parent_id,
-        type: dto.type,
-        title: dto.title,
-        path: dto.path,
-        icon: dto.icon,
-        badge: dto.badge,
-        badgeVariant: dto.badge_variant,
-        permissionId: dto.permission_id,
-        sortOrder: dto.sort_order,
-        isActive: dto.is_active,
-        isExternal: dto.is_external,
-        isCollapse: dto.is_collapse,
-        collapseTitle: dto.collapse_title,
-        expandTitle: dto.expand_title,
-      }, actor.userId));
       log.operation('UPDATE', 'menu', { menuId, key: current.key });
       return getById(menuId);
     },
@@ -306,15 +317,16 @@ export function createMenuService({ repository = createMenuRepository, transacti
     async reorder(actor, input) {
       const dto = parseOrThrow(reorderMenuSchema, input, 'Invalid ordering list.', 'body');
       const items = dto.items.map((item) => ({ id: item.id, parentId: item.parent_id, sortOrder: item.sort_order }));
-      const rows = await repository().findAllAdmin();
-      const known = new Set(rows.map((row) => row.id));
-      if (items.some((item) => !known.has(item.id))) throw menuNotFound();
       // Cùng một id hai lần với hai vị trí: câu UPDATE sau thắng, khác thứ người dùng thấy trên màn hình.
       if (new Set(items.map((item) => item.id)).size !== items.length)
         throw rule('MENU_ORDER_DUPLICATE_ID', 'The ordering list contains duplicate ids.');
-      assertTree(rows, items);
 
-      await tryWrite(() => transaction((client) => repository(client).reorder(items, actor.userId)));
+      await withTreeLock(async (repo, rows) => {
+        const known = new Set(rows.map((row) => row.id));
+        if (items.some((item) => !known.has(item.id))) throw menuNotFound();
+        assertTree(rows, items);
+        await repo.reorder(items, actor.userId);
+      });
       log.operation('UPDATE', 'menu', { action: 'reorder', count: items.length });
       return { updated: items.length };
     },

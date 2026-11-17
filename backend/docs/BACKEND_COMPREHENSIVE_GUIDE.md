@@ -202,7 +202,7 @@ Bảo vệ dữ liệu, chống rò rỉ các trường nhạy cảm:
 ### 3.7. Tầng Trạm gác (`src/middlewares/`)
 
 - **`authenticate.js`**: Lấy Bearer token từ header `Authorization`, kiểm tra trong Redis, gắn thông tin tài khoản hợp lệ vào `req.auth`.
-- **`authorize.js`**: Chứa hàm `requireRole('ADMIN')` để chặn ngay các request không có quyền hạn tương ứng.
+- **`authorize.js`**: Chứa `requirePermission` / `requireAnyPermission` (chặn theo mã quyền) và `requireAnyRole` (chỉ dùng cho danh tính, ví dụ app khách cần tài khoản CUSTOMER).
 - **`require-permission.js`**: Kiểm tra quyền hạn chi tiết (ví dụ: `SERVICE_REQUEST_CREATE`, `USER_UPDATE`).
 - **`validate.js`**: Nhận request body/query và đối chiếu với Zod Schema. Nếu client gửi thiếu hoặc sai trường, trả về mã lỗi `400 VALIDATION_ERROR` ngay tại cửa ngõ.
 - **`request-context.js`**: Đo thời gian xử lý của mỗi request (ms) và ghi log có cấu trúc.

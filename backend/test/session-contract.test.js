@@ -108,10 +108,8 @@ test('login contract, shared Bearer across endpoints and live role enforcement',
         assert.equal(list.status, 200, role);
         assert.deepEqual(listScopes.pop(), { customersOnly: role !== 'ADMIN' }, role);
       }
-      if (role !== 'ADMIN') {
-        // MANAGER được tạo tài khoản role thấp hơn (service kiểm tra phạm vi); các role khác bị chặn ở route.
-        if (role !== 'MANAGER') assert.equal((await fetch(base + '/admin/accounts', { method: 'POST', headers })).status, 403);
-      }
+      // Tạo nhân sự đã chuyển hẳn sang POST /users: route cũ không còn.
+      assert.equal((await fetch(base + '/admin/accounts', { method: 'POST', headers })).status, 404, role);
     }
     user.role_code = 'CUSTOMER';
     assert.equal((await fetch(base + '/settings/roles', { headers })).status, 403);

@@ -36,13 +36,14 @@ export function formatUserListItem(u) {
 // Chỉ giữ 4 ký tự cuối, giống cách hiển thị số thẻ/tài khoản ngân hàng.
 const mask = value => value ? '*'.repeat(Math.max(value.length - 4, 0)) + value.slice(-4) : null;
 
-// Nguyên tắc cần-biết: ADMIN xem đủ; MANAGER không xem CCCD/ngân hàng của khách hàng
-// và chỉ thấy 4 số cuối CCCD/số tài khoản của nhân sự. viewerRole bỏ trống = xem đủ (hồ sơ của chính mình).
+// Nguyên tắc cần-biết: chỉ ADMIN xem đủ; mọi role khác (MANAGER, role tự tạo có user.read.all...) không xem
+// CCCD/ngân hàng của khách hàng và chỉ thấy 4 số cuối CCCD/số tài khoản của nhân sự.
+// viewerRole bỏ trống = xem đủ (hồ sơ của chính mình).
 export function formatUser(u, viewerRole) {
   const prof = u.profile || {};
-  const manager = viewerRole === 'MANAGER';
-  const hideSensitive = manager && u.role?.role_code === 'CUSTOMER';
-  const shown = value => hideSensitive ? null : manager ? mask(value) : value || null;
+  const limited = viewerRole !== undefined && viewerRole !== 'ADMIN';
+  const hideSensitive = limited && u.role?.role_code === 'CUSTOMER';
+  const shown = value => hideSensitive ? null : limited ? mask(value) : value || null;
   const pos = prof.position;
   const empCode = u.employee_code || `NV${String(u.user_id).padStart(3, '0')}`;
   return {

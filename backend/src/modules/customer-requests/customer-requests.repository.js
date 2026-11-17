@@ -64,18 +64,14 @@ export function createCustomerRequestsRepository(context) {
   }
 
   return {
+    // Lỗi DB không được nuốt: đang trong transaction đặt đơn, nuốt lỗi sẽ trả 403 EMAIL_NOT_VERIFIED sai và giấu sự cố.
     async isCustomerEmailVerified(userId) {
-      try {
-        const [rows] = await Account.sequelize.query(
-          'SELECT COALESCE(email_verified, FALSE) AS email_verified FROM hrmss.user_account WHERE user_id = :userId LIMIT 1',
-          { ...options, replacements: { userId } }
-        );
-        // Fail-closed: không đọc được thì coi như CHƯA xác thực (trước đây trả true -> lách cổng xác thực email).
-        if (!rows || !rows[0]) return false;
-        return Boolean(rows[0].email_verified);
-      } catch (_err) {
-        return false;
-      }
+      const [rows] = await Account.sequelize.query(
+        'SELECT COALESCE(email_verified, FALSE) AS email_verified FROM hrmss.user_account WHERE user_id = :userId LIMIT 1',
+        { ...options, replacements: { userId } }
+      );
+      // Fail-closed: không có tài khoản thì coi như CHƯA xác thực.
+      return Boolean(rows?.[0]?.email_verified);
     },
 
     findCustomerByUserId(userId) {

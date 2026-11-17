@@ -31,6 +31,7 @@ import {
   addressIdParamSchema,
   updatePendingRequestSchema,
 } from './customer-requests.validator.js';
+import { parseOrThrow } from '../../shared/utils/validation.js';
 
 const log = logger.child('CustomerRequests');
 
@@ -114,22 +115,6 @@ const lockRequestRow = async (repo, requestId) => {
 // Cột preferred_time lưu tới giây (làm tròn phần mili-giây) nên so lệch < 1 giây, không so bằng tuyệt đối.
 const sameMoment = (a, b) => (!a || !b ? !a && !b : Math.abs(new Date(a).getTime() - new Date(b).getTime()) < 1000);
 const serviceKey = (ids) => ids.map(String).sort().join(',');
-
-function parseOrThrow(schema, input, message, fallbackField) {
-  const parsed = schema.safeParse(input);
-  if (!parsed.success) {
-    throw new AppError(
-      400,
-      'VALIDATION_ERROR',
-      message,
-      parsed.error.issues.map((issue) => ({
-        field: issue.path.join('.') || fallbackField,
-        message: issue.message,
-      }))
-    );
-  }
-  return parsed.data;
-}
 
 // Tạo đơn trong transaction của nơi gọi: dùng chung cho khách đặt trên app và văn phòng đặt hộ (hotline).
 // Dòng dịch vụ + tiền lúc đặt (combo, voucher; công thức ở shared/pricing/formulas.js) tính chung với xem trước tiền để hai số luôn khớp.
@@ -492,19 +477,8 @@ export function createCustomerRequestsService({
           'params'
         );
 
-        const repo = repository();
-        const customer = await repo.findOrCreateCustomer(userId);
-        const request = await repo.findRequestById(requestId);
-
-        if (!request) {
-          throw new AppError(404, 'REQUEST_NOT_FOUND', 'Repair request not found.');
-        }
-
-        // Chặn đứng lỗ hổng BOLA / IDOR: Không cho xem đơn của khách hàng khác
-        if (String(request.customer_id) !== String(customer.customer_id)) {
-          throw new AppError(403, 'FORBIDDEN', 'You do not have permission to access this request.');
-        }
-
+        // Endpoint đọc: không tạo hồ sơ khách (findOrCreateCustomer) như trước, ownRequest chống IDOR.
+        const request = await ownRequest(repository(), userId, requestId);
         return { request: toCustomerRequestDetail(request) };
       },
 

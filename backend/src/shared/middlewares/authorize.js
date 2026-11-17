@@ -71,7 +71,3 @@ export function requireAnyRole(...roleCodes) {
     next();
   };
 }
-
-export function requireRole(roleCode) {
-  return requireAnyRole(roleCode);
-}

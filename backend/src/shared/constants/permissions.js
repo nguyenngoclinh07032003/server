@@ -54,21 +54,8 @@ export const PERMISSIONS = Object.freeze({
   ATTACHMENT_UPLOAD: 'attachment.upload',
   // Văn phòng: nghiệm thu đơn, thẩm định bảo hành (/office/requests). Mã có sẵn trong seed gốc.
   REQUEST_MANAGE: 'request.manage',
-});
-
-/** Mô tả cho các mã quyền thêm vào bảng hrmss.permission ở database/seed.sql (phần "Quyền RBAC"). */
-export const NEW_PERMISSION_DESCRIPTIONS = Object.freeze({
-  'account.read': 'Read internal account list and detail (/admin/accounts)',
-  'account.delete': 'Hard delete accounts',
-  'user.manage': 'Edit accounts, change status, reset passwords (/users)',
-  'position.manage': 'Manage job positions',
-  'role.manage': 'Create, rename and delete roles',
-  'menu.manage': 'Manage the dynamic sidebar menu',
-  'service.manage': 'Manage services',
-  'category.manage': 'Manage service categories',
-  'specialty.read': 'List technicians matching a service',
-  'address.manage.own': 'Manage own service addresses',
-  'attachment.upload': 'Upload and view own request/job photos',
+  // Báo cáo vận hành (/reports). Mã có sẵn trong seed gốc (MANAGER, OFFICE_STAFF).
+  REPORT_READ: 'report.read',
 });
 
 /**

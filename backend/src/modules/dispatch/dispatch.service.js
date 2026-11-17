@@ -6,6 +6,7 @@ import { toId } from '../../shared/utils/format.js';
 import { withTransaction } from '../../db/transaction.js';
 import { TECH_POLICY } from '../technician-jobs/technician-jobs.policy.js';
 import { notifier as defaultNotifier } from '../notifications/notifications.notifier.js';
+import { realtimeHub } from '../../shared/realtime/realtime-hub.js';
 import { createDispatchRepository } from './dispatch.repository.js';
 import { rankCandidates, INELIGIBLE } from './dispatch.policy.js';
 
@@ -27,7 +28,8 @@ export const techAssignedNotice = (requestCode) => ({
  * autoAssign: chọn thợ đủ điều kiện điểm cao nhất (thợ khách chỉ định được ưu tiên) và gán thẳng;
  * không có ai -> mở đơn cho thợ tự nhận và báo các thợ đúng chuyên môn đang nhận việc.
  */
-export function createDispatchOps({ repo, notify }) {
+// context: transaction của nơi gọi, để rời phòng realtime của thợ cũ chỉ sau khi commit.
+export function createDispatchOps({ repo, notify, hub = realtimeHub, context }) {
   async function notifyAssigned(request, technicianId) {
     await notify.users([technicianId], {
       type: 'JOB_ASSIGNED', icon: '🧰', title: `Việc mới được giao · ${request.request_code}`,
@@ -48,6 +50,9 @@ export function createDispatchOps({ repo, notify }) {
       for (const c of ranked.filter((x) => x.eligible)) {
         await repo.lockTechnician(c.technician_id);
         if (await repo.countActiveJobs(c.technician_id) >= TECH_POLICY.maxActiveJobs) continue;
+        // Trùng giờ tính lại SAU khi khóa thợ: lượt gán song song có thể vừa giao cho thợ này đơn trùng khung giờ.
+        const fresh = (await candidates(requestId)).find((x) => String(x.technician_id) === String(c.technician_id));
+        if (fresh?.reasons.includes(INELIGIBLE.TIME_CONFLICT)) continue;
         const assignmentId = await repo.createAssignment({
           requestId, technicianId: c.technician_id, assignedBy: c.technician_id, source: 'SYSTEM', changedBy: actorId,
           note: 'Hệ thống tự động phân việc', reason: c.preferred ? 'Hệ thống gán thợ khách chỉ định' : 'Hệ thống tự động phân việc',
@@ -70,9 +75,10 @@ export function createDispatchOps({ repo, notify }) {
     // Thợ có nhận được đơn không (đã khóa theo thợ để đếm số việc đúng). null = không phải thợ đang hoạt động;
     // [] = được; còn lại là lý do. ignore: lý do văn phòng được bỏ qua (mặc định: thợ từng từ chối đơn).
     async eligibility(requestId, technicianId, { ignore = [INELIGIBLE.DECLINED] } = {}) {
+      // Khóa theo thợ TRƯỚC khi tính trùng giờ: 2 văn phòng giao cùng thợ cho 2 đơn trùng giờ cùng lúc thì lượt sau thấy lượt trước.
+      await repo.lockTechnician(technicianId);
       const candidate = (await candidates(requestId, { ignore })).find((c) => String(c.technician_id) === String(technicianId));
       if (!candidate) return null;
-      await repo.lockTechnician(technicianId);
       const reasons = candidate.reasons.filter((r) => !ignore.includes(r));
       if (await repo.countActiveJobs(technicianId) >= TECH_POLICY.maxActiveJobs && !reasons.includes(INELIGIBLE.MAX_ACTIVE_JOBS)) {
         reasons.push(INELIGIBLE.MAX_ACTIVE_JOBS);
@@ -107,6 +113,7 @@ export function createDispatchOps({ repo, notify }) {
         return { kept: true, reassigned: false };
       }
       await repo.endAssignment(current.assignment_id, 'Khách đổi giờ hẹn, thợ trùng lịch');
+      hub.leaveRequest(current.technician_id, requestId, context);
       await repo.reopen(requestId, { changedBy: actorId, reason: 'Khách đổi giờ hẹn, thợ cũ trùng lịch nên phân lại thợ' });
       await notify.users([current.technician_id], {
         type: 'JOB_REASSIGNED', icon: '↩️', title: `Đơn ${request.request_code} đã chuyển cho thợ khác`,
@@ -119,7 +126,7 @@ export function createDispatchOps({ repo, notify }) {
   return ops;
 }
 
-export const defaultDispatch = (client) => createDispatchOps({ repo: createDispatchRepository(client), notify: defaultNotifier(client) });
+export const defaultDispatch = (client) => createDispatchOps({ repo: createDispatchRepository(client), notify: defaultNotifier(client), context: client });
 // Dùng trong test: không gán, không mở chợ việc.
 export const noopDispatch = () => ({
   async autoAssign() { return { assigned: false, opened_to_market: false }; },
@@ -132,9 +139,10 @@ export function createDispatchService({
   transaction = withTransaction,
   repository = createDispatchRepository,
   notifier = defaultNotifier,
+  hub = realtimeHub,
 } = {}) {
   const parseId = (raw) => parseOrThrow(idSchema, { id: String(raw ?? '') }, 'Invalid request ID.', 'params').id;
-  const opsFor = (client) => createDispatchOps({ repo: repository(client), notify: notifier(client) });
+  const opsFor = (client) => createDispatchOps({ repo: repository(client), notify: notifier(client), hub, context: client });
 
   return {
     async listCandidates(rawRequestId) {
@@ -181,6 +189,7 @@ export function createDispatchService({
 
         if (previous) {
           await repo.endAssignment(previous.assignment_id, 'Văn phòng đổi thợ');
+          hub.leaveRequest(previous.technician_id, request.request_id, client);
           await notifier(client).users([previous.technician_id], {
             type: 'JOB_REASSIGNED', icon: '↩️', title: `Đơn ${request.request_code} đã chuyển cho thợ khác`,
             body: 'Văn phòng đã đổi thợ cho đơn này. Bạn không cần đến nữa.',

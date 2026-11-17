@@ -44,24 +44,28 @@ export function createCloudinaryStorage({
     if (!configured) throw new AppError(503, 'UPLOAD_NOT_CONFIGURED', 'Image upload is not configured.');
   };
 
+  // Form có chữ ký cho API upload / destroy của Cloudinary.
+  const signedForm = (params) => {
+    const form = new FormData();
+    for (const [k, v] of Object.entries(params)) form.append(k, String(v));
+    form.append('api_key', apiKey);
+    form.append('signature', signParams(params, apiSecret));
+    return form;
+  };
+  const endpoint = (action) => `https://api.cloudinary.com/v1_1/${encodeURIComponent(cloudName)}/image/${action}`;
+
   return {
     configured,
 
     // Tải ảnh lên thư mục chỉ định; trả { public_id, version, format, bytes }.
     async uploadImage({ buffer, mimeType, folder }) {
       ensureConfigured();
-      const params = { folder, timestamp: Math.floor(now() / 1000), type: 'authenticated' };
-      const form = new FormData();
+      const form = signedForm({ folder, timestamp: Math.floor(now() / 1000), type: 'authenticated' });
       form.append('file', new Blob([buffer], { type: mimeType }), 'upload');
-      for (const [k, v] of Object.entries(params)) form.append(k, String(v));
-      form.append('api_key', apiKey);
-      form.append('signature', signParams(params, apiSecret));
 
       let response;
       try {
-        response = await fetchImpl(`https://api.cloudinary.com/v1_1/${encodeURIComponent(cloudName)}/image/upload`, {
-          method: 'POST', body: form, signal: AbortSignal.timeout(timeoutMs),
-        });
+        response = await fetchImpl(endpoint('upload'), { method: 'POST', body: form, signal: AbortSignal.timeout(timeoutMs) });
       } catch {
         throw new AppError(502, 'UPLOAD_PROVIDER_ERROR', 'Could not connect to the image storage server. Please try again.');
       }
@@ -71,6 +75,18 @@ export function createCloudinaryStorage({
         throw new AppError(502, 'UPLOAD_PROVIDER_ERROR', 'The image storage server rejected the file. Please try again.');
       }
       return { public_id: body.public_id, version: body.version, format: body.format, bytes: body.bytes };
+    },
+
+    // Xóa ảnh (dọn file khi lưu DB lỗi / vượt giới hạn, hoặc khi người dùng xóa ảnh). Lỗi thì ném, nơi gọi ghi log.
+    // "not found" coi như đã xóa.
+    async destroyImage(publicId) {
+      ensureConfigured();
+      const form = signedForm({ public_id: publicId, timestamp: Math.floor(now() / 1000), type: 'authenticated', invalidate: 'true' });
+      const response = await fetchImpl(endpoint('destroy'), { method: 'POST', body: form, signal: AbortSignal.timeout(timeoutMs) });
+      const body = await response.json().catch(() => null);
+      if (!response.ok || !['ok', 'not found'].includes(body?.result)) {
+        throw new Error(`Cloudinary destroy failed with HTTP ${response.status}`);
+      }
     },
 
     // URL xem ảnh từ storage_reference; null nếu tham chiếu không phải Cloudinary hoặc chưa cấu hình.

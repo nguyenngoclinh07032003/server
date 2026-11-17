@@ -6,6 +6,7 @@ import { withTransaction } from '../../db/transaction.js';
 import { tierForPoints, nextTierForPoints } from '../../shared/constants/loyalty.js';
 import { createLoyaltyRepository } from './loyalty.repository.js';
 import { notifier as defaultNotifier } from '../notifications/notifications.notifier.js';
+import { parseOrThrow as sharedParse } from '../../shared/utils/validation.js';
 
 const log = logger.child('Loyalty');
 
@@ -21,14 +22,7 @@ const redeemSchema = z.object({
     .transform(String),
 }).strict();
 
-function parseOrThrow(schema, input, message, field = 'body') {
-  const parsed = schema.safeParse(input ?? {});
-  if (!parsed.success) {
-    throw new AppError(400, 'VALIDATION_ERROR', message,
-      parsed.error.issues.map((i) => ({ field: i.path.join('.') || field, message: i.message })));
-  }
-  return parsed.data;
-}
+const parseOrThrow = (schema, input, message, field = 'body') => sharedParse(schema, input ?? {}, message, field);
 
 const toNum = (v) => (v == null ? null : (Number.isSafeInteger(Number(v)) ? Number(v) : String(v)));
 const money = (v) => (v == null ? null : Number(v).toFixed(2));

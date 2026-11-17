@@ -46,12 +46,11 @@ export function createUserRepository(context) {
       if (!options.transaction) throw new TypeError('Transaction required for account lock');
       return findAccount({ user_id: userId }, { lock: { level: Transaction.LOCK.SHARE, of: Account } });
     },
-    // Để PostgreSQL tự sinh ID; vai trò chưa được cấu hình (hoặc không phải role nội bộ khi
-    // internalOnly) thì trả null.
-    async insertAccount({ username, email, passwordHash, roleCode, internalOnly = false }) {
+    // Để PostgreSQL tự sinh ID; vai trò chưa được cấu hình thì trả null.
+    async insertAccount({ username, email, passwordHash, roleCode }) {
       const role = await Role.findOne({
         ...options,
-        where: { role_code: roleCode, ...(internalOnly ? { is_internal: true } : {}) },
+        where: { role_code: roleCode },
         attributes: ['role_id'],
       });
       if (!role) return null;

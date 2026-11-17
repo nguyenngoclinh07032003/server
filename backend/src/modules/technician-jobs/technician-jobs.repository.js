@@ -402,18 +402,33 @@ export function createTechnicianJobsRepository(context) {
       return { rows, count };
     },
 
+    // Thợ trả việc: báo giá đang chờ của thợ cũ bị từ chối (như cancelByStaff) để thợ mới không kẹt QUOTATION_PENDING
+    // và tác vụ hết hạn báo giá không tự hủy đơn vì báo giá cũ.
+    rejectPendingQuotations(requestId, reason) {
+      return Quotation.update({ quotation_status: 'REJECTED', rejection_reason: reason },
+        { ...options, where: { request_id: requestId, quotation_status: { [Op.in]: ['DRAFT', 'SENT', 'REVISION_REQUESTED'] } } });
+    },
+
+    // Khóa dòng đơn đang mở TRƯỚC khi khóa theo thợ: cùng thứ tự với văn phòng giao / hệ thống tự gán (tránh deadlock).
+    lockOpenRequest(requestId) {
+      return createDispatchRepository(context).findRequest(requestId, { forUpdate: true });
+    },
+
     // Khóa theo thợ (advisory lock, tự nhả khi transaction kết thúc): 2 lần "Nhận" cùng lúc của cùng
-    // một thợ chạy lần lượt, nên bước đếm số việc đang giữ không bị vượt giới hạn.
-    async lockTechnicianForAccept(technicianId) {
-      if (!options.transaction) throw new TypeError('Transaction required for advisory lock');
-      await Request.sequelize.query(
-        "SELECT pg_advisory_xact_lock(hashtextextended('hrmss:tech-accept:' || CAST(:technicianId AS TEXT), 0))",
-        { ...options, replacements: { technicianId: String(technicianId) } },
-      );
+    // một thợ chạy lần lượt, nên bước đếm số việc đang giữ không bị vượt giới hạn. Dùng chung khóa với dispatch.
+    lockTechnicianForAccept(technicianId) {
+      return createDispatchRepository(context).lockTechnician(technicianId);
     },
 
     countActiveJobs(technicianId) {
-      return Assignment.count({ ...options, where: { technician_id: technicianId, assignment_status: 'ACTIVE' } });
+      return createDispatchRepository(context).countActiveJobs(technicianId);
+    },
+
+    // Lý do chặn thợ tự nhận, tính SAU khi đã khóa theo thợ: đã từ chối / trả đơn này, trùng giờ việc đang giữ.
+    async acceptBlockers(technicianId, requestId) {
+      const rows = await createDispatchRepository(context).candidateRows(requestId);
+      const row = rows.find((r) => String(r.user_id) === String(technicianId));
+      return { declined: Boolean(row?.declined), timeConflict: Boolean(row?.time_conflict) };
     },
 
     findRequestStatus(requestId) {

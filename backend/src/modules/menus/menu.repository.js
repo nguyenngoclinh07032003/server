@@ -142,6 +142,13 @@ export function createMenuRepository(context) {
       return Menu.destroy({ ...options, where: { menu_id: menuId } });
     },
 
+    // Khóa cả cây menu (advisory lock, nhả khi transaction kết thúc): tạo / đổi cha / kéo thả chạy lần lượt,
+    // nên kiểm tra vòng lặp và độ sâu luôn chạy trên dữ liệu mới nhất.
+    async lockTree() {
+      if (!options.transaction) throw new TypeError('Transaction required for advisory lock');
+      await Menu.sequelize.query("SELECT pg_advisory_xact_lock(hashtextextended('hrmss:menu-tree', 0))", { ...options });
+    },
+
     // Tuần tự trong MỘT transaction: bắn song song chỉ đổi thứ tự khóa dòng và dễ tự deadlock.
     async reorder(items, actorId) {
       for (const item of items) {

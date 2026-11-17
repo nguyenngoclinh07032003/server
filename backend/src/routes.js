@@ -37,6 +37,12 @@ import { createDispatchRoutes } from "./modules/dispatch/dispatch.routes.js";
 import { createDispatchService } from "./modules/dispatch/dispatch.service.js";
 import { createOfficeRequestsRoutes } from "./modules/office-requests/office-requests.routes.js";
 import { createOfficeRequestsService } from "./modules/office-requests/office-requests.service.js";
+import { createReportsRoutes } from "./modules/reports/reports.routes.js";
+import { createReportsService } from "./modules/reports/reports.service.js";
+import { createActivityLogRoutes } from "./modules/activity-logs/activity-log.routes.js";
+import { createActivityLogService } from "./modules/activity-logs/activity-log.service.js";
+import { createDashboardRoutes } from "./modules/dashboard/dashboard.routes.js";
+import { createDashboardService } from "./modules/dashboard/dashboard.service.js";
 import { authenticate } from "./shared/middlewares/authenticate.js";
 import { requireAnyPermission, requirePermission } from "./shared/middlewares/authorize.js";
 import { PERMISSIONS } from "./shared/constants/permissions.js";
@@ -59,6 +65,9 @@ export function createRoutes(
   officeReviewsService = createOfficeReviewsService(),
   dispatchService = createDispatchService(),
   officeRequestsService = createOfficeRequestsService(),
+  reportsService = createReportsService(),
+  activityLogService = createActivityLogService(),
+  dashboardService = createDashboardService({ reports: reportsService, activity: activityLogService }),
 ) {
   const router = Router();
   const serviceCatalogController = createServiceCatalogController(serviceCatalogService);
@@ -131,6 +140,12 @@ export function createRoutes(
 
   // #5 Thông báo trong app & chat khách ↔ thợ theo đơn (Mobile App)
   router.use("/notifications", createNotificationsRoutes(notificationsService, sessionService));
+
+  // Báo cáo vận hành cho Manager (report.read): tổng quan, tải việc của thợ, việc cần chú ý.
+  router.use("/reports", createReportsRoutes(reportsService, sessionService));
+  // Trang chủ web: khối theo quyền người xem. Nhật ký thao tác cho ADMIN (account.read).
+  router.use("/dashboard", createDashboardRoutes(dashboardService, sessionService));
+  router.use("/admin/activity-logs", createActivityLogRoutes(activityLogService, sessionService));
 
   // #6 Điểm thưởng, hạng thành viên, ví voucher & đổi điểm (Khách - Mobile App)
   router.use("/customer/loyalty", createLoyaltyRoutes(loyaltyService, sessionService));

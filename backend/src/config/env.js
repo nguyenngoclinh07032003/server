@@ -44,7 +44,8 @@ const schema = z.object({
   SEPAY_WEBHOOK_SECRET: z.string().optional().default(''),
   SMTP_HOST: z.string().optional().default('smtp.gmail.com'),
   SMTP_PORT: z.coerce.number().int().default(587),
-  SMTP_SECURE: z.coerce.boolean().default(false),
+  // z.coerce.boolean() biến chuỗi 'false' thành true -> dùng enum như các biến boolean khác.
+  SMTP_SECURE: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
   SMTP_USER: z.string().optional().default(''),
   SMTP_PASS: z.string().optional().default(''),
   SMTP_FROM: z.string().optional().default('"HRMSS Support" <no-reply@hrmss.cyou>'),

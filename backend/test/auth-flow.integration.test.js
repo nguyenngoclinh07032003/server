@@ -99,7 +99,7 @@ test('HTTP tổng luồng với đủ role, PostgreSQL và Redis thật', { skip
 
     await t.test('route không tồn tại và API yêu cầu xác thực trả đúng envelope', async () => {
       assert.equal((await request('/auth/me')).status, 401);
-      assert.equal((await request('/admin/accounts', { body: validBody })).status, 401);
+      assert.equal((await request('/admin/accounts/customers', { body: validBody })).status, 401);
     });
     await t.test('đủ 5 role đăng nhập và /me chỉ trả đúng chủ token', async () => {
       for (const [role, account] of Object.entries(accounts)) {
@@ -155,41 +155,25 @@ test('HTTP tổng luồng với đủ role, PostgreSQL và Redis thật', { skip
       assert.equal(wrong.status, 401); assert.equal(unknown.status, 401);
       assert.equal(wrong.data.code, unknown.data.code); assert.equal(wrong.data.message, unknown.data.message);
     });
-    await t.test('ADMIN tạo đủ 4 role nội bộ; signup luôn CUSTOMER, trùng dữ liệu trả 409', async () => {
-      for (const role of ['ADMIN', 'MANAGER', 'OFFICE_STAFF', 'TECHNICIAN']) {
-        const body = { ...validBody, username: prefix + '_new_' + role.toLowerCase(),
-          email: prefix + '_new_' + role.toLowerCase() + '@example.test', role };
-        const result = await request('/admin/accounts', { token: accounts.ADMIN.session.token, body });
-        assert.equal(result.status, 201); assert.equal(result.data.data.account.role.role_code, role);
-      }
+    await t.test('signup luôn CUSTOMER, trùng dữ liệu trả 409', async () => {
       const { role, ...body } = validBody;
       const signup = await request('/auth/signup', { body });
       assert.equal(signup.status, 201); assert.equal(signup.data.data.account.role.role_code, 'CUSTOMER');
       assert.equal((await request('/auth/signup', { body })).status, 409);
       assert.equal((await request('/auth/signup', { body: { ...body, role: 'ADMIN' } })).status, 400);
-      assert.equal((await request('/admin/accounts', { token: accounts.ADMIN.session.token,
-        body: { ...validBody, role: 'CUSTOMER' } })).status, 400);
     });
-    await t.test('4 role khác không tạo được nội bộ, kể cả MANAGER được gán user.create', async () => {
-      await db.query(`INSERT INTO hrmss.role_permission(role_id,permission_id)
-        SELECT r.role_id,p.permission_id FROM hrmss.role r CROSS JOIN hrmss.permission p
-        WHERE r.role_code='MANAGER' AND p.permission_code='user.create' ON CONFLICT DO NOTHING`);
-      const { rows: [grant] } = await db.query(`SELECT EXISTS(SELECT 1 FROM hrmss.role_permission rp
-        JOIN hrmss.role r USING(role_id) JOIN hrmss.permission p USING(permission_id)
-        WHERE r.role_code='MANAGER' AND p.permission_code='user.create') AS present`);
-      assert.equal(grant.present, true);
-      for (const role of ['MANAGER', 'OFFICE_STAFF', 'TECHNICIAN', 'CUSTOMER']) {
-        assert.equal((await request('/admin/accounts', { token: accounts[role].session.token, body: validBody })).status, 403);
-      }
-    });
-    await t.test('ADMIN thiếu user.create bị từ chối; quyền khôi phục có hiệu lực ngay', async () => {
+    // Tạo nhân sự dùng POST /users (kiểm tra ở users-regression.test.js). Ở đây kiểm tra quyền đọc lại từ DB mỗi request
+    // qua POST /admin/accounts/customers (customer.create).
+    await t.test('ADMIN thiếu customer.create bị từ chối; quyền khôi phục có hiệu lực ngay', async () => {
+      const customerBody = { username: prefix + '_cust', email: prefix + '_cust@example.test', password,
+        confirm_password: password, full_name: 'Fixture customer', phone: '0900000003', address: 'Địa chỉ test khách, Hà Nội' };
       const { rows: [grant] } = await db.query(`DELETE FROM hrmss.role_permission rp USING hrmss.role r, hrmss.permission p
         WHERE rp.role_id=r.role_id AND rp.permission_id=p.permission_id AND r.role_code='ADMIN'
-        AND p.permission_code='user.create' RETURNING rp.role_id::text,rp.permission_id::text`);
+        AND p.permission_code='customer.create' RETURNING rp.role_id::text,rp.permission_id::text`);
       assert.ok(grant);
-      assert.equal((await request('/admin/accounts', { token: accounts.ADMIN.session.token, body: validBody })).status, 403);
+      assert.equal((await request('/admin/accounts/customers', { token: accounts.ADMIN.session.token, body: customerBody })).status, 403);
       await db.query('INSERT INTO hrmss.role_permission(role_id,permission_id) VALUES($1,$2)', [grant.role_id, grant.permission_id]);
-      assert.equal((await request('/admin/accounts', { token: accounts.ADMIN.session.token, body: validBody })).status, 409);
+      assert.equal((await request('/admin/accounts/customers', { token: accounts.ADMIN.session.token, body: customerBody })).status, 201);
     });
     await t.test('role mới lấy từ DB ngay trên token cũ', async () => {
       await db.query(`UPDATE hrmss.user_account SET role_id=(SELECT role_id FROM hrmss.role WHERE role_code='TECHNICIAN') WHERE user_id=$1`, [accounts.MANAGER.id]);

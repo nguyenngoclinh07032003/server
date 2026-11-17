@@ -68,6 +68,14 @@ export function createUploadsRepository(context) {
       await Attachment.destroy({ ...options, where: { attachment_id: attachmentId } });
     },
 
+    // Khóa theo đơn / lượt sửa (advisory lock, nhả khi transaction kết thúc): tải ảnh song song vẫn đếm đúng giới hạn.
+    async lockOwner({ requestId, visitId }) {
+      if (!options.transaction) throw new TypeError('Transaction required for advisory lock');
+      await Attachment.sequelize.query('SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))', {
+        ...options, replacements: { key: requestId ? `hrmss:attachments:request:${requestId}` : `hrmss:attachments:visit:${visitId}` },
+      });
+    },
+
     countAttachments({ requestId, visitId }) {
       return Attachment.count({ ...options, where: requestId ? { request_id: requestId } : { visit_id: visitId } });
     },

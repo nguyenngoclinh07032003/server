@@ -2,6 +2,7 @@ import pino from 'pino';
 import { RequestContextStore } from '../context/request-context.js';
 import { redact, redactText } from '../utils/redact.js';
 import { buildPrettyStream } from './log-formatter.js';
+import { ActivitySink } from './activity-sink.js';
 
 // File này KHÔNG import config/env.js: server.js cần một logger dùng được ngay cả khi
 // cấu hình .env sai và env.js ném lỗi lúc import (xem AppLogger.bootstrap()).
@@ -16,6 +17,21 @@ export const elapsedMs = (started) => Number(process.hrtime.bigint() - started) 
 
 /** Chậm hơn mức này thì performance() ghi warn thay vì debug. */
 const SLOW_MS = 1000;
+
+/**
+ * meta gọn cho nhật ký thao tác: đã che dữ liệu nhạy cảm, chỉ giữ giá trị đơn (ID, mã, cờ),
+ * tối đa 12 khóa, chuỗi tối đa 100 ký tự. Mảng / object lồng nhau bị bỏ để dòng nhật ký nhỏ.
+ */
+function activityMeta(meta) {
+  if (!meta || typeof meta !== 'object') return null;
+  const out = {};
+  for (const [key, value] of Object.entries(redact(meta) ?? {})) {
+    if (Object.keys(out).length >= 12) break;
+    if (typeof value === 'number' || typeof value === 'boolean') out[key] = value;
+    else if (typeof value === 'string') out[key] = value.slice(0, 100);
+  }
+  return Object.keys(out).length ? out : null;
+}
 
 export const CRUD_OPERATIONS = Object.freeze(['CREATE', 'READ', 'UPDATE', 'DELETE', 'RESTORE']);
 export const SQL_OPERATIONS = Object.freeze(['SELECT', 'INSERT', 'UPDATE', 'DELETE']);
@@ -221,6 +237,8 @@ export class AppLogger {
       { tag: 'OPERATION', meta: { operation, entity, ...meta }, durationMs },
       `[${operation}] ${entity}${action}${durationMs === undefined ? '' : ` | ${durationMs.toFixed(1)}ms`}`,
     );
+    // Nhật ký thao tác cho ADMIN (GET /admin/activity-logs).
+    ActivitySink.emit({ type: 'OPERATION', action: operation, entity, meta: activityMeta(meta) });
   }
 
   database(operation, table, rows, durationMs) {
@@ -252,6 +270,12 @@ export class AppLogger {
       { tag: 'AUTH', meta: { action, user, ...(known ? {} : { unknownAction: true }), ...meta } },
       `[AUTH] ${action} | User: ${user}${detail === undefined ? '' : ` | ${detail}`}`,
     );
+    ActivitySink.emit({
+      type: 'AUTH', action, entity: null, level,
+      subject_id: user === '-' || user == null ? null : String(user),
+      detail: detail === undefined ? null : redactText(String(detail)).slice(0, 200),
+      meta: activityMeta(meta),
+    });
   }
 
   cache(action, key) {

@@ -122,6 +122,24 @@ test('Realtime: xác thực lại định kỳ - phiên bị thu hồi thì ng�
   } finally { stop(); }
 });
 
+test('Realtime: leaveRequest đẩy người vừa mất quyền ra khỏi phòng đơn ngay, không chờ xác thực lại', async () => {
+  const { client, hub, stop } = await start(); // reauth 60 giây: không kịp chạy trong test
+  try {
+    const owner = client(CUSTOMER);
+    await connected(owner);
+    await owner.emitWithAck('request:subscribe', { request_id: 9 });
+    hub.leaveRequest('57', '9');
+    await new Promise((r) => setTimeout(r, 50));
+    const lost = nextEvent(owner, 'request:updated', 300);
+    hub.toRequest('9', 'request:updated', { request_id: 9 });
+    await assert.rejects(lost, /no request:updated/);
+    // Vẫn ở phòng riêng của mình.
+    const own = nextEvent(owner, 'notification:new');
+    hub.toUser('57', 'notification:new', { type: 'X' });
+    assert.deepEqual(await own, { type: 'X' });
+  } finally { stop(); }
+});
+
 test('Realtime: notifier phát notification:new cho người nhận và request:updated cho phòng đơn + phòng office', async () => {
   const sent = [];
   const hub = {

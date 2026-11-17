@@ -74,6 +74,7 @@ function fakeRepo() {
     async findTechnicianAssignment(id, techId) { const a = assignments[id]; return a && a.technician_id === String(techId) ? a : null; },
     async findVisitRequestId(visitId) { const r = Object.values(requests).find((x) => x.visits.includes(String(visitId))); return r ? { request_id: r.request_id } : null; },
     async technicianHasVisit(techId, visitId) { return Object.values(assignments).some((a) => a.technician_id === String(techId) && a.visit_id === String(visitId)); },
+    async lockOwner() {},
     async countAttachments({ requestId, visitId }) { return rows.filter((r) => (requestId ? r.request_id === requestId : r.visit_id === visitId)).length; },
     async insertAttachment(f) { const row = { attachment_id: String(rows.length + 1), uploaded_at: new Date(), ...f }; rows.push(row); return row; },
     async findAttachmentById(id) { return rows.find((r) => r.attachment_id === String(id)) || null; },
@@ -86,10 +87,13 @@ function fakeRepo() {
 
 function fakeStorage() {
   const calls = [];
+  const destroyed = [];
   return {
     calls,
+    destroyed,
     configured: true,
     async uploadImage(args) { calls.push(args); return { public_id: `${args.folder}/img${calls.length}`, version: 1, format: 'jpg', bytes: args.buffer.length }; },
+    async destroyImage(publicId) { destroyed.push(publicId); },
     deliveryUrl(ref) { const p = parseStorageReference(ref); return p ? `https://res.cloudinary.com/demo/image/authenticated/s--sig--/v${p.version}/${p.publicId}.${p.format}` : null; },
   };
 }
@@ -97,7 +101,7 @@ function fakeStorage() {
 async function start({ maxBytes } = {}) {
   const repo = fakeRepo();
   const storage = fakeStorage();
-  const uploadsService = createUploadsService({ repository: () => repo, storage, ...(maxBytes ? { maxBytes } : {}) });
+  const uploadsService = createUploadsService({ transaction: (w) => w({}), repository: () => repo, storage, ...(maxBytes ? { maxBytes } : {}) });
   const sessionService = {
     async authenticate(token) {
       if (accounts[token]) return accounts[token];
@@ -202,6 +206,26 @@ test('Uploads: thợ tải ảnh trước/sau vào việc của mình; khách ch
     const techList = await get(tokens.T1, '/?job_id=500');
     assert.equal(techList.body.data.items.length, 1);
   } finally { server.close(); }
+});
+
+test('Uploads: ghi DB lỗi hoặc vượt giới hạn khi đếm lại dưới khóa -> xóa file vừa tải lên Cloudinary', async () => {
+  const file = { buffer: JPEG, originalname: 'a.jpg' };
+  const repo = fakeRepo();
+  repo.insertAttachment = async () => { throw new Error('db down'); };
+  const storage = fakeStorage();
+  const service = createUploadsService({ transaction: (w) => w({}), repository: () => repo, storage });
+  await assert.rejects(service.upload(accounts[tokens.C1], { request_id: '1' }, file), /db down/);
+  assert.deepEqual(storage.destroyed, ['hrmss/requests/1/img1']);
+
+  // Lần đếm trước còn chỗ; trong transaction (sau khi khóa) đã đủ 20 ảnh do lượt tải song song.
+  const full = fakeRepo();
+  let counted = 0;
+  full.countAttachments = async () => (counted++ === 0 ? 19 : 20);
+  const storage2 = fakeStorage();
+  const service2 = createUploadsService({ transaction: (w) => w({}), repository: () => full, storage: storage2 });
+  await assert.rejects(service2.upload(accounts[tokens.C1], { request_id: '1' }, file), { code: 'ATTACHMENT_LIMIT' });
+  assert.equal(full.rows.length, 0);
+  assert.equal(storage2.destroyed.length, 1);
 });
 
 test('Uploads: chưa cấu hình Cloudinary -> 503, không ghi DB', async () => {

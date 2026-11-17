@@ -8,6 +8,7 @@ import { createBillingOps, AWAITING_PAYMENT_STATUSES } from '../billing/billing.
 import { createBillingRepository } from '../billing/billing.repository.js';
 import { createOfficeReviewsRepository } from './office-reviews.repository.js';
 import { defaultDispatch } from '../dispatch/dispatch.service.js';
+import { parseOrThrow as sharedParse } from '../../shared/utils/validation.js';
 
 const log = logger.child('OfficeReviews');
 
@@ -28,14 +29,7 @@ const queueSchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(20),
 });
 
-function parse(schema, input, message) {
-  const r = schema.safeParse(input ?? {});
-  if (!r.success) {
-    throw new AppError(400, 'VALIDATION_ERROR', message,
-      r.error.issues.map((i) => ({ field: i.path.join('.') || 'body', message: i.message })));
-  }
-  return r.data;
-}
+const parse = (schema, input, message) => sharedParse(schema, input ?? {}, message, 'body');
 const clean = (v) => (v ? sanitizeRichText(v) : null);
 
 // Bước văn phòng của app mới: nghiệm thu biên bản thợ nộp (WF2) và thẩm định yêu cầu bảo hành (WF4).

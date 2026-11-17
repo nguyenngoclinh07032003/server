@@ -39,9 +39,11 @@ export function createSchedulerService({
   }
 
   // Hủy đơn (đã khóa dòng, kiểm tra lại trạng thái trong transaction).
-  async function cancel(client, requestId, { expect, reason, customerBody, officeTitle }) {
+  // guard: điều kiện phụ đọc lại SAU khi khóa đơn (ví dụ báo giá vẫn còn chờ duyệt).
+  async function cancel(client, requestId, { expect, guard, reason, customerBody, officeTitle }) {
     const request = await requests(client).findRequest(requestId, { forUpdate: true });
     if (!request || !expect(request)) return false;
+    if (guard && !(await guard(client))) return false;
     await lifecycle(client).cancelByStaff(request, { by: null, reason, customerBody });
     await office(client, { type: 'REQUEST_AUTO_CANCELLED', icon: '⏰', title: `${officeTitle} · ${request.request_code}`, body: reason },
       request.request_id);
@@ -73,18 +75,17 @@ export function createSchedulerService({
       });
     },
 
-    // Báo giá quá hạn -> hủy đơn như khách từ chối (báo giá phát sinh tại nhà: tính phí kiểm tra theo luật hóa đơn).
+    // Báo giá quá hạn -> hủy đơn phía hệ thống (cancelByStaff: không thu phí kiểm tra; muốn thu phí thì nhóm tự viết, AIAS Mức 1).
     async expireQuotes() {
       const rows = await repository().quotesToExpire({ afterHours: policy.quoteExpireAfterHours, limit: policy.batchSize });
-      return each('expire quote', 'service_request', rows, async (client, { quotation_id: quotationId, request_id: id }) => {
-        if (!await repository(client).findSentQuotation(quotationId)) return false;
-        return cancel(client, id, {
-          expect: (r) => ['ASSIGNED', 'DIAGNOSED_PENDING_QUOTATION'].includes(r.request_status),
-          reason: 'Hệ thống tự hủy: khách không phản hồi báo giá đúng hạn',
-          customerBody: 'Báo giá đã hết hạn do chưa được phản hồi nên đơn đã được hủy. Bạn có thể đặt lại khi cần.',
-          officeTitle: 'Tự hủy đơn do báo giá hết hạn',
-        });
-      });
+      return each('expire quote', 'service_request', rows, (client, { quotation_id: quotationId, request_id: id }) => cancel(client, id, {
+        expect: (r) => ['ASSIGNED', 'DIAGNOSED_PENDING_QUOTATION'].includes(r.request_status),
+        // Đọc lại báo giá SAU khi khóa đơn: khách vừa duyệt / yêu cầu sửa thì không hủy nhầm.
+        guard: async (c) => Boolean(await repository(c).findSentQuotation(quotationId)),
+        reason: 'Hệ thống tự hủy: khách không phản hồi báo giá đúng hạn',
+        customerBody: 'Báo giá đã hết hạn do chưa được phản hồi nên đơn đã được hủy. Bạn có thể đặt lại khi cần.',
+        officeTitle: 'Tự hủy đơn do báo giá hết hạn',
+      }));
     },
 
     // Báo giá chưa được trả lời -> nhắc khách (một lần).

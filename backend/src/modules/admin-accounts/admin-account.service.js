@@ -1,5 +1,5 @@
 import { logger } from '../../shared/utils/logger.js';
-import { internalAccountSchema, customerAccountSchema } from '../auth/auth.validator.js';
+import { customerAccountSchema } from '../auth/auth.validator.js';
 import { phoneVariants } from '../../shared/utils/phone.js';
 import {
   userIdSchema,
@@ -24,49 +24,6 @@ export function createAdminAccountService({
   accountScope = createAccountScope(),
 } = {}) {
   return {
-      // ADMIN ACTIVE có user.create tạo được mọi role nội bộ, kể cả ADMIN mới;
-      // MANAGER ACTIVE chỉ tạo được role thấp hơn (OFFICE_STAFF/TECHNICIAN).
-      async createAccount(actorId, input) {
-        const id = userIdSchema.safeParse(actorId);
-        if (!id.success) throw new AppError(401, 'UNAUTHENTICATED', 'Please log in.');
-        const parsed = internalAccountSchema.safeParse(input);
-        if (!parsed.success)
-          throw new AppError(
-            400,
-            'VALIDATION_ERROR',
-            'Invalid data.',
-            parsed.error.issues.map((issue) => ({ field: issue.path.join('.'), message: issue.message })),
-          );
-        const passwordHash = await hashPassword(parsed.data.password);
-        try {
-          const created = await transaction(async (client) => {
-            const users = repository(client);
-            // Khóa chia sẻ và đọc lại người thao tác trong transaction, không chỉ tin dữ liệu từ middleware.
-            const actor = await users.findAccountByIdForShare(id.data);
-            if (!actor || actor.account_status !== 'ACTIVE')
-              throw new AppError(401, 'UNAUTHENTICATED', 'Account is not available.');
-            const { username, email, full_name, phone, address, role } = parsed.data;
-            // Kiểm tra lại quyền user.create theo ma trận hiện tại (không chỉ ở route), rồi phạm vi:
-            // chỉ tạo được tài khoản thuộc role thấp hơn mình (ADMIN không giới hạn).
-            const scope = await accountScope.actorOf(actor);
-            assertPermission(scope, PERMISSIONS.USER_CREATE);
-            await accountScope.assertCanManage(scope, [role], 'You can only create accounts with roles lower than your own.');
-            const userId = await users.insertAccount({ username, email, passwordHash, roleCode: role, internalOnly: true });
-            if (!userId) throw new AppError(400, 'ROLE_NOT_FOUND', 'The role does not exist or is not an internal role.');
-            await users.insertProfile({ userId, full_name, phone: phone ?? null, address: address ?? null });
-            const account = await users.findAccountById(userId);
-            const profile = await users.findProfileByUserId(userId);
-            return { account: toPublicAccount(account), profile: toPublicProfile(profile) };
-          });
-          log.auth('ACCOUNT_CREATED', created.account?.user_id ?? '-', `${parsed.data.role} by ${id.data}`,
-            { meta: { actor: id.data, role: parsed.data.role } });
-          return created;
-        } catch (error) {
-          if (error.name === 'SequelizeUniqueConstraintError' || error.code === '23505')
-            throw new AppError(409, 'ACCOUNT_ALREADY_EXISTS', 'Username or email is already in use.');
-          throw error;
-        }
-      },
       // POST /admin/accounts/customers — nhân viên (customer.create) tạo tài khoản KHÁCH HÀNG hộ khách.
       // Email coi như đã xác thực (nhân viên tạo, khách đặt đơn được ngay). Hồ sơ khách nối với khách tổng đài
       // cùng SĐT (chưa có tài khoản) nếu có, không thì tạo mới. Không có trường nhân sự.

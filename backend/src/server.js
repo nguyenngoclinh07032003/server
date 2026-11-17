@@ -9,7 +9,8 @@ import { AppLogger } from './shared/logger/app-logger.js';
  * .catch() bên dưới kịp ghi một dòng FATAL dễ đọc.
  */
 async function bootstrap() {
-  const [{ logger }, { createApp }, { env }, { sequelize }, { redis }, { checkConnections }, { createRealtimeGateway }, { startScheduler }] = await Promise.all([
+  const [{ logger }, { createApp }, { env }, { sequelize }, { redis }, { checkConnections }, { createRealtimeGateway }, { startScheduler },
+    { createActivityLogService }] = await Promise.all([
     import('./shared/utils/logger.js'),
     import('./app.js'),
     import('./config/env.js'),
@@ -18,6 +19,7 @@ async function bootstrap() {
     import('./config/connections.js'),
     import('./modules/realtime/realtime.gateway.js'),
     import('./modules/scheduler/scheduler.service.js'),
+    import('./modules/activity-logs/activity-log.service.js'),
   ]);
   const log = logger.child('Bootstrap');
   const closeConnections = () =>
@@ -30,6 +32,9 @@ async function bootstrap() {
   const realtime = createRealtimeGateway(server);
   // Tác vụ định kỳ của luồng đơn (tắt bằng SCHEDULER_ENABLED=false).
   const scheduler = env.SCHEDULER_ENABLED === 'true' ? startScheduler() : null;
+  // Nhật ký thao tác cho ADMIN: nhận log.operation / log.auth, ghi lô vào Redis mỗi 2 giây.
+  const activityLog = createActivityLogService();
+  activityLog.start();
   server.listen(env.PORT, () =>
     log.info(`API listening on http://localhost:${env.PORT}`, {
       env: env.NODE_ENV, port: env.PORT, corsOrigin: env.CORS_ORIGIN, logLevel: env.LOG_LEVEL }));
@@ -53,6 +58,7 @@ async function bootstrap() {
     scheduler?.stop();
     realtime.close();
     server.close(async () => {
+      await activityLog.stop(); // ghi nốt nhật ký còn trong bộ đệm trước khi đóng Redis
       await closeConnections();
       clearTimeout(timer);
       log.info('Server stopped');

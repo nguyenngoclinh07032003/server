@@ -4,14 +4,23 @@ import { toGeoPoint } from '../../shared/utils/geo.js';
 const safeId = (v) => (v == null ? null : Number.isSafeInteger(Number(v)) ? Number(v) : String(v));
 const iso = (d) => (d ? new Date(d).toISOString() : null);
 
-const maskPhone = (phone) => {
+// SĐT che giữa: 0912345678 -> 091****678.
+export const maskPhone = (phone) => {
   const s = String(phone || '').trim();
   if (s.length < 7) return s;
   return `${s.slice(0, 3)}****${s.slice(-3)}`;
 };
 
+// Địa chỉ chỉ còn khu vực: bỏ phần đầu có số nhà / ngõ ("12 ngõ 34, Phường Láng, Hà Nội" -> "Phường Láng, Hà Nội").
+export const areaOnlyAddress = (text) => {
+  const parts = String(text || '').split(',').map((p) => p.trim()).filter(Boolean);
+  if (parts.length <= 1) return parts[0] && /\d/.test(parts[0]) ? 'Hà Nội' : (parts[0] || null);
+  const rest = parts.filter((p, i) => !(i === 0 && /\d/.test(p)));
+  return rest.join(', ');
+};
+
 // DTO cho app Thợ: chỉ trả thông tin cần để đến nhà khách và làm việc, không lộ dữ liệu nội bộ.
-// Khi việc đã kết thúc (ENDED/CANCELLED), tự động che SĐT khách hàng để chống rò rỉ dữ liệu cá nhân (PII).
+// Khi việc đã kết thúc (ENDED/CANCELLED), che SĐT, địa chỉ (chỉ còn khu vực) và tọa độ nhà khách để chống rò rỉ PII.
 export function toTechnicianJob(row) {
   if (!row) return null;
   const visit = row.visit || {};
@@ -63,9 +72,9 @@ export function toTechnicianJob(row) {
       request_type: req.request_type ?? 'STANDARD',
       out_of_warranty: Boolean(req.out_of_warranty_at),
       out_of_warranty_reason: req.out_of_warranty_reason ?? null,
-      address_text: req.service_address_snapshot,
-      // Tọa độ nhà khách (null = địa chỉ chưa có tọa độ): app dẫn đường, server kiểm tra bán kính check-in.
-      service_location: toGeoPoint(req.service_latitude, req.service_longitude),
+      address_text: isActiveJob ? req.service_address_snapshot : areaOnlyAddress(req.service_address_snapshot),
+      // Tọa độ nhà khách (null = địa chỉ chưa có tọa độ hoặc việc đã kết thúc): app dẫn đường, server kiểm tra bán kính check-in.
+      service_location: isActiveJob ? toGeoPoint(req.service_latitude, req.service_longitude) : null,
       contact_name: req.contact_name_snapshot,
       contact_phone: isActiveJob
         ? req.contact_phone_snapshot

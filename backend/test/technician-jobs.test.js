@@ -146,6 +146,11 @@ test('Technician jobs: luồng check-in -> chẩn đoán -> ghi vật tư -> ho�
   try {
     // Chưa check-in thì không được chẩn đoán / hoàn thành.
     assert.equal((await call('/3/diagnosis', { method: 'POST', body: { findings: 'Hết gas lạnh' } })).status, 409);
+    // Chưa check-in (/arrive) thì /start bị chặn: không bỏ qua kiểm tra bán kính GPS và ghi mức trễ.
+    const early = await call('/3/start', { method: 'PATCH' });
+    assert.equal(early.status, 409);
+    assert.equal(early.body.code, 'CHECK_IN_REQUIRED');
+    repo.job.arrived_at = new Date();
     const started = await call('/3/start', { method: 'PATCH' });
     assert.equal(started.status, 200);
     assert.equal(started.body.data.job.visit.visit_status, 'IN_PROGRESS');
@@ -197,6 +202,7 @@ test('Technician jobs: gửi báo giá phát sinh, danh mục vật tư & cập 
     assert.equal(loc.body.data.location.latitude, 21.033333);
 
     // Check-in và gửi báo giá phát sinh
+    repo.job.arrived_at = new Date();
     await call('/3/start', { method: 'PATCH' });
     const gas = { item_type: 'MATERIAL', material_id: '1', description_snapshot: 'Gas R32 bổ sung', quantity: 1, unit_price: 250000 };
     // Phát sinh được cộng thêm vào giá đã đặt -> không được chứa lại dịch vụ khách đã đặt (tránh tính 2 lần),
@@ -238,8 +244,9 @@ test('Linh kiện mua ngoài: báo giá phát sinh đánh dấu mua ngoài, khá
   const repo = fakeRepo();
   const { server, call } = await start(repo);
   try {
+    repo.job.arrived_at = new Date();
     assert.equal((await call('/3/start', { method: 'PATCH' })).status, 200);
-    const line = { item_type: 'MATERIAL', description_snapshot: 'Tụ nguồn 400V mua ngoài', quantity: 1, unit_price: 150000, external_purchase: true };
+    const line ={ item_type: 'MATERIAL', description_snapshot: 'Tụ nguồn 400V mua ngoài', quantity: 1, unit_price: 150000, external_purchase: true };
     assert.equal((await call('/3/quotation', { method: 'POST', body: { items: [{ ...line, item_type: 'LABOR' }] } })).status, 400, 'chỉ MATERIAL/OTHER được mua ngoài');
     const sent = await call('/3/quotation', { method: 'POST', body: { items: [line] } });
     assert.equal(sent.status, 201);
@@ -274,11 +281,14 @@ test('Khách yêu cầu báo giá lại báo giá trước khi đi: thợ không
   });
   const { server, call } = await start(repo);
   try {
-    for (const path of ['/3/travel', '/3/start']) {
-      const r = await call(path, { method: 'PATCH' });
-      assert.equal(r.status, 409, path);
-      assert.equal(r.body.code, 'QUOTATION_REVISION_PENDING', path);
-    }
+    const travel = await call('/3/travel', { method: 'PATCH' });
+    assert.equal(travel.status, 409);
+    assert.equal(travel.body.code, 'QUOTATION_REVISION_PENDING');
+    // Đã check-in nhưng báo giá vẫn chờ sửa -> /start cũng bị chặn.
+    repo.job.arrived_at = new Date();
+    const r = await call('/3/start', { method: 'PATCH' });
+    assert.equal(r.status, 409);
+    assert.equal(r.body.code, 'QUOTATION_REVISION_PENDING');
     assert.equal(repo.job.visit.visit_status, 'SCHEDULED', 'không đổi trạng thái lượt đến');
   } finally { server.close(); }
 });

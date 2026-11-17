@@ -14,8 +14,15 @@
         "type": "text/javascript",
         "exec": [
           "// Kiểm tra hợp đồng chung cho cả thành công và lỗi.",
+          "// POST /users trả JSON kiểu cũ không envelope (FE trang Nhân sự đang dùng): request đánh dấu legacy_users_response ở prerequest.",
+          "const legacyUsers = pm.collectionVariables.get('legacy_users_response') === '1';",
+          "pm.collectionVariables.set('legacy_users_response', '');",
           "pm.test('Envelope thống nhất', function () {",
           "  const body = pm.response.json();",
+          "  if (legacyUsers && body.success === undefined) {",
+          "    if (JSON.stringify(body).includes('\"password_hash\":')) throw new Error('Lộ trường nội bộ: password_hash');",
+          "    return;",
+          "  }",
           "  if (typeof body.success !== 'boolean' || typeof body.code !== 'string' || typeof body.message !== 'string' || !('data' in body)) throw new Error('Sai envelope');",
           "  pm.expect(body.success).to.eql(pm.response.code >= 200 && pm.response.code < 300);",
           "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
@@ -642,11 +649,11 @@
             "auth": {
               "type": "noauth"
             },
-            "url": "{{base_url}}/admin/accounts",
-            "description": "Kỳ vọng HTTP 403. Chạy theo thứ tự trong collection.",
+            "url": "{{base_url}}/users",
+            "description": "Kỳ vọng HTTP 403. Chạy theo thứ tự trong collection. Tạo nhân sự qua POST /users (roleIds theo role_id trong seed: ADMIN=5, MANAGER=4, OFFICE_STAFF=3, TECHNICIAN=2).",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"username\": \"demo_{{run_id}}_denied\",\n  \"email\": \"demo_{{run_id}}_denied@example.test\",\n  \"password\": \"{{demo_password}}\",\n  \"confirm_password\": \"{{demo_password}}\",\n  \"full_name\": \"Demo mentor\",\n  \"phone\": \"0900000000\",\n  \"role\": \"ADMIN\"\n}",
+              "raw": "{\n  \"username\": \"demo_{{run_id}}_denied\",\n  \"email\": \"demo_{{run_id}}_denied@example.test\",\n  \"password\": \"{{demo_password}}\",\n  \"fullName\": \"Demo mentor\",\n  \"profile\": {\n    \"phone\": \"0900000000\"\n  },\n  \"roleIds\": [\n    5\n  ]\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -833,11 +840,11 @@
             "auth": {
               "type": "noauth"
             },
-            "url": "{{base_url}}/admin/accounts",
-            "description": "Kỳ vọng HTTP 201. Chạy theo thứ tự trong collection.",
+            "url": "{{base_url}}/users",
+            "description": "Kỳ vọng HTTP 201. Chạy theo thứ tự trong collection. Tạo nhân sự qua POST /users (roleIds theo role_id trong seed: ADMIN=5, MANAGER=4, OFFICE_STAFF=3, TECHNICIAN=2).",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"username\": \"demo_{{run_id}}_admin\",\n  \"email\": \"demo_{{run_id}}_admin@example.test\",\n  \"password\": \"{{demo_password}}\",\n  \"confirm_password\": \"{{demo_password}}\",\n  \"full_name\": \"Demo mentor\",\n  \"phone\": \"0900000000\",\n  \"role\": \"ADMIN\"\n}",
+              "raw": "{\n  \"username\": \"demo_{{run_id}}_admin\",\n  \"email\": \"demo_{{run_id}}_admin@example.test\",\n  \"password\": \"{{demo_password}}\",\n  \"fullName\": \"Demo mentor\",\n  \"profile\": {\n    \"phone\": \"0900000000\"\n  },\n  \"roleIds\": [\n    5\n  ]\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -847,12 +854,21 @@
           },
           "event": [
             {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('legacy_users_response', '1');"
+                ]
+              }
+            },
+            {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
                 "exec": [
                   "pm.test('HTTP 201', function () { pm.expect(pm.response.code).to.eql(201); });",
-                  "pm.test('Vai trò ADMIN', function () { pm.expect(pm.response.json().data.account.role.role_code).to.eql('ADMIN'); });"
+                  "pm.test('Vai trò ADMIN', function () { pm.expect(pm.response.json().roles[0].name).to.eql('ADMIN'); });"
                 ]
               }
             }
@@ -882,11 +898,11 @@
             "auth": {
               "type": "noauth"
             },
-            "url": "{{base_url}}/admin/accounts",
-            "description": "Kỳ vọng HTTP 201. Chạy theo thứ tự trong collection.",
+            "url": "{{base_url}}/users",
+            "description": "Kỳ vọng HTTP 201. Chạy theo thứ tự trong collection. Tạo nhân sự qua POST /users (roleIds theo role_id trong seed: ADMIN=5, MANAGER=4, OFFICE_STAFF=3, TECHNICIAN=2).",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"username\": \"demo_{{run_id}}_manager\",\n  \"email\": \"demo_{{run_id}}_manager@example.test\",\n  \"password\": \"{{demo_password}}\",\n  \"confirm_password\": \"{{demo_password}}\",\n  \"full_name\": \"Demo mentor\",\n  \"phone\": \"0900000000\",\n  \"role\": \"MANAGER\"\n}",
+              "raw": "{\n  \"username\": \"demo_{{run_id}}_manager\",\n  \"email\": \"demo_{{run_id}}_manager@example.test\",\n  \"password\": \"{{demo_password}}\",\n  \"fullName\": \"Demo mentor\",\n  \"profile\": {\n    \"phone\": \"0900000000\"\n  },\n  \"roleIds\": [\n    4\n  ]\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -896,12 +912,21 @@
           },
           "event": [
             {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('legacy_users_response', '1');"
+                ]
+              }
+            },
+            {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
                 "exec": [
                   "pm.test('HTTP 201', function () { pm.expect(pm.response.code).to.eql(201); });",
-                  "pm.test('Vai trò MANAGER', function () { pm.expect(pm.response.json().data.account.role.role_code).to.eql('MANAGER'); });"
+                  "pm.test('Vai trò MANAGER', function () { pm.expect(pm.response.json().roles[0].name).to.eql('MANAGER'); });"
                 ]
               }
             }
@@ -931,11 +956,11 @@
             "auth": {
               "type": "noauth"
             },
-            "url": "{{base_url}}/admin/accounts",
-            "description": "Kỳ vọng HTTP 201. Chạy theo thứ tự trong collection.",
+            "url": "{{base_url}}/users",
+            "description": "Kỳ vọng HTTP 201. Chạy theo thứ tự trong collection. Tạo nhân sự qua POST /users (roleIds theo role_id trong seed: ADMIN=5, MANAGER=4, OFFICE_STAFF=3, TECHNICIAN=2).",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"username\": \"demo_{{run_id}}_office_staff\",\n  \"email\": \"demo_{{run_id}}_office_staff@example.test\",\n  \"password\": \"{{demo_password}}\",\n  \"confirm_password\": \"{{demo_password}}\",\n  \"full_name\": \"Demo mentor\",\n  \"phone\": \"0900000000\",\n  \"role\": \"OFFICE_STAFF\"\n}",
+              "raw": "{\n  \"username\": \"demo_{{run_id}}_office_staff\",\n  \"email\": \"demo_{{run_id}}_office_staff@example.test\",\n  \"password\": \"{{demo_password}}\",\n  \"fullName\": \"Demo mentor\",\n  \"profile\": {\n    \"phone\": \"0900000000\"\n  },\n  \"roleIds\": [\n    3\n  ]\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -945,12 +970,21 @@
           },
           "event": [
             {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('legacy_users_response', '1');"
+                ]
+              }
+            },
+            {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
                 "exec": [
                   "pm.test('HTTP 201', function () { pm.expect(pm.response.code).to.eql(201); });",
-                  "pm.test('Vai trò OFFICE_STAFF', function () { pm.expect(pm.response.json().data.account.role.role_code).to.eql('OFFICE_STAFF'); });"
+                  "pm.test('Vai trò OFFICE_STAFF', function () { pm.expect(pm.response.json().roles[0].name).to.eql('OFFICE_STAFF'); });"
                 ]
               }
             }
@@ -980,11 +1014,11 @@
             "auth": {
               "type": "noauth"
             },
-            "url": "{{base_url}}/admin/accounts",
-            "description": "Kỳ vọng HTTP 201. Chạy theo thứ tự trong collection.",
+            "url": "{{base_url}}/users",
+            "description": "Kỳ vọng HTTP 201. Chạy theo thứ tự trong collection. Tạo nhân sự qua POST /users (roleIds theo role_id trong seed: ADMIN=5, MANAGER=4, OFFICE_STAFF=3, TECHNICIAN=2).",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"username\": \"demo_{{run_id}}_technician\",\n  \"email\": \"demo_{{run_id}}_technician@example.test\",\n  \"password\": \"{{demo_password}}\",\n  \"confirm_password\": \"{{demo_password}}\",\n  \"full_name\": \"Demo mentor\",\n  \"phone\": \"0900000000\",\n  \"role\": \"TECHNICIAN\"\n}",
+              "raw": "{\n  \"username\": \"demo_{{run_id}}_technician\",\n  \"email\": \"demo_{{run_id}}_technician@example.test\",\n  \"password\": \"{{demo_password}}\",\n  \"fullName\": \"Demo mentor\",\n  \"profile\": {\n    \"phone\": \"0900000000\"\n  },\n  \"roleIds\": [\n    2\n  ]\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -994,13 +1028,22 @@
           },
           "event": [
             {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('legacy_users_response', '1');"
+                ]
+              }
+            },
+            {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
                 "exec": [
                   "pm.test('HTTP 201', function () { pm.expect(pm.response.code).to.eql(201); });",
-                  "pm.test('Vai trò TECHNICIAN', function () { pm.expect(pm.response.json().data.account.role.role_code).to.eql('TECHNICIAN'); });",
-                  "pm.collectionVariables.set('id_demo_TECHNICIAN', pm.response.json().data.account.user_id);"
+                  "pm.test('Vai trò TECHNICIAN', function () { pm.expect(pm.response.json().roles[0].name).to.eql('TECHNICIAN'); });",
+                  "pm.collectionVariables.set('id_demo_TECHNICIAN', pm.response.json().id);"
                 ]
               }
             }

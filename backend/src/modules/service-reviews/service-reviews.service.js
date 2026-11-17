@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { AppError } from '../../shared/utils/app-error.js';
 import { createServiceReviewsRepository } from './service-reviews.repository.js';
+import { parseOrThrow as sharedParse } from '../../shared/utils/validation.js';
 
 const paramsSchema = z.object({ id: z.string().regex(/^[1-9]\d{0,18}$/, 'Invalid ID.') });
 const querySchema = z.object({
@@ -8,14 +9,7 @@ const querySchema = z.object({
   limit: z.coerce.number().int().min(1).max(20).default(10),
 }).strict();
 
-function parse(schema, input) {
-  const parsed = schema.safeParse(input ?? {});
-  if (!parsed.success) {
-    throw new AppError(400, 'VALIDATION_ERROR', 'Invalid parameters.',
-      parsed.error.issues.map((i) => ({ field: i.path.join('.') || 'query', message: i.message })));
-  }
-  return parsed.data;
-}
+const parse = (schema, input) => sharedParse(schema, input ?? {}, 'Invalid parameters.', 'query');
 
 // Che tên khách: giữ họ, các chữ sau chỉ còn chữ cái đầu ("Nguyễn Văn An" -> "Nguyễn V. A."). Không trả SĐT, email, mã đơn.
 export function maskCustomerName(name) {

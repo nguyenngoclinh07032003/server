@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { logger } from '../../shared/utils/logger.js';
 import { AppError } from '../../shared/utils/app-error.js';
 import { createNotificationsRepository } from './notifications.repository.js';
+import { parseOrThrow as sharedParse } from '../../shared/utils/validation.js';
 
 const log = logger.child('Notifications');
 
@@ -12,14 +13,7 @@ const listSchema = z.object({
 }).strict();
 const idSchema = z.object({ id: z.string().regex(/^[1-9]\d{0,18}$/, 'Invalid ID.') });
 
-function parseOrThrow(schema, input, message) {
-  const parsed = schema.safeParse(input ?? {});
-  if (!parsed.success) {
-    throw new AppError(400, 'VALIDATION_ERROR', message,
-      parsed.error.issues.map((i) => ({ field: i.path.join('.') || 'query', message: i.message })));
-  }
-  return parsed.data;
-}
+const parseOrThrow = (schema, input, message) => sharedParse(schema, input ?? {}, message, 'query');
 
 const toNum = (v) => (v == null ? null : (Number.isSafeInteger(Number(v)) ? Number(v) : String(v)));
 const iso = (d) => (d ? new Date(d).toISOString() : null);
