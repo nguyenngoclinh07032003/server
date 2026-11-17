@@ -117,6 +117,40 @@ export function createSchedulerService({
         return true;
       });
     },
+
+    // Nhắc hạn bảo hành tự động theo mốc D-7, D-3, D-1 (chạy mỗi ngày sau 08:30 giờ VN, mỗi ngày tối đa 1 lần/đơn).
+    async notifyExpiringWarranties(now = new Date()) {
+      const vn = new Date(now.getTime() + 7 * 60 * 60 * 1000);
+      const vnHour = vn.getUTCHours() + vn.getUTCMinutes() / 60;
+      if (vnHour < policy.warrantyReminderHourVn) return 0;
+      const repo = repository();
+      if (typeof repo.expiringWarranties !== 'function') return 0;
+      const rows = await repo.expiringWarranties({ daysList: policy.warrantyReminderDays, limit: policy.batchSize });
+      return each('warranty reminder', 'notification', rows, async (client, row) => {
+        const endDate = String(row.warranty_end_date).slice(0, 10);
+        const svc = row.service_name ? ` (${row.service_name})` : '';
+        const d = Number(row.days_left);
+        const msg = d === 1
+          ? {
+              icon: '🚨',
+              title: 'Cơ hội cuối: Còn 1 ngày để yêu cầu bảo hành',
+              body: `Ngày mai (${endDate}) là ngày cuối bảo hành đơn ${row.request_code}${svc}. Đặt lịch ngay nếu thiết bị cần kiểm tra miễn phí.`,
+            }
+          : d === 3
+            ? {
+                icon: '⚠️',
+                title: 'Thời hạn bảo hành sắp kết thúc (còn 3 ngày)',
+                body: `Quyền lợi bảo hành miễn phí cho đơn ${row.request_code}${svc} chỉ còn 3 ngày (hết hạn ${endDate}).`,
+              }
+            : {
+                icon: '🛡️',
+                title: `Thiết bị của bạn còn ${d} ngày bảo hành`,
+                body: `Đơn ${row.request_code}${svc} sẽ hết hạn bảo hành vào ${endDate}. Nếu thiết bị hoạt động chưa ưng ý, hãy đặt lịch kiểm tra miễn phí nhé!`,
+              };
+        await notifier(client).users([row.customer_user_id], { type: 'WARRANTY_EXPIRING_SOON', ...msg }, row.request_id);
+        return true;
+      });
+    },
   };
 
   return {
