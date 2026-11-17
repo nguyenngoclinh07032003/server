@@ -15,9 +15,10 @@ export function createOfficeRequestsRepository(context) {
   } = models;
 
   return {
-    async listRequests({ statuses, search, requestType, source, limit, offset }) {
+    async listRequests({ statuses, search, requestType, source, customerId, limit, offset }) {
       const where = {};
       if (statuses) where.request_status = { [Op.in]: statuses };
+      if (customerId) where.customer_id = customerId;
       if (requestType) where.request_type = requestType;
       if (source) where.request_source = source;
       if (search) {

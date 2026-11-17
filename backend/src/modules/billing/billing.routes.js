@@ -17,10 +17,12 @@ export function createTechnicianBillingRoutes(service, sessionService) {
   return router;
 }
 
-// Văn phòng xác nhận thanh toán tay (webhook lỗi, khách ghi sai nội dung, nộp tiền mặt tại quầy).
+// Văn phòng xem hóa đơn + lịch sử thanh toán; xác nhận thanh toán tay (webhook lỗi, khách ghi sai nội dung, nộp tiền mặt tại quầy).
 export function createOfficePaymentRoutes(service, sessionService) {
   const router = Router();
   router.use(authenticate(sessionService));
+  router.get('/:id/bill', requirePermission(PERMISSIONS.REQUEST_MANAGE), asyncHandler(async (req, res) =>
+    success(res, { code: 'BILL_RETRIEVED', message: 'Bill retrieved.', data: await service.getOfficeBill(req.params.id) })));
   router.post('/:id/payments/confirm', requirePermission(PERMISSIONS.REQUEST_MANAGE), asyncHandler(async (req, res) =>
     success(res, { code: 'PAYMENT_CONFIRMED', message: 'Payment recorded.', data: await service.officeConfirmPayment(req.auth.account.user_id, req.params.id, req.body) })));
   return router;

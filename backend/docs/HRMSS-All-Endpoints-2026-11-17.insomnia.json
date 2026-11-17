@@ -1,0 +1,5839 @@
+{
+  "_type": "export",
+  "__export_format": 4,
+  "__export_date": "2026-11-17T14:29:57.340Z",
+  "__export_source": "hrmss.generator",
+  "resources": [
+    {
+      "_id": "wrk_hrmss_all_20261117",
+      "_type": "workspace",
+      "parentId": null,
+      "name": "HRMSS API - toàn bộ endpoint (17/11/2026)",
+      "description": "Mọi endpoint /api/v1 của backend HRMSS, nhóm theo phân hệ. Đăng nhập ở thư mục 00 trước; token và ID được lưu vào biến môi trường.",
+      "scope": "collection"
+    },
+    {
+      "_id": "fld_00",
+      "_type": "request_group",
+      "parentId": "wrk_hrmss_all_20261117",
+      "name": "00 - Đăng nhập & phiên",
+      "description": "Chạy các request Đăng nhập trước: token được lưu vào biến môi trường token_<ROLE>. Điền tài khoản trong Base Environment (không export file khi đã điền mật khẩu).",
+      "environment": {},
+      "metaSortKey": 0
+    },
+    {
+      "_id": "req_001",
+      "_type": "request",
+      "parentId": "fld_00",
+      "name": "Đăng nhập ADMIN",
+      "method": "POST",
+      "url": "{{ _.base_url }}/auth/login",
+      "description": "",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"identifier\": \"{{ _.admin_identifier }}\",\n  \"password\": \"{{ _.admin_password }}\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {},
+      "metaSortKey": 0,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "afterResponseScript": "const b = insomnia.response.json();\nif (b?.data?.access_token) insomnia.environment.set('token_ADMIN', b.data.access_token);\ninsomnia.test('HTTP 200', () => insomnia.expect(insomnia.response.code).to.eql(200));"
+    },
+    {
+      "_id": "req_002",
+      "_type": "request",
+      "parentId": "fld_00",
+      "name": "Đăng nhập MANAGER",
+      "method": "POST",
+      "url": "{{ _.base_url }}/auth/login",
+      "description": "",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"identifier\": \"{{ _.manager_identifier }}\",\n  \"password\": \"{{ _.manager_password }}\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {},
+      "metaSortKey": 1,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "afterResponseScript": "const b = insomnia.response.json();\nif (b?.data?.access_token) insomnia.environment.set('token_MANAGER', b.data.access_token);\ninsomnia.test('HTTP 200', () => insomnia.expect(insomnia.response.code).to.eql(200));"
+    },
+    {
+      "_id": "req_003",
+      "_type": "request",
+      "parentId": "fld_00",
+      "name": "Đăng nhập OFFICE_STAFF",
+      "method": "POST",
+      "url": "{{ _.base_url }}/auth/login",
+      "description": "",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"identifier\": \"{{ _.staff_identifier }}\",\n  \"password\": \"{{ _.staff_password }}\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {},
+      "metaSortKey": 2,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "afterResponseScript": "const b = insomnia.response.json();\nif (b?.data?.access_token) insomnia.environment.set('token_STAFF', b.data.access_token);\ninsomnia.test('HTTP 200', () => insomnia.expect(insomnia.response.code).to.eql(200));"
+    },
+    {
+      "_id": "req_004",
+      "_type": "request",
+      "parentId": "fld_00",
+      "name": "Đăng nhập TECHNICIAN",
+      "method": "POST",
+      "url": "{{ _.base_url }}/auth/login",
+      "description": "",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"identifier\": \"{{ _.technician_identifier }}\",\n  \"password\": \"{{ _.technician_password }}\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {},
+      "metaSortKey": 3,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "afterResponseScript": "const b = insomnia.response.json();\nif (b?.data?.access_token) insomnia.environment.set('token_TECH', b.data.access_token);\ninsomnia.test('HTTP 200', () => insomnia.expect(insomnia.response.code).to.eql(200));"
+    },
+    {
+      "_id": "req_005",
+      "_type": "request",
+      "parentId": "fld_00",
+      "name": "Đăng nhập CUSTOMER",
+      "method": "POST",
+      "url": "{{ _.base_url }}/auth/login",
+      "description": "",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"identifier\": \"{{ _.customer_identifier }}\",\n  \"password\": \"{{ _.customer_password }}\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {},
+      "metaSortKey": 4,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "afterResponseScript": "const b = insomnia.response.json();\nif (b?.data?.access_token) insomnia.environment.set('token_CUSTOMER', b.data.access_token);\ninsomnia.test('HTTP 200', () => insomnia.expect(insomnia.response.code).to.eql(200));"
+    },
+    {
+      "_id": "req_006",
+      "_type": "request",
+      "parentId": "fld_00",
+      "name": "Đăng ký khách (signup)",
+      "method": "POST",
+      "url": "{{ _.base_url }}/auth/signup",
+      "description": "Đổi username/email/phone chưa tồn tại. Giới hạn 10 lần/giờ/IP.",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"username\": \"demo_user01\",\n  \"email\": \"demo.user@example.com\",\n  \"password\": \"Hrmss@2026\",\n  \"confirm_password\": \"Hrmss@2026\",\n  \"full_name\": \"Nguyễn Văn Demo\",\n  \"address\": \"12 Phố Huế, Hai Bà Trưng, Hà Nội\",\n  \"phone\": \"0912345678\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {},
+      "metaSortKey": 5,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_007",
+      "_type": "request",
+      "parentId": "fld_00",
+      "name": "Đăng ký khách (alias register)",
+      "method": "POST",
+      "url": "{{ _.base_url }}/auth/register",
+      "description": "",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"username\": \"demo_user01\",\n  \"email\": \"demo.user@example.com\",\n  \"password\": \"Hrmss@2026\",\n  \"confirm_password\": \"Hrmss@2026\",\n  \"full_name\": \"Nguyễn Văn Demo\",\n  \"address\": \"12 Phố Huế, Hai Bà Trưng, Hà Nội\",\n  \"phone\": \"0912345678\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {},
+      "metaSortKey": 6,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_008",
+      "_type": "request",
+      "parentId": "fld_00",
+      "name": "Làm mới access token (cookie web)",
+      "method": "POST",
+      "url": "{{ _.base_url }}/auth/refresh",
+      "description": "Dùng cookie hrmss_refresh do /auth/login đặt; cần header Origin thuộc CORS_ORIGIN.",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Origin",
+          "value": "{{ _.origin }}"
+        }
+      ],
+      "authentication": {},
+      "metaSortKey": 7,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_009",
+      "_type": "request",
+      "parentId": "fld_00",
+      "name": "Đăng xuất phiên hiện tại",
+      "method": "POST",
+      "url": "{{ _.base_url }}/auth/logout",
+      "description": "",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Origin",
+          "value": "{{ _.origin }}"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_CUSTOMER }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 8,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_010",
+      "_type": "request",
+      "parentId": "fld_00",
+      "name": "Đăng xuất mọi thiết bị",
+      "method": "POST",
+      "url": "{{ _.base_url }}/auth/logout-all",
+      "description": "",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Origin",
+          "value": "{{ _.origin }}"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_CUSTOMER }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 9,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_011",
+      "_type": "request",
+      "parentId": "fld_00",
+      "name": "Đăng nhập app (mobile, trả refresh_token trong body)",
+      "method": "POST",
+      "url": "{{ _.base_url }}/auth/mobile/login",
+      "description": "",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"identifier\": \"{{ _.customer_identifier }}\",\n  \"password\": \"{{ _.customer_password }}\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {},
+      "metaSortKey": 10,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "afterResponseScript": "const b = insomnia.response.json();\nif (b?.data?.refresh_token) insomnia.environment.set('mobile_refresh_token', b.data.refresh_token);\nif (b?.data?.access_token) insomnia.environment.set('token_CUSTOMER', b.data.access_token);"
+    },
+    {
+      "_id": "req_012",
+      "_type": "request",
+      "parentId": "fld_00",
+      "name": "Làm mới token app (mobile)",
+      "method": "POST",
+      "url": "{{ _.base_url }}/auth/mobile/refresh",
+      "description": "",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"refresh_token\": \"{{ _.mobile_refresh_token }}\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {},
+      "metaSortKey": 11,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "afterResponseScript": "const b = insomnia.response.json();\nif (b?.data?.refresh_token) insomnia.environment.set('mobile_refresh_token', b.data.refresh_token);"
+    },
+    {
+      "_id": "req_013",
+      "_type": "request",
+      "parentId": "fld_00",
+      "name": "Đăng xuất app (mobile)",
+      "method": "POST",
+      "url": "{{ _.base_url }}/auth/mobile/logout",
+      "description": "",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"refresh_token\": \"{{ _.mobile_refresh_token }}\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {},
+      "metaSortKey": 12,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_014",
+      "_type": "request",
+      "parentId": "fld_00",
+      "name": "Quên mật khẩu (gửi OTP email)",
+      "method": "POST",
+      "url": "{{ _.base_url }}/auth/forgot-password",
+      "description": "",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"identifier\": \"{{ _.customer_identifier }}\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {},
+      "metaSortKey": 13,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_015",
+      "_type": "request",
+      "parentId": "fld_00",
+      "name": "Đặt lại mật khẩu bằng OTP",
+      "method": "POST",
+      "url": "{{ _.base_url }}/auth/reset-password",
+      "description": "",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"identifier\": \"{{ _.customer_identifier }}\",\n  \"otp\": \"123456\",\n  \"new_password\": \"Hrmss@2027\",\n  \"confirm_password\": \"Hrmss@2027\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {},
+      "metaSortKey": 14,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "fld_01",
+      "_type": "request_group",
+      "parentId": "wrk_hrmss_all_20261117",
+      "name": "01 - Hồ sơ cá nhân",
+      "description": "Tài khoản đang đăng nhập (đổi token theo vai trò cần thử).",
+      "environment": {},
+      "metaSortKey": 1
+    },
+    {
+      "_id": "req_016",
+      "_type": "request",
+      "parentId": "fld_01",
+      "name": "Tài khoản + hồ sơ + quyền của tôi",
+      "method": "GET",
+      "url": "{{ _.base_url }}/auth/me",
+      "description": "",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_CUSTOMER }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 0,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_017",
+      "_type": "request",
+      "parentId": "fld_01",
+      "name": "Hồ sơ của tôi",
+      "method": "GET",
+      "url": "{{ _.base_url }}/auth/profile",
+      "description": "",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_CUSTOMER }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 1,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_018",
+      "_type": "request",
+      "parentId": "fld_01",
+      "name": "Sửa hồ sơ của tôi",
+      "method": "PATCH",
+      "url": "{{ _.base_url }}/auth/me/profile",
+      "description": "",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"full_name\": \"Nguyễn Văn Demo\",\n  \"phone\": \"0912345678\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_CUSTOMER }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 2,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_019",
+      "_type": "request",
+      "parentId": "fld_01",
+      "name": "Đổi mật khẩu",
+      "method": "POST",
+      "url": "{{ _.base_url }}/auth/change-password",
+      "description": "",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"current_password\": \"{{ _.customer_password }}\",\n  \"new_password\": \"Hrmss@2027\",\n  \"confirm_password\": \"Hrmss@2027\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_CUSTOMER }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 3,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_020",
+      "_type": "request",
+      "parentId": "fld_01",
+      "name": "Xóa tài khoản của tôi (khách)",
+      "method": "DELETE",
+      "url": "{{ _.base_url }}/auth/me",
+      "description": "CẨN THẬN: xóa tài khoản đang đăng nhập.",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"password\": \"{{ _.customer_password }}\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_CUSTOMER }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 4,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_021",
+      "_type": "request",
+      "parentId": "fld_01",
+      "name": "Trạng thái xác thực email",
+      "method": "GET",
+      "url": "{{ _.base_url }}/auth/email-verification/status",
+      "description": "",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_CUSTOMER }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 5,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_022",
+      "_type": "request",
+      "parentId": "fld_01",
+      "name": "Gửi OTP xác thực email",
+      "method": "POST",
+      "url": "{{ _.base_url }}/auth/email-verification/send",
+      "description": "",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_CUSTOMER }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 6,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_023",
+      "_type": "request",
+      "parentId": "fld_01",
+      "name": "Gửi OTP xác thực email (alias)",
+      "method": "POST",
+      "url": "{{ _.base_url }}/auth/email-verification",
+      "description": "",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_CUSTOMER }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 7,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_024",
+      "_type": "request",
+      "parentId": "fld_01",
+      "name": "Xác thực email bằng OTP",
+      "method": "POST",
+      "url": "{{ _.base_url }}/auth/email-verification/verify",
+      "description": "",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"otp\": \"123456\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_CUSTOMER }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 8,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_025",
+      "_type": "request",
+      "parentId": "fld_01",
+      "name": "Xác thực email bằng OTP (alias)",
+      "method": "POST",
+      "url": "{{ _.base_url }}/auth/verify-email",
+      "description": "",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"otp\": \"123456\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_CUSTOMER }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 9,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_026",
+      "_type": "request",
+      "parentId": "fld_01",
+      "name": "Hồ sơ nhân sự của tôi",
+      "method": "GET",
+      "url": "{{ _.base_url }}/users/me",
+      "description": "",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_STAFF }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 10,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_027",
+      "_type": "request",
+      "parentId": "fld_01",
+      "name": "Sửa hồ sơ nhân sự của tôi",
+      "method": "PATCH",
+      "url": "{{ _.base_url }}/users/me",
+      "description": "",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"profile\": {\n    \"phone\": \"0912345678\",\n    \"address\": \"12 Phố Huế, Hà Nội\"\n  }\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_STAFF }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 11,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "fld_02",
+      "_type": "request_group",
+      "parentId": "wrk_hrmss_all_20261117",
+      "name": "02 - Công khai: dịch vụ, cấu hình, địa điểm",
+      "description": "Không cần đăng nhập.",
+      "environment": {},
+      "metaSortKey": 2
+    },
+    {
+      "_id": "req_028",
+      "_type": "request",
+      "parentId": "fld_02",
+      "name": "Kiểm tra API",
+      "method": "GET",
+      "url": "{{ _.base_url }}",
+      "description": "",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {},
+      "metaSortKey": 0,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_029",
+      "_type": "request",
+      "parentId": "fld_02",
+      "name": "Danh sách dịch vụ đang bán",
+      "method": "GET",
+      "url": "{{ _.base_url }}/customer/services",
+      "description": "",
+      "body": {},
+      "parameters": [
+        {
+          "name": "page",
+          "value": "",
+          "disabled": true
+        },
+        {
+          "name": "limit",
+          "value": "",
+          "disabled": true
+        },
+        {
+          "name": "search",
+          "value": "",
+          "disabled": true
+        },
+        {
+          "name": "category_id",
+          "value": "",
+          "disabled": true
+        }
+      ],
+      "headers": [],
+      "authentication": {},
+      "metaSortKey": 1,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_030",
+      "_type": "request",
+      "parentId": "fld_02",
+      "name": "Chi tiết dịch vụ",
+      "method": "GET",
+      "url": "{{ _.base_url }}/customer/services/{{ _.service_id }}",
+      "description": "",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {},
+      "metaSortKey": 2,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_031",
+      "_type": "request",
+      "parentId": "fld_02",
+      "name": "Quy trình thực hiện của dịch vụ",
+      "method": "GET",
+      "url": "{{ _.base_url }}/customer/services/{{ _.service_id }}/procedure",
+      "description": "",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {},
+      "metaSortKey": 3,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_032",
+      "_type": "request",
+      "parentId": "fld_02",
+      "name": "Đánh giá của dịch vụ",
+      "method": "GET",
+      "url": "{{ _.base_url }}/customer/services/{{ _.service_id }}/reviews",
+      "description": "",
+      "body": {},
+      "parameters": [
+        {
+          "name": "page",
+          "value": "",
+          "disabled": true
+        },
+        {
+          "name": "limit",
+          "value": "",
+          "disabled": true
+        }
+      ],
+      "headers": [],
+      "authentication": {},
+      "metaSortKey": 4,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_033",
+      "_type": "request",
+      "parentId": "fld_02",
+      "name": "Bảng giá vật tư niêm yết",
+      "method": "GET",
+      "url": "{{ _.base_url }}/customer/materials",
+      "description": "",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {},
+      "metaSortKey": 5,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_034",
+      "_type": "request",
+      "parentId": "fld_02",
+      "name": "Cấu hình công khai cho app",
+      "method": "GET",
+      "url": "{{ _.base_url }}/config/public",
+      "description": "",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {},
+      "metaSortKey": 6,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_035",
+      "_type": "request",
+      "parentId": "fld_02",
+      "name": "Phường/xã Hà Nội",
+      "method": "GET",
+      "url": "{{ _.base_url }}/locations/hanoi/wards",
+      "description": "",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {},
+      "metaSortKey": 7,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "fld_03",
+      "_type": "request_group",
+      "parentId": "wrk_hrmss_all_20261117",
+      "name": "03 - Khách: địa chỉ",
+      "description": "Token CUSTOMER.",
+      "environment": {},
+      "metaSortKey": 3
+    },
+    {
+      "_id": "req_036",
+      "_type": "request",
+      "parentId": "fld_03",
+      "name": "Danh sách địa chỉ",
+      "method": "GET",
+      "url": "{{ _.base_url }}/customer/addresses",
+      "description": "",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_CUSTOMER }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 0,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_037",
+      "_type": "request",
+      "parentId": "fld_03",
+      "name": "Thêm địa chỉ",
+      "method": "POST",
+      "url": "{{ _.base_url }}/customer/addresses",
+      "description": "",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"address_text\": \"12 Phố Huế, Hai Bà Trưng, Hà Nội\",\n  \"contact_name\": \"Nguyễn Văn Demo\",\n  \"contact_phone\": \"0912345678\",\n  \"is_default\": true,\n  \"latitude\": 21.0285,\n  \"longitude\": 105.8542\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_CUSTOMER }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 1,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "afterResponseScript": "// Lưu ID vừa tạo vào môi trường (tìm khóa trong data, sâu tối đa 2 cấp).\nconst body = insomnia.response.json();\nconst pick = (o, k, d = 0) => { if (!o || typeof o !== 'object' || d > 2) return undefined; if (o[k] != null) return o[k]; for (const v of Object.values(o)) { const r = pick(v, k, d + 1); if (r != null) return r; } return undefined; };\n{ const root = body?.data ?? body; const v = (typeof root === 'object' && root !== null) ? pick(root, 'address_id') : root; if (v != null) insomnia.environment.set('address_id', String(v)); }"
+    },
+    {
+      "_id": "req_038",
+      "_type": "request",
+      "parentId": "fld_03",
+      "name": "Sửa địa chỉ",
+      "method": "PATCH",
+      "url": "{{ _.base_url }}/customer/addresses/{{ _.address_id }}",
+      "description": "",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"address_text\": \"15 Phố Huế, Hai Bà Trưng, Hà Nội\",\n  \"contact_name\": \"Nguyễn Văn Demo\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_CUSTOMER }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 2,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_039",
+      "_type": "request",
+      "parentId": "fld_03",
+      "name": "Xóa địa chỉ",
+      "method": "DELETE",
+      "url": "{{ _.base_url }}/customer/addresses/{{ _.address_id }}",
+      "description": "",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_CUSTOMER }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 3,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "fld_04",
+      "_type": "request_group",
+      "parentId": "wrk_hrmss_all_20261117",
+      "name": "04 - Khách: đơn sửa chữa",
+      "description": "Token CUSTOMER. Đặt đơn dùng address_id + service_id trong môi trường; giờ hẹn tự tạo (ngày mai 9:00 VN).",
+      "environment": {},
+      "metaSortKey": 4
+    },
+    {
+      "_id": "req_040",
+      "_type": "request",
+      "parentId": "fld_04",
+      "name": "Xem trước tiền khi đặt",
+      "method": "POST",
+      "url": "{{ _.base_url }}/customer/requests/quote-preview",
+      "description": "",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"items\": [\n    {\n      \"service_id\": \"{{ _.service_id }}\",\n      \"quantity\": 1\n    }\n  ]\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_CUSTOMER }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 0,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_041",
+      "_type": "request",
+      "parentId": "fld_04",
+      "name": "Đặt đơn sửa chữa",
+      "method": "POST",
+      "url": "{{ _.base_url }}/customer/requests",
+      "description": "",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"service_address_id\": \"{{ _.address_id }}\",\n  \"preferred_time\": \"{{ _.preferred_time }}\",\n  \"preferred_time_end\": \"{{ _.preferred_time_end }}\",\n  \"problem_description\": \"Điều hòa không lạnh\",\n  \"site_condition\": \"nha-pho\",\n  \"preferred_payment_method\": \"CASH\",\n  \"items\": [\n    {\n      \"service_id\": \"{{ _.service_id }}\",\n      \"quantity\": 1\n    }\n  ]\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_CUSTOMER }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 1,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "preRequestScript": "const d = new Date(Date.now() + 24*3600*1000); d.setUTCHours(2, 0, 0, 0);\ninsomnia.environment.set('preferred_time', d.toISOString());\ninsomnia.environment.set('preferred_time_end', new Date(d.getTime() + 2*3600*1000).toISOString());",
+      "afterResponseScript": "// Lưu ID vừa tạo vào môi trường (tìm khóa trong data, sâu tối đa 2 cấp).\nconst body = insomnia.response.json();\nconst pick = (o, k, d = 0) => { if (!o || typeof o !== 'object' || d > 2) return undefined; if (o[k] != null) return o[k]; for (const v of Object.values(o)) { const r = pick(v, k, d + 1); if (r != null) return r; } return undefined; };\n{ const root = body?.data ?? body; const v = (typeof root === 'object' && root !== null) ? pick(root, 'request_id') : root; if (v != null) insomnia.environment.set('request_id', String(v)); }"
+    },
+    {
+      "_id": "req_042",
+      "_type": "request",
+      "parentId": "fld_04",
+      "name": "Lịch sử đơn của tôi",
+      "method": "GET",
+      "url": "{{ _.base_url }}/customer/requests",
+      "description": "",
+      "body": {},
+      "parameters": [
+        {
+          "name": "status",
+          "value": "",
+          "disabled": true
+        },
+        {
+          "name": "search",
+          "value": "",
+          "disabled": true
+        },
+        {
+          "name": "from",
+          "value": "",
+          "disabled": true
+        },
+        {
+          "name": "to",
+          "value": "",
+          "disabled": true
+        },
+        {
+          "name": "page",
+          "value": "",
+          "disabled": true
+        },
+        {
+          "name": "limit",
+          "value": "",
+          "disabled": true
+        }
+      ],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_CUSTOMER }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 2,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_043",
+      "_type": "request",
+      "parentId": "fld_04",
+      "name": "Chi tiết đơn",
+      "method": "GET",
+      "url": "{{ _.base_url }}/customer/requests/{{ _.request_id }}",
+      "description": "",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_CUSTOMER }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 3,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_044",
+      "_type": "request",
+      "parentId": "fld_04",
+      "name": "Sửa đơn chưa có thợ / đổi giờ",
+      "method": "PATCH",
+      "url": "{{ _.base_url }}/customer/requests/{{ _.request_id }}",
+      "description": "",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"problem_description\": \"Điều hòa chảy nước\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_CUSTOMER }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 4,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_045",
+      "_type": "request",
+      "parentId": "fld_04",
+      "name": "Theo dõi thợ (vị trí, trạng thái)",
+      "method": "GET",
+      "url": "{{ _.base_url }}/customer/requests/{{ _.request_id }}/tracking",
+      "description": "",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_CUSTOMER }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 5,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_046",
+      "_type": "request",
+      "parentId": "fld_04",
+      "name": "Hủy đơn",
+      "method": "PATCH",
+      "url": "{{ _.base_url }}/customer/requests/{{ _.request_id }}/cancel",
+      "description": "",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"reason\": \"Tôi bận đột xuất\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_CUSTOMER }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 6,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_047",
+      "_type": "request",
+      "parentId": "fld_04",
+      "name": "Duyệt / từ chối báo giá",
+      "method": "POST",
+      "url": "{{ _.base_url }}/customer/requests/{{ _.request_id }}/quotation-decision",
+      "description": "Từ chối: { \"decision\": \"REJECTED\", \"rejection_reason\": \"...\" }",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"decision\": \"APPROVED\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_CUSTOMER }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 7,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_048",
+      "_type": "request",
+      "parentId": "fld_04",
+      "name": "Đánh giá đơn đã xong",
+      "method": "POST",
+      "url": "{{ _.base_url }}/customer/requests/{{ _.request_id }}/review",
+      "description": "",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"rating\": 5,\n  \"review_text\": \"Thợ làm nhanh, sạch sẽ\",\n  \"punctuality_rating\": 5,\n  \"attitude_rating\": 5,\n  \"expertise_rating\": 5\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_CUSTOMER }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 8,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_049",
+      "_type": "request",
+      "parentId": "fld_04",
+      "name": "Yêu cầu bảo hành",
+      "method": "POST",
+      "url": "{{ _.base_url }}/customer/requests/{{ _.request_id }}/warranty",
+      "description": "",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"note\": \"Máy lại không lạnh\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_CUSTOMER }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 9,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "fld_05",
+      "_type": "request_group",
+      "parentId": "wrk_hrmss_all_20261117",
+      "name": "05 - Khách: thanh toán",
+      "description": "Token CUSTOMER.",
+      "environment": {},
+      "metaSortKey": 5
+    },
+    {
+      "_id": "req_050",
+      "_type": "request",
+      "parentId": "fld_05",
+      "name": "Hóa đơn + tình trạng thanh toán",
+      "method": "GET",
+      "url": "{{ _.base_url }}/customer/requests/{{ _.request_id }}/bill",
+      "description": "",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_CUSTOMER }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 0,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_051",
+      "_type": "request",
+      "parentId": "fld_05",
+      "name": "Đổi cách trả (CASH / BANK_TRANSFER)",
+      "method": "PATCH",
+      "url": "{{ _.base_url }}/customer/requests/{{ _.request_id }}/payment-method",
+      "description": "",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"method\": \"BANK_TRANSFER\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_CUSTOMER }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 1,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_052",
+      "_type": "request",
+      "parentId": "fld_05",
+      "name": "Tạo mã VietQR chuyển khoản",
+      "method": "POST",
+      "url": "{{ _.base_url }}/customer/requests/{{ _.request_id }}/payments/vietqr",
+      "description": "",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_CUSTOMER }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 2,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_053",
+      "_type": "request",
+      "parentId": "fld_05",
+      "name": "Báo đã trả tiền mặt",
+      "method": "POST",
+      "url": "{{ _.base_url }}/customer/requests/{{ _.request_id }}/payments/confirm",
+      "description": "",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"method\": \"CASH\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_CUSTOMER }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 3,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "fld_06",
+      "_type": "request_group",
+      "parentId": "wrk_hrmss_all_20261117",
+      "name": "06 - Khách: điểm & voucher",
+      "description": "Token CUSTOMER.",
+      "environment": {},
+      "metaSortKey": 6
+    },
+    {
+      "_id": "req_054",
+      "_type": "request",
+      "parentId": "fld_06",
+      "name": "Điểm, hạng, lịch sử điểm",
+      "method": "GET",
+      "url": "{{ _.base_url }}/customer/loyalty",
+      "description": "",
+      "body": {},
+      "parameters": [
+        {
+          "name": "page",
+          "value": "",
+          "disabled": true
+        },
+        {
+          "name": "limit",
+          "value": "",
+          "disabled": true
+        }
+      ],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_CUSTOMER }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 0,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_055",
+      "_type": "request",
+      "parentId": "fld_06",
+      "name": "Ví voucher",
+      "method": "GET",
+      "url": "{{ _.base_url }}/customer/vouchers",
+      "description": "",
+      "body": {},
+      "parameters": [
+        {
+          "name": "status",
+          "value": "",
+          "disabled": true
+        },
+        {
+          "name": "page",
+          "value": "",
+          "disabled": true
+        },
+        {
+          "name": "limit",
+          "value": "",
+          "disabled": true
+        }
+      ],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_CUSTOMER }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 1,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_056",
+      "_type": "request",
+      "parentId": "fld_06",
+      "name": "Voucher đổi điểm",
+      "method": "GET",
+      "url": "{{ _.base_url }}/customer/vouchers/catalog",
+      "description": "",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_CUSTOMER }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 2,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_057",
+      "_type": "request",
+      "parentId": "fld_06",
+      "name": "Đổi điểm lấy voucher",
+      "method": "POST",
+      "url": "{{ _.base_url }}/customer/vouchers/redeem",
+      "description": "",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"voucher_id\": \"{{ _.voucher_id }}\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_CUSTOMER }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 3,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "fld_07",
+      "_type": "request_group",
+      "parentId": "wrk_hrmss_all_20261117",
+      "name": "07 - Thợ: hồ sơ & vị trí",
+      "description": "Token TECH.",
+      "environment": {},
+      "metaSortKey": 7
+    },
+    {
+      "_id": "req_058",
+      "_type": "request",
+      "parentId": "fld_07",
+      "name": "Hồ sơ thợ",
+      "method": "GET",
+      "url": "{{ _.base_url }}/technician/profile",
+      "description": "",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_TECH }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 0,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_059",
+      "_type": "request",
+      "parentId": "fld_07",
+      "name": "Sửa khu vực nhận việc",
+      "method": "PATCH",
+      "url": "{{ _.base_url }}/technician/profile",
+      "description": "",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"work_area\": \"Hai Bà Trưng, Hoàn Kiếm\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_TECH }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 1,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_060",
+      "_type": "request",
+      "parentId": "fld_07",
+      "name": "Bật / tắt nhận việc",
+      "method": "PATCH",
+      "url": "{{ _.base_url }}/technician/profile/availability",
+      "description": "",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"is_accepting_jobs\": true\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_TECH }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 2,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_061",
+      "_type": "request",
+      "parentId": "fld_07",
+      "name": "Cập nhật vị trí GPS",
+      "method": "PUT",
+      "url": "{{ _.base_url }}/technician/jobs/location",
+      "description": "",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"latitude\": 21.0285,\n  \"longitude\": 105.8542,\n  \"location_accuracy\": 10,\n  \"location_sharing_enabled\": true\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_TECH }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 3,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_062",
+      "_type": "request",
+      "parentId": "fld_07",
+      "name": "Đánh giá khách dành cho tôi",
+      "method": "GET",
+      "url": "{{ _.base_url }}/technician/jobs/reviews",
+      "description": "",
+      "body": {},
+      "parameters": [
+        {
+          "name": "page",
+          "value": "",
+          "disabled": true
+        },
+        {
+          "name": "limit",
+          "value": "",
+          "disabled": true
+        }
+      ],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_TECH }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 4,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_063",
+      "_type": "request",
+      "parentId": "fld_07",
+      "name": "Danh mục vật tư",
+      "method": "GET",
+      "url": "{{ _.base_url }}/technician/jobs/materials",
+      "description": "",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_TECH }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 5,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "fld_08",
+      "_type": "request_group",
+      "parentId": "wrk_hrmss_all_20261117",
+      "name": "08 - Thợ: việc",
+      "description": "Token TECH. :id = assignment_id (job_id).",
+      "environment": {},
+      "metaSortKey": 8
+    },
+    {
+      "_id": "req_064",
+      "_type": "request",
+      "parentId": "fld_08",
+      "name": "Đơn mở có thể nhận",
+      "method": "GET",
+      "url": "{{ _.base_url }}/technician/jobs/open-requests",
+      "description": "",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_TECH }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 0,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_065",
+      "_type": "request",
+      "parentId": "fld_08",
+      "name": "Nhận đơn mở",
+      "method": "POST",
+      "url": "{{ _.base_url }}/technician/jobs/open-requests/{{ _.open_job_id }}/accept",
+      "description": "",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_TECH }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 1,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "afterResponseScript": "// Lưu ID vừa tạo vào môi trường (tìm khóa trong data, sâu tối đa 2 cấp).\nconst body = insomnia.response.json();\nconst pick = (o, k, d = 0) => { if (!o || typeof o !== 'object' || d > 2) return undefined; if (o[k] != null) return o[k]; for (const v of Object.values(o)) { const r = pick(v, k, d + 1); if (r != null) return r; } return undefined; };\n{ const root = body?.data ?? body; const v = (typeof root === 'object' && root !== null) ? pick(root, 'assignment_id') : root; if (v != null) insomnia.environment.set('job_id', String(v)); }"
+    },
+    {
+      "_id": "req_066",
+      "_type": "request",
+      "parentId": "fld_08",
+      "name": "Từ chối đơn mở",
+      "method": "POST",
+      "url": "{{ _.base_url }}/technician/jobs/open-requests/{{ _.open_job_id }}/decline",
+      "description": "",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"reason\": \"Không kịp giờ hẹn\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_TECH }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 2,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_067",
+      "_type": "request",
+      "parentId": "fld_08",
+      "name": "Việc của tôi",
+      "method": "GET",
+      "url": "{{ _.base_url }}/technician/jobs",
+      "description": "",
+      "body": {},
+      "parameters": [
+        {
+          "name": "status",
+          "value": "",
+          "disabled": true
+        },
+        {
+          "name": "search",
+          "value": "",
+          "disabled": true
+        },
+        {
+          "name": "from",
+          "value": "",
+          "disabled": true
+        },
+        {
+          "name": "to",
+          "value": "",
+          "disabled": true
+        },
+        {
+          "name": "page",
+          "value": "",
+          "disabled": true
+        },
+        {
+          "name": "limit",
+          "value": "",
+          "disabled": true
+        }
+      ],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_TECH }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 3,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_068",
+      "_type": "request",
+      "parentId": "fld_08",
+      "name": "Chi tiết việc",
+      "method": "GET",
+      "url": "{{ _.base_url }}/technician/jobs/{{ _.job_id }}",
+      "description": "",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_TECH }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 4,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_069",
+      "_type": "request",
+      "parentId": "fld_08",
+      "name": "Bắt đầu di chuyển",
+      "method": "PATCH",
+      "url": "{{ _.base_url }}/technician/jobs/{{ _.job_id }}/travel",
+      "description": "",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_TECH }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 5,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_070",
+      "_type": "request",
+      "parentId": "fld_08",
+      "name": "Check-in đã đến (GPS)",
+      "method": "PATCH",
+      "url": "{{ _.base_url }}/technician/jobs/{{ _.job_id }}/arrive",
+      "description": "",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"latitude\": 21.0285,\n  \"longitude\": 105.8542,\n  \"location_accuracy\": 15\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_TECH }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 6,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_071",
+      "_type": "request",
+      "parentId": "fld_08",
+      "name": "Bắt đầu làm (sau check-in)",
+      "method": "PATCH",
+      "url": "{{ _.base_url }}/technician/jobs/{{ _.job_id }}/start",
+      "description": "",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_TECH }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 7,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_072",
+      "_type": "request",
+      "parentId": "fld_08",
+      "name": "Gửi chẩn đoán",
+      "method": "POST",
+      "url": "{{ _.base_url }}/technician/jobs/{{ _.job_id }}/diagnosis",
+      "description": "",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"symptoms\": \"Máy không lạnh\",\n  \"findings\": \"Thiếu gas\",\n  \"repair_recommendation\": \"Nạp gas\",\n  \"needs_quotation\": true\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_TECH }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 8,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_073",
+      "_type": "request",
+      "parentId": "fld_08",
+      "name": "Gửi báo giá",
+      "method": "POST",
+      "url": "{{ _.base_url }}/technician/jobs/{{ _.job_id }}/quotation",
+      "description": "quotation_type tự xác định (trước khi đi = INITIAL, sau check-in = SUPPLEMENTAL).",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"items\": [\n    {\n      \"item_type\": \"LABOR\",\n      \"description_snapshot\": \"Công nạp gas\",\n      \"quantity\": 1,\n      \"unit_price\": 150000\n    },\n    {\n      \"item_type\": \"MATERIAL\",\n      \"material_id\": \"{{ _.material_id }}\",\n      \"description_snapshot\": \"Gas R32\",\n      \"quantity\": 1,\n      \"unit_price\": 250000\n    }\n  ]\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_TECH }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 9,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_074",
+      "_type": "request",
+      "parentId": "fld_08",
+      "name": "Nhắc khách duyệt báo giá",
+      "method": "POST",
+      "url": "{{ _.base_url }}/technician/jobs/{{ _.job_id }}/remind-quote",
+      "description": "",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_TECH }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 10,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_075",
+      "_type": "request",
+      "parentId": "fld_08",
+      "name": "Gắn ảnh biên lai linh kiện mua ngoài",
+      "method": "PATCH",
+      "url": "{{ _.base_url }}/technician/jobs/{{ _.job_id }}/quotation-items/{{ _.quotation_item_id }}/receipt",
+      "description": "",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"attachment_id\": \"{{ _.attachment_id }}\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_TECH }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 11,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_076",
+      "_type": "request",
+      "parentId": "fld_08",
+      "name": "Ghi vật tư đã dùng",
+      "method": "POST",
+      "url": "{{ _.base_url }}/technician/jobs/{{ _.job_id }}/materials",
+      "description": "",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"material_id\": \"{{ _.material_id }}\",\n  \"used_quantity\": 1,\n  \"notes\": \"Thay tụ\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_TECH }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 12,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "afterResponseScript": "// Lưu ID vừa tạo vào môi trường (tìm khóa trong data, sâu tối đa 2 cấp).\nconst body = insomnia.response.json();\nconst pick = (o, k, d = 0) => { if (!o || typeof o !== 'object' || d > 2) return undefined; if (o[k] != null) return o[k]; for (const v of Object.values(o)) { const r = pick(v, k, d + 1); if (r != null) return r; } return undefined; };\n{ const root = body?.data ?? body; const v = (typeof root === 'object' && root !== null) ? pick(root, 'usage_id') : root; if (v != null) insomnia.environment.set('usage_id', String(v)); }"
+    },
+    {
+      "_id": "req_077",
+      "_type": "request",
+      "parentId": "fld_08",
+      "name": "Sửa số lượng vật tư",
+      "method": "PATCH",
+      "url": "{{ _.base_url }}/technician/jobs/{{ _.job_id }}/materials/{{ _.usage_id }}",
+      "description": "",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"used_quantity\": 2\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_TECH }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 13,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_078",
+      "_type": "request",
+      "parentId": "fld_08",
+      "name": "Xóa vật tư đã ghi",
+      "method": "DELETE",
+      "url": "{{ _.base_url }}/technician/jobs/{{ _.job_id }}/materials/{{ _.usage_id }}",
+      "description": "",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_TECH }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 14,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_079",
+      "_type": "request",
+      "parentId": "fld_08",
+      "name": "Ghi tiến độ",
+      "method": "POST",
+      "url": "{{ _.base_url }}/technician/jobs/{{ _.job_id }}/progress",
+      "description": "",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"progress_percent\": 50,\n  \"note\": \"Đã thay xong linh kiện\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_TECH }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 15,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_080",
+      "_type": "request",
+      "parentId": "fld_08",
+      "name": "Sửa ghi chú tiến độ",
+      "method": "PATCH",
+      "url": "{{ _.base_url }}/technician/jobs/{{ _.job_id }}/progress/{{ _.progress_id }}",
+      "description": "",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"note\": \"Đã thay xong, đang chạy thử\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_TECH }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 16,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_081",
+      "_type": "request",
+      "parentId": "fld_08",
+      "name": "Xóa ghi chú tiến độ",
+      "method": "DELETE",
+      "url": "{{ _.base_url }}/technician/jobs/{{ _.job_id }}/progress/{{ _.progress_id }}",
+      "description": "",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_TECH }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 17,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_082",
+      "_type": "request",
+      "parentId": "fld_08",
+      "name": "Các bước thực hiện",
+      "method": "GET",
+      "url": "{{ _.base_url }}/technician/jobs/{{ _.job_id }}/procedure",
+      "description": "",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_TECH }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 18,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_083",
+      "_type": "request",
+      "parentId": "fld_08",
+      "name": "Cập nhật một bước",
+      "method": "PATCH",
+      "url": "{{ _.base_url }}/technician/jobs/{{ _.job_id }}/procedure/{{ _.step_id }}",
+      "description": "",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"status\": \"DONE\",\n  \"note\": \"Đã kiểm tra\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_TECH }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 19,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_084",
+      "_type": "request",
+      "parentId": "fld_08",
+      "name": "Nộp biên bản hoàn thành",
+      "method": "PATCH",
+      "url": "{{ _.base_url }}/technician/jobs/{{ _.job_id }}/complete",
+      "description": "",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"work_performed\": \"Demo work performed\",\n  \"testing_result\": \"Demo testing result\",\n  \"handover_result\": \"Demo handover result\",\n  \"safety_checklist\": [\n    \"Demo safety checklist\"\n  ],\n  \"cash_collected\": true\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_TECH }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 20,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_085",
+      "_type": "request",
+      "parentId": "fld_08",
+      "name": "Báo hết bảo hành",
+      "method": "POST",
+      "url": "{{ _.base_url }}/technician/jobs/{{ _.job_id }}/out-of-warranty",
+      "description": "",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"reason\": \"Hỏng do va đập, ngoài bảo hành\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_TECH }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 21,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_086",
+      "_type": "request",
+      "parentId": "fld_08",
+      "name": "Báo cần tái khám",
+      "method": "POST",
+      "url": "{{ _.base_url }}/technician/jobs/{{ _.job_id }}/follow-up",
+      "description": "",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"reason\": \"Chờ linh kiện chính hãng\",\n  \"remaining_work\": \"Thay bo mạch\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_TECH }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 22,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_087",
+      "_type": "request",
+      "parentId": "fld_08",
+      "name": "Trả việc",
+      "method": "POST",
+      "url": "{{ _.base_url }}/technician/jobs/{{ _.job_id }}/release",
+      "description": "",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"reason\": \"Ốm đột xuất\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_TECH }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 23,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_088",
+      "_type": "request",
+      "parentId": "fld_08",
+      "name": "Hóa đơn của việc (tiền mặt cần thu)",
+      "method": "GET",
+      "url": "{{ _.base_url }}/technician/jobs/{{ _.job_id }}/bill",
+      "description": "",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_TECH }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 24,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_089",
+      "_type": "request",
+      "parentId": "fld_08",
+      "name": "Xác nhận đã nhận tiền mặt",
+      "method": "POST",
+      "url": "{{ _.base_url }}/technician/jobs/{{ _.job_id }}/payments/confirm-cash",
+      "description": "",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_TECH }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 25,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "fld_09",
+      "_type": "request_group",
+      "parentId": "wrk_hrmss_all_20261117",
+      "name": "09 - Thợ: bàn giao tiền mặt",
+      "description": "Token TECH. Lấy payment_id ở \"Tiền mặt chưa bàn giao\".",
+      "environment": {},
+      "metaSortKey": 9
+    },
+    {
+      "_id": "req_090",
+      "_type": "request",
+      "parentId": "fld_09",
+      "name": "Tiền mặt chưa bàn giao",
+      "method": "GET",
+      "url": "{{ _.base_url }}/technician/handovers/pending",
+      "description": "",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_TECH }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 0,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_091",
+      "_type": "request",
+      "parentId": "fld_09",
+      "name": "Nộp tiền về văn phòng",
+      "method": "POST",
+      "url": "{{ _.base_url }}/technician/handovers",
+      "description": "",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"payment_ids\": [\n    \"{{ _.payment_id }}\"\n  ],\n  \"notes\": \"Nộp tiền ngày hôm nay\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_TECH }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 1,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "afterResponseScript": "// Lưu ID vừa tạo vào môi trường (tìm khóa trong data, sâu tối đa 2 cấp).\nconst body = insomnia.response.json();\nconst pick = (o, k, d = 0) => { if (!o || typeof o !== 'object' || d > 2) return undefined; if (o[k] != null) return o[k]; for (const v of Object.values(o)) { const r = pick(v, k, d + 1); if (r != null) return r; } return undefined; };\n{ const root = body?.data ?? body; const v = (typeof root === 'object' && root !== null) ? pick(root, 'handover_id') : root; if (v != null) insomnia.environment.set('handover_id', String(v)); }"
+    },
+    {
+      "_id": "req_092",
+      "_type": "request",
+      "parentId": "fld_09",
+      "name": "Các đợt bàn giao của tôi",
+      "method": "GET",
+      "url": "{{ _.base_url }}/technician/handovers",
+      "description": "",
+      "body": {},
+      "parameters": [
+        {
+          "name": "status",
+          "value": "",
+          "disabled": true
+        },
+        {
+          "name": "page",
+          "value": "",
+          "disabled": true
+        },
+        {
+          "name": "limit",
+          "value": "",
+          "disabled": true
+        }
+      ],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_TECH }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 2,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "fld_10",
+      "_type": "request_group",
+      "parentId": "wrk_hrmss_all_20261117",
+      "name": "10 - Văn phòng: đơn hàng",
+      "description": "Token STAFF (quyền request.manage).",
+      "environment": {},
+      "metaSortKey": 10
+    },
+    {
+      "_id": "req_093",
+      "_type": "request",
+      "parentId": "fld_10",
+      "name": "Tìm / lọc mọi đơn",
+      "method": "GET",
+      "url": "{{ _.base_url }}/office/requests/all",
+      "description": "",
+      "body": {},
+      "parameters": [
+        {
+          "name": "status",
+          "value": "",
+          "disabled": true
+        },
+        {
+          "name": "search",
+          "value": "",
+          "disabled": true
+        },
+        {
+          "name": "request_type",
+          "value": "",
+          "disabled": true
+        },
+        {
+          "name": "source",
+          "value": "",
+          "disabled": true
+        },
+        {
+          "name": "customer_id",
+          "value": "",
+          "disabled": true
+        },
+        {
+          "name": "page",
+          "value": "",
+          "disabled": true
+        },
+        {
+          "name": "limit",
+          "value": "",
+          "disabled": true
+        }
+      ],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_STAFF }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 0,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_094",
+      "_type": "request",
+      "parentId": "fld_10",
+      "name": "Chi tiết đơn",
+      "method": "GET",
+      "url": "{{ _.base_url }}/office/requests/{{ _.request_id }}",
+      "description": "",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_STAFF }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 1,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_095",
+      "_type": "request",
+      "parentId": "fld_10",
+      "name": "Đặt đơn hộ khách (hotline)",
+      "method": "POST",
+      "url": "{{ _.base_url }}/office/requests",
+      "description": "",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"customer\": {\n    \"name\": \"Khách Hotline Demo\",\n    \"phone\": \"0987654321\"\n  },\n  \"new_address\": {\n    \"address_text\": \"20 Lý Thường Kiệt, Hoàn Kiếm, Hà Nội\",\n    \"contact_name\": \"Khách Hotline Demo\",\n    \"contact_phone\": \"0987654321\"\n  },\n  \"preferred_time\": \"{{ _.preferred_time }}\",\n  \"preferred_time_end\": \"{{ _.preferred_time_end }}\",\n  \"problem_description\": \"Máy giặt không vắt\",\n  \"items\": [\n    {\n      \"service_id\": \"{{ _.service_id }}\",\n      \"quantity\": 1\n    }\n  ]\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_STAFF }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 2,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "preRequestScript": "const d = new Date(Date.now() + 24*3600*1000); d.setUTCHours(2, 0, 0, 0);\ninsomnia.environment.set('preferred_time', d.toISOString());\ninsomnia.environment.set('preferred_time_end', new Date(d.getTime() + 2*3600*1000).toISOString());",
+      "afterResponseScript": "// Lưu ID vừa tạo vào môi trường (tìm khóa trong data, sâu tối đa 2 cấp).\nconst body = insomnia.response.json();\nconst pick = (o, k, d = 0) => { if (!o || typeof o !== 'object' || d > 2) return undefined; if (o[k] != null) return o[k]; for (const v of Object.values(o)) { const r = pick(v, k, d + 1); if (r != null) return r; } return undefined; };\n{ const root = body?.data ?? body; const v = (typeof root === 'object' && root !== null) ? pick(root, 'request_id') : root; if (v != null) insomnia.environment.set('request_id', String(v)); }"
+    },
+    {
+      "_id": "req_096",
+      "_type": "request",
+      "parentId": "fld_10",
+      "name": "Hủy đơn",
+      "method": "POST",
+      "url": "{{ _.base_url }}/office/requests/{{ _.request_id }}/cancel",
+      "description": "",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"reason\": \"Khách gọi hủy qua hotline\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_STAFF }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 3,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_097",
+      "_type": "request",
+      "parentId": "fld_10",
+      "name": "Tạo đơn khắc phục (≤ 3 ngày sau hoàn thành)",
+      "method": "POST",
+      "url": "{{ _.base_url }}/office/requests/{{ _.request_id }}/rework",
+      "description": "",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"preferred_time\": \"{{ _.preferred_time }}\",\n  \"preferred_time_end\": \"{{ _.preferred_time_end }}\",\n  \"note\": \"Khách báo máy lại kêu to\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_STAFF }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 4,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "preRequestScript": "const d = new Date(Date.now() + 24*3600*1000); d.setUTCHours(2, 0, 0, 0);\ninsomnia.environment.set('preferred_time', d.toISOString());\ninsomnia.environment.set('preferred_time_end', new Date(d.getTime() + 2*3600*1000).toISOString());"
+    },
+    {
+      "_id": "req_098",
+      "_type": "request",
+      "parentId": "fld_10",
+      "name": "Hàng chờ nghiệm thu / bảo hành",
+      "method": "GET",
+      "url": "{{ _.base_url }}/office/requests",
+      "description": "",
+      "body": {},
+      "parameters": [
+        {
+          "name": "status",
+          "value": "",
+          "disabled": true
+        },
+        {
+          "name": "page",
+          "value": "",
+          "disabled": true
+        },
+        {
+          "name": "limit",
+          "value": "",
+          "disabled": true
+        }
+      ],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_STAFF }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 5,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "fld_11",
+      "_type": "request_group",
+      "parentId": "wrk_hrmss_all_20261117",
+      "name": "11 - Văn phòng: phân việc",
+      "description": "Token STAFF.",
+      "environment": {},
+      "metaSortKey": 11
+    },
+    {
+      "_id": "req_099",
+      "_type": "request",
+      "parentId": "fld_11",
+      "name": "Thợ phù hợp với đơn",
+      "method": "GET",
+      "url": "{{ _.base_url }}/office/requests/{{ _.request_id }}/candidates",
+      "description": "",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_STAFF }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 0,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_100",
+      "_type": "request",
+      "parentId": "fld_11",
+      "name": "Gán / đổi thợ",
+      "method": "POST",
+      "url": "{{ _.base_url }}/office/requests/{{ _.request_id }}/assign",
+      "description": "",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"technician_id\": \"{{ _.technician_user_id }}\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_STAFF }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 1,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_101",
+      "_type": "request",
+      "parentId": "fld_11",
+      "name": "Thợ có chuyên môn của dịch vụ",
+      "method": "GET",
+      "url": "{{ _.base_url }}/services/{{ _.service_id }}/technicians",
+      "description": "",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_STAFF }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 2,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "fld_12",
+      "_type": "request_group",
+      "parentId": "wrk_hrmss_all_20261117",
+      "name": "12 - Văn phòng: nghiệm thu, bảo hành, thanh toán",
+      "description": "Token STAFF.",
+      "environment": {},
+      "metaSortKey": 12
+    },
+    {
+      "_id": "req_102",
+      "_type": "request",
+      "parentId": "fld_12",
+      "name": "Nghiệm thu đạt (đóng đơn)",
+      "method": "POST",
+      "url": "{{ _.base_url }}/office/requests/{{ _.request_id }}/acceptance",
+      "description": "",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"decision\": \"APPROVED\",\n  \"note\": \"Đạt chất lượng\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_STAFF }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 0,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_103",
+      "_type": "request",
+      "parentId": "fld_12",
+      "name": "Duyệt / từ chối bảo hành",
+      "method": "POST",
+      "url": "{{ _.base_url }}/office/requests/{{ _.request_id }}/warranty-decision",
+      "description": "",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"decision\": \"APPROVED\",\n  \"note\": \"Lỗi trong thời hạn bảo hành\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_STAFF }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 1,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_104",
+      "_type": "request",
+      "parentId": "fld_12",
+      "name": "Hóa đơn + lịch sử thanh toán",
+      "method": "GET",
+      "url": "{{ _.base_url }}/office/requests/{{ _.request_id }}/bill",
+      "description": "",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_STAFF }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 2,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_105",
+      "_type": "request",
+      "parentId": "fld_12",
+      "name": "Xác nhận thanh toán tay",
+      "method": "POST",
+      "url": "{{ _.base_url }}/office/requests/{{ _.request_id }}/payments/confirm",
+      "description": "",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"method\": \"BANK_TRANSFER\",\n  \"note\": \"Đã đối soát sao kê\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_STAFF }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 3,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "fld_13",
+      "_type": "request_group",
+      "parentId": "wrk_hrmss_all_20261117",
+      "name": "13 - Văn phòng: biên bản nghiệm thu & hóa đơn",
+      "description": "Token STAFF. Chỉ đơn đã sửa xong.",
+      "environment": {},
+      "metaSortKey": 13
+    },
+    {
+      "_id": "req_106",
+      "_type": "request",
+      "parentId": "fld_13",
+      "name": "Danh sách biên bản nghiệm thu",
+      "method": "GET",
+      "url": "{{ _.base_url }}/office/requests/{{ _.request_id }}/acceptance-records",
+      "description": "",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_STAFF }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 0,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_107",
+      "_type": "request",
+      "parentId": "fld_13",
+      "name": "Tạo biên bản nghiệm thu",
+      "method": "POST",
+      "url": "{{ _.base_url }}/office/requests/{{ _.request_id }}/acceptance-records",
+      "description": "",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"acceptance_outcome\": \"PASSED\",\n  \"customer_confirmation_method\": \"PAPER\",\n  \"notes\": \"Khách ký biên bản giấy\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_STAFF }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 1,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "afterResponseScript": "// Lưu ID vừa tạo vào môi trường (tìm khóa trong data, sâu tối đa 2 cấp).\nconst body = insomnia.response.json();\nconst pick = (o, k, d = 0) => { if (!o || typeof o !== 'object' || d > 2) return undefined; if (o[k] != null) return o[k]; for (const v of Object.values(o)) { const r = pick(v, k, d + 1); if (r != null) return r; } return undefined; };\n{ const root = body?.data ?? body; const v = (typeof root === 'object' && root !== null) ? pick(root, 'acceptance_id') : root; if (v != null) insomnia.environment.set('acceptance_record_id', String(v)); }"
+    },
+    {
+      "_id": "req_108",
+      "_type": "request",
+      "parentId": "fld_13",
+      "name": "Sửa biên bản nghiệm thu",
+      "method": "PATCH",
+      "url": "{{ _.base_url }}/office/requests/{{ _.request_id }}/acceptance-records/{{ _.acceptance_record_id }}",
+      "description": "",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"notes\": \"Bổ sung: khách hài lòng\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_STAFF }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 2,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_109",
+      "_type": "request",
+      "parentId": "fld_13",
+      "name": "Danh sách hóa đơn chứng từ",
+      "method": "GET",
+      "url": "{{ _.base_url }}/office/requests/{{ _.request_id }}/invoices",
+      "description": "",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_STAFF }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 3,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_110",
+      "_type": "request",
+      "parentId": "fld_13",
+      "name": "Tạo hóa đơn chứng từ",
+      "method": "POST",
+      "url": "{{ _.base_url }}/office/requests/{{ _.request_id }}/invoices",
+      "description": "",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"invoice_reference\": \"HD-DEMO-0001\",\n  \"invoice_amount\": 400000,\n  \"notes\": \"Hóa đơn GTGT\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_STAFF }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 4,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "afterResponseScript": "// Lưu ID vừa tạo vào môi trường (tìm khóa trong data, sâu tối đa 2 cấp).\nconst body = insomnia.response.json();\nconst pick = (o, k, d = 0) => { if (!o || typeof o !== 'object' || d > 2) return undefined; if (o[k] != null) return o[k]; for (const v of Object.values(o)) { const r = pick(v, k, d + 1); if (r != null) return r; } return undefined; };\n{ const root = body?.data ?? body; const v = (typeof root === 'object' && root !== null) ? pick(root, 'invoice_id') : root; if (v != null) insomnia.environment.set('invoice_id', String(v)); }"
+    },
+    {
+      "_id": "req_111",
+      "_type": "request",
+      "parentId": "fld_13",
+      "name": "Đổi trạng thái hóa đơn",
+      "method": "PATCH",
+      "url": "{{ _.base_url }}/office/requests/{{ _.request_id }}/invoices/{{ _.invoice_id }}",
+      "description": "",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"invoice_status\": \"PAID\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_STAFF }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 5,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "fld_14",
+      "_type": "request_group",
+      "parentId": "wrk_hrmss_all_20261117",
+      "name": "14 - Văn phòng: bàn giao tiền mặt",
+      "description": "Token STAFF.",
+      "environment": {},
+      "metaSortKey": 14
+    },
+    {
+      "_id": "req_112",
+      "_type": "request",
+      "parentId": "fld_14",
+      "name": "Danh sách đợt bàn giao",
+      "method": "GET",
+      "url": "{{ _.base_url }}/office/handovers",
+      "description": "",
+      "body": {},
+      "parameters": [
+        {
+          "name": "status",
+          "value": "",
+          "disabled": true
+        },
+        {
+          "name": "technician_id",
+          "value": "",
+          "disabled": true
+        },
+        {
+          "name": "page",
+          "value": "",
+          "disabled": true
+        },
+        {
+          "name": "limit",
+          "value": "",
+          "disabled": true
+        }
+      ],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_STAFF }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 0,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_113",
+      "_type": "request",
+      "parentId": "fld_14",
+      "name": "Chi tiết đợt bàn giao",
+      "method": "GET",
+      "url": "{{ _.base_url }}/office/handovers/{{ _.handover_id }}",
+      "description": "",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_STAFF }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 1,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_114",
+      "_type": "request",
+      "parentId": "fld_14",
+      "name": "Xác nhận đã nhận tiền",
+      "method": "POST",
+      "url": "{{ _.base_url }}/office/handovers/{{ _.handover_id }}/confirm",
+      "description": "",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"note\": \"Đã đếm đủ\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_STAFF }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 2,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_115",
+      "_type": "request",
+      "parentId": "fld_14",
+      "name": "Từ chối bàn giao",
+      "method": "POST",
+      "url": "{{ _.base_url }}/office/handovers/{{ _.handover_id }}/reject",
+      "description": "",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"reason\": \"Thiếu 50.000đ so với danh sách\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_STAFF }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 3,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "fld_15",
+      "_type": "request_group",
+      "parentId": "wrk_hrmss_all_20261117",
+      "name": "15 - Ảnh đính kèm",
+      "description": "Khách gắn ảnh vào đơn (request_id); thợ gắn vào việc (job_id). Chọn file ảnh ở trường \"file\".",
+      "environment": {},
+      "metaSortKey": 15
+    },
+    {
+      "_id": "req_116",
+      "_type": "request",
+      "parentId": "fld_15",
+      "name": "Tải ảnh lên (khách, theo đơn)",
+      "method": "POST",
+      "url": "{{ _.base_url }}/uploads",
+      "description": "",
+      "body": {
+        "mimeType": "multipart/form-data",
+        "params": [
+          {
+            "name": "file",
+            "type": "file",
+            "fileName": ""
+          },
+          {
+            "name": "request_id",
+            "value": "{{ _.request_id }}"
+          },
+          {
+            "name": "evidence_type",
+            "value": "PROBLEM_PHOTO"
+          },
+          {
+            "name": "description",
+            "value": "Ảnh lỗi máy"
+          }
+        ]
+      },
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_CUSTOMER }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 0,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "afterResponseScript": "// Lưu ID vừa tạo vào môi trường (tìm khóa trong data, sâu tối đa 2 cấp).\nconst body = insomnia.response.json();\nconst pick = (o, k, d = 0) => { if (!o || typeof o !== 'object' || d > 2) return undefined; if (o[k] != null) return o[k]; for (const v of Object.values(o)) { const r = pick(v, k, d + 1); if (r != null) return r; } return undefined; };\n{ const root = body?.data ?? body; const v = (typeof root === 'object' && root !== null) ? pick(root, 'attachment_id') : root; if (v != null) insomnia.environment.set('attachment_id', String(v)); }"
+    },
+    {
+      "_id": "req_117",
+      "_type": "request",
+      "parentId": "fld_15",
+      "name": "Tải ảnh lên (thợ, theo việc)",
+      "method": "POST",
+      "url": "{{ _.base_url }}/uploads",
+      "description": "",
+      "body": {
+        "mimeType": "multipart/form-data",
+        "params": [
+          {
+            "name": "file",
+            "type": "file",
+            "fileName": ""
+          },
+          {
+            "name": "job_id",
+            "value": "{{ _.job_id }}"
+          },
+          {
+            "name": "evidence_type",
+            "value": "AFTER_REPAIR"
+          },
+          {
+            "name": "description",
+            "value": "Ảnh sau sửa"
+          }
+        ]
+      },
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_TECH }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 1,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "afterResponseScript": "// Lưu ID vừa tạo vào môi trường (tìm khóa trong data, sâu tối đa 2 cấp).\nconst body = insomnia.response.json();\nconst pick = (o, k, d = 0) => { if (!o || typeof o !== 'object' || d > 2) return undefined; if (o[k] != null) return o[k]; for (const v of Object.values(o)) { const r = pick(v, k, d + 1); if (r != null) return r; } return undefined; };\n{ const root = body?.data ?? body; const v = (typeof root === 'object' && root !== null) ? pick(root, 'attachment_id') : root; if (v != null) insomnia.environment.set('attachment_id', String(v)); }"
+    },
+    {
+      "_id": "req_118",
+      "_type": "request",
+      "parentId": "fld_15",
+      "name": "Danh sách ảnh của đơn",
+      "method": "GET",
+      "url": "{{ _.base_url }}/uploads",
+      "description": "",
+      "body": {},
+      "parameters": [
+        {
+          "name": "request_id",
+          "value": "",
+          "disabled": true
+        },
+        {
+          "name": "job_id",
+          "value": "",
+          "disabled": true
+        }
+      ],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_CUSTOMER }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 2,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_119",
+      "_type": "request",
+      "parentId": "fld_15",
+      "name": "Chi tiết ảnh (URL có chữ ký)",
+      "method": "GET",
+      "url": "{{ _.base_url }}/uploads/{{ _.attachment_id }}",
+      "description": "",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_CUSTOMER }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 3,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_120",
+      "_type": "request",
+      "parentId": "fld_15",
+      "name": "Sửa mô tả ảnh",
+      "method": "PATCH",
+      "url": "{{ _.base_url }}/uploads/{{ _.attachment_id }}",
+      "description": "",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"description\": \"Ảnh lỗi máy (chụp lại)\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_CUSTOMER }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 4,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_121",
+      "_type": "request",
+      "parentId": "fld_15",
+      "name": "Xóa ảnh",
+      "method": "DELETE",
+      "url": "{{ _.base_url }}/uploads/{{ _.attachment_id }}",
+      "description": "",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_CUSTOMER }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 5,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "fld_16",
+      "_type": "request_group",
+      "parentId": "wrk_hrmss_all_20261117",
+      "name": "16 - Thông báo",
+      "description": "Mọi vai trò.",
+      "environment": {},
+      "metaSortKey": 16
+    },
+    {
+      "_id": "req_122",
+      "_type": "request",
+      "parentId": "fld_16",
+      "name": "Danh sách thông báo",
+      "method": "GET",
+      "url": "{{ _.base_url }}/notifications",
+      "description": "",
+      "body": {},
+      "parameters": [
+        {
+          "name": "page",
+          "value": "",
+          "disabled": true
+        },
+        {
+          "name": "limit",
+          "value": "",
+          "disabled": true
+        },
+        {
+          "name": "unread",
+          "value": "",
+          "disabled": true
+        }
+      ],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_CUSTOMER }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 0,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_123",
+      "_type": "request",
+      "parentId": "fld_16",
+      "name": "Đánh dấu đã đọc tất cả",
+      "method": "PATCH",
+      "url": "{{ _.base_url }}/notifications/read-all",
+      "description": "",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_CUSTOMER }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 1,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_124",
+      "_type": "request",
+      "parentId": "fld_16",
+      "name": "Đánh dấu đã đọc",
+      "method": "PATCH",
+      "url": "{{ _.base_url }}/notifications/{{ _.notification_id }}/read",
+      "description": "",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_CUSTOMER }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 2,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "fld_17",
+      "_type": "request_group",
+      "parentId": "wrk_hrmss_all_20261117",
+      "name": "17 - Báo cáo & trang chủ",
+      "description": "report.read (MANAGER / OFFICE_STAFF); /dashboard mọi nhân viên.",
+      "environment": {},
+      "metaSortKey": 17
+    },
+    {
+      "_id": "req_125",
+      "_type": "request",
+      "parentId": "fld_17",
+      "name": "Trang chủ web (khối theo quyền)",
+      "method": "GET",
+      "url": "{{ _.base_url }}/dashboard",
+      "description": "",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_MANAGER }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 0,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_126",
+      "_type": "request",
+      "parentId": "fld_17",
+      "name": "Báo cáo tổng quan",
+      "method": "GET",
+      "url": "{{ _.base_url }}/reports/summary",
+      "description": "",
+      "body": {},
+      "parameters": [
+        {
+          "name": "from",
+          "value": "",
+          "disabled": true
+        },
+        {
+          "name": "to",
+          "value": "",
+          "disabled": true
+        }
+      ],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_MANAGER }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 1,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_127",
+      "_type": "request",
+      "parentId": "fld_17",
+      "name": "Tải việc của thợ",
+      "method": "GET",
+      "url": "{{ _.base_url }}/reports/technicians",
+      "description": "",
+      "body": {},
+      "parameters": [
+        {
+          "name": "from",
+          "value": "",
+          "disabled": true
+        },
+        {
+          "name": "to",
+          "value": "",
+          "disabled": true
+        }
+      ],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_MANAGER }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 2,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_128",
+      "_type": "request",
+      "parentId": "fld_17",
+      "name": "Danh sách việc cần chú ý",
+      "method": "GET",
+      "url": "{{ _.base_url }}/reports/jobs",
+      "description": "",
+      "body": {},
+      "parameters": [
+        {
+          "name": "view",
+          "value": "",
+          "disabled": true
+        },
+        {
+          "name": "status",
+          "value": "",
+          "disabled": true
+        },
+        {
+          "name": "technician_id",
+          "value": "",
+          "disabled": true
+        },
+        {
+          "name": "page",
+          "value": "",
+          "disabled": true
+        },
+        {
+          "name": "limit",
+          "value": "",
+          "disabled": true
+        }
+      ],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_MANAGER }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 3,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "fld_18",
+      "_type": "request_group",
+      "parentId": "wrk_hrmss_all_20261117",
+      "name": "18 - Quản trị: dịch vụ & danh mục",
+      "description": "service.manage / category.manage (MANAGER theo seed).",
+      "environment": {},
+      "metaSortKey": 18
+    },
+    {
+      "_id": "req_129",
+      "_type": "request",
+      "parentId": "fld_18",
+      "name": "Danh sách dịch vụ (quản trị)",
+      "method": "GET",
+      "url": "{{ _.base_url }}/services",
+      "description": "",
+      "body": {},
+      "parameters": [
+        {
+          "name": "page",
+          "value": "",
+          "disabled": true
+        },
+        {
+          "name": "limit",
+          "value": "",
+          "disabled": true
+        },
+        {
+          "name": "search",
+          "value": "",
+          "disabled": true
+        },
+        {
+          "name": "category_id",
+          "value": "",
+          "disabled": true
+        },
+        {
+          "name": "is_active",
+          "value": "",
+          "disabled": true
+        }
+      ],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_MANAGER }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 0,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_130",
+      "_type": "request",
+      "parentId": "fld_18",
+      "name": "Chi tiết dịch vụ (quản trị)",
+      "method": "GET",
+      "url": "{{ _.base_url }}/services/{{ _.service_id }}",
+      "description": "",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_MANAGER }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 1,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_131",
+      "_type": "request",
+      "parentId": "fld_18",
+      "name": "Tạo dịch vụ",
+      "method": "POST",
+      "url": "{{ _.base_url }}/services",
+      "description": "",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"category_id\": \"{{ _.category_id }}\",\n  \"service_name\": \"Dịch vụ demo\",\n  \"description\": \"Mô tả dịch vụ demo\",\n  \"base_price\": 150000,\n  \"is_active\": true\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_MANAGER }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 2,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "afterResponseScript": "// Lưu ID vừa tạo vào môi trường (tìm khóa trong data, sâu tối đa 2 cấp).\nconst body = insomnia.response.json();\nconst pick = (o, k, d = 0) => { if (!o || typeof o !== 'object' || d > 2) return undefined; if (o[k] != null) return o[k]; for (const v of Object.values(o)) { const r = pick(v, k, d + 1); if (r != null) return r; } return undefined; };\n{ const root = body?.data ?? body; const v = (typeof root === 'object' && root !== null) ? pick(root, 'service_id') : root; if (v != null) insomnia.environment.set('service_id', String(v)); }"
+    },
+    {
+      "_id": "req_132",
+      "_type": "request",
+      "parentId": "fld_18",
+      "name": "Sửa dịch vụ",
+      "method": "PATCH",
+      "url": "{{ _.base_url }}/services/{{ _.service_id }}",
+      "description": "",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"base_price\": 180000\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_MANAGER }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 3,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_133",
+      "_type": "request",
+      "parentId": "fld_18",
+      "name": "Bật / tắt dịch vụ",
+      "method": "PATCH",
+      "url": "{{ _.base_url }}/services/{{ _.service_id }}/status",
+      "description": "",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"is_active\": false\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_MANAGER }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 4,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_134",
+      "_type": "request",
+      "parentId": "fld_18",
+      "name": "Thêm ảnh dịch vụ",
+      "method": "POST",
+      "url": "{{ _.base_url }}/services/{{ _.service_id }}/images",
+      "description": "",
+      "body": {
+        "mimeType": "multipart/form-data",
+        "params": [
+          {
+            "name": "files",
+            "type": "file",
+            "fileName": ""
+          }
+        ]
+      },
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_MANAGER }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 5,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_135",
+      "_type": "request",
+      "parentId": "fld_18",
+      "name": "Sửa ảnh (ảnh chính / thứ tự)",
+      "method": "PATCH",
+      "url": "{{ _.base_url }}/services/{{ _.service_id }}/images/{{ _.image_id }}",
+      "description": "",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"is_primary\": true,\n  \"sort_order\": 1\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_MANAGER }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 6,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_136",
+      "_type": "request",
+      "parentId": "fld_18",
+      "name": "Xóa ảnh dịch vụ",
+      "method": "DELETE",
+      "url": "{{ _.base_url }}/services/{{ _.service_id }}/images/{{ _.image_id }}",
+      "description": "",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_MANAGER }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 7,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_137",
+      "_type": "request",
+      "parentId": "fld_18",
+      "name": "Xuất Excel dịch vụ",
+      "method": "GET",
+      "url": "{{ _.base_url }}/services/export",
+      "description": "",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_MANAGER }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 8,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_138",
+      "_type": "request",
+      "parentId": "fld_18",
+      "name": "Nhập Excel dịch vụ",
+      "method": "POST",
+      "url": "{{ _.base_url }}/services/import",
+      "description": "",
+      "body": {
+        "mimeType": "multipart/form-data",
+        "params": [
+          {
+            "name": "file",
+            "type": "file",
+            "fileName": ""
+          }
+        ]
+      },
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_MANAGER }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 9,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_139",
+      "_type": "request",
+      "parentId": "fld_18",
+      "name": "Danh sách danh mục",
+      "method": "GET",
+      "url": "{{ _.base_url }}/service-categories",
+      "description": "",
+      "body": {},
+      "parameters": [
+        {
+          "name": "page",
+          "value": "",
+          "disabled": true
+        },
+        {
+          "name": "limit",
+          "value": "",
+          "disabled": true
+        },
+        {
+          "name": "search",
+          "value": "",
+          "disabled": true
+        },
+        {
+          "name": "is_active",
+          "value": "",
+          "disabled": true
+        }
+      ],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_MANAGER }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 10,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_140",
+      "_type": "request",
+      "parentId": "fld_18",
+      "name": "Chi tiết danh mục",
+      "method": "GET",
+      "url": "{{ _.base_url }}/service-categories/{{ _.category_id }}",
+      "description": "",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_MANAGER }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 11,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_141",
+      "_type": "request",
+      "parentId": "fld_18",
+      "name": "Tạo danh mục",
+      "method": "POST",
+      "url": "{{ _.base_url }}/service-categories",
+      "description": "",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"category_name\": \"Danh mục demo\",\n  \"description\": \"Mô tả danh mục demo\",\n  \"is_active\": true\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_MANAGER }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 12,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "afterResponseScript": "// Lưu ID vừa tạo vào môi trường (tìm khóa trong data, sâu tối đa 2 cấp).\nconst body = insomnia.response.json();\nconst pick = (o, k, d = 0) => { if (!o || typeof o !== 'object' || d > 2) return undefined; if (o[k] != null) return o[k]; for (const v of Object.values(o)) { const r = pick(v, k, d + 1); if (r != null) return r; } return undefined; };\n{ const root = body?.data ?? body; const v = (typeof root === 'object' && root !== null) ? pick(root, 'category_id') : root; if (v != null) insomnia.environment.set('category_id', String(v)); }"
+    },
+    {
+      "_id": "req_142",
+      "_type": "request",
+      "parentId": "fld_18",
+      "name": "Sửa danh mục",
+      "method": "PATCH",
+      "url": "{{ _.base_url }}/service-categories/{{ _.category_id }}",
+      "description": "",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"description\": \"Mô tả mới\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_MANAGER }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 13,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_143",
+      "_type": "request",
+      "parentId": "fld_18",
+      "name": "Bật / tắt danh mục",
+      "method": "PATCH",
+      "url": "{{ _.base_url }}/service-categories/{{ _.category_id }}/status",
+      "description": "",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"is_active\": false\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_MANAGER }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 14,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_144",
+      "_type": "request",
+      "parentId": "fld_18",
+      "name": "Chuyên môn của thợ",
+      "method": "GET",
+      "url": "{{ _.base_url }}/admin/technicians/{{ _.technician_user_id }}/specialties",
+      "description": "",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_ADMIN }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 15,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_145",
+      "_type": "request",
+      "parentId": "fld_18",
+      "name": "Đặt lại chuyên môn của thợ",
+      "method": "PUT",
+      "url": "{{ _.base_url }}/admin/technicians/{{ _.technician_user_id }}/specialties",
+      "description": "",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"category_ids\": [\n    \"{{ _.category_id }}\"\n  ]\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_ADMIN }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 16,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "fld_19",
+      "_type": "request_group",
+      "parentId": "wrk_hrmss_all_20261117",
+      "name": "19 - Quản trị: nhân sự (/users)",
+      "description": "Token ADMIN.",
+      "environment": {},
+      "metaSortKey": 19
+    },
+    {
+      "_id": "req_146",
+      "_type": "request",
+      "parentId": "fld_19",
+      "name": "Danh sách tài khoản",
+      "method": "GET",
+      "url": "{{ _.base_url }}/users",
+      "description": "",
+      "body": {},
+      "parameters": [
+        {
+          "name": "page",
+          "value": "",
+          "disabled": true
+        },
+        {
+          "name": "limit",
+          "value": "",
+          "disabled": true
+        },
+        {
+          "name": "search",
+          "value": "",
+          "disabled": true
+        },
+        {
+          "name": "type",
+          "value": "",
+          "disabled": true
+        },
+        {
+          "name": "roleId",
+          "value": "",
+          "disabled": true
+        },
+        {
+          "name": "isActive",
+          "value": "",
+          "disabled": true
+        },
+        {
+          "name": "employmentStatus",
+          "value": "",
+          "disabled": true
+        },
+        {
+          "name": "sortBy",
+          "value": "",
+          "disabled": true
+        },
+        {
+          "name": "order",
+          "value": "",
+          "disabled": true
+        }
+      ],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_ADMIN }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 0,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_147",
+      "_type": "request",
+      "parentId": "fld_19",
+      "name": "Chi tiết tài khoản",
+      "method": "GET",
+      "url": "{{ _.base_url }}/users/{{ _.user_id }}",
+      "description": "",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_ADMIN }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 1,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_148",
+      "_type": "request",
+      "parentId": "fld_19",
+      "name": "Vai trò để chọn",
+      "method": "GET",
+      "url": "{{ _.base_url }}/users/roles",
+      "description": "",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_ADMIN }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 2,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_149",
+      "_type": "request",
+      "parentId": "fld_19",
+      "name": "Chức vụ",
+      "method": "GET",
+      "url": "{{ _.base_url }}/users/positions",
+      "description": "",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_ADMIN }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 3,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_150",
+      "_type": "request",
+      "parentId": "fld_19",
+      "name": "Mã nhân viên kế tiếp",
+      "method": "GET",
+      "url": "{{ _.base_url }}/users/next-employee-code",
+      "description": "",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_ADMIN }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 4,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_151",
+      "_type": "request",
+      "parentId": "fld_19",
+      "name": "Tạo nhân sự",
+      "method": "POST",
+      "url": "{{ _.base_url }}/users",
+      "description": "username không được chứa @. Có thể gửi multipart: \"data\" (JSON) + ảnh \"avatar\".",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"username\": \"demo_staff01\",\n  \"email\": \"demo.staff01@example.com\",\n  \"password\": \"Hrmss@2026\",\n  \"fullName\": \"Nhân viên Demo\",\n  \"roleIds\": [\n    \"{{ _.role_id }}\"\n  ],\n  \"profile\": {\n    \"phone\": \"0912345678\"\n  }\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_ADMIN }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 5,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "afterResponseScript": "// Lưu ID vừa tạo vào môi trường (tìm khóa trong data, sâu tối đa 2 cấp).\nconst body = insomnia.response.json();\nconst pick = (o, k, d = 0) => { if (!o || typeof o !== 'object' || d > 2) return undefined; if (o[k] != null) return o[k]; for (const v of Object.values(o)) { const r = pick(v, k, d + 1); if (r != null) return r; } return undefined; };\n{ const root = body?.data ?? body; const v = (typeof root === 'object' && root !== null) ? pick(root, 'id') : root; if (v != null) insomnia.environment.set('user_id', String(v)); }"
+    },
+    {
+      "_id": "req_152",
+      "_type": "request",
+      "parentId": "fld_19",
+      "name": "Sửa nhân sự",
+      "method": "PATCH",
+      "url": "{{ _.base_url }}/users/{{ _.user_id }}",
+      "description": "",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"fullName\": \"Nhân viên Demo (sửa)\",\n  \"profile\": {\n    \"address\": \"1 Tràng Tiền, Hà Nội\"\n  }\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_ADMIN }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 6,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_153",
+      "_type": "request",
+      "parentId": "fld_19",
+      "name": "Khóa / mở, trạng thái làm việc",
+      "method": "PATCH",
+      "url": "{{ _.base_url }}/users/{{ _.user_id }}/status",
+      "description": "",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"isActive\": false\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_ADMIN }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 7,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_154",
+      "_type": "request",
+      "parentId": "fld_19",
+      "name": "Đặt lại mật khẩu",
+      "method": "POST",
+      "url": "{{ _.base_url }}/users/{{ _.user_id }}/reset-password",
+      "description": "",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"password\": \"Hrmss@2027\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_ADMIN }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 8,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_155",
+      "_type": "request",
+      "parentId": "fld_19",
+      "name": "Gán vai trò",
+      "method": "POST",
+      "url": "{{ _.base_url }}/users/{{ _.user_id }}/roles",
+      "description": "",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"roleId\": \"{{ _.role_id }}\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_ADMIN }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 9,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_156",
+      "_type": "request",
+      "parentId": "fld_19",
+      "name": "Xóa tài khoản",
+      "method": "DELETE",
+      "url": "{{ _.base_url }}/users/{{ _.user_id }}",
+      "description": "CẨN THẬN: xóa tài khoản.",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_ADMIN }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 10,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_157",
+      "_type": "request",
+      "parentId": "fld_19",
+      "name": "Tạo chức vụ",
+      "method": "POST",
+      "url": "{{ _.base_url }}/users/positions",
+      "description": "",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"name\": \"Chức vụ demo\",\n  \"description\": \"Mô tả\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_ADMIN }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 11,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "afterResponseScript": "// Lưu ID vừa tạo vào môi trường (tìm khóa trong data, sâu tối đa 2 cấp).\nconst body = insomnia.response.json();\nconst pick = (o, k, d = 0) => { if (!o || typeof o !== 'object' || d > 2) return undefined; if (o[k] != null) return o[k]; for (const v of Object.values(o)) { const r = pick(v, k, d + 1); if (r != null) return r; } return undefined; };\n{ const root = body?.data ?? body; const v = (typeof root === 'object' && root !== null) ? pick(root, 'id') : root; if (v != null) insomnia.environment.set('position_id', String(v)); }"
+    },
+    {
+      "_id": "req_158",
+      "_type": "request",
+      "parentId": "fld_19",
+      "name": "Sửa chức vụ",
+      "method": "PATCH",
+      "url": "{{ _.base_url }}/users/positions/{{ _.position_id }}",
+      "description": "",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"name\": \"Chức vụ demo (sửa)\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_ADMIN }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 12,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_159",
+      "_type": "request",
+      "parentId": "fld_19",
+      "name": "Xóa chức vụ",
+      "method": "DELETE",
+      "url": "{{ _.base_url }}/users/positions/{{ _.position_id }}",
+      "description": "",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_ADMIN }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 13,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "fld_20",
+      "_type": "request_group",
+      "parentId": "wrk_hrmss_all_20261117",
+      "name": "20 - Quản trị: tài khoản khách (/admin/accounts)",
+      "description": "customer.read / customer.create / account.delete.",
+      "environment": {},
+      "metaSortKey": 20
+    },
+    {
+      "_id": "req_160",
+      "_type": "request",
+      "parentId": "fld_20",
+      "name": "Danh sách tài khoản khách",
+      "method": "GET",
+      "url": "{{ _.base_url }}/admin/accounts",
+      "description": "",
+      "body": {},
+      "parameters": [
+        {
+          "name": "page",
+          "value": "",
+          "disabled": true
+        },
+        {
+          "name": "limit",
+          "value": "",
+          "disabled": true
+        },
+        {
+          "name": "search",
+          "value": "",
+          "disabled": true
+        },
+        {
+          "name": "role",
+          "value": "",
+          "disabled": true
+        },
+        {
+          "name": "status",
+          "value": "",
+          "disabled": true
+        }
+      ],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_ADMIN }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 0,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_161",
+      "_type": "request",
+      "parentId": "fld_20",
+      "name": "Chi tiết tài khoản",
+      "method": "GET",
+      "url": "{{ _.base_url }}/admin/accounts/{{ _.account_id }}",
+      "description": "",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_ADMIN }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 1,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_162",
+      "_type": "request",
+      "parentId": "fld_20",
+      "name": "Tạo tài khoản khách hộ",
+      "method": "POST",
+      "url": "{{ _.base_url }}/admin/accounts/customers",
+      "description": "",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"username\": \"demo_customer01\",\n  \"email\": \"demo.customer01@example.com\",\n  \"password\": \"Hrmss@2026\",\n  \"confirm_password\": \"Hrmss@2026\",\n  \"full_name\": \"Nguyễn Văn Demo\",\n  \"address\": \"12 Phố Huế, Hai Bà Trưng, Hà Nội\",\n  \"phone\": \"0912345678\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_ADMIN }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 2,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_163",
+      "_type": "request",
+      "parentId": "fld_20",
+      "name": "Khóa / mở tài khoản",
+      "method": "PATCH",
+      "url": "{{ _.base_url }}/admin/accounts/{{ _.account_id }}/status",
+      "description": "",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"status\": \"LOCKED\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_ADMIN }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 3,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_164",
+      "_type": "request",
+      "parentId": "fld_20",
+      "name": "Xóa tài khoản khách",
+      "method": "DELETE",
+      "url": "{{ _.base_url }}/admin/accounts/{{ _.account_id }}",
+      "description": "CẨN THẬN: xóa tài khoản.",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_ADMIN }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 4,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_165",
+      "_type": "request",
+      "parentId": "fld_20",
+      "name": "Vai trò (màn cài đặt)",
+      "method": "GET",
+      "url": "{{ _.base_url }}/settings/roles",
+      "description": "",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_ADMIN }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 5,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "fld_21",
+      "_type": "request_group",
+      "parentId": "wrk_hrmss_all_20261117",
+      "name": "21 - Quản trị: vai trò, quyền, menu",
+      "description": "role.* / permission.read / menu.manage.",
+      "environment": {},
+      "metaSortKey": 21
+    },
+    {
+      "_id": "req_166",
+      "_type": "request",
+      "parentId": "fld_21",
+      "name": "Danh sách vai trò",
+      "method": "GET",
+      "url": "{{ _.base_url }}/roles",
+      "description": "",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_ADMIN }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 0,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_167",
+      "_type": "request",
+      "parentId": "fld_21",
+      "name": "Ma trận quyền",
+      "method": "GET",
+      "url": "{{ _.base_url }}/roles/permissions",
+      "description": "",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_ADMIN }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 1,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_168",
+      "_type": "request",
+      "parentId": "fld_21",
+      "name": "Chi tiết vai trò",
+      "method": "GET",
+      "url": "{{ _.base_url }}/roles/{{ _.role_id }}",
+      "description": "",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_ADMIN }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 2,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_169",
+      "_type": "request",
+      "parentId": "fld_21",
+      "name": "Tạo vai trò",
+      "method": "POST",
+      "url": "{{ _.base_url }}/roles",
+      "description": "",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"role_code\": \"DEMO_ROLE\",\n  \"role_name\": \"Vai trò demo\",\n  \"description\": \"Mô tả\",\n  \"permission_ids\": [\n    \"{{ _.permission_id }}\"\n  ]\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_ADMIN }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 3,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "afterResponseScript": "// Lưu ID vừa tạo vào môi trường (tìm khóa trong data, sâu tối đa 2 cấp).\nconst body = insomnia.response.json();\nconst pick = (o, k, d = 0) => { if (!o || typeof o !== 'object' || d > 2) return undefined; if (o[k] != null) return o[k]; for (const v of Object.values(o)) { const r = pick(v, k, d + 1); if (r != null) return r; } return undefined; };\n{ const root = body?.data ?? body; const v = (typeof root === 'object' && root !== null) ? pick(root, 'role_id') : root; if (v != null) insomnia.environment.set('role_id', String(v)); }"
+    },
+    {
+      "_id": "req_170",
+      "_type": "request",
+      "parentId": "fld_21",
+      "name": "Sửa vai trò",
+      "method": "PATCH",
+      "url": "{{ _.base_url }}/roles/{{ _.role_id }}",
+      "description": "",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"role_name\": \"Vai trò demo (sửa)\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_ADMIN }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 4,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_171",
+      "_type": "request",
+      "parentId": "fld_21",
+      "name": "Đặt lại quyền của vai trò",
+      "method": "PUT",
+      "url": "{{ _.base_url }}/roles/{{ _.role_id }}/permissions",
+      "description": "",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"permission_ids\": [\n    \"{{ _.permission_id }}\"\n  ]\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_ADMIN }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 5,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_172",
+      "_type": "request",
+      "parentId": "fld_21",
+      "name": "Xóa vai trò (không xóa được vai trò hệ thống)",
+      "method": "DELETE",
+      "url": "{{ _.base_url }}/roles/{{ _.role_id }}",
+      "description": "",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_ADMIN }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 6,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_173",
+      "_type": "request",
+      "parentId": "fld_21",
+      "name": "Danh sách quyền",
+      "method": "GET",
+      "url": "{{ _.base_url }}/permissions",
+      "description": "",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_ADMIN }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 7,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_174",
+      "_type": "request",
+      "parentId": "fld_21",
+      "name": "Menu theo quyền người đăng nhập",
+      "method": "GET",
+      "url": "{{ _.base_url }}/menu",
+      "description": "",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_ADMIN }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 8,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_175",
+      "_type": "request",
+      "parentId": "fld_21",
+      "name": "Quản lý menu: danh sách",
+      "method": "GET",
+      "url": "{{ _.base_url }}/menu/admin",
+      "description": "",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_ADMIN }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 9,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_176",
+      "_type": "request",
+      "parentId": "fld_21",
+      "name": "Quyền gắn được cho menu",
+      "method": "GET",
+      "url": "{{ _.base_url }}/menu/admin/permissions",
+      "description": "",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_ADMIN }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 10,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_177",
+      "_type": "request",
+      "parentId": "fld_21",
+      "name": "Chi tiết menu",
+      "method": "GET",
+      "url": "{{ _.base_url }}/menu/admin/{{ _.menu_id }}",
+      "description": "",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_ADMIN }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 11,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_178",
+      "_type": "request",
+      "parentId": "fld_21",
+      "name": "Tạo menu",
+      "method": "POST",
+      "url": "{{ _.base_url }}/menu/admin",
+      "description": "",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"menu_key\": \"1\",\n  \"type\": \"item\",\n  \"title\": \"Menu demo\",\n  \"path\": \"/admin/demo\",\n  \"icon\": \"settings\",\n  \"badge\": \"Demo badge\",\n  \"badge_variant\": \"primary\",\n  \"permission_id\": \"1\",\n  \"sort_order\": 1,\n  \"is_active\": true,\n  \"is_external\": true,\n  \"is_collapse\": true,\n  \"collapse_title\": \"Demo collapse title\",\n  \"expand_title\": \"Demo expand title\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_ADMIN }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 12,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "afterResponseScript": "// Lưu ID vừa tạo vào môi trường (tìm khóa trong data, sâu tối đa 2 cấp).\nconst body = insomnia.response.json();\nconst pick = (o, k, d = 0) => { if (!o || typeof o !== 'object' || d > 2) return undefined; if (o[k] != null) return o[k]; for (const v of Object.values(o)) { const r = pick(v, k, d + 1); if (r != null) return r; } return undefined; };\n{ const root = body?.data ?? body; const v = (typeof root === 'object' && root !== null) ? pick(root, 'id') : root; if (v != null) insomnia.environment.set('menu_id', String(v)); }"
+    },
+    {
+      "_id": "req_179",
+      "_type": "request",
+      "parentId": "fld_21",
+      "name": "Sửa menu",
+      "method": "PATCH",
+      "url": "{{ _.base_url }}/menu/admin/{{ _.menu_id }}",
+      "description": "",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"title\": \"Menu demo (sửa)\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_ADMIN }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 13,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_180",
+      "_type": "request",
+      "parentId": "fld_21",
+      "name": "Sắp xếp menu",
+      "method": "PATCH",
+      "url": "{{ _.base_url }}/menu/admin/order",
+      "description": "",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"items\": [\n    {\n      \"id\": \"{{ _.menu_id }}\",\n      \"parent_id\": null,\n      \"sort_order\": 1\n    }\n  ]\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_ADMIN }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 14,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "req_181",
+      "_type": "request",
+      "parentId": "fld_21",
+      "name": "Xóa menu",
+      "method": "DELETE",
+      "url": "{{ _.base_url }}/menu/admin/{{ _.menu_id }}",
+      "description": "",
+      "body": {},
+      "parameters": [],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_ADMIN }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 15,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "fld_22",
+      "_type": "request_group",
+      "parentId": "wrk_hrmss_all_20261117",
+      "name": "22 - Quản trị: nhật ký thao tác",
+      "description": "account.read (ADMIN).",
+      "environment": {},
+      "metaSortKey": 22
+    },
+    {
+      "_id": "req_182",
+      "_type": "request",
+      "parentId": "fld_22",
+      "name": "Nhật ký thao tác",
+      "method": "GET",
+      "url": "{{ _.base_url }}/admin/activity-logs",
+      "description": "",
+      "body": {},
+      "parameters": [
+        {
+          "name": "type",
+          "value": "",
+          "disabled": true
+        },
+        {
+          "name": "action",
+          "value": "",
+          "disabled": true
+        },
+        {
+          "name": "entity",
+          "value": "",
+          "disabled": true
+        },
+        {
+          "name": "actor_id",
+          "value": "",
+          "disabled": true
+        },
+        {
+          "name": "page",
+          "value": "",
+          "disabled": true
+        },
+        {
+          "name": "limit",
+          "value": "",
+          "disabled": true
+        }
+      ],
+      "headers": [],
+      "authentication": {
+        "type": "bearer",
+        "token": "{{ _.token_ADMIN }}",
+        "prefix": "Bearer",
+        "disabled": false
+      },
+      "metaSortKey": 0,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "fld_23",
+      "_type": "request_group",
+      "parentId": "wrk_hrmss_all_20261117",
+      "name": "23 - Webhook SePay",
+      "description": "SePay gọi khi tiền về. Cần chữ ký HMAC (X-SePay-Signature, X-SePay-Timestamp) — gửi tay sẽ nhận 401, dùng để kiểm tra chặn chữ ký sai.",
+      "environment": {},
+      "metaSortKey": 23
+    },
+    {
+      "_id": "req_183",
+      "_type": "request",
+      "parentId": "fld_23",
+      "name": "Webhook SePay (chữ ký sai → 401)",
+      "method": "POST",
+      "url": "{{ _.base_url }}/payments/sepay/webhook",
+      "description": "",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"id\": 900001,\n  \"gateway\": \"MBBank\",\n  \"transactionDate\": \"2026-11-17 10:00:00\",\n  \"accountNumber\": \"0123456789\",\n  \"code\": \"HRMSS1\",\n  \"content\": \"HRMSS1 chuyen tien\",\n  \"transferType\": \"in\",\n  \"transferAmount\": 300000,\n  \"referenceCode\": \"FT26321000001\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "X-SePay-Timestamp",
+          "value": "0"
+        },
+        {
+          "name": "X-SePay-Signature",
+          "value": "invalid"
+        },
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {},
+      "metaSortKey": 0,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true
+    },
+    {
+      "_id": "env_hrmss_all_base",
+      "_type": "environment",
+      "parentId": "wrk_hrmss_all_20261117",
+      "name": "Base Environment",
+      "isPrivate": false,
+      "data": {
+        "base_url": "https://server.hrmss.cyou/api/v1",
+        "origin": "",
+        "acceptance_record_id": "",
+        "account_id": "",
+        "address_id": "",
+        "admin_identifier": "",
+        "admin_password": "",
+        "attachment_id": "",
+        "category_id": "",
+        "customer_identifier": "",
+        "customer_password": "",
+        "handover_id": "",
+        "image_id": "",
+        "invoice_id": "",
+        "job_id": "",
+        "manager_identifier": "",
+        "manager_password": "",
+        "material_id": "",
+        "menu_id": "",
+        "mobile_refresh_token": "",
+        "notification_id": "",
+        "open_job_id": "",
+        "payment_id": "",
+        "permission_id": "",
+        "position_id": "",
+        "preferred_time": "",
+        "preferred_time_end": "",
+        "progress_id": "",
+        "quotation_item_id": "",
+        "request_id": "",
+        "role_id": "",
+        "service_id": "",
+        "staff_identifier": "",
+        "staff_password": "",
+        "step_id": "",
+        "technician_identifier": "",
+        "technician_password": "",
+        "technician_user_id": "",
+        "token_ADMIN": "",
+        "token_CUSTOMER": "",
+        "token_MANAGER": "",
+        "token_STAFF": "",
+        "token_TECH": "",
+        "usage_id": "",
+        "user_id": "",
+        "voucher_id": ""
+      },
+      "dataPropertyOrder": null,
+      "metaSortKey": 0
+    },
+    {
+      "_id": "env_hrmss_all_vps",
+      "_type": "environment",
+      "parentId": "env_hrmss_all_base",
+      "name": "VPS (server.hrmss.cyou)",
+      "isPrivate": false,
+      "data": {
+        "base_url": "https://server.hrmss.cyou/api/v1"
+      },
+      "color": "#e91e63",
+      "metaSortKey": 1
+    },
+    {
+      "_id": "env_hrmss_all_local",
+      "_type": "environment",
+      "parentId": "env_hrmss_all_base",
+      "name": "Local (localhost:5000)",
+      "isPrivate": false,
+      "data": {
+        "base_url": "http://localhost:5000/api/v1",
+        "origin": "http://localhost:5174"
+      },
+      "color": "#4caf50",
+      "metaSortKey": 2
+    }
+  ]
+}

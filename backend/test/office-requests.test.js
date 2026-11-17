@@ -104,10 +104,15 @@ test('Văn phòng: danh sách mọi đơn lọc theo nhóm trạng thái / tìm 
     const list = await call('STAFF', 'GET', '/all?status=AWAITING_PAYMENT&search=REQ-1&page=2&limit=10');
     assert.equal(list.status, 200);
     assert.deepEqual(state.listCalls[0], { statuses: ['PENDING_PAYMENT', 'PARTIALLY_PAID_RECEIVABLE', 'PENDING_REVIEW'],
-      search: 'REQ-1', requestType: undefined, source: undefined, limit: 10, offset: 10 });
+      search: 'REQ-1', requestType: undefined, source: undefined, customerId: undefined, limit: 10, offset: 10 });
     await call('STAFF', 'GET', '/all?status=COMPLETED&source=HOTLINE');
     assert.deepEqual([state.listCalls[1].statuses, state.listCalls[1].source], [['COMPLETED'], 'HOTLINE']);
     assert.equal((await call('STAFF', 'GET', '/all?status=BOGUS')).status, 400);
+    // Lịch sử dịch vụ của một khách (SUC-104).
+    assert.equal((await call('STAFF', 'GET', '/all?customer_id=1')).status, 200);
+    assert.equal(state.listCalls.at(-1).customerId, '1');
+    assert.equal((await call('STAFF', 'GET', '/all?customer_id=abc')).status, 400);
+    assert.equal((await call('STAFF', 'GET', '/all?customer_id=0')).status, 400);
 
     assert.equal((await call('STAFF', 'GET', '/1')).body.data.request.request_code, 'REQ-1');
     assert.equal((await call('STAFF', 'GET', '/999')).status, 404);

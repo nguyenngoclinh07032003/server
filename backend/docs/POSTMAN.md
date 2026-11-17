@@ -65,3 +65,14 @@ Collection `HRMSS-Order-Lifecycle-2026-11-12.insomnia.json` (58 request, 102 tes
 | 08 | Bật lại nhận việc, xóa địa chỉ test, ghi `run_id` |
 
 Điều kiện riêng trên VPS: tech01 phải có `employee_code` (đặt ở web admin) và khớp `technician_code`, nếu không đơn test có thể được giao cho thợ thật. Collection 11/11 cũng đã chạy lại xanh 191/191 trên DB tạm (thêm biến `step_ids_json` bị thiếu). Đã chạy xanh 102/102 trước khi deploy trên BE chạy ở máy (DB tạm `hrmss_test_<hex>` trên Postgres VPS, Redis cục bộ, ảnh lưu giả). Dọn dữ liệu sau khi chạy trên VPS: `DON_DU_LIEU_TEST_INSOMNIA_12-11.sql` (thư mục `HRMSS_2026-11-12` trên Desktop), dọn được cả đơn của collection 11/11; người dùng tự chạy trên `hrmss`. Tác vụ định kỳ (tự hủy, nhắc, cảnh báo trễ) phụ thuộc thời gian thật nên không nằm trong collection; đã kiểm bằng unit test và E2E.
+
+## Insomnia: toàn bộ endpoint (2026-11-17)
+
+`HRMSS-All-Endpoints-2026-11-17.insomnia.json`: 183 request trong 24 thư mục theo phân hệ, phủ đủ 178 endpoint `/api/v1` đang có trong router (không gồm alias cũ `/customer-requests`, `/management/*`, `/admin/services*`). File được sinh từ router Express thật; body JSON đã kiểm tra bằng đúng schema Zod của server.
+
+1. Import file vào Insomnia (cần bản có script, v9 trở lên), chọn sub environment `VPS` hoặc `Local`.
+2. Điền `*_identifier` / `*_password` của 5 vai trò trong Base Environment, chạy thư mục `00 - Đăng nhập & phiên`: token lưu vào `token_ADMIN`, `token_MANAGER`, `token_STAFF`, `token_TECH`, `token_CUSTOMER`.
+3. ID (`request_id`, `job_id`, `service_id`, `address_id`...) lấy từ request tạo / danh sách rồi điền vào môi trường; một số request tạo mới tự lưu ID. Giờ hẹn khi đặt đơn tự đặt là 9:00 sáng mai (giờ VN).
+4. `/auth/refresh`, `/auth/logout*` cần biến `origin` thuộc `CORS_ORIGIN` của server. Webhook SePay gửi tay luôn 401 (thiếu chữ ký HMAC) — chỉ để kiểm tra chặn chữ ký sai.
+
+Request có ghi "CẨN THẬN" sẽ xóa dữ liệu thật. Không export lại file sau khi đã điền mật khẩu / token.

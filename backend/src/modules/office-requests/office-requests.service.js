@@ -62,12 +62,12 @@ export function createOfficeRequestsService({
   }
 
   return {
-    // GET /office/requests/all — mọi đơn, lọc theo nhóm / trạng thái, loại, nguồn; tìm theo mã đơn, tên, SĐT.
+    // GET /office/requests/all — mọi đơn, lọc theo nhóm / trạng thái, loại, nguồn, khách; tìm theo mã đơn, tên, SĐT.
     async listRequests(query) {
       const q = parseOrThrow(officeListQuerySchema, query ?? {}, 'Invalid parameters.', 'query');
       const statuses = q.status === 'ALL' ? null : (STATUS_GROUPS[q.status] ?? [q.status]);
       const { rows, count } = await repository().listRequests({
-        statuses, search: q.search || null, requestType: q.request_type, source: q.source,
+        statuses, search: q.search || null, requestType: q.request_type, source: q.source, customerId: q.customer_id,
         limit: q.limit, offset: (q.page - 1) * q.limit,
       });
       return {

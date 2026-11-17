@@ -289,6 +289,28 @@ test('SePay chưa cấu hình khóa -> 503; văn phòng xác nhận tay khi webh
   } finally { server.close(); }
 });
 
+test('Văn phòng xem hóa đơn + lịch sử thanh toán của mọi đơn (SUC-097), có người nhận tiền / mã giao dịch; khách và thợ bị chặn', async () => {
+  const repo = fakeRepo();
+  const { server, call } = await start(repo);
+  try {
+    await call('C1', 'POST', '/5/payments/vietqr');
+    await call('S1', 'POST', '/office/requests/5/payments/confirm', { method: 'BANK_TRANSFER', note: 'Đã đối soát sao kê' });
+    const r = await call('S1', 'GET', '/office/requests/5/bill');
+    assert.equal(r.status, 200);
+    assert.equal(r.body.code, 'BILL_RETRIEVED');
+    assert.equal(r.body.data.bill.amount_due, 300000);
+    assert.equal(r.body.data.payment_status, 'PAID');
+    assert.equal(r.body.data.payments.length, 1);
+    const p = r.body.data.payments[0];
+    assert.deepEqual([p.payment_id, p.status, p.amount, p.received_by], [1, 'CONFIRMED', 300000, 3]);
+    assert.ok('transaction_reference' in p && 'notes' in p && 'recorded_by' in p);
+    assert.equal((await call('C1', 'GET', '/office/requests/5/bill')).status, 403);
+    assert.equal((await call('T1', 'GET', '/office/requests/5/bill')).status, 403);
+    assert.equal((await call('S1', 'GET', '/office/requests/999/bill')).status, 404);
+    assert.equal((await call('S1', 'GET', '/office/requests/abc/bill')).status, 400);
+  } finally { server.close(); }
+});
+
 test('Thanh toán tiền mặt: khách chỉ BÁO đã trả (chờ xác nhận), thợ xác nhận mới tính là đã trả; chưa cấu hình VietQR -> 503; đơn bảo hành không phải trả', async () => {
   const repo = fakeRepo();
   const { server, call } = await start(repo, { vietqr: { bin: '', accountNo: '' } });

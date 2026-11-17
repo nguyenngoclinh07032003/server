@@ -320,6 +320,30 @@ export function createBillingService({
       });
     },
 
+    // GET /office/requests/:id/bill — văn phòng xem hóa đơn + lịch sử thanh toán của mọi đơn (SUC-097).
+    // Thêm mã giao dịch, ghi chú, người ghi / người nhận tiền để đối soát (khách và thợ không thấy các trường này).
+    async getOfficeBill(rawId) {
+      const { id } = parse(idSchema, { id: rawId }, 'Invalid request ID.');
+      return transaction(async (client) => {
+        const repo = repository(client);
+        const request = await repo.findRequest(id);
+        if (!request) throw new AppError(404, 'REQUEST_NOT_FOUND', 'Request not found.');
+        const ops = createBillingOps(repo, { formulas, inspectionFee });
+        const state = await ops.paymentState(request.request_id);
+        const out = summary(request, await ops.bill(request), state);
+        return {
+          ...out,
+          payments: state.payments.map((p, i) => ({
+            ...out.payments[i],
+            transaction_reference: p.transaction_reference ?? null,
+            notes: p.notes ?? null,
+            recorded_by: toId(p.recorded_by),
+            received_by: toId(p.received_by),
+          })),
+        };
+      });
+    },
+
     // PATCH /customer/requests/:id/payment-method — app switchToQRPayment (đổi tiền mặt <-> VietQR).
     async choosePaymentMethod(userId, rawId, input) {
       const { method } = parse(methodSchema, input, 'Invalid payment method.');
