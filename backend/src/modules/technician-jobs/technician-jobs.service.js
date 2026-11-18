@@ -9,6 +9,8 @@ import {
   assignmentIdSchema,
   jobListQuerySchema,
   diagnosisSchema,
+  diagnosisParamsSchema,
+  updateDiagnosisSchema,
   completeVisitSchema,
   materialUsageSchema,
   submitQuotationSchema,
@@ -28,6 +30,7 @@ import {
   materialQuantitySchema,
   outOfWarrantySchema,
   followUpSchema,
+  extensionRequestSchema,
   procedureStepParamsSchema,
   procedureStepUpdateSchema,
 } from './technician-jobs.validator.js';
@@ -661,6 +664,28 @@ export function createTechnicianJobsService({
       return result;
     },
 
+    // Sửa bản chẩn đoán đã ghi (PATCH /technician/jobs/:id/diagnosis/:diagnosisId), chỉ khi đang sửa.
+    async updateDiagnosis(technicianId, rawId, rawDiagnosisId, input) {
+      const { diagnosisId } = parseOrThrow(diagnosisParamsSchema, { id: rawId, diagnosisId: rawDiagnosisId }, 'Invalid ID.');
+      const data = parseOrThrow(updateDiagnosisSchema, input, 'Invalid diagnosis data.');
+      const result = await transaction(async (client) => {
+        const repo = repository(client);
+        const job = await lockOwnActiveJob(repo, technicianId, rawId);
+        if (job.visit.visit_status !== 'IN_PROGRESS')
+          throw new AppError(409, 'INVALID_VISIT_STATE', 'Diagnoses can only be edited while the job is in progress.');
+        const row = await repo.findDiagnosis(diagnosisId, job.visit_id, technicianId);
+        if (!row) throw new AppError(404, 'DIAGNOSIS_NOT_FOUND', 'Diagnosis not found for this job.');
+        const fields = {};
+        if ('symptoms' in data) fields.symptoms = clean(data.symptoms);
+        if ('findings' in data) fields.findings = clean(data.findings);
+        if ('repair_recommendation' in data) fields.repair_recommendation = clean(data.repair_recommendation);
+        await repo.updateDiagnosis(row.diagnosis_id, fields);
+        return { job: toTechnicianJob(await repo.findJob(job.assignment_id)) };
+      });
+      log.operation('UPDATE', 'diagnosis', { assignmentId: Number(rawId), diagnosisId: Number(rawDiagnosisId) });
+      return result;
+    },
+
     // Lập và gửi báo giá cho khách hàng (bảng hrmss.quotation & hrmss.quotation_item).
     //  - Trước khi xuất phát (visit SCHEDULED, đơn ASSIGNED): báo giá INITIAL, khách đồng ý thì thợ mới đi.
     //  - Sau khi check-in (visit IN_PROGRESS): báo giá phát sinh, đơn chuyển chờ khách duyệt.
@@ -1036,6 +1061,38 @@ export function createTechnicianJobsService({
         return { job: toTechnicianJob(await repo.findJob(job.assignment_id)), follow_up_reason: reason };
       });
       log.operation('UPDATE', 'repair_visit', { action: 'follow_up', assignmentId: Number(rawId) });
+      return result;
+    },
+
+    // POST /technician/jobs/:id/extension — đang sửa mà không kịp giờ: đề nghị gia hạn, chờ văn phòng duyệt.
+    async requestExtension(technicianId, rawId, input) {
+      const data = parseOrThrow(extensionRequestSchema, input, 'Invalid extension request.');
+      const result = await transaction(async (client) => {
+        const repo = repository(client);
+        const job = await lockOwnActiveJob(repo, technicianId, rawId);
+        const { visit } = job;
+        if (visit.visit_status !== 'IN_PROGRESS')
+          throw new AppError(409, 'INVALID_VISIT_STATE', 'Extensions can only be requested while the job is in progress.');
+        if (visit.extension_status === 'PENDING')
+          throw new AppError(409, 'EXTENSION_ALREADY_PENDING', 'An extension request is already awaiting a decision.');
+        const reason = clean(data.reason);
+        if (!reason) throw new AppError(400, 'VALIDATION_ERROR', 'Invalid extension request.', [{ field: 'reason', message: 'Reason must not be empty.' }]);
+        const now = new Date();
+        const proposedEnd = data.proposed_end ? new Date(data.proposed_end) : null;
+        const notBefore = [now, visit.scheduled_start, visit.scheduled_end].filter(Boolean).map((d) => new Date(d).getTime());
+        if (proposedEnd && proposedEnd.getTime() <= Math.max(...notBefore)) {
+          throw new AppError(400, 'VALIDATION_ERROR', 'Invalid extension request.',
+            [{ field: 'proposed_end', message: 'Proposed end must be later than now and the current scheduled end.' }]);
+        }
+        await repo.updateVisit(job.visit_id, {
+          extension_status: 'PENDING', extension_requested_by: technicianId, extension_requested_at: now,
+          proposed_end: proposedEnd, extension_reason: reason,
+          extension_decided_by: null, extension_decided_at: null, extension_decision_notes: null,
+        });
+        realtime.toOffice('request:updated', { request_id: toId(visit.request_id), type: 'EXTENSION_REQUESTED' }, client);
+        return { job: toTechnicianJob(await repo.findJob(job.assignment_id)) };
+      });
+      log.operation('UPDATE', 'repair_visit', { action: 'extension_requested', assignmentId: Number(rawId) });
       return result;
     },
   };

@@ -47,7 +47,9 @@ export function createOfficeRequestsRepository(context) {
       return byRequest;
     },
 
-    async listRequests({ statuses, search, requestType, source, customerId, limit, offset }) {
+    // sort/order đã qua whitelist ở validator; preferred_time có thể NULL -> luôn xếp cuối. request_id làm khóa phụ để phân trang ổn định.
+    async listRequests({ statuses, search, requestType, source, customerId, sort = 'created_at', order = 'desc', limit, offset }) {
+      const dir = order === 'asc' ? 'ASC' : 'DESC';
       const where = {};
       if (statuses) where.request_status = { [Op.in]: statuses };
       if (customerId) where.customer_id = customerId;
@@ -60,7 +62,7 @@ export function createOfficeRequestsRepository(context) {
       const { rows, count } = await Request.findAndCountAll({
         ...options, where, attributes: LIST_ATTRIBUTES,
         include: [{ model: Customer, as: 'customer', required: false, attributes: ['customer_id', 'customer_name', 'user_id'] }],
-        order: [['created_at', 'DESC'], ['request_id', 'DESC']],
+        order: [[sort, `${dir} NULLS LAST`], ['request_id', dir]],
         limit, offset,
       });
       return { rows: rows.map((r) => r.get({ plain: true })), count };

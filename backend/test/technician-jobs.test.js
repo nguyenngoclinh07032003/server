@@ -352,3 +352,61 @@ test('Ghi chú sửa chữa: thêm, sửa và xóa ghi chú lưu DB qua /progres
     assert.equal((await call('/3/progress/1', { method: 'DELETE' })).status, 404);
   } finally { server.close(); }
 });
+
+test('Sửa chẩn đoán (SUC-044): PATCH chỉ sửa trường gửi lên, không đổi trạng thái đơn; chỉ bản của mình khi đang sửa', async () => {
+  const repo = fakeRepo();
+  repo.job.visit.visit_status = 'IN_PROGRESS';
+  repo.job.visit.request.request_status = 'IN_PROGRESS';
+  repo.job.visit.diagnoses.push({ diagnosis_id: '1', visit_id: '5', recorded_by: '54', symptoms: 'Không lạnh', findings: 'Hết gas', repair_recommendation: null });
+  repo.findDiagnosis = async (diagnosisId, visitId, recordedBy) => repo.job.visit.diagnoses.find((d) =>
+    String(d.diagnosis_id) === String(diagnosisId) && String(d.visit_id) === String(visitId) && String(d.recorded_by) === String(recordedBy)) ?? null;
+  repo.updateDiagnosis = async (diagnosisId, fields) => {
+    Object.assign(repo.job.visit.diagnoses.find((d) => String(d.diagnosis_id) === String(diagnosisId)), fields);
+  };
+  const { server, call } = await start(repo);
+  try {
+    assert.equal((await call('/3/diagnosis/1', { method: 'PATCH', body: {} })).status, 400);
+    assert.equal((await call('/3/diagnosis/1', { method: 'PATCH', body: { findings: 'x' } })).status, 400);
+    assert.equal((await call('/3/diagnosis/1', { method: 'PATCH', body: { needs_quotation: true } })).status, 400);
+    assert.equal((await call('/3/diagnosis/999', { method: 'PATCH', body: { findings: 'Hở ống đồng' } })).status, 404);
+    assert.equal((await call('/3/diagnosis/1', { method: 'PATCH', token: tokens.TECH_B, body: { findings: 'Hở ống đồng' } })).status, 403);
+
+    const upd = await call('/3/diagnosis/1', { method: 'PATCH', body: { findings: 'Hở ống đồng <script>x</script>' } });
+    assert.equal(upd.status, 200);
+    assert.equal(upd.body.code, 'DIAGNOSIS_UPDATED');
+    const d = upd.body.data.job.diagnoses[0];
+    assert.equal(d.diagnosis_id, 1);
+    assert.ok(d.findings.startsWith('Hở ống đồng') && !d.findings.includes('<script>'));
+    assert.equal(d.symptoms, 'Không lạnh');
+    assert.equal(upd.body.data.job.request.request_status, 'IN_PROGRESS');
+    assert.equal(repo.history.length, 0);
+
+    repo.job.visit.visit_status = 'COMPLETED';
+    assert.equal((await call('/3/diagnosis/1', { method: 'PATCH', body: { findings: 'Hở ống đồng' } })).status, 409);
+  } finally { server.close(); }
+});
+
+test('Gia hạn: thợ đang sửa gửi đề nghị (giờ đề xuất tùy chọn), không gửi trùng khi đang chờ duyệt', async () => {
+  const repo = fakeRepo();
+  const { visit } = repo.job;
+  Object.assign(visit, { visit_status: 'SCHEDULED', scheduled_start: new Date(Date.now() - 3600_000), scheduled_end: new Date(Date.now() + 600_000) });
+  const { server, call } = await start(repo);
+  try {
+    assert.equal((await call('/3/extension', { method: 'POST', body: { reason: 'Chờ linh kiện' } })).status, 409, 'chưa check-in');
+    visit.visit_status = 'IN_PROGRESS';
+    assert.equal((await call('/3/extension', { method: 'POST', body: { reason: 'x' } })).status, 400);
+    const past = await call('/3/extension', { method: 'POST', body: { reason: 'Chờ linh kiện', proposed_end: new Date(Date.now() + 60_000).toISOString() } });
+    assert.equal(past.status, 400, 'giờ đề xuất phải sau giờ kết thúc hiện tại');
+    assert.equal((await call('/3/extension', { method: 'POST', token: tokens.TECH_B, body: { reason: 'Chờ linh kiện' } })).status, 403);
+
+    const proposed = new Date(Date.now() + 7200_000).toISOString();
+    const ok = await call('/3/extension', { method: 'POST', body: { reason: 'Chờ linh kiện', proposed_end: proposed } });
+    assert.equal(ok.status, 201);
+    assert.equal(ok.body.code, 'EXTENSION_REQUESTED');
+    assert.equal(visit.extension_status, 'PENDING');
+    assert.equal(visit.extension_requested_by, '54');
+    assert.deepEqual([ok.body.data.job.visit.extension.status, ok.body.data.job.visit.extension.proposed_end], ['PENDING', proposed]);
+    const dup = await call('/3/extension', { method: 'POST', body: { reason: 'Chờ linh kiện thêm' } });
+    assert.equal(dup.body.code, 'EXTENSION_ALREADY_PENDING');
+  } finally { server.close(); }
+});

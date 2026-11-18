@@ -7,7 +7,10 @@ export function createOfficeReviewsRepository(context) {
   const {
     service_request: Request, request_status_history: History, repair_visit: Visit,
     technician_assignment: Assignment, repair_result_review: ResultReview, customer: Customer,
+    schedule_change_history: ScheduleChange, user_account: UserAccount, user_information: UserInformation,
   } = models;
+  const EXTENSION_ATTRIBUTES = ['visit_id', 'request_id', 'visit_number', 'visit_status', 'scheduled_start', 'scheduled_end',
+    'extension_status', 'extension_requested_at', 'proposed_end', 'extension_reason', 'extension_decided_at', 'extension_decision_notes'];
 
   return {
     async findRequest(requestId, { forUpdate = false } = {}) {
@@ -53,6 +56,46 @@ export function createOfficeReviewsRepository(context) {
         include: [{ model: Customer, as: 'customer', required: false, attributes: ['customer_name'] }],
         order: [['updated_at', 'ASC']],
         limit, offset,
+      });
+      return { rows: rows.map((r) => r.get({ plain: true })), count };
+    },
+
+    // ---- Gia hạn lượt đến ----
+    async pendingExtensionVisit(requestId) {
+      return Visit.findOne({ ...options, where: { request_id: requestId, extension_status: 'PENDING' },
+        attributes: EXTENSION_ATTRIBUTES, raw: true });
+    },
+
+    async activeAssignmentOfVisit(visitId) {
+      return Assignment.findOne({ ...options, where: { visit_id: visitId, assignment_status: 'ACTIVE' },
+        attributes: ['assignment_id', 'technician_id'], raw: true });
+    },
+
+    async updateVisit(visitId, fields) {
+      await Visit.update(fields, { ...options, where: { visit_id: visitId } });
+    },
+
+    async insertScheduleChange(fields) {
+      await ScheduleChange.create(fields, { ...options });
+    },
+
+    // Danh sách đề nghị gia hạn (statuses = null: mọi trạng thái); kèm đơn và thợ đang làm.
+    async listExtensions(statuses, { limit, offset }) {
+      const { rows, count } = await Visit.findAndCountAll({
+        ...options,
+        where: { extension_status: statuses ? { [Op.in]: statuses } : { [Op.ne]: null } },
+        attributes: EXTENSION_ATTRIBUTES,
+        include: [
+          { model: Request, as: 'request', required: true, attributes: ['request_id', 'request_code', 'request_status'] },
+          {
+            model: Assignment, as: 'assignments', required: false, where: { assignment_status: 'ACTIVE' },
+            attributes: ['assignment_id', 'technician_id'],
+            include: [{ model: UserAccount, as: 'technician', required: false, attributes: ['user_id', 'username', 'employee_code'],
+              include: [{ model: UserInformation, as: 'profile', required: false, attributes: ['full_name'] }] }],
+          },
+        ],
+        order: [['extension_requested_at', 'DESC'], ['visit_id', 'DESC']],
+        limit, offset, distinct: true,
       });
       return { rows: rows.map((r) => r.get({ plain: true })), count };
     },

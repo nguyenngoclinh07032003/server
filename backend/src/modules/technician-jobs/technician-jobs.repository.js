@@ -40,6 +40,7 @@ export function createTechnicianJobsRepository(context) {
       'visit_id', 'request_id', 'visit_number', 'visit_status',
       'scheduled_start', 'scheduled_end', 'work_performed', 'testing_result', 'handover_result', 'safety_checklist',
       'customer_signature', 'follow_up_reason', 'remaining_work',
+      'extension_status', 'extension_requested_at', 'proposed_end', 'extension_reason', 'extension_decided_at', 'extension_decision_notes',
     ],
     include: [
       {
@@ -280,6 +281,20 @@ export function createTechnicianJobsRepository(context) {
         { ...options },
       );
       return created.get({ plain: true });
+    },
+
+    // Chỉ bản chẩn đoán của chính thợ trên lượt đến hiện tại.
+    findDiagnosis(diagnosisId, visitId, recordedBy) {
+      return Diagnosis.findOne({
+        ...options,
+        where: { diagnosis_id: diagnosisId, visit_id: visitId, recorded_by: recordedBy },
+        ...(options.transaction ? { lock: { level: Transaction.LOCK.UPDATE, of: Diagnosis } } : {}),
+        raw: true,
+      });
+    },
+
+    async updateDiagnosis(diagnosisId, fields) {
+      await Diagnosis.update({ ...fields, updated_at: new Date() }, { ...options, where: { diagnosis_id: diagnosisId } });
     },
 
     async listMaterials() {

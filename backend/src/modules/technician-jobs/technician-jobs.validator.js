@@ -25,6 +25,16 @@ export const diagnosisSchema = z.object({
   needs_quotation: z.boolean().default(false),
 }).strict();
 
+export const diagnosisParamsSchema = z.object({ id: idSchema, diagnosisId: idSchema });
+
+// Sửa nội dung chẩn đoán (SUC-044): gửi trường nào sửa trường đó. Không đổi trạng thái đơn
+// (needs_quotation chỉ có ở POST /:id/diagnosis).
+export const updateDiagnosisSchema = z.object({
+  symptoms: text(1000, 'Symptoms').optional().nullable(),
+  findings: text(2000, 'Findings').min(5, 'Findings must be at least 5 characters.').optional(),
+  repair_recommendation: text(2000, 'Repair recommendation').optional().nullable(),
+}).strict().refine((d) => Object.keys(d).length > 0, { message: 'Provide at least one field to update.' });
+
 export const completeVisitSchema = z.object({
   work_performed: text(2000, 'Work performed').min(5, 'Work description must be at least 5 characters.'),
   testing_result: text(1000, 'Testing result').optional().nullable(),
@@ -84,6 +94,12 @@ export const outOfWarrantySchema = z.object({
 export const followUpSchema = z.object({
   reason: text(500, 'Follow-up reason').min(3, 'Reason must be at least 3 characters.'),
   remaining_work: text(1000, 'Remaining work').optional().nullable(),
+}).strict();
+
+// Thợ đề nghị gia hạn khi đang sửa; proposed_end có thể chưa biết (văn phòng chốt giờ khi duyệt).
+export const extensionRequestSchema = z.object({
+  reason: text(500, 'Extension reason').min(5, 'Reason must be at least 5 characters.'),
+  proposed_end: z.string().datetime({ offset: true }).or(z.string().datetime()).optional().nullable(),
 }).strict();
 
 export const releaseSchema = z.object({

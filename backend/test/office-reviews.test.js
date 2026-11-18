@@ -129,3 +129,62 @@ test('Văn phòng: duyệt bảo hành -> RECEIVED và gọi tự gán thợ; t�
     assert.equal((await call('CUST', 'POST', '/9/warranty-decision', { decision: 'APPROVED' })).status, 403);
   } finally { server.close(); }
 });
+
+test('Gia hạn: văn phòng xem đề nghị đang chờ; duyệt dời giờ kết thúc + ghi lịch sử đổi lịch; từ chối phải có lý do', async () => {
+  const repo = fakeRepo(); const sent = [];
+  const visit = { visit_id: 31, request_id: 11, visit_number: 1, visit_status: 'IN_PROGRESS',
+    scheduled_start: new Date(Date.now() - 3600_000), scheduled_end: new Date(Date.now() + 600_000),
+    extension_status: 'PENDING', extension_reason: 'Chờ linh kiện', proposed_end: new Date(Date.now() + 7200_000),
+    extension_requested_at: new Date() };
+  const changes = []; const listCalls = [];
+  Object.assign(repo, {
+    async pendingExtensionVisit(id) { return String(id) === '11' && visit.extension_status === 'PENDING' ? { ...visit } : null; },
+    async activeAssignmentOfVisit() { return { assignment_id: 50, technician_id: 4 }; },
+    async updateVisit(_id, f) { Object.assign(visit, f); },
+    async insertScheduleChange(f) { changes.push(f); },
+    async listExtensions(statuses) {
+      listCalls.push(statuses);
+      return { rows: [{ ...visit, request: { request_id: 11, request_code: 'REQ-11', request_status: 'IN_PROGRESS' },
+        assignments: [{ technician: { user_id: 4, username: 'tech01', employee_code: 'T01', profile: { full_name: 'Thợ A' } } }] }], count: 1 };
+    },
+  });
+  const { server, call } = await start(repo, [], sent);
+  try {
+    // 'extensions' không bị hiểu nhầm là request_id của GET /:id.
+    const list = await call('STAFF', 'GET', '/extensions');
+    assert.equal(list.status, 200);
+    assert.deepEqual(listCalls[0], ['PENDING']);
+    assert.equal(list.body.data.items[0].technician.full_name, 'Thợ A');
+    assert.equal(list.body.data.items[0].extension.status, 'PENDING');
+    await call('STAFF', 'GET', '/extensions?status=ALL');
+    assert.equal(listCalls[1], null);
+    assert.equal((await call('STAFF', 'GET', '/extensions?status=BOGUS')).status, 400);
+    assert.equal((await call('TECH', 'GET', '/extensions')).status, 403);
+
+    assert.equal((await call('STAFF', 'POST', '/11/extension-decision', { decision: 'REJECTED' })).status, 400, 'từ chối cần lý do');
+    assert.equal((await call('STAFF', 'POST', '/11/extension-decision',
+      { decision: 'APPROVED', scheduled_end: new Date(Date.now() - 60_000).toISOString() })).status, 400, 'giờ mới phải sau hiện tại');
+    assert.equal((await call('STAFF', 'POST', '/4/extension-decision', { decision: 'APPROVED' })).body.code, 'NO_PENDING_EXTENSION');
+
+    const ok = await call('STAFF', 'POST', '/11/extension-decision', { decision: 'APPROVED' });
+    assert.equal(ok.status, 200);
+    assert.equal(ok.body.data.extension_status, 'APPROVED');
+    assert.equal(ok.body.data.scheduled_end, visit.proposed_end.toISOString());
+    assert.equal(visit.extension_decided_by, 3);
+    assert.equal(changes.length, 1);
+    assert.equal(changes[0].assignment_id, 50);
+    assert.equal(changes[0].new_end.getTime(), visit.proposed_end.getTime());
+    assert.ok(changes[0].old_start && changes[0].old_end);
+    assert.deepEqual(sent.map((s) => s[2]), ['EXTENSION_APPROVED', 'SCHEDULE_EXTENDED']);
+    assert.equal((await call('STAFF', 'POST', '/11/extension-decision', { decision: 'APPROVED' })).status, 409, 'đã quyết rồi');
+
+    // Đề nghị mới, không có proposed_end: duyệt phải tự nhập giờ; từ chối không dời lịch.
+    Object.assign(visit, { extension_status: 'PENDING', proposed_end: null });
+    assert.equal((await call('STAFF', 'POST', '/11/extension-decision', { decision: 'APPROVED' })).status, 400);
+    const rej = await call('STAFF', 'POST', '/11/extension-decision', { decision: 'REJECTED', note: 'Khách không đồng ý chờ' });
+    assert.equal(rej.status, 200);
+    assert.equal(visit.extension_status, 'REJECTED');
+    assert.equal(changes.length, 1);
+    assert.equal(sent.at(-1)[2], 'EXTENSION_REJECTED');
+  } finally { server.close(); }
+});

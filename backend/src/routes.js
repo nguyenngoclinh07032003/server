@@ -47,6 +47,10 @@ import { createOfficeRecordsRoutes } from "./modules/office-records/office-recor
 import { createOfficeRecordsService } from "./modules/office-records/office-records.service.js";
 import { createTechnicianHandoverRoutes, createOfficeHandoverRoutes } from "./modules/cash-handovers/cash-handovers.routes.js";
 import { createCashHandoversService } from "./modules/cash-handovers/cash-handovers.service.js";
+import { createOfficeShiftRoutes, createTechnicianScheduleRoutes } from "./modules/technician-shifts/technician-shifts.routes.js";
+import { createTechnicianShiftsService } from "./modules/technician-shifts/technician-shifts.service.js";
+import { createFollowUpVisitRoutes } from "./modules/follow-up-visits/follow-up-visits.routes.js";
+import { createFollowUpVisitsService } from "./modules/follow-up-visits/follow-up-visits.service.js";
 import { authenticate } from "./shared/middlewares/authenticate.js";
 import { requireAnyPermission, requirePermission } from "./shared/middlewares/authorize.js";
 import { PERMISSIONS } from "./shared/constants/permissions.js";
@@ -74,6 +78,8 @@ export function createRoutes(
   dashboardService = createDashboardService({ reports: reportsService, activity: activityLogService }),
   officeRecordsService = createOfficeRecordsService(),
   cashHandoversService = createCashHandoversService(),
+  technicianShiftsService = createTechnicianShiftsService(),
+  followUpVisitsService = createFollowUpVisitsService(),
 ) {
   const router = Router();
   const serviceCatalogController = createServiceCatalogController(serviceCatalogService);
@@ -130,11 +136,16 @@ export function createRoutes(
   router.use("/office/requests", createDispatchRoutes(dispatchService, sessionService));
   // Biên bản nghiệm thu, hóa đơn chứng từ: /office/requests/:id/acceptance-records, /office/requests/:id/invoices.
   router.use("/office/requests", createOfficeRecordsRoutes(officeRecordsService, sessionService));
+  // Lượt tái khám: POST / PATCH /office/requests/:id/follow-up-visit.
+  router.use("/office/requests", createFollowUpVisitRoutes(followUpVisitsService, sessionService));
   // Văn phòng tìm / xem mọi đơn, đặt hộ hotline, hủy đơn, tạo đơn khắc phục: GET /all, GET /:id, POST /, POST /:id/cancel, POST /:id/rework.
   router.use("/office/requests", createOfficeRequestsRoutes(officeRequestsService, sessionService));
   // Bàn giao tiền mặt thợ thu: thợ nộp (/technician/handovers), văn phòng xác nhận / từ chối (/office/handovers).
   router.use("/technician/handovers", createTechnicianHandoverRoutes(cashHandoversService, sessionService));
   router.use("/office/handovers", createOfficeHandoverRoutes(cashHandoversService, sessionService));
+  // Ca làm việc + lịch theo ngày: văn phòng (/office/shifts), thợ (/technician/schedule).
+  router.use("/office/shifts", createOfficeShiftRoutes(technicianShiftsService, sessionService));
+  router.use("/technician/schedule", createTechnicianScheduleRoutes(technicianShiftsService, sessionService));
   // Webhook ngân hàng (SePay) báo tiền về - xác thực bằng chữ ký HMAC, không dùng phiên đăng nhập.
   router.use("/payments", createPaymentWebhookRoutes(billingService));
 

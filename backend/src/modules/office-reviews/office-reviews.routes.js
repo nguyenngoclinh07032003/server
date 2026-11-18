@@ -16,6 +16,11 @@ export function createOfficeReviewsRoutes(service, sessionService) {
 
   router.get('/', canManage, asyncHandler(async (req, res) =>
     success(res, { code: 'OFFICE_QUEUE_RETRIEVED', message: 'Office queue retrieved.', data: await service.listQueue(req.query) })));
+  // Đặt trước mọi GET /:id (router office-requests mount sau) để 'extensions' không bị hiểu là request_id.
+  router.get('/extensions', canManage, asyncHandler(async (req, res) =>
+    success(res, { code: 'EXTENSIONS_RETRIEVED', message: 'Extension requests retrieved.', data: await service.listExtensions(req.query) })));
+  router.post('/:id/extension-decision', canManage, asyncHandler(async (req, res) =>
+    success(res, { code: 'EXTENSION_DECIDED', message: 'Extension decision recorded.', data: await service.decideExtension(me(req), req.params.id, req.body) })));
   router.post('/:id/acceptance', canManage, asyncHandler(async (req, res) =>
     success(res, { code: 'ACCEPTANCE_APPROVED', message: 'Request accepted.', data: await service.decideAcceptance(me(req), req.params.id, req.body) })));
   router.post('/:id/warranty-decision', canManage, asyncHandler(async (req, res) =>

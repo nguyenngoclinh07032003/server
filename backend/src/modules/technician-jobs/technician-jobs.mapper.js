@@ -57,6 +57,15 @@ export function toTechnicianJob(row) {
       customer_signature: visit.customer_signature ?? null,
       follow_up_reason: visit.follow_up_reason ?? null,
       remaining_work: visit.remaining_work ?? null,
+      // Đề nghị gia hạn gần nhất (null = chưa đề nghị lần nào).
+      extension: visit.extension_status ? {
+        status: visit.extension_status,
+        reason: visit.extension_reason ?? null,
+        proposed_end: iso(visit.proposed_end),
+        requested_at: iso(visit.extension_requested_at),
+        decided_at: iso(visit.extension_decided_at),
+        decision_notes: visit.extension_decision_notes ?? null,
+      } : null,
     },
     request: {
       request_id: safeId(req.request_id),
@@ -100,6 +109,7 @@ export function toTechnicianJob(row) {
         recorded_at: iso(p.recorded_at),
       })),
     diagnoses: (visit.diagnoses || []).map((d) => ({
+      diagnosis_id: safeId(d.diagnosis_id),
       symptoms: d.symptoms,
       findings: d.findings,
       repair_recommendation: d.repair_recommendation,

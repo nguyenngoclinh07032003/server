@@ -29,6 +29,24 @@ const queueSchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(20),
 });
 
+// Gia hạn lượt đến: mặc định chỉ đề nghị đang chờ duyệt.
+const extensionListSchema = z.object({
+  status: z.enum(['PENDING', 'APPROVED', 'REJECTED', 'ALL']).default('PENDING'),
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+}).strict();
+const extensionDecisionSchema = z.object({
+  decision: z.enum(['APPROVED', 'REJECTED']),
+  // Duyệt: giờ kết thúc mới; bỏ trống = theo proposed_end của thợ.
+  scheduled_end: z.string().datetime({ offset: true }).or(z.string().datetime()).optional(),
+  note: note.optional().nullable(),
+}).strict()
+  .refine((d) => d.decision === 'APPROVED' || (d.note && d.note.length >= 5),
+    { message: 'Rejecting an extension requires a reason (at least 5 characters).', path: ['note'] })
+  .refine((d) => d.decision === 'APPROVED' || d.scheduled_end === undefined,
+    { message: 'scheduled_end is only allowed when approving.', path: ['scheduled_end'] });
+const iso = (v) => (v ? new Date(v).toISOString() : null);
+
 const parse = (schema, input, message) => sharedParse(schema, input ?? {}, message, 'body');
 const clean = (v) => (v ? sanitizeRichText(v) : null);
 
@@ -140,6 +158,90 @@ export function createOfficeReviewsService({
         return { request_id: Number(request.request_id), request_status: data.decision === 'APPROVED' ? 'RECEIVED' : 'CANCELLED_BY_STAFF' };
       });
       log.operation('UPDATE', 'service_request', { action: `warranty_${data.decision.toLowerCase()}`, serviceRequestId: result.request_id });
+      return result;
+    },
+
+    // GET /office/requests/extensions?status= — đề nghị gia hạn của thợ (mặc định đang chờ duyệt), mới nhất trước.
+    async listExtensions(query) {
+      const q = sharedParse(extensionListSchema, query ?? {}, 'Invalid parameters.', 'query');
+      const statuses = q.status === 'ALL' ? null : [q.status];
+      const { rows, count } = await repository().listExtensions(statuses, { limit: q.limit, offset: (q.page - 1) * q.limit });
+      return {
+        items: rows.map((v) => {
+          const tech = v.assignments?.[0]?.technician;
+          return {
+            request_id: Number(v.request.request_id), request_code: v.request.request_code, request_status: v.request.request_status,
+            visit_id: Number(v.visit_id), visit_number: Number(v.visit_number), visit_status: v.visit_status,
+            scheduled_start: iso(v.scheduled_start), scheduled_end: iso(v.scheduled_end),
+            technician: tech ? { technician_id: Number(tech.user_id), full_name: tech.profile?.full_name ?? tech.username,
+              employee_code: tech.employee_code ?? null } : null,
+            extension: {
+              status: v.extension_status, reason: v.extension_reason, proposed_end: iso(v.proposed_end),
+              requested_at: iso(v.extension_requested_at), decided_at: iso(v.extension_decided_at),
+              decision_notes: v.extension_decision_notes ?? null,
+            },
+          };
+        }),
+        pagination: { page: q.page, limit: q.limit, total: count, totalPages: Math.ceil(count / q.limit) || 1 },
+      };
+    },
+
+    // POST /office/requests/:id/extension-decision — duyệt / từ chối đề nghị gia hạn đang chờ của đơn.
+    // Duyệt: dời giờ kết thúc lượt đến (theo scheduled_end gửi lên hoặc proposed_end của thợ), ghi schedule_change_history.
+    async decideExtension(staffId, rawId, input) {
+      const data = parse(extensionDecisionSchema, input, 'Invalid extension decision.');
+      const result = await transaction(async (client) => {
+        const repo = repository(client);
+        const request = await lockRequest(repo, rawId);
+        const visit = await repo.pendingExtensionVisit(request.request_id);
+        if (!visit) throw new AppError(409, 'NO_PENDING_EXTENSION', 'The request has no extension awaiting a decision.');
+        const now = new Date();
+        const notes = clean(data.note);
+        const assignment = await repo.activeAssignmentOfVisit(visit.visit_id);
+        const notify = notifier(client);
+        let newEnd = null;
+        if (data.decision === 'APPROVED') {
+          newEnd = data.scheduled_end ? new Date(data.scheduled_end) : visit.proposed_end ? new Date(visit.proposed_end) : null;
+          if (!newEnd) {
+            throw new AppError(400, 'VALIDATION_ERROR', 'Invalid extension decision.',
+              [{ field: 'scheduled_end', message: 'The technician did not propose an end time; provide scheduled_end.' }]);
+          }
+          const notBefore = [now, visit.scheduled_start, visit.scheduled_end].filter(Boolean).map((d) => new Date(d).getTime());
+          if (newEnd.getTime() <= Math.max(...notBefore)) {
+            throw new AppError(400, 'VALIDATION_ERROR', 'Invalid extension decision.',
+              [{ field: 'scheduled_end', message: 'The new end must be later than now and the current scheduled end.' }]);
+          }
+          // Ràng buộc DB: mỗi cặp giờ (cũ / mới) phải đủ cả hai đầu hoặc trống cả hai.
+          const hasOld = visit.scheduled_start && visit.scheduled_end;
+          await repo.insertScheduleChange({
+            visit_id: visit.visit_id, assignment_id: assignment?.assignment_id ?? null, changed_by: staffId,
+            old_start: hasOld ? visit.scheduled_start : null, old_end: hasOld ? visit.scheduled_end : null,
+            new_start: visit.scheduled_start ?? now, new_end: newEnd,
+            reason: `Gia hạn: ${visit.extension_reason}`,
+          });
+        }
+        await repo.updateVisit(visit.visit_id, {
+          ...(newEnd ? { scheduled_end: newEnd } : {}),
+          extension_status: data.decision, extension_decided_by: staffId, extension_decided_at: now, extension_decision_notes: notes,
+        });
+        if (assignment) {
+          await notify.users([assignment.technician_id], data.decision === 'APPROVED'
+            ? { type: 'EXTENSION_APPROVED', icon: '⏱️', title: `Đã duyệt gia hạn đơn ${request.request_code}`,
+              body: 'Văn phòng đã duyệt gia hạn. Xem giờ kết thúc mới trong chi tiết việc.' }
+            : { type: 'EXTENSION_REJECTED', icon: '⚠️', title: `Không duyệt gia hạn đơn ${request.request_code}`, body: notes },
+          request.request_id);
+        }
+        if (newEnd) {
+          await notify.requestCustomer(request.request_id, {
+            type: 'SCHEDULE_EXTENDED', icon: '⏱️', title: `Đơn ${request.request_code} cần thêm thời gian`,
+            body: 'Kỹ thuật viên cần thêm thời gian để hoàn tất sửa chữa. Lịch hẹn đã được cập nhật.',
+          });
+        }
+        return { request_id: Number(request.request_id), visit_id: Number(visit.visit_id), extension_status: data.decision,
+          scheduled_end: iso(newEnd ?? visit.scheduled_end) };
+      });
+      log.operation('UPDATE', 'repair_visit', { action: `extension_${data.decision.toLowerCase()}`,
+        serviceRequestId: result.request_id, visitId: result.visit_id });
       return result;
     },
   };

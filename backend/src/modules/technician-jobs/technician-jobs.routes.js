@@ -35,6 +35,8 @@ export function createTechnicianJobsRoutes(service, sessionService) {
     success(res, { code: 'JOB_STARTED', message: 'Checked in and job started.', data: await service.startJob(me(req), req.params.id) })));
   router.post('/:id/diagnosis', canWrite, asyncHandler(async (req, res) =>
     success(res, { status: 201, code: 'DIAGNOSIS_RECORDED', message: 'Diagnosis recorded.', data: await service.submitDiagnosis(me(req), req.params.id, req.body) })));
+  router.patch('/:id/diagnosis/:diagnosisId', canWrite, asyncHandler(async (req, res) =>
+    success(res, { code: 'DIAGNOSIS_UPDATED', message: 'Diagnosis updated.', data: await service.updateDiagnosis(me(req), req.params.id, req.params.diagnosisId, req.body) })));
   router.post('/:id/quotation', canWrite, asyncHandler(async (req, res) =>
     success(res, { status: 201, code: 'QUOTATION_SUBMITTED', message: 'Quotation sent to the customer.', data: await service.submitQuotation(me(req), req.params.id, req.body) })));
   router.post('/:id/materials', canWrite, asyncHandler(async (req, res) =>
@@ -68,6 +70,8 @@ export function createTechnicianJobsRoutes(service, sessionService) {
     success(res, { code: 'JOB_COMPLETED', message: 'Report submitted; awaiting office acceptance.', data: await service.completeJob(me(req), req.params.id, req.body) })));
   router.post('/:id/out-of-warranty', canWrite, asyncHandler(async (req, res) =>
     success(res, { code: 'OUT_OF_WARRANTY', message: 'Switched to a paid repair.', data: await service.markOutOfWarranty(me(req), req.params.id, req.body) })));
+  router.post('/:id/extension', canWrite, asyncHandler(async (req, res) =>
+    success(res, { status: 201, code: 'EXTENSION_REQUESTED', message: 'Extension request sent to the office.', data: await service.requestExtension(me(req), req.params.id, req.body) })));
   router.post('/:id/follow-up', canWrite, asyncHandler(async (req, res) =>
     success(res, { code: 'FOLLOW_UP_REQUESTED', message: 'Follow-up visit recorded.', data: await service.requestFollowUp(me(req), req.params.id, req.body) })));
   return router;

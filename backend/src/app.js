@@ -30,6 +30,8 @@ export function createApp({
   dashboardService,
   officeRecordsService,
   cashHandoversService,
+  technicianShiftsService,
+  followUpVisitsService,
   mediaDir = env.UPLOAD_DIR,
 } = {}) {
   const app = express();
@@ -96,6 +98,8 @@ export function createApp({
       dashboardService,
       officeRecordsService,
       cashHandoversService,
+      technicianShiftsService,
+      followUpVisitsService,
     ),
   );
   app.use(notFound);

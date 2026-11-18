@@ -153,7 +153,8 @@ export function createDispatchRepository(context) {
       const request = await Request.findOne({ ...options, where: { request_id: requestId }, lock: Transaction.LOCK.UPDATE });
       if (!request || request.request_status !== from) return null;
       if (requireOpen && !request.opened_to_technicians_at) return null;
-      let visit = await Visit.findOne({ ...options, where: { request_id: requestId }, order: [['visit_number', 'ASC']] });
+      // Lượt đến mới nhất (đơn có lượt tái khám: gán vào lượt tái khám, không gán vào lượt 1 đã xong).
+      let visit = await Visit.findOne({ ...options, where: { request_id: requestId }, order: [['visit_number', 'DESC']] });
       if (!visit) {
         visit = await Visit.create(
           { request_id: requestId, visit_number: 1, scheduled_start: request.preferred_time || new Date(), visit_status: 'SCHEDULED' },

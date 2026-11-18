@@ -121,10 +121,16 @@ test('Văn phòng: danh sách mọi đơn lọc theo nhóm trạng thái / tìm 
     assert.deepEqual(list.body.data.items[0].technician, { technician_id: 40, full_name: 'Thợ A', employee_code: 'TECH01', assignment_status: 'ACTIVE' });
     assert.equal(list.body.data.items[1].technician, null);
     assert.deepEqual(state.listCalls[0], { statuses: ['PENDING_PAYMENT', 'PARTIALLY_PAID_RECEIVABLE', 'PENDING_REVIEW'],
-      search: 'REQ-1', requestType: undefined, source: undefined, customerId: undefined, limit: 10, offset: 10 });
+      search: 'REQ-1', requestType: undefined, source: undefined, customerId: undefined,
+      sort: 'created_at', order: 'desc', limit: 10, offset: 10 });
     await call('STAFF', 'GET', '/all?status=COMPLETED&source=HOTLINE');
     assert.deepEqual([state.listCalls[1].statuses, state.listCalls[1].source], [['COMPLETED'], 'HOTLINE']);
     assert.equal((await call('STAFF', 'GET', '/all?status=BOGUS')).status, 400);
+    // Sắp xếp (SUC-025): chỉ nhận cột trong whitelist.
+    await call('STAFF', 'GET', '/all?sort=preferred_time&order=asc');
+    assert.deepEqual([state.listCalls.at(-1).sort, state.listCalls.at(-1).order], ['preferred_time', 'asc']);
+    assert.equal((await call('STAFF', 'GET', '/all?sort=contact_phone_snapshot')).status, 400);
+    assert.equal((await call('STAFF', 'GET', '/all?order=up')).status, 400);
     // Lịch sử dịch vụ của một khách (SUC-104).
     assert.equal((await call('STAFF', 'GET', '/all?customer_id=1')).status, 200);
     assert.equal(state.listCalls.at(-1).customerId, '1');
