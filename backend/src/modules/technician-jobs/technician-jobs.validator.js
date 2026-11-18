@@ -33,6 +33,7 @@ export const completeVisitSchema = z.object({
   safety_checklist: z.array(text(200, 'Safety checklist item').min(1)).max(20, 'At most 20 checklist items.').optional(),
   // Thợ đã thu tiền mặt khi bàn giao (app: completeJob(paid)); bị từ chối nếu khách đã chọn VietQR.
   cash_collected: z.boolean().optional(),
+  customer_signature: text(500, 'Customer signature').optional().nullable(),
 }).strict();
 
 export const materialUsageSchema = z.object({

@@ -110,6 +110,8 @@ export function toCustomerRequestSummary(row) {
       scheduled_start: toIso(v.scheduled_start),
       scheduled_end: toIso(v.scheduled_end),
       work_performed: v.work_performed,
+      customer_signature: v.customer_signature ?? null,
+      follow_up_reason: v.follow_up_reason ?? null,
     })),
     quotations: sortById(row.quotations, 'quotation_id').map((q) => ({
       quotation_id: safeId(q.quotation_id),

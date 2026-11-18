@@ -39,7 +39,7 @@ export function createTechnicianJobsRepository(context) {
     attributes: [
       'visit_id', 'request_id', 'visit_number', 'visit_status',
       'scheduled_start', 'scheduled_end', 'work_performed', 'testing_result', 'handover_result', 'safety_checklist',
-      'follow_up_reason', 'remaining_work',
+      'customer_signature', 'follow_up_reason', 'remaining_work',
     ],
     include: [
       {

@@ -957,6 +957,7 @@ export function createTechnicianJobsService({
           visit_status: 'WORK_COMPLETED', work_performed: clean(data.work_performed),
           testing_result: clean(data.testing_result), handover_result: clean(data.handover_result),
           ...(data.safety_checklist ? { safety_checklist: data.safety_checklist.map(clean) } : {}),
+          ...(data.customer_signature ? { customer_signature: clean(data.customer_signature) } : {}),
         });
         // Thợ tự xác nhận xong: ghi completed_at lần đầu; ended_at chỉ dành cho kết thúc hành chính (RP3).
         await repo.updateAssignment(job.assignment_id, {

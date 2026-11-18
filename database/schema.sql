@@ -2244,6 +2244,8 @@ BEGIN
   END IF;
 END $$;
 
+ALTER TABLE hrmss.repair_visit ADD COLUMN IF NOT EXISTS customer_signature TEXT;
+
 COMMIT;
 
 

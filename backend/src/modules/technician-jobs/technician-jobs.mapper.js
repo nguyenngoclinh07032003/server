@@ -54,6 +54,7 @@ export function toTechnicianJob(row) {
       testing_result: visit.testing_result ?? null,
       handover_result: visit.handover_result ?? null,
       safety_checklist: Array.isArray(visit.safety_checklist) ? visit.safety_checklist : [],
+      customer_signature: visit.customer_signature ?? null,
       follow_up_reason: visit.follow_up_reason ?? null,
       remaining_work: visit.remaining_work ?? null,
     },

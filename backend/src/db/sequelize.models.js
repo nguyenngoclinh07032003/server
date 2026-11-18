@@ -295,6 +295,7 @@ export function getModels(database = sequelize) {
     extension_decided_at: DataTypes.DATE,
     extension_decision_notes: DataTypes.TEXT,
     safety_checklist: DataTypes.JSONB,
+    customer_signature: DataTypes.TEXT,
     ...times,
   });
 
