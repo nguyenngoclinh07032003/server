@@ -56,7 +56,8 @@ test('Postman cốt lõi chạy đúng thứ tự với PostgreSQL/Redis thật'
           test(name, run) { try { run(); assertions++; } catch (error) { throw new Error(item.name + ': ' + name, { cause: error }); } },
           expect: actual => ({ to: { eql: expected => assert.deepEqual(actual, expected) } }),
         };
-        const sandbox = vm.createContext({ pm });
+        // Postman có sẵn atob/btoa trong sandbox (collection dùng để đọc payload JWT).
+        const sandbox = vm.createContext({ pm, atob, btoa });
         const execute = (events, phase) => {
           for (const event of events ?? []) if (event.listen === phase) {
             new vm.Script(event.script.exec.join('\n')).runInContext(sandbox, { timeout: 1000 });

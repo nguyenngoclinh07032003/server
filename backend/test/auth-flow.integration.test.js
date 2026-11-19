@@ -14,6 +14,8 @@ import { createSessionService } from '../src/modules/auth/session.service.js';
 import { createSessionRepository } from '../src/modules/auth/session.repository.js';
 import { createUserRepository } from '../src/modules/users/user.repository.js';
 import { createPermissionRepository } from '../src/modules/roles/permission.repository.js';
+import { createAccessControl } from '../src/modules/roles/access-control.js';
+import { createRoleRepository } from '../src/modules/roles/role.repository.js';
 import { hashPassword } from '../src/shared/utils/password.js';
 
 const digest = value => createHash('sha256').update(value).digest('hex');
@@ -45,7 +47,11 @@ test('HTTP tổng luồng với đủ role, PostgreSQL và Redis thật', { skip
     const users = createUserRepository(db);
     const sessions = createSessionRepository({ client, connect: async () => {}, namespace });
     const permissions = createPermissionRepository(db);
-    const sessionService = createSessionService({ sessions, users, permissions });
+    // Quyền theo role đọc qua cache Redis; phải đọc trong cùng transaction của bài test (cuối bài ROLLBACK),
+    // nếu không app dùng kết nối riêng và không thấy thay đổi quyền chưa commit.
+    const accessControl = createAccessControl({ client, connect: async () => {}, namespace,
+      repository: () => createRoleRepository(db) });
+    const sessionService = createSessionService({ sessions, users, permissions, accessControl });
     const password = 'Test-' + randomBytes(12).toString('hex');
     const passwordHash = await hashPassword(password);
     const prefix = 'flow_' + randomBytes(5).toString('hex');
@@ -171,8 +177,11 @@ test('HTTP tổng luồng với đủ role, PostgreSQL và Redis thật', { skip
         WHERE rp.role_id=r.role_id AND rp.permission_id=p.permission_id AND r.role_code='ADMIN'
         AND p.permission_code='customer.create' RETURNING rp.role_id::text,rp.permission_id::text`);
       assert.ok(grant);
+      // API Roles tự xóa cache quyền khi sửa ma trận; ở đây sửa thẳng bằng SQL nên tự xóa như service làm.
+      await accessControl.invalidateRole('ADMIN');
       assert.equal((await request('/admin/accounts/customers', { token: accounts.ADMIN.session.token, body: customerBody })).status, 403);
       await db.query('INSERT INTO hrmss.role_permission(role_id,permission_id) VALUES($1,$2)', [grant.role_id, grant.permission_id]);
+      await accessControl.invalidateRole('ADMIN');
       assert.equal((await request('/admin/accounts/customers', { token: accounts.ADMIN.session.token, body: customerBody })).status, 201);
     });
     await t.test('role mới lấy từ DB ngay trên token cũ', async () => {
