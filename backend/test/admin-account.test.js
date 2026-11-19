@@ -89,7 +89,7 @@ test('Admin APIs với Sequelize, phân quyền, thu hồi phiên và bảo vệ
       return response.result.data.access_token;
     }
     let ownerToken = await login(owner);
-    let customerToken = await login(customer);
+    const customerToken = await login(customer);
     await t.test('ADMIN only, danh sách/lọc/phân trang và chi tiết có address', async () => {
       assert.equal((await request('/admin/accounts')).status, 401);
       for (const path of ['/admin/accounts', '/settings/roles', '/admin/accounts/' + owner.id]) {
@@ -125,8 +125,7 @@ test('Admin APIs với Sequelize, phân quyền, thu hồi phiên và bảo vệ
       assert.equal((await request('/auth/login', { method: 'POST', body: { identifier: customer.username, password } })).status, 401);
       assert.equal((await status(customer.id, 'ACTIVE')).status, 200);
       assert.equal((await request('/auth/profile', { token: customerToken })).status, 401);
-      // Phiên cũ đã bị thu hồi khi khóa; các subtest sau cần token CUSTOMER còn hiệu lực.
-      customerToken = await login(customer);
+      await login(customer);
     });
     await t.test('hai yêu cầu đồng thời vẫn giữ một ADMIN ACTIVE', async () => {
       const second = await account('admin_second', 'ADMIN');

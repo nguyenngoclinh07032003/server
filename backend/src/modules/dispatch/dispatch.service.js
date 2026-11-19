@@ -9,6 +9,8 @@ import { notifier as defaultNotifier } from '../notifications/notifications.noti
 import { realtimeHub } from '../../shared/realtime/realtime-hub.js';
 import { createDispatchRepository } from './dispatch.repository.js';
 import { rankCandidates, INELIGIBLE } from './dispatch.policy.js';
+import { createSystemSettingsRepository } from '../system-settings/system-settings.repository.js';
+import { isAutoAssignEnabled } from '../system-settings/system-settings.service.js';
 
 const log = logger.child('Dispatch');
 
@@ -29,7 +31,8 @@ export const techAssignedNotice = (requestCode) => ({
  * không có ai -> mở đơn cho thợ tự nhận và báo các thợ đúng chuyên môn đang nhận việc.
  */
 // context: transaction của nơi gọi, để rời phòng realtime của thợ cũ chỉ sau khi commit.
-export function createDispatchOps({ repo, notify, hub = realtimeHub, context }) {
+// settings: đọc cờ dispatch.auto_assign_enabled (bảng system_setting). Không truyền = luôn tự động (hành vi cũ, dùng trong test).
+export function createDispatchOps({ repo, notify, hub = realtimeHub, context, settings = null }) {
   async function notifyAssigned(request, technicianId) {
     await notify.users([technicianId], {
       type: 'JOB_ASSIGNED', icon: '🧰', title: `Việc mới được giao · ${request.request_code}`,
@@ -46,6 +49,14 @@ export function createDispatchOps({ repo, notify, hub = realtimeHub, context }) 
     async autoAssign(requestId, { actorId }) {
       const request = await repo.findRequest(requestId, { forUpdate: true });
       if (!request || request.request_status !== 'RECEIVED') return { assigned: false, opened_to_market: false };
+      // Tắt tự động bắn đơn: không gán, KHÔNG mở cho thợ tự nhận; báo người điều phối gán tay ngay.
+      if (settings && !(await isAutoAssignEnabled(settings))) {
+        await notify.users(await repo.dispatcherIds(), {
+          type: 'REQUEST_NEEDS_DISPATCH', icon: '📋', title: `Đơn chờ phân công · ${request.request_code}`,
+          body: 'Tự động bắn đơn đang tắt. Vui lòng chọn thợ cho đơn này.',
+        }, request.request_id);
+        return { assigned: false, opened_to_market: false, auto_assign_disabled: true };
+      }
       const ranked = await candidates(requestId);
       for (const c of ranked.filter((x) => x.eligible)) {
         await repo.lockTechnician(c.technician_id);
@@ -126,7 +137,10 @@ export function createDispatchOps({ repo, notify, hub = realtimeHub, context }) 
   return ops;
 }
 
-export const defaultDispatch = (client) => createDispatchOps({ repo: createDispatchRepository(client), notify: defaultNotifier(client), context: client });
+export const defaultDispatch = (client) => createDispatchOps({
+  repo: createDispatchRepository(client), notify: defaultNotifier(client), context: client,
+  settings: createSystemSettingsRepository(client),
+});
 // Dùng trong test: không gán, không mở chợ việc.
 export const noopDispatch = () => ({
   async autoAssign() { return { assigned: false, opened_to_market: false }; },
@@ -140,9 +154,10 @@ export function createDispatchService({
   repository = createDispatchRepository,
   notifier = defaultNotifier,
   hub = realtimeHub,
+  settings = createSystemSettingsRepository,
 } = {}) {
   const parseId = (raw) => parseOrThrow(idSchema, { id: String(raw ?? '') }, 'Invalid request ID.', 'params').id;
-  const opsFor = (client) => createDispatchOps({ repo: repository(client), notify: notifier(client), hub, context: client });
+  const opsFor = (client) => createDispatchOps({ repo: repository(client), notify: notifier(client), hub, context: client, settings: settings(client) });
 
   return {
     async listCandidates(rawRequestId) {

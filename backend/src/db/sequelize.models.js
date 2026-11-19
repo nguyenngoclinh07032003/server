@@ -60,6 +60,8 @@ export function getModels(database = sequelize) {
     description: DataTypes.TEXT,
     default_salary: DataTypes.DECIMAL(12, 2),
     is_active: DataTypes.BOOLEAN,
+    // Role mà chức vụ thuộc về; NULL = chưa gắn, dùng cho role nào cũng được.
+    role_id: DataTypes.BIGINT,
     ...times,
   });
   const UserAccount = database.define(
@@ -692,6 +694,7 @@ export function getModels(database = sequelize) {
     as: "employees",
     foreignKey: "position_id",
   });
+  Position.belongsTo(Role, { as: "role", foreignKey: "role_id" });
   Role.belongsToMany(Permission, {
     as: "permissions",
     through: RolePermission,

@@ -8,7 +8,7 @@ import { withTransaction } from '../../db/transaction.js';
 import { logger } from '../../shared/utils/logger.js';
 import {
   LOCKED_PERMISSION_ROLE,
-  SELF_LOCKOUT_PERMISSION,
+  SELF_LOCKOUT_PERMISSIONS,
   SYSTEM_ROLE_CODES,
 } from '../../shared/constants/permissions.js';
 import {
@@ -31,8 +31,9 @@ const cleanText = (value) => (value === null || value === undefined ? value : sa
  * ĐƯỢC LÀM GÌ với mọi dữ liệu khác. Các luật bảo vệ, mỗi luật chặn một cách tự bắn vào chân:
  *
  *   vai trò hệ thống        5 role gốc không xóa được; nghiệp vụ dựa vào role_code của chúng
- *   ma trận ADMIN bị khóa   ADMIN là đường vào lại cuối cùng khi cấu hình quyền sai
- *   chống tự khóa cửa       không tự gỡ role.permission.manage khỏi role của CHÍNH MÌNH
+ *   ma trận ADMIN           chỉ người giữ role ADMIN sửa được; role khác (dù có quyền) thì 409
+ *   chống tự khóa cửa       không tự gỡ role.read / permission.read / role.permission.manage
+ *                           khỏi role của CHÍNH MÌNH (ADMIN cũng vậy)
  *   chống leo thang         không cấp thêm quyền mà chính mình không có (trừ ADMIN)
  *   còn người giữ           không xóa role đang có tài khoản - một nút bấm làm cả phòng mất quyền
  *
@@ -59,10 +60,10 @@ export function createRoleService({
       `Cannot ${action} system role ${role.role_code}: system workflows depend on this role.`);
   }
 
-  function assertPermissionsEditable(role) {
-    if (role.role_code !== LOCKED_PERMISSION_ROLE) return;
-    throw new AppError(409, 'ROLE_PERMISSIONS_LOCKED',
-      'ADMIN permissions cannot be changed via the API: it is the last way back in if permissions are misconfigured.');
+  // Ma trận của ADMIN chỉ ADMIN sửa được; role khác (kể cả có role.permission.manage) thì không.
+  function assertPermissionsEditable(role, actor) {
+    if (role.role_code !== LOCKED_PERMISSION_ROLE || actor.roleCode === LOCKED_PERMISSION_ROLE) return;
+    throw new AppError(409, 'ROLE_PERMISSIONS_LOCKED', 'Only ADMIN can change the permissions of the ADMIN role.');
   }
 
   async function assertPermissionsExist(repo, permissionIds) {
@@ -92,9 +93,10 @@ export function createRoleService({
   async function assertNotSelfLockout(repo, actor, role, nextIds) {
     if (actor.roleCode !== role.role_code) return;
     const nextCodes = await repo.findPermissionCodesByIds(nextIds);
-    if (nextCodes.includes(SELF_LOCKOUT_PERMISSION)) return;
+    const missing = SELF_LOCKOUT_PERMISSIONS.filter((code) => !nextCodes.includes(code));
+    if (missing.length === 0) return;
     throw new AppError(409, 'ROLE_SELF_LOCKOUT',
-      `Cannot remove the ${SELF_LOCKOUT_PERMISSION} permission from your own role - you would lock yourself out of this screen.`);
+      `Cannot remove ${missing.join(', ')} from your own role - you would lock yourself out of the permission screen.`);
   }
 
   /** Xóa cache trong transaction (lỗi -> rollback) và lần nữa sau commit (chặn đua đọc-ghi). */
@@ -115,21 +117,21 @@ export function createRoleService({
   return {
     // ------------------------------------------------------------------ đọc
 
-    async listRoles() {
+    async listRoles(actor) {
       const roles = await permissionRepository().listRolesWithPermissions();
-      return roles.map(withFlags);
+      return roles.map((role) => withFlags(role, actor));
     },
 
-    async getRoleDetail(id) {
-      return withFlags(await loadRole(parseRoleId(id)));
+    async getRoleDetail(id, actor) {
+      return withFlags(await loadRole(parseRoleId(id)), actor);
     },
 
     async listPermissions() {
       return permissionRepository().listAllPermissions();
     },
 
-    async listRolePermissions(query = {}) {
-      if (query.grouped === 'true' || query.by_role === 'true') return this.listRoles();
+    async listRolePermissions(query = {}, actor) {
+      if (query.grouped === 'true' || query.by_role === 'true') return this.listRoles(actor);
       return permissionRepository().listAllPermissions();
     },
 
@@ -158,7 +160,7 @@ export function createRoleService({
       // Không cần xóa cache: role vừa tạo chưa ai giữ và chưa có key cache.
       log.auth('ROLE_CREATED', actor.userId, `${data.role_code} with ${permissionIds.length} permission(s)`,
         { meta: { roleId, roleCode: data.role_code } });
-      return withFlags(await loadRole(roleId));
+      return withFlags(await loadRole(roleId), actor);
     },
 
     async updateRole(actor, id, input) {
@@ -172,7 +174,7 @@ export function createRoleService({
         description: data.description === undefined ? undefined : cleanText(data.description),
       });
       log.auth('ROLE_UPDATED', actor.userId, `${role.role_code} name/description`, { meta: { roleId } });
-      return withFlags(await loadRole(roleId));
+      return withFlags(await loadRole(roleId), actor);
     },
 
     /**
@@ -184,7 +186,7 @@ export function createRoleService({
       const { permission_ids } = parseOrThrow(setRolePermissionsSchema, input, 'Invalid permission list.', 'body');
       const permissionIds = [...new Set(permission_ids)];
       const role = await loadRole(roleId);
-      assertPermissionsEditable(role);
+      assertPermissionsEditable(role, actor);
       const currentCodes = role.permissions.map((permission) => permission.code);
 
       const changes = await transaction(async (client) => {
@@ -204,7 +206,7 @@ export function createRoleService({
       log.auth('ROLE_PERMISSIONS_CHANGED', actor.userId,
         `${role.role_code}: ${currentCodes.length} -> ${permissionIds.length} permission(s), +${changes.added} -${changes.removed}, ${role.userCount} user(s) affected`,
         { meta: { roleId, roleCode: role.role_code, added: changes.added, removed: changes.removed } });
-      return withFlags(await loadRole(roleId));
+      return withFlags(await loadRole(roleId), actor);
     },
 
     /** Xóa role tự tạo. Còn tài khoản giữ role thì 409 kèm số người, không tự gỡ hộ. */
@@ -229,14 +231,18 @@ export function createRoleService({
   };
 }
 
-/** Cờ cho FE: role nào được xóa / sửa quyền, để ẩn nút thay vì chờ 409. */
-function withFlags(role) {
+/**
+ * Cờ cho FE: role nào được xóa / sửa quyền, để ẩn nút thay vì chờ 409.
+ * permissions_locked tính theo NGƯỜI XEM: cột ADMIN chỉ mở với người giữ role ADMIN.
+ */
+function withFlags(role, viewer) {
   const isSystem = SYSTEM_ROLE_CODES.includes(role.role_code);
+  const locked = role.role_code === LOCKED_PERMISSION_ROLE && viewer?.roleCode !== LOCKED_PERMISSION_ROLE;
   return {
     ...role,
     isSystem,
     is_system: isSystem,
-    permissionsLocked: role.role_code === LOCKED_PERMISSION_ROLE,
-    permissions_locked: role.role_code === LOCKED_PERMISSION_ROLE,
+    permissionsLocked: locked,
+    permissions_locked: locked,
   };
 }

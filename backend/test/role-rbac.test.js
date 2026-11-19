@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import { createRoleService } from '../src/modules/roles/role.service.js';
 
 // Danh mục quyền giả: id -> code.
-const CATALOG = { 1: 'role.read', 2: 'role.permission.manage', 3: 'service.manage', 4: 'visit.update.assigned' };
+const CATALOG = {
+  1: 'role.read', 2: 'role.permission.manage', 3: 'service.manage', 4: 'visit.update.assigned', 5: 'permission.read',
+};
 
 function role(id, code, permissionIds, userCount = 0) {
   return {
@@ -45,12 +47,31 @@ function setup({ roles, holders = 0, invalidateFails = false } = {}) {
 }
 
 const actor = (roleCode, codes) => ({ userId: '1', roleCode, permissions: new Set(codes) });
-const admin = actor('ADMIN', ['role.read', 'role.permission.manage', 'service.manage']);
+const admin = actor('ADMIN', ['role.read', 'role.permission.manage', 'service.manage', 'permission.read']);
 
-test('không sửa được ma trận quyền của ADMIN qua API', async () => {
-  const { service, state } = setup({ roles: [role(5, 'ADMIN', [1, 2])] });
-  await assert.rejects(service.setPermissions(admin, '5', { permission_ids: ['1'] }), { code: 'ROLE_PERMISSIONS_LOCKED' });
+test('ADMIN tự sửa được ma trận quyền của ADMIN khi vẫn giữ đủ quyền vào màn hình phân quyền', async () => {
+  const { service, state } = setup({ roles: [role(5, 'ADMIN', [1, 2, 5])] });
+  const updated = await service.setPermissions(admin, '5', { permission_ids: ['1', '2', '5', '3'] });
+  assert.deepEqual(state.writes, [['5', ['1', '2', '5', '3']]]);
+  assert.equal(updated.permissions_locked, false, 'ADMIN xem cột ADMIN là mở');
+});
+
+test('ADMIN không tự gỡ được role.read / permission.read / role.permission.manage khỏi chính role ADMIN', async () => {
+  for (const [removed, keep] of [['role.read', ['2', '5']], ['permission.read', ['1', '2']], ['role.permission.manage', ['1', '5']]]) {
+    const { service, state } = setup({ roles: [role(5, 'ADMIN', [1, 2, 5])] });
+    await assert.rejects(service.setPermissions(admin, '5', { permission_ids: keep }),
+      (error) => error.code === 'ROLE_SELF_LOCKOUT' && error.message.includes(removed));
+    assert.equal(state.writes.length, 0);
+  }
+});
+
+test('role khác (dù có role.permission.manage) không sửa được ma trận ADMIN và thấy cột ADMIN bị khóa', async () => {
+  const manager = actor('MANAGER', ['role.read', 'role.permission.manage', 'permission.read']);
+  const { service, state } = setup({ roles: [role(5, 'ADMIN', [1, 2, 5])] });
+  await assert.rejects(service.setPermissions(manager, '5', { permission_ids: ['1', '2', '5'] }), { code: 'ROLE_PERMISSIONS_LOCKED' });
   assert.equal(state.writes.length, 0);
+  assert.equal((await service.getRoleDetail('5', manager)).permissions_locked, true);
+  assert.equal((await service.getRoleDetail('5', admin)).permissions_locked, false);
 });
 
 test('chống tự khóa cửa: không gỡ role.permission.manage khỏi role mình đang giữ', async () => {

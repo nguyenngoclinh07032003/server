@@ -324,7 +324,7 @@ test('ADMIN user and position edits validate input, use a transaction and keep r
     const created = await send('POST', '/positions', { name: ' Thợ điện ', defaultSalary: '8000000' });
     assert.equal(created.status, 201);
     assert.deepEqual(await created.json(),
-      { id: 8, name: 'Thợ điện', description: null, userCount: 0, defaultSalary: '8000000' });
+      { id: 8, name: 'Thợ điện', description: null, userCount: 0, defaultSalary: '8000000', roleId: null, roleCode: null });
     assert.equal((await send('PATCH', '/positions/7', { name: 5 })).status, 400);
     assert.equal((await send('PATCH', '/positions/abc', { name: 'B' })).status, 400);
     const patched = await send('PATCH', '/positions/7', { description: 'Sửa điện nước' });

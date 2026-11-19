@@ -6,6 +6,7 @@ export function formatRole(role) {
 }
 
 // Chức vụ kèm số nhân sự đảm nhiệm; tạo/sửa chức vụ trả userCount = 0 như trước.
+// roleId/roleCode: role mà chức vụ thuộc về; null = chưa gắn, gán cho role nào cũng được.
 export function formatPosition(position, userCount = 0) {
   return {
     id: Number(position.position_id),
@@ -13,6 +14,8 @@ export function formatPosition(position, userCount = 0) {
     description: position.description,
     userCount,
     defaultSalary: position.default_salary ? String(position.default_salary) : null,
+    roleId: position.role_id ? Number(position.role_id) : null,
+    roleCode: position.role?.role_code ?? null,
   };
 }
 
@@ -61,6 +64,7 @@ export function formatUser(u, viewerRole) {
       name: pos.name,
       description: pos.description,
       defaultSalary: pos.default_salary ? String(pos.default_salary) : null,
+      roleId: pos.role_id ? Number(pos.role_id) : null,
     } : null,
     hireDate: prof.hire_date || null,
     employmentStatus: prof.employment_status || 'active',

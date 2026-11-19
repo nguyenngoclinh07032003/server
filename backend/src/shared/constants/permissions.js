@@ -59,6 +59,19 @@ export const PERMISSIONS = Object.freeze({
   REQUEST_READ_ALL: 'request.read.all',
   // Báo cáo vận hành (/reports). Mã có sẵn trong seed gốc; mặc định chỉ MANAGER.
   REPORT_READ: 'report.read',
+  // Chấm công (/attendance, /shifts, /violations). clock.own: tự vào ca, xem công + vi phạm của mình
+  // (3 role nhân sự; ADMIN không chấm công). manage: ghi nhận ca hộ, ngày nghỉ. review: duyệt / từ chối ca.
+  ATTENDANCE_CLOCK_OWN: 'attendance.clock.own',
+  ATTENDANCE_READ_ALL: 'attendance.read.all',
+  ATTENDANCE_MANAGE: 'attendance.manage',
+  ATTENDANCE_REVIEW: 'attendance.review',
+  // Danh mục ca văn phòng.
+  ATTENDANCE_CONFIG_MANAGE: 'attendance.config.manage',
+  VIOLATION_READ: 'violation.read',
+  VIOLATION_MANAGE: 'violation.manage',
+  // Cấu hình lương + kỳ công (/attendance/periods).
+  SALARY_CONFIG_READ: 'salary.config.read',
+  SALARY_CONFIG_MANAGE: 'salary.config.manage',
 });
 
 /**
@@ -68,13 +81,24 @@ export const PERMISSIONS = Object.freeze({
 export const SYSTEM_ROLE_CODES = Object.freeze(['CUSTOMER', 'TECHNICIAN', 'OFFICE_STAFF', 'MANAGER', 'ADMIN']);
 
 /**
- * Ma trận quyền của ADMIN không sửa được qua API: ADMIN là chỗ dựa cuối cùng để vào lại
- * màn hình phân quyền khi cấu hình sai. Muốn đổi thì đổi bằng migration SQL, có chủ đích.
+ * Ma trận quyền của ADMIN CHỈ người giữ role ADMIN mới sửa được (role khác dù có
+ * role.permission.manage cũng không đụng được). ADMIN tự sửa quyền của mình thì vẫn bị luật
+ * chống tự khóa cửa (SELF_LOCKOUT_PERMISSIONS) giữ lại đường vào màn hình phân quyền.
  */
 export const LOCKED_PERMISSION_ROLE = 'ADMIN';
 
 /** Quyền mở màn hình ma trận quyền - dùng cho luật chống tự khóa cửa. */
 export const SELF_LOCKOUT_PERMISSION = PERMISSIONS.ROLE_PERMISSION_MANAGE;
+
+/**
+ * Bộ quyền tối thiểu để còn mở và lưu được màn hình phân quyền: xem danh sách role, xem danh
+ * mục quyền, lưu ma trận. Sửa quyền của CHÍNH role mình thì không được gỡ quyền nào trong bộ này.
+ */
+export const SELF_LOCKOUT_PERMISSIONS = Object.freeze([
+  PERMISSIONS.ROLE_READ,
+  PERMISSIONS.PERMISSION_READ,
+  PERMISSIONS.ROLE_PERMISSION_MANAGE,
+]);
 
 /**
  * Quyền "tự phục vụ" của app: chỉ cho phép thao tác trên dữ liệu CỦA CHÍNH MÌNH (đơn của mình,
@@ -91,6 +115,7 @@ export const SELF_SERVICE_PERMISSIONS = Object.freeze([
   PERMISSIONS.VISIT_UPDATE_ASSIGNED,
   PERMISSIONS.LOCATION_UPDATE_OWN,
   PERMISSIONS.ATTACHMENT_UPLOAD,
+  PERMISSIONS.ATTENDANCE_CLOCK_OWN,
 ]);
 
 const P = PERMISSIONS;
@@ -138,6 +163,15 @@ export const DEFAULT_GRANTS = Object.freeze({
   [P.REQUEST_MANAGE]: ['MANAGER'],
   [P.REQUEST_READ_ALL]: ['MANAGER', 'OFFICE_STAFF'],
   [P.REPORT_READ]: ['MANAGER'],
+  [P.ATTENDANCE_CLOCK_OWN]: ['MANAGER', 'OFFICE_STAFF', 'TECHNICIAN'],
+  [P.ATTENDANCE_READ_ALL]: ['ADMIN', 'MANAGER'],
+  [P.ATTENDANCE_REVIEW]: ['ADMIN', 'MANAGER'],
+  [P.ATTENDANCE_CONFIG_MANAGE]: ['ADMIN', 'MANAGER'],
+  [P.ATTENDANCE_MANAGE]: ['ADMIN', 'MANAGER'],
+  [P.VIOLATION_READ]: ['ADMIN', 'MANAGER'],
+  [P.VIOLATION_MANAGE]: ['ADMIN', 'MANAGER'],
+  [P.SALARY_CONFIG_READ]: ['ADMIN', 'MANAGER'],
+  [P.SALARY_CONFIG_MANAGE]: ['ADMIN', 'MANAGER'],
 });
 
 /** Quyền mặc định của một role theo ma trận trên (đã sắp xếp). */

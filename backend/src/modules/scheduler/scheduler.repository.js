@@ -108,7 +108,7 @@ export function createSchedulerRepository(context) {
           AND (r.warranty_end_date - (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date) IN (:daysList)
           AND NOT EXISTS (
             SELECT 1 FROM hrmss.notification n
-            WHERE n.user_id = c.user_id
+            WHERE n.recipient_id = c.user_id
               AND n.request_id = r.request_id
               AND n.notification_type = 'WARRANTY_EXPIRING_SOON'
               AND ((n.created_at AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Ho_Chi_Minh')::date

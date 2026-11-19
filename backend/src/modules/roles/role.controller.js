@@ -10,14 +10,14 @@ export const actorOf = (req) => ({
 
 export function createRoleController(service) {
   return {
-    listRoles: asyncHandler(async (_req, res) =>
-      success(res, { code: 'ROLES_LIST', message: 'Role list retrieved.', data: await service.listRoles() })),
+    listRoles: asyncHandler(async (req, res) =>
+      success(res, { code: 'ROLES_LIST', message: 'Role list retrieved.', data: await service.listRoles(actorOf(req)) })),
 
     getRoleDetail: asyncHandler(async (req, res) =>
-      success(res, { code: 'ROLE_DETAIL', message: 'Role details retrieved.', data: await service.getRoleDetail(req.params.id) })),
+      success(res, { code: 'ROLE_DETAIL', message: 'Role details retrieved.', data: await service.getRoleDetail(req.params.id, actorOf(req)) })),
 
     listRolePermissions: asyncHandler(async (req, res) =>
-      success(res, { code: 'ROLE_PERMISSIONS_LIST', message: 'Role permission list retrieved.', data: await service.listRolePermissions(req.query) })),
+      success(res, { code: 'ROLE_PERMISSIONS_LIST', message: 'Role permission list retrieved.', data: await service.listRolePermissions(req.query, actorOf(req)) })),
 
     listPermissions: asyncHandler(async (_req, res) =>
       success(res, { code: 'PERMISSIONS_LIST', message: 'Permission catalog retrieved.', data: await service.listPermissions() })),

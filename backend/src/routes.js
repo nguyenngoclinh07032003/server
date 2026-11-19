@@ -49,6 +49,14 @@ import { createTechnicianHandoverRoutes, createOfficeHandoverRoutes } from "./mo
 import { createCashHandoversService } from "./modules/cash-handovers/cash-handovers.service.js";
 import { createOfficeShiftRoutes, createTechnicianScheduleRoutes } from "./modules/technician-shifts/technician-shifts.routes.js";
 import { createTechnicianShiftsService } from "./modules/technician-shifts/technician-shifts.service.js";
+import {
+  createAttendancePeriodRoutes, createAttendanceRoutes, createShiftRoutes, createViolationRoutes,
+} from "./modules/attendance/attendance.routes.js";
+import { createWorkShiftsService } from "./modules/attendance/work-shifts.service.js";
+import { createPeriodsViolationsService } from "./modules/attendance/periods-violations.service.js";
+import { createDispatchSettingsRoutes } from "./modules/system-settings/system-settings.routes.js";
+import { createSystemSettingsService } from "./modules/system-settings/system-settings.service.js";
+import { createAttendanceService } from "./modules/attendance/attendance.service.js";
 import { createFollowUpVisitRoutes } from "./modules/follow-up-visits/follow-up-visits.routes.js";
 import { createFollowUpVisitsService } from "./modules/follow-up-visits/follow-up-visits.service.js";
 import { authenticate } from "./shared/middlewares/authenticate.js";
@@ -80,6 +88,10 @@ export function createRoutes(
   cashHandoversService = createCashHandoversService(),
   technicianShiftsService = createTechnicianShiftsService(),
   followUpVisitsService = createFollowUpVisitsService(),
+  attendanceService = createAttendanceService(),
+  workShiftsService = createWorkShiftsService(),
+  periodsViolationsService = createPeriodsViolationsService(),
+  systemSettingsService = createSystemSettingsService(),
 ) {
   const router = Router();
   const serviceCatalogController = createServiceCatalogController(serviceCatalogService);
@@ -134,6 +146,8 @@ export function createRoutes(
   router.use("/office/requests", createOfficePaymentRoutes(billingService, sessionService));
   // Văn phòng xem thợ phù hợp, gán / đổi thợ: GET /office/requests/:id/candidates, POST /office/requests/:id/assign.
   router.use("/office/requests", createDispatchRoutes(dispatchService, sessionService));
+  // Bật / tắt tự động bắn đơn (bảng system_setting): văn phòng xem, người điều phối (request.manage) đổi.
+  router.use("/office/dispatch/settings", createDispatchSettingsRoutes(systemSettingsService, sessionService));
   // Biên bản nghiệm thu, hóa đơn chứng từ: /office/requests/:id/acceptance-records, /office/requests/:id/invoices.
   router.use("/office/requests", createOfficeRecordsRoutes(officeRecordsService, sessionService));
   // Lượt tái khám: POST / PATCH /office/requests/:id/follow-up-visit.
@@ -146,6 +160,11 @@ export function createRoutes(
   // Ca làm việc + lịch theo ngày: văn phòng (/office/shifts), thợ (/technician/schedule).
   router.use("/office/shifts", createOfficeShiftRoutes(technicianShiftsService, sessionService));
   router.use("/technician/schedule", createTechnicianScheduleRoutes(technicianShiftsService, sessionService));
+  // Chấm công (mô hình VietHaShop + GPS khi vào ca): danh mục ca, kỳ công (đặt TRƯỚC /attendance), vào ca / lưới / duyệt, vi phạm.
+  router.use("/shifts", createShiftRoutes(workShiftsService, sessionService));
+  router.use("/attendance/periods", createAttendancePeriodRoutes(periodsViolationsService, sessionService));
+  router.use("/attendance", createAttendanceRoutes(attendanceService, sessionService));
+  router.use("/violations", createViolationRoutes(periodsViolationsService, sessionService));
   // Webhook payOS báo tiền chuyển khoản về - xác thực bằng chữ ký HMAC (checksum key), không dùng phiên đăng nhập.
   router.use("/payments", createPaymentWebhookRoutes(billingService));
 

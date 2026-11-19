@@ -34,6 +34,11 @@ const schema = z.object({
   INSPECTION_FEE_VND: z.coerce.number().int().min(0).default(0),
   // Bán kính (mét) thợ phải ở trong để check-in tại nhà khách; 0 = tắt kiểm tra (dev / demo tại bàn).
   CHECKIN_RADIUS_M: z.coerce.number().int().min(0).max(10000).default(200),
+  // Chấm công văn phòng: toạ độ công ty + bán kính (mét) xét lúc Vào ca. Bỏ trống toạ độ -> không xét vùng
+  // (vẫn chấm được, không gắn cờ ngoài văn phòng). Thợ không bị giới hạn vị trí.
+  OFFICE_LATITUDE: z.union([z.literal(''), z.coerce.number().min(-90).max(90)]).optional().default(''),
+  OFFICE_LONGITUDE: z.union([z.literal(''), z.coerce.number().min(-180).max(180)]).optional().default(''),
+  OFFICE_RADIUS_M: z.coerce.number().int().min(10).max(5000).default(150),
   // Tác vụ định kỳ (tự hủy đơn quá giờ chưa có thợ, nhắc / hết hạn báo giá, cảnh báo thợ chưa xuất phát). false = tắt.
   SCHEDULER_ENABLED: z.enum(['true', 'false']).default('true'),
   // payOS nhận biết chuyển khoản (my.payos.vn > Kênh thanh toán: Client ID, Api Key, Checksum Key).

@@ -1,0 +1,56 @@
+import { z } from 'zod';
+import { withTransaction } from '../../db/transaction.js';
+import { logger } from '../../shared/utils/logger.js';
+import { toId, toIsoTimestamp } from '../../shared/utils/format.js';
+import { parseOrThrow } from '../../shared/utils/validation.js';
+import { createSystemSettingsRepository } from './system-settings.repository.js';
+
+const log = logger.child('SystemSettings');
+
+/** Khóa cấu hình tự động bắn đơn. Chưa có dòng trong DB = BẬT (giữ hành vi cũ). */
+export const AUTO_ASSIGN_KEY = 'dispatch.auto_assign_enabled';
+
+/** Đọc cờ tự động bắn đơn (dùng trong transaction của nơi gọi). Giá trị lạ -> coi như bật. */
+export async function isAutoAssignEnabled(repo) {
+  const row = await repo.get(AUTO_ASSIGN_KEY);
+  return row ? row.setting_value !== false : true;
+}
+
+const dispatchSettingsSchema = z.object({ auto_assign_enabled: z.boolean() }).strict();
+
+const toDispatchSettings = (row) => ({
+  auto_assign_enabled: row ? row.setting_value !== false : true,
+  updated_by: row?.updated_by == null ? null : toId(row.updated_by),
+  updated_at: toIsoTimestamp(row?.updated_at ?? null),
+});
+
+/**
+ * Cấu hình điều phối đổi được trên web: GET / PUT /office/dispatch/settings.
+ * Đổi cờ ghi log.auth (hiện trong nhật ký thao tác của ADMIN): ai tắt / bật lúc nào.
+ */
+export function createSystemSettingsService({
+  transaction = withTransaction,
+  repository = createSystemSettingsRepository,
+} = {}) {
+  return {
+    async getDispatchSettings() {
+      return toDispatchSettings(await repository().get(AUTO_ASSIGN_KEY));
+    },
+
+    async updateDispatchSettings(actorId, input) {
+      const data = parseOrThrow(dispatchSettingsSchema, input ?? {}, 'Invalid dispatch settings.');
+      const { before, after } = await transaction(async (client) => {
+        const repo = repository(client);
+        const previous = await isAutoAssignEnabled(repo);
+        const row = await repo.set(AUTO_ASSIGN_KEY, data.auto_assign_enabled, actorId);
+        return { before: previous, after: row };
+      });
+      if (before !== data.auto_assign_enabled) {
+        log.auth('SYSTEM_SETTING_CHANGED', actorId,
+          `${AUTO_ASSIGN_KEY}: ${before} -> ${data.auto_assign_enabled}`,
+          { meta: { key: AUTO_ASSIGN_KEY, from: before, to: data.auto_assign_enabled } });
+      }
+      return toDispatchSettings(after);
+    },
+  };
+}

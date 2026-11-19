@@ -71,7 +71,7 @@
 "SUC-070","MUC-14","View Repair Evidence","Technician","Có","✅ attachment (BEFORE/AFTER_REPAIR)","✅ GET /uploads?job_id=","✅ gọi BE",""
 "SUC-071","MUC-14","Add Evidence Description","Technician","Có","✅ attachment (BEFORE/AFTER_REPAIR)","✅ PATCH /uploads/:id (description)","✅ gọi BE",""
 "SUC-072","MUC-14","Remove Repair Evidence","Technician","Có","✅ attachment (BEFORE/AFTER_REPAIR)","✅ DELETE /uploads/:id","✅ gọi BE",""
-"SUC-073","MUC-15","Create Follow-up Visit","Technician, Manager","THIẾU","✅ repair_visit (visit_number)","⚠️ POST /technician/jobs/:id/follow-up ghi lý do trên lượt đến hiện tại","✅ gọi BE","Chưa tạo VISIT mới cho lần tái khám"
+"SUC-073","MUC-15","Create Follow-up Visit","Technician, Manager","THIẾU","✅ repair_visit (visit_number)","✅ POST /technician/jobs/:id/follow-up (thợ ghi lý do) + POST /office/requests/:id/follow-up-visit (tạo lượt đến mới)","✅ gọi BE",""
 "SUC-074","MUC-15","Record Follow-up Reason","Technician, Manager","THIẾU","✅ repair_visit.follow_up_reason","✅ POST /:id/follow-up (follow_up_reason)","✅ gọi BE",""
 "SUC-075","MUC-15","Record Remaining Work","Technician, Manager","THIẾU","✅ repair_visit.remaining_work","✅ POST /:id/follow-up (remaining_work)","✅ gọi BE",""
 "SUC-076","MUC-15","Schedule Follow-up Visit","Technician, Manager","THIẾU","✅ repair_visit.scheduled_*","✅ POST /office/requests/:id/follow-up-visit","⚠️ chỉ local","Manager xếp lịch: web; thợ nhận việc mới (assignment_id mới) cho lượt tái khám"

@@ -17,8 +17,11 @@ export function createUsersRepository({ models = getModels() } = {}) {
       return Role.findAll({ order: [['role_id', 'ASC']] });
     },
 
-    listActivePositions() {
-      return Position.findAll({ where: { is_active: true }, order: [['name', 'ASC']] });
+    // roleId: chỉ lấy chức vụ dùng được cho role đó = thuộc role đó hoặc chưa gắn role (role_id NULL).
+    listActivePositions({ roleId } = {}) {
+      const where = { is_active: true };
+      if (roleId) where[Op.or] = [{ role_id: roleId }, { role_id: null }];
+      return Position.findAll({ where, include: [{ model: Role, as: 'role' }], order: [['name', 'ASC']] });
     },
 
     // Chỉ lấy position_id của hồ sơ để đếm số nhân sự theo chức vụ.
@@ -94,11 +97,17 @@ export function createUsersRepository({ models = getModels() } = {}) {
     },
 
     findPositionById(positionId, transaction) {
-      return Position.findByPk(positionId, { transaction });
+      return Position.findByPk(positionId, { transaction, include: [{ model: Role, as: 'role' }] });
     },
 
     countProfilesByPosition(positionId, transaction) {
       return Profile.count({ where: { position_id: positionId }, transaction });
+    },
+
+    // Số nhân sự đang giữ chức vụ này nhưng có role KHÁC roleId (chặn đổi role của chức vụ làm lệch dữ liệu).
+    countHoldersWithOtherRole(positionId, roleId, transaction) {
+      return Account.count({ transaction, where: { role_id: { [Op.ne]: roleId } },
+        include: [{ model: Profile, as: 'profile', required: true, attributes: [], where: { position_id: positionId } }] });
     },
 
     createAccount(data, transaction) {

@@ -11,7 +11,7 @@ export function createUsersController(service) {
 
     roles: asyncHandler(async (_req, res) => res.status(200).json(await service.listRoles())),
 
-    positions: asyncHandler(async (_req, res) => res.status(200).json(await service.listPositions())),
+    positions: asyncHandler(async (req, res) => res.status(200).json(await service.listPositions(req.query))),
 
     nextEmployeeCode: asyncHandler(async (_req, res) => res.status(200).json(await service.getNextEmployeeCode())),
 

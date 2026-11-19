@@ -185,6 +185,15 @@ export function createDispatchRepository(context) {
       return count > 0;
     },
 
+    // Người điều phối (role có request.manage, tài khoản ACTIVE): nhận báo "đơn chờ phân công" khi tắt tự động bắn đơn.
+    async dispatcherIds() {
+      const rows = await database.query(`SELECT DISTINCT u.user_id FROM hrmss.user_account u
+        JOIN hrmss.role_permission rp ON rp.role_id = u.role_id
+        JOIN hrmss.permission p ON p.permission_id = rp.permission_id AND p.permission_code = 'request.manage'
+        WHERE u.account_status = 'ACTIVE'`, { ...options, type: QueryTypes.SELECT });
+      return rows.map((r) => r.user_id);
+    },
+
     // Mở đơn cho thợ tự nhận (giữ thời điểm mở đầu tiên).
     async openToMarket(requestId) {
       await Request.update(

@@ -63,7 +63,12 @@ const updateSchema = z.object({
 const salary = blankToNull(z.union([z.number(), z.string().trim().regex(/^\d+(\.\d{1,2})?$/).transform(Number)])
   .pipe(z.number().min(0).max(999999999999.99)).nullable().optional());
 const positionSchema = z.object({ name: z.string().trim().min(1).max(150),
-  description: optionalText(5000), defaultSalary: salary });
+  description: optionalText(5000), defaultSalary: salary,
+  // Role mà chức vụ thuộc về; null/'' = không gắn role (gán cho role nào cũng được).
+  roleId: blankToNull(id.nullable().optional()) });
+// Lọc chức vụ dùng được cho một role: ?role=TECHNICIAN hoặc ?roleId=2. Không truyền = tất cả.
+const positionQuerySchema = z.object({ role: z.string().trim().toUpperCase().max(50).optional(),
+  roleId: userIdSchema.optional() });
 const listQuerySchema = z.object({ page: z.string().optional(), limit: z.string().optional(),
   isActive: z.string().optional(), roleId: z.union([z.literal('all'), userIdSchema]).optional(),
   employmentStatus: z.enum(['all', 'active', 'terminated', 'on_leave']).or(z.literal('')).optional(),
@@ -113,6 +118,28 @@ export function createUsersService({ models = getModels(), database = sequelize,
     const position = await repository.findPositionById(parse(id, positionId), transaction);
     if (!position) throw new AppError(404, 'POSITION_NOT_FOUND', 'Position not found.');
     return position;
+  }
+  /**
+   * Chức vụ gán cho nhân sự phải đang dùng và thuộc đúng role của người đó (hoặc chưa gắn role).
+   * Role quyết định quyền, chức vụ quyết định lương: lệch nhau thì bảng lương tính sai người.
+   */
+  async function checkPositionForRole(positionId, roleId, transaction) {
+    const position = await repository.findPositionById(positionId, transaction);
+    if (!position || position.is_active === false) throw new AppError(400, 'POSITION_NOT_FOUND', 'Invalid position.');
+    if (position.role_id && String(position.role_id) !== String(roleId))
+      throw new AppError(400, 'POSITION_ROLE_MISMATCH',
+        `Position "${position.name}" belongs to role ${position.role?.role_code ?? position.role_id}; pick a position of the account's role.`,
+        [{ field: 'positionId', message: 'Position does not belong to the account role.' }]);
+    return position;
+  }
+  // Role của chức vụ: phải tồn tại và là role nội bộ (khách hàng không có chức vụ).
+  async function checkPositionRole(roleId, transaction) {
+    if (!roleId) return null;
+    const role = await repository.findRoleById(roleId, transaction);
+    if (!role) throw new AppError(400, 'ROLE_NOT_FOUND', 'Invalid role.');
+    if (role.role_code === 'CUSTOMER')
+      throw new AppError(400, 'POSITION_ROLE_INVALID', 'Positions cannot belong to the CUSTOMER role.');
+    return role;
   }
   // Chỉ thao tác trên tài khoản / role nằm dưới mình (xem roles/account-scope.js); ADMIN không bị giới hạn.
   const ensureScope = (actor, roleCodes, message) => accountScope.assertCanManage(actor, roleCodes, message);
@@ -204,9 +231,17 @@ export function createUsersService({ models = getModels(), database = sequelize,
     async listRoles() {
       return (await repository.listRoles()).map(formatRole);
     },
-    // Chức vụ đang dùng kèm số nhân sự đảm nhiệm mỗi chức vụ.
-    async listPositions() {
-      const positions = await repository.listActivePositions();
+    // Chức vụ đang dùng kèm số nhân sự đảm nhiệm mỗi chức vụ. Lọc theo role để FE chỉ hiện
+    // chức vụ hợp lệ sau khi chọn role (gồm cả chức vụ chưa gắn role).
+    async listPositions(input = {}) {
+      const query = parse(positionQuerySchema, input);
+      let roleId = query.roleId;
+      if (query.role) {
+        const role = await repository.findRoleByCode(query.role);
+        if (!role) throw new AppError(400, 'ROLE_NOT_FOUND', 'Invalid role.');
+        roleId = String(role.role_id);
+      }
+      const positions = await repository.listActivePositions({ roleId });
       const profiles = await repository.listProfilePositionIds();
       const countMap = {};
       for (const p of profiles) {
@@ -268,10 +303,7 @@ export function createUsersService({ models = getModels(), database = sequelize,
         const user = await target(userId, transaction);
         await ensureScope(actor, [user.role?.role_code]);
         checkSpecialtyInput(actor, user.role?.role_code, data.categoryIds);
-        if (data.positionId) {
-          const position = await repository.findPositionById(data.positionId, transaction);
-          if (!position || position.is_active === false) throw new AppError(400, 'POSITION_NOT_FOUND', 'Invalid position.');
-        }
+        if (data.positionId) await checkPositionForRole(data.positionId, user.role_id, transaction);
         const accountUpdates = {};
         if (data.email !== undefined) accountUpdates.email = data.email;
         // Email mới chưa được xác thực (cờ này chặn đặt đơn của khách) -> bắt xác thực lại.
@@ -302,9 +334,13 @@ export function createUsersService({ models = getModels(), database = sequelize,
     },
     async createPosition(actorId, input) {
       const data = parse(positionSchema, input);
-      return adminTransaction(actorId, PERMISSIONS.POSITION_MANAGE, transaction => repository.createPosition({ name: data.name,
-        description: data.description || null, default_salary: data.defaultSalary ?? null, is_active: true },
-      transaction));
+      return adminTransaction(actorId, PERMISSIONS.POSITION_MANAGE, async transaction => {
+        const role = await checkPositionRole(data.roleId, transaction);
+        const created = await repository.createPosition({ name: data.name, description: data.description || null,
+          default_salary: data.defaultSalary ?? null, role_id: role?.role_id ?? null, is_active: true }, transaction);
+        // Đọc lại kèm role để phản hồi có roleCode.
+        return (await repository.findPositionById(created.position_id, transaction)) ?? created;
+      });
     },
     async updatePosition(actorId, positionId, input) {
       const data = parse(positionSchema.partial(), input);
@@ -314,8 +350,18 @@ export function createUsersService({ models = getModels(), database = sequelize,
         if (data.name !== undefined) updates.name = data.name;
         if (data.description !== undefined) updates.description = data.description || null;
         if (data.defaultSalary !== undefined) updates.default_salary = data.defaultSalary;
+        if (data.roleId !== undefined && String(data.roleId ?? '') !== String(position.role_id ?? '')) {
+          const role = await checkPositionRole(data.roleId, transaction);
+          // Gắn chức vụ vào role X khi đang có người role khác giữ nó -> dữ liệu lệch; bắt chuyển người trước.
+          if (role) {
+            const others = await repository.countHoldersWithOtherRole(position.position_id, role.role_id, transaction);
+            if (others > 0) throw new AppError(409, 'POSITION_IN_USE_BY_OTHER_ROLE',
+              `${others} staff member(s) holding this position have a role other than ${role.role_code}. Change their position first.`);
+          }
+          updates.role_id = role?.role_id ?? null;
+        }
         await repository.updateRecord(position, updates, transaction);
-        return position;
+        return (await repository.findPositionById(position.position_id, transaction)) ?? position;
       });
     },
     // Ẩn chức vụ (is_active=false) khi không còn nhân sự đảm nhiệm.
@@ -337,6 +383,7 @@ export function createUsersService({ models = getModels(), database = sequelize,
         if (!role) throw new AppError(400, 'ROLE_NOT_FOUND', 'Invalid role.');
         await ensureScope(actor, [role.role_code], 'You can only create accounts with roles lower than your own.');
         checkSpecialtyInput(actor, role.role_code, data.categoryIds);
+        if (data.positionId) await checkPositionForRole(data.positionId, role.role_id, transaction);
         const account = await repository.createAccount({ username: data.username, email: data.email,
           password_hash: passwordHash, role_id: role.role_id, account_status: 'ACTIVE',
           employee_code: data.employeeCode || null }, transaction);
@@ -383,8 +430,14 @@ export function createUsersService({ models = getModels(), database = sequelize,
         return { code: 'PASSWORD_RESET_SUCCESS', message: 'Password reset successfully.', revokedSessions };
       });
     },
+    /**
+     * Đổi role. positionId (tùy chọn) = chức vụ mới thuộc role mới, gửi kèm để đổi cả hai một lần.
+     * Không gửi mà chức vụ hiện tại thuộc role khác -> bỏ chức vụ (positionCleared: true) để FE bắt chọn lại,
+     * thay vì để một thợ mang chức vụ "Kế toán" và bị tính lương sai.
+     */
     async assignRole(actorId, userId, input) {
-      const { roleId } = parse(z.object({ roleId: id }).strict(), input);
+      const { roleId, positionId } = parse(z.object({ roleId: id,
+        positionId: blankToNull(id.nullable().optional()) }).strict(), input);
       return adminTransaction(actorId, PERMISSIONS.USER_ROLE_ASSIGN, async (transaction, actor) => {
         const user = await target(userId, transaction);
         const role = await repository.findRoleById(roleId, transaction);
@@ -393,11 +446,24 @@ export function createUsersService({ models = getModels(), database = sequelize,
         await ensureScope(actor, [user.role?.role_code, role.role_code],
           'You can only assign roles lower than your own.');
         await protectLastAdmin(user, role.role_code !== 'ADMIN', transaction);
+        let positionCleared = false;
+        if (positionId !== undefined) {
+          // Đổi chức vụ cũng là sửa hồ sơ nhân sự -> cần thêm user.manage.
+          assertPermission(actor, PERMISSIONS.USER_MANAGE);
+          if (positionId) await checkPositionForRole(positionId, role.role_id, transaction);
+          await repository.updateProfile(user.user_id, { position_id: positionId }, transaction);
+        } else {
+          const current = (await repository.findUserById(user.user_id, transaction))?.profile?.position;
+          if (current?.role_id && String(current.role_id) !== String(role.role_id)) {
+            await repository.updateProfile(user.user_id, { position_id: null }, transaction);
+            positionCleared = true;
+          }
+        }
         if (String(user.role_id) !== String(role.role_id)) {
           await repository.updateRecord(user, { role_id: role.role_id }, transaction);
           await sessionService.logoutAll(String(user.user_id));
         }
-        return { success: true, message: 'Role assigned successfully.' };
+        return { success: true, message: 'Role assigned successfully.', positionCleared };
       });
     },
     // Xóa mềm (LOCKED), chỉ trên tài khoản thuộc role thấp hơn người thao tác.

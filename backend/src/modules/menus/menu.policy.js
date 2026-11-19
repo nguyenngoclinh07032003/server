@@ -22,6 +22,12 @@ export const PAGE_PERMISSIONS = Object.freeze({
   '/admin/roles': P.ROLE_READ,                   // GET /roles
   '/admin/menus': P.MENU_MANAGE,                 // GET /menu/admin
   '/admin/reports': P.REPORT_READ,               // GET /reports/*
+  '/admin/schedule': [P.REQUEST_READ_ALL, P.REQUEST_MANAGE],          // Lịch ca thợ: GET /office/shifts/schedule
+  // Chấm công + lương (11/2026). Mảng: nhân viên thấy phần của mình, quản lý thấy toàn công ty.
+  '/attendance': [P.ATTENDANCE_CLOCK_OWN, P.ATTENDANCE_READ_ALL],     // GET /attendance/me | /attendance
+  '/attendance/shifts': P.ATTENDANCE_CONFIG_MANAGE,                   // POST/PATCH/DELETE /shifts
+  '/violations': [P.ATTENDANCE_CLOCK_OWN, P.VIOLATION_READ],          // GET /violations/me | /violations
+  '/salaries/config': P.SALARY_CONFIG_READ,                           // GET /attendance/periods (+ cấu hình lương sau)
   // Mục menu đang TẮT trên VPS (18/11): gắn sẵn quyền để bật lên không hiện cho mọi tài khoản.
   '/quotations': [P.REQUEST_READ_ALL, P.REQUEST_MANAGE],              // báo giá xem qua GET /office/requests/:id (thợ lập báo giá)
   '/jobs/monitoring': P.REPORT_READ,             // GET /reports/jobs (giám sát công việc - Manager)
