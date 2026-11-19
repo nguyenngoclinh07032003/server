@@ -2215,7 +2215,8 @@ COMMIT;
 -- PHẦN 26: 20261117_unique_guards (chống trùng ở tầng DB)
 -- ==============================================================================
 
--- - payment.transaction_reference ('SEPAY-<id giao dịch>'): một giao dịch SePay chỉ ghi nhận một lần, kể cả khi webhook gửi lại song song.
+-- - payment.transaction_reference ('PAYOS-<mã giao dịch ngân hàng>'; dữ liệu cũ 'SEPAY-<id>'): một giao dịch chỉ ghi nhận một lần,
+--   kể cả khi webhook gửi lại song song.
 -- - Tên danh mục (không phân biệt hoa thường / khoảng trắng hai đầu) và tên dịch vụ trong cùng danh mục: khớp luật kiểm tra trùng
 --   ở repository (lower(btrim(...))), để hai lần tạo cùng lúc không lọt qua.
 -- Dữ liệu cũ đã có bản trùng thì KHÔNG tạo index (tránh làm hỏng cả lần chạy) mà báo WARNING; xử lý trùng rồi chạy lại. Chạy lại an toàn.
@@ -2245,6 +2246,12 @@ BEGIN
 END $$;
 
 ALTER TABLE hrmss.repair_visit ADD COLUMN IF NOT EXISTS customer_signature TEXT;
+
+-- 20261119: nhận biết chuyển khoản qua payOS (thay SePay). online_payment_transaction của payOS:
+--   provider = 'PAYOS', provider_transaction_reference = orderCode (= payment_id),
+--   provider_payload = dữ liệu link payOS (paymentLinkId, checkoutUrl, qrCode, tài khoản nhận, nội dung CK, hạn)
+--   để mở lại màn QR không phải tạo link mới. Dòng cũ thời SePay (provider 'VIETQR') giữ nguyên làm lịch sử.
+ALTER TABLE hrmss.online_payment_transaction ADD COLUMN IF NOT EXISTS provider_payload JSONB;
 
 COMMIT;
 

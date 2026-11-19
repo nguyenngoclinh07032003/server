@@ -3,25 +3,24 @@ import { env } from '../../config/env.js';
 import { asyncHandler } from '../../shared/utils/async-handler.js';
 import { AppError } from '../../shared/utils/app-error.js';
 import { logger } from '../../shared/utils/logger.js';
-import { verifySepaySignature } from './sepay-signature.js';
+import { verifyPayosSignature } from './payos-client.js';
 
-const log = logger.child('SePayWebhook');
+const log = logger.child('PayOSWebhook');
 
-// POST /payments/sepay/webhook — SePay gọi khi tài khoản nhận tiền có giao dịch.
-// Không dùng phiên đăng nhập: xác thực bằng chữ ký HMAC-SHA256 (SEPAY_WEBHOOK_SECRET). Body gốc được app.js giữ ở req.rawBody.
-// SePay coi là thành công khi nhận HTTP 200 + {"success": true}; lỗi chữ ký -> 401 (SePay không cần gửi lại).
-export function createPaymentWebhookRoutes(service, { secret = service.sepayWebhookSecret ?? env.SEPAY_WEBHOOK_SECRET } = {}) {
+// POST /payments/payos/webhook — payOS gọi khi link thanh toán nhận được tiền chuyển khoản.
+// Không dùng phiên đăng nhập: xác thực bằng chữ ký HMAC-SHA256 của object "data" với PAYOS_CHECKSUM_KEY
+// (payos.vn/docs/tich-hop-webhook/kiem-tra-du-lieu-voi-signature). payOS coi là đã nhận khi được HTTP 2XX;
+// sai chữ ký -> 401. Lúc đăng ký URL, payOS gửi một webhook thử (orderCode mẫu) -> service trả UNKNOWN_PAYMENT, vẫn 200.
+export function createPaymentWebhookRoutes(service, { checksumKey = service.payosChecksumKey ?? env.PAYOS_CHECKSUM_KEY } = {}) {
   const router = Router();
-  router.post('/sepay/webhook', asyncHandler(async (req, res) => {
-    if (!secret) throw new AppError(503, 'SEPAY_NOT_CONFIGURED', 'SePay webhook is not configured (SEPAY_WEBHOOK_SECRET).');
-    const ok = verifySepaySignature({
-      secret, rawBody: req.rawBody, signature: req.get('X-SePay-Signature'), timestamp: req.get('X-SePay-Timestamp'),
-    });
-    if (!ok) {
-      log.warn('Rejected SePay webhook: bad or expired signature');
+  router.post('/payos/webhook', asyncHandler(async (req, res) => {
+    if (!checksumKey) throw new AppError(503, 'PAYOS_NOT_CONFIGURED', 'payOS webhook is not configured (PAYOS_CHECKSUM_KEY).');
+    const body = req.body ?? {};
+    if (!verifyPayosSignature(body.data, body.signature, checksumKey)) {
+      log.warn('Rejected payOS webhook: bad signature');
       throw new AppError(401, 'INVALID_SIGNATURE', 'Invalid webhook signature.');
     }
-    const result = await service.handleSepayWebhook(req.body);
+    const result = await service.handlePayosWebhook(body);
     return res.status(200).json({ success: true, ...result });
   }));
   return router;

@@ -2,7 +2,7 @@
   "info": {
     "name": "HRMSS - App Mobile (Khách, Thợ & bước Văn phòng)",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
-    "description": "Luồng API của app mobile (bản app 1b7ae52: thợ nộp biên bản -> văn phòng nghiệm thu; bảo hành qua văn phòng thẩm định). Chạy TUẦN TỰ 1 lần trên DB vừa dựng từ database/schema.sql + seed.sql + seed_demo_data.sql (dữ liệu mẫu: customer01/02, tech01/03, staff01, đơn REQ-DEMO-0001..0006, voucher DIEM20KDEMO01, mật khẩu Hrmss@2026). Chạy lần 2 thì dựng lại DB. Số tiền theo công thức app (backend/src/shared/pricing/formulas.js). Backend chạy local cần VIETQR_BANK_BIN/VIETQR_ACCOUNT_NO và SEPAY_WEBHOOK_SECRET trùng biến vietqr_account / sepay_secret của environment. Chỉ dùng DB local/test."
+    "description": "Luồng API của app mobile (bản app 1b7ae52: thợ nộp biên bản -> văn phòng nghiệm thu; bảo hành qua văn phòng thẩm định). Chạy TUẦN TỰ 1 lần trên DB vừa dựng từ database/schema.sql + seed.sql + seed_demo_data.sql (dữ liệu mẫu: customer01/02, tech01/03, staff01, đơn REQ-DEMO-0001..0006, voucher DIEM20KDEMO01, mật khẩu Hrmss@2026). Chạy lần 2 thì dựng lại DB. Số tiền theo công thức app (backend/src/shared/pricing/formulas.js). Backend chạy local cần PAYOS_CLIENT_ID / PAYOS_API_KEY / PAYOS_CHECKSUM_KEY của một kênh payOS dùng để test (tạo link gọi payOS thật), và PAYOS_CHECKSUM_KEY trùng biến payos_checksum_key của environment (webhook giả lập tự ký). Không đưa khóa thật vào file gửi qua chat / Git. Chỉ dùng DB local/test."
   },
   "variable": [
     {
@@ -54,18 +54,6 @@
       "value": ""
     },
     {
-      "key": "sepay_body",
-      "value": ""
-    },
-    {
-      "key": "sepay_ts",
-      "value": ""
-    },
-    {
-      "key": "sepay_sig",
-      "value": ""
-    },
-    {
       "key": "p_time",
       "value": ""
     },
@@ -103,6 +91,22 @@
     },
     {
       "key": "p_body",
+      "value": ""
+    },
+    {
+      "key": "payos_body",
+      "value": ""
+    },
+    {
+      "key": "payos_order_code",
+      "value": ""
+    },
+    {
+      "key": "payos_link_id",
+      "value": ""
+    },
+    {
+      "key": "qr_amount",
       "value": ""
     }
   ],
@@ -965,7 +969,7 @@
       ]
     },
     {
-      "name": "04 - Khách: VietQR + SePay webhook báo tiền về (REQ-DEMO-0005)",
+      "name": "04 - Khách: VietQR + payOS webhook báo tiền về (REQ-DEMO-0005)",
       "item": [
         {
           "name": "Hóa đơn",
@@ -999,7 +1003,7 @@
           }
         },
         {
-          "name": "Tạo mã VietQR (backend cần VIETQR_* )",
+          "name": "Tạo mã VietQR qua payOS (backend cần PAYOS_*)",
           "event": [
             {
               "listen": "test",
@@ -1009,9 +1013,12 @@
                   "const body = pm.response.json() || {};",
                   "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
                   "pm.test(\"Đúng số tiền\", () => pm.expect(body.data.amount).to.eql(190000));",
-                  "pm.test(\"Ảnh QR là SVG\", () => pm.expect(body.data.qr_image_format).to.eql(\"svg\"));",
-                  "pm.test('Nội dung chuyển khoản HRMSS<payment_id>', () => pm.expect(body.data.transfer_content).to.eql('HRMSS' + body.data.payment_id));",
-                  "pm.collectionVariables.set('transfer_content', body.data.transfer_content);"
+                  "pm.test(\"Ảnh QR là SVG từ img.vietqr.io\", () => { pm.expect(body.data.qr_image_format).to.eql(\"svg\"); pm.expect(body.data.qr_image_url).to.match(/^https:\\/\\/img\\.vietqr\\.io\\//); });",
+                  "pm.test('Link payOS: có nội dung chuyển khoản, mã link, trang thanh toán', () => { pm.expect(body.data.provider).to.eql('PAYOS'); pm.expect(body.data.transfer_content).to.be.a('string').and.not.empty; pm.expect(body.data.payment_link_id).to.be.a('string'); });",
+                  "pm.collectionVariables.set('transfer_content', body.data.transfer_content);",
+                  "pm.collectionVariables.set('payos_order_code', String(body.data.payment_id));",
+                  "pm.collectionVariables.set('payos_link_id', body.data.payment_link_id);",
+                  "pm.collectionVariables.set('qr_amount', String(body.data.amount));"
                 ]
               }
             }
@@ -1071,18 +1078,24 @@
           }
         },
         {
-          "name": "SePay webhook - sai chữ ký -> 401",
+          "name": "payOS webhook - sai chữ ký -> 401",
           "event": [
             {
               "listen": "prerequest",
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "const ts = String(Math.floor(Date.now() / 1000));",
-                  "const body = JSON.stringify({ id: 7001, gateway: 'MBBank', transactionDate: '2026-11-10 10:00:00', accountNumber: pm.environment.get('vietqr_account'), code: pm.collectionVariables.get('transfer_content'), content: pm.collectionVariables.get('transfer_content') + ' chuyen tien', transferType: 'in', transferAmount: 190000, referenceCode: 'FT7001' });",
-                  "const secret = \"sai-khoa-bi-mat\";",
-                  "pm.collectionVariables.set('sepay_body', body); pm.collectionVariables.set('sepay_ts', ts);",
-                  "pm.collectionVariables.set('sepay_sig', 'sha256=' + CryptoJS.HmacSHA256(ts + '.' + body, secret).toString(CryptoJS.enc.Hex));"
+                  "// Webhook payOS giả lập: data giống payOS gửi, chữ ký = HMAC-SHA256(checksum key, các cặp key=value sắp theo alphabet).",
+                  "const data = { orderCode: Number(pm.collectionVariables.get('payos_order_code')), amount: Number(pm.collectionVariables.get('qr_amount') || 190000),",
+                  "  description: pm.collectionVariables.get('transfer_content'), accountNumber: '', reference: 'FT7001',",
+                  "  transactionDateTime: '2026-11-19 10:00:00', currency: 'VND', paymentLinkId: pm.collectionVariables.get('payos_link_id'),",
+                  "  code: '00', desc: 'success', counterAccountBankId: '', counterAccountBankName: '', counterAccountName: '',",
+                  "  counterAccountNumber: '', virtualAccountName: '', virtualAccountNumber: '' };",
+                  "const empty = (v) => v === null || v === undefined || v === 'null' || v === 'undefined';",
+                  "const text = Object.keys(data).sort().map((k) => k + '=' + (empty(data[k]) ? '' : String(data[k]))).join('&');",
+                  "const key = \"sai-khoa-bi-mat\";",
+                  "const signature = CryptoJS.HmacSHA256(text, key).toString(CryptoJS.enc.Hex);",
+                  "pm.collectionVariables.set('payos_body', JSON.stringify({ code: '00', desc: 'success', success: true, data, signature }));"
                 ]
               }
             },
@@ -1103,20 +1116,12 @@
               {
                 "key": "Content-Type",
                 "value": "application/json"
-              },
-              {
-                "key": "X-SePay-Timestamp",
-                "value": "{{sepay_ts}}"
-              },
-              {
-                "key": "X-SePay-Signature",
-                "value": "{{sepay_sig}}"
               }
             ],
-            "url": "{{base_url}}/payments/sepay/webhook",
+            "url": "{{base_url}}/payments/payos/webhook",
             "body": {
               "mode": "raw",
-              "raw": "{{sepay_body}}",
+              "raw": "{{payos_body}}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1126,18 +1131,24 @@
           }
         },
         {
-          "name": "SePay webhook - tiền về đủ -> đã thanh toán",
+          "name": "payOS webhook - tiền về đủ -> đã thanh toán",
           "event": [
             {
               "listen": "prerequest",
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "const ts = String(Math.floor(Date.now() / 1000));",
-                  "const body = JSON.stringify({ id: 7002, gateway: 'MBBank', transactionDate: '2026-11-10 10:00:00', accountNumber: pm.environment.get('vietqr_account'), code: pm.collectionVariables.get('transfer_content'), content: pm.collectionVariables.get('transfer_content') + ' chuyen tien', transferType: 'in', transferAmount: 190000, referenceCode: 'FT7002' });",
-                  "const secret = pm.environment.get('sepay_secret');",
-                  "pm.collectionVariables.set('sepay_body', body); pm.collectionVariables.set('sepay_ts', ts);",
-                  "pm.collectionVariables.set('sepay_sig', 'sha256=' + CryptoJS.HmacSHA256(ts + '.' + body, secret).toString(CryptoJS.enc.Hex));"
+                  "// Webhook payOS giả lập: data giống payOS gửi, chữ ký = HMAC-SHA256(checksum key, các cặp key=value sắp theo alphabet).",
+                  "const data = { orderCode: Number(pm.collectionVariables.get('payos_order_code')), amount: Number(pm.collectionVariables.get('qr_amount') || 190000),",
+                  "  description: pm.collectionVariables.get('transfer_content'), accountNumber: '', reference: 'FT7002',",
+                  "  transactionDateTime: '2026-11-19 10:00:00', currency: 'VND', paymentLinkId: pm.collectionVariables.get('payos_link_id'),",
+                  "  code: '00', desc: 'success', counterAccountBankId: '', counterAccountBankName: '', counterAccountName: '',",
+                  "  counterAccountNumber: '', virtualAccountName: '', virtualAccountNumber: '' };",
+                  "const empty = (v) => v === null || v === undefined || v === 'null' || v === 'undefined';",
+                  "const text = Object.keys(data).sort().map((k) => k + '=' + (empty(data[k]) ? '' : String(data[k]))).join('&');",
+                  "const key = pm.environment.get('payos_checksum_key');",
+                  "const signature = CryptoJS.HmacSHA256(text, key).toString(CryptoJS.enc.Hex);",
+                  "pm.collectionVariables.set('payos_body', JSON.stringify({ code: '00', desc: 'success', success: true, data, signature }));"
                 ]
               }
             },
@@ -1160,20 +1171,12 @@
               {
                 "key": "Content-Type",
                 "value": "application/json"
-              },
-              {
-                "key": "X-SePay-Timestamp",
-                "value": "{{sepay_ts}}"
-              },
-              {
-                "key": "X-SePay-Signature",
-                "value": "{{sepay_sig}}"
               }
             ],
-            "url": "{{base_url}}/payments/sepay/webhook",
+            "url": "{{base_url}}/payments/payos/webhook",
             "body": {
               "mode": "raw",
-              "raw": "{{sepay_body}}",
+              "raw": "{{payos_body}}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1183,18 +1186,24 @@
           }
         },
         {
-          "name": "SePay gửi lại cùng giao dịch -> bỏ qua",
+          "name": "payOS gửi lại cùng giao dịch -> bỏ qua",
           "event": [
             {
               "listen": "prerequest",
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "const ts = String(Math.floor(Date.now() / 1000));",
-                  "const body = JSON.stringify({ id: 7002, gateway: 'MBBank', transactionDate: '2026-11-10 10:00:00', accountNumber: pm.environment.get('vietqr_account'), code: pm.collectionVariables.get('transfer_content'), content: pm.collectionVariables.get('transfer_content') + ' chuyen tien', transferType: 'in', transferAmount: 190000, referenceCode: 'FT7002' });",
-                  "const secret = pm.environment.get('sepay_secret');",
-                  "pm.collectionVariables.set('sepay_body', body); pm.collectionVariables.set('sepay_ts', ts);",
-                  "pm.collectionVariables.set('sepay_sig', 'sha256=' + CryptoJS.HmacSHA256(ts + '.' + body, secret).toString(CryptoJS.enc.Hex));"
+                  "// Webhook payOS giả lập: data giống payOS gửi, chữ ký = HMAC-SHA256(checksum key, các cặp key=value sắp theo alphabet).",
+                  "const data = { orderCode: Number(pm.collectionVariables.get('payos_order_code')), amount: Number(pm.collectionVariables.get('qr_amount') || 190000),",
+                  "  description: pm.collectionVariables.get('transfer_content'), accountNumber: '', reference: 'FT7002',",
+                  "  transactionDateTime: '2026-11-19 10:00:00', currency: 'VND', paymentLinkId: pm.collectionVariables.get('payos_link_id'),",
+                  "  code: '00', desc: 'success', counterAccountBankId: '', counterAccountBankName: '', counterAccountName: '',",
+                  "  counterAccountNumber: '', virtualAccountName: '', virtualAccountNumber: '' };",
+                  "const empty = (v) => v === null || v === undefined || v === 'null' || v === 'undefined';",
+                  "const text = Object.keys(data).sort().map((k) => k + '=' + (empty(data[k]) ? '' : String(data[k]))).join('&');",
+                  "const key = pm.environment.get('payos_checksum_key');",
+                  "const signature = CryptoJS.HmacSHA256(text, key).toString(CryptoJS.enc.Hex);",
+                  "pm.collectionVariables.set('payos_body', JSON.stringify({ code: '00', desc: 'success', success: true, data, signature }));"
                 ]
               }
             },
@@ -1216,20 +1225,12 @@
               {
                 "key": "Content-Type",
                 "value": "application/json"
-              },
-              {
-                "key": "X-SePay-Timestamp",
-                "value": "{{sepay_ts}}"
-              },
-              {
-                "key": "X-SePay-Signature",
-                "value": "{{sepay_sig}}"
               }
             ],
-            "url": "{{base_url}}/payments/sepay/webhook",
+            "url": "{{base_url}}/payments/payos/webhook",
             "body": {
               "mode": "raw",
-              "raw": "{{sepay_body}}",
+              "raw": "{{payos_body}}",
               "options": {
                 "raw": {
                   "language": "json"

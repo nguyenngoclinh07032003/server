@@ -97,7 +97,7 @@ test('GET /config/public qua app thật: không cần token, không lộ biến 
     assert.equal(body.code, 'CONFIG_RETRIEVED');
     assert.equal(typeof body.data.booking.inspection_fee_vnd, 'number');
     const text = JSON.stringify(body).toLowerCase();
-    for (const secret of ['jwt', 'secret', 'password', 'db_', 'redis', 'cloudinary', 'sepay', 'smtp']) {
+    for (const secret of ['jwt', 'secret', 'password', 'db_', 'redis', 'cloudinary', 'payos', 'checksum', 'api_key', 'smtp']) {
       assert.ok(!text.includes(secret), `không được lộ ${secret}`);
     }
   } finally { server.close(); }

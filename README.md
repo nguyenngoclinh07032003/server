@@ -133,8 +133,9 @@ Sửa `backend/.env` cho phù hợp máy bạn. Các biến chính (được val
 | `SMTP_HOST` / `SMTP_PORT` / `SMTP_SECURE` / `SMTP_USER` / `SMTP_PASS` / `SMTP_FROM` | Gmail SMTP | Bỏ trống `SMTP_USER/PASS` thì việc gửi email được mô phỏng (dev) |
 | `LOG_LEVEL` | `info` | `debug` để theo dõi service |
 | `INSPECTION_FEE_VND` | `0` | Phí kiểm tra khi khách từ chối báo giá sau khi thợ đã đến |
-| `SEPAY_WEBHOOK_SECRET` | trống | Khóa HMAC-SHA256 của webhook SePay (bước Bảo mật khi thêm webhook). Trống → `POST /payments/sepay/webhook` trả 503 |
-| `VIETQR_BANK_BIN` / `VIETQR_ACCOUNT_NO` / `VIETQR_ACCOUNT_NAME` | trống | Tài khoản nhận chuyển khoản VietQR (BIN 6 số, vd. MB Bank `970422`). Trống → API tạo QR trả 503 |
+| `PAYOS_CLIENT_ID` / `PAYOS_API_KEY` / `PAYOS_CHECKSUM_KEY` | trống | Khóa kênh thanh toán payOS (my.payos.vn). Thiếu một khóa → API tạo QR và `POST /payments/payos/webhook` trả 503 `PAYOS_NOT_CONFIGURED` |
+| `PAYOS_RETURN_URL` / `PAYOS_CANCEL_URL` | `https://hrmss.cyou/payment/success` / `.../cancel` | Trang payOS chuyển về sau khi khách trả / hủy trên `checkout_url` |
+| `PAYOS_LINK_TTL_MINUTES` / `PAYOS_DESCRIPTION_PREFIX` | `0` / `HR` | Hạn link thanh toán (phút, 0 = không đặt); tiền tố nội dung chuyển khoản (payOS giới hạn 9 ký tự với tài khoản không liên kết) |
 
 > 🔒 Không commit `.env` hay mật khẩu thật.
 
@@ -189,8 +190,8 @@ Lỗi trả thêm `errors`, `data: null` với mã HTTP 400 / 401 / 403 / 404 / 
 | Dịch vụ | `/services`, `/admin/services`, `/admin/service-categories` | Danh mục công khai + CRUD quản trị; quy trình thực hiện mẫu `GET /customer/services/:id/procedure` |
 | Chuyên môn thợ | `/admin/technicians/:user_id/specialties` | Gán danh mục chuyên môn cho thợ |
 | Khách hàng | `/customer/requests`, `/customer/addresses` | Xem trước tiền (`POST /quote-preview`), tạo đơn (kèm `voucher_code`, tự chụp quy trình thực hiện), xem/sửa/hủy đơn (chi tiết có `procedure`: thợ đang ở bước nào), theo dõi thợ, duyệt báo giá, đánh giá (+20 điểm), bảo hành (`POST /:id/warranty`), sổ địa chỉ |
-| Hóa đơn & thanh toán | `/customer/requests/:id/bill`, `/:id/payment-method`, `/:id/payments/vietqr`, `/:id/payments/confirm` | Hóa đơn chi tiết + tình trạng trả tiền; đổi tiền mặt ↔ VietQR; tạo mã VietQR (nội dung `HRMSS<payment_id>`, ảnh SVG); khách chỉ tự xác nhận **tiền mặt** |
-| Tiền về (SePay) | `POST /payments/sepay/webhook` | SePay gọi khi tài khoản nhận tiền có giao dịch; xác thực HMAC-SHA256 (`X-SePay-Signature`, `X-SePay-Timestamp`, lệch ≤ 5 phút). Khớp mã `HRMSS<id>` + đủ tiền + đúng tài khoản → đã thanh toán; chống xử lý trùng theo `id` của SePay. Văn phòng xác nhận tay: `POST /office/requests/:id/payments/confirm` |
+| Hóa đơn & thanh toán | `/customer/requests/:id/bill`, `/:id/payment-method`, `/:id/payments/vietqr`, `/:id/payments/confirm` | Hóa đơn chi tiết + tình trạng trả tiền; đổi tiền mặt ↔ VietQR; tạo link chuyển khoản payOS (`orderCode` = `payment_id`, tài khoản + nội dung do payOS cấp, ảnh QR SVG từ img.vietqr.io, `checkout_url`); khách chỉ tự xác nhận **tiền mặt** |
+| Tiền về (payOS) | `POST /payments/payos/webhook` | payOS gọi khi link thanh toán nhận tiền; xác thực HMAC-SHA256 của `data` (sắp key theo alphabet) bằng `PAYOS_CHECKSUM_KEY`. Khớp `orderCode` + `paymentLinkId` của link hệ thống đã tạo và nội dung chuyển khoản đúng `description` đã lưu (khách sửa nội dung → không tự xác nhận, `DESCRIPTION_MISMATCH`, văn phòng xác nhận tay) → ghi nhận theo số tiền thực nhận (đủ / thiếu / dư); chống xử lý trùng theo mã giao dịch ngân hàng (`reference`). Văn phòng xác nhận tay: `POST /office/requests/:id/payments/confirm` |
 | Điểm & voucher | `/customer/loyalty`, `/customer/vouchers` | Điểm, hạng, sổ điểm; ví voucher, danh sách ưu đãi (`/catalog`), đổi điểm (`POST /redeem`) |
 | Thợ | `/technician/jobs`, `/technician/profile` | Nhận / từ chối đơn mở (lọc theo chuyên môn), GPS, đi / đến nơi (check-in trong bán kính `CHECKIN_RADIUS_M` quanh nhà khách; tự phát voucher đến muộn), chẩn đoán, báo giá, nhắc duyệt báo giá, vật tư, tiến độ, tick các bước thực hiện (`GET /:id/procedure`, `PATCH /:id/procedure/:stepId`), trả việc, nộp biên bản (`PENDING_REVIEW`, bị chặn khi còn bước bắt buộc; chờ văn phòng nghiệm thu; thu tiền mặt), ngoài bảo hành (`/:id/out-of-warranty`), hẹn tái khám (`/:id/follow-up`), hóa đơn của việc (`/:id/bill`), đánh giá của mình, khu vực làm việc |
 | Văn phòng | `/office/requests` (quyền `request.manage`) | Hàng chờ; nghiệm thu biên bản thợ nộp (`POST /:id/acceptance` → `COMPLETED`, bảo hành, cộng điểm); thẩm định bảo hành (`POST /:id/warranty-decision`) |

@@ -507,6 +507,8 @@ export function getModels(database = sequelize) {
       transaction_status: DataTypes.STRING(40),
       initiated_at: DataTypes.DATE,
       confirmed_at: DataTypes.DATE,
+      // Dữ liệu link payOS (paymentLinkId, checkoutUrl, qrCode, tài khoản nhận, nội dung CK, hạn) - schema.sql 20261119.
+      provider_payload: DataTypes.JSONB,
       ...times,
     },
   );

@@ -73,12 +73,15 @@ services:
       - CLOUDINARY_API_SECRET=${CLOUDINARY_API_SECRET:-}
       - UPLOAD_MAX_BYTES=${UPLOAD_MAX_BYTES:-5242880}
       - UPLOAD_DIR=/app/uploads
-      # Thanh toán: phí kiểm tra, tài khoản nhận VietQR, khóa HMAC webhook SePay (trống -> API tương ứng trả 503).
+      # Thanh toán: phí kiểm tra, khóa payOS nhận biết chuyển khoản (trống -> API tạo QR / webhook trả 503).
       - INSPECTION_FEE_VND=${INSPECTION_FEE_VND:-0}
-      - VIETQR_BANK_BIN=${VIETQR_BANK_BIN:-}
-      - VIETQR_ACCOUNT_NO=${VIETQR_ACCOUNT_NO:-}
-      - VIETQR_ACCOUNT_NAME=${VIETQR_ACCOUNT_NAME:-}
-      - SEPAY_WEBHOOK_SECRET=${SEPAY_WEBHOOK_SECRET:-}
+      - PAYOS_CLIENT_ID=${PAYOS_CLIENT_ID:-}
+      - PAYOS_API_KEY=${PAYOS_API_KEY:-}
+      - PAYOS_CHECKSUM_KEY=${PAYOS_CHECKSUM_KEY:-}
+      - PAYOS_RETURN_URL=${PAYOS_RETURN_URL:-https://hrmss.cyou/payment/success}
+      - PAYOS_CANCEL_URL=${PAYOS_CANCEL_URL:-https://hrmss.cyou/payment/cancel}
+      - PAYOS_LINK_TTL_MINUTES=${PAYOS_LINK_TTL_MINUTES:-0}
+      - PAYOS_DESCRIPTION_PREFIX=${PAYOS_DESCRIPTION_PREFIX:-HR}
       # Bán kính check-in (mét) của thợ quanh nhà khách; 0 = tắt kiểm tra.
       - CHECKIN_RADIUS_M=${CHECKIN_RADIUS_M:-200}
     # Ảnh dịch vụ lưu trên ổ VPS, giữ nguyên khi build lại/khởi động lại container.

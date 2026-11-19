@@ -68,10 +68,8 @@ export function createApp({
   // Ảnh dịch vụ đã nén lưu trên VPS (UPLOAD_DIR). Tên file là UUID ngẫu nhiên và không đổi nội dung -> cache lâu.
   app.use(MEDIA_PATH, express.static(mediaDir, { index: false, dotfiles: "deny", immutable: true, maxAge: "30d" }));
 
-  // Webhook SePay ký trên đúng byte body gốc -> giữ lại body gốc cho riêng đường dẫn này.
-  app.use(express.json({ limit: "32kb", strict: true, verify: (req, _res, buf) => {
-    if (req.originalUrl.startsWith("/api/v1/payments/sepay/")) req.rawBody = Buffer.from(buf);
-  } }));
+  // Webhook payOS ký trên object "data" đã parse (không cần body gốc) -> chỉ cần express.json thường.
+  app.use(express.json({ limit: "32kb", strict: true }));
   app.get("/", (_req, res) => {
     res.status(200).json({ message: "Connected to the server." });
   });

@@ -5713,8 +5713,8 @@
       "_id": "fld_23",
       "_type": "request_group",
       "parentId": "wrk_hrmss_all_20261117",
-      "name": "23 - Webhook SePay",
-      "description": "SePay gọi khi tiền về. Cần chữ ký HMAC (X-SePay-Signature, X-SePay-Timestamp) — gửi tay sẽ nhận 401, dùng để kiểm tra chặn chữ ký sai.",
+      "name": "23 - Webhook payOS",
+      "description": "payOS gọi khi link thanh toán nhận tiền. Cần chữ ký HMAC-SHA256 của data với PAYOS_CHECKSUM_KEY — gửi tay sẽ nhận 401, dùng để kiểm tra chặn chữ ký sai.",
       "environment": {},
       "metaSortKey": 23
     },
@@ -5722,24 +5722,16 @@
       "_id": "req_183",
       "_type": "request",
       "parentId": "fld_23",
-      "name": "Webhook SePay (chữ ký sai → 401)",
+      "name": "Webhook payOS (chữ ký sai → 401)",
       "method": "POST",
-      "url": "{{ _.base_url }}/payments/sepay/webhook",
-      "description": "",
+      "url": "{{ _.base_url }}/payments/payos/webhook",
+      "description": "Gửi tay luôn 401: chữ ký là HMAC-SHA256 của data (sắp key theo alphabet) với PAYOS_CHECKSUM_KEY, Insomnia không tự ký được. Webhook thật do payOS gửi.",
       "body": {
         "mimeType": "application/json",
-        "text": "{\n  \"id\": 900001,\n  \"gateway\": \"MBBank\",\n  \"transactionDate\": \"2026-11-17 10:00:00\",\n  \"accountNumber\": \"0123456789\",\n  \"code\": \"HRMSS1\",\n  \"content\": \"HRMSS1 chuyen tien\",\n  \"transferType\": \"in\",\n  \"transferAmount\": 300000,\n  \"referenceCode\": \"FT26321000001\"\n}"
+        "text": "{\n  \"code\": \"00\",\n  \"desc\": \"success\",\n  \"success\": true,\n  \"data\": {\n    \"orderCode\": 1,\n    \"amount\": 300000,\n    \"description\": \"HR1\",\n    \"accountNumber\": \"\",\n    \"reference\": \"FT0001\",\n    \"transactionDateTime\": \"2026-11-19 10:00:00\",\n    \"currency\": \"VND\",\n    \"paymentLinkId\": \"link-test\",\n    \"code\": \"00\",\n    \"desc\": \"success\",\n    \"counterAccountBankId\": \"\",\n    \"counterAccountBankName\": \"\",\n    \"counterAccountName\": \"\",\n    \"counterAccountNumber\": \"\",\n    \"virtualAccountName\": \"\",\n    \"virtualAccountNumber\": \"\"\n  },\n  \"signature\": \"0000000000000000000000000000000000000000000000000000000000000000\"\n}"
       },
       "parameters": [],
       "headers": [
-        {
-          "name": "X-SePay-Timestamp",
-          "value": "0"
-        },
-        {
-          "name": "X-SePay-Signature",
-          "value": "invalid"
-        },
         {
           "name": "Content-Type",
           "value": "application/json"

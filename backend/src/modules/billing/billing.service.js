@@ -9,6 +9,7 @@ import { notifier as defaultNotifier } from '../notifications/notifications.noti
 import { realtimeHub } from '../../shared/realtime/realtime-hub.js';
 import { toId } from '../../shared/utils/format.js';
 import { createBillingRepository } from './billing.repository.js';
+import { createPayosClient } from './payos-client.js';
 import { parseOrThrow as sharedParse } from '../../shared/utils/validation.js';
 
 const log = logger.child('Billing');
@@ -21,25 +22,34 @@ const officeConfirmSchema = z.object({
   method: z.enum(['CASH', 'BANK_TRANSFER']),
   note: z.string().trim().max(500, 'Note must be at most 500 characters.').optional().nullable(),
 }).strict();
-// Payload webhook SePay (docs.sepay.vn/tich-hop-webhooks.html). Giữ các trường khác (passthrough).
-const sepayPayloadSchema = z.object({
-  id: z.union([z.number().int().positive(), z.string().regex(/^\d{1,20}$/)]),
-  gateway: z.string().max(100).nullish(),
-  accountNumber: z.union([z.string(), z.number()]).nullish(),
-  code: z.string().max(100).nullish(),
-  content: z.string().max(1000).nullish(),
-  transferType: z.enum(['in', 'out']),
-  transferAmount: z.coerce.number().nonnegative(),
-  referenceCode: z.string().max(100).nullish(),
+// Payload webhook payOS (payos.vn/docs/du-lieu-tra-ve/webhook). Chữ ký đã kiểm ở route; giữ các trường khác (passthrough).
+const payosWebhookSchema = z.object({
+  code: z.string().max(10).nullish(),
+  desc: z.string().max(500).nullish(),
+  success: z.boolean().nullish(),
+  data: z.object({
+    orderCode: z.coerce.number().int().positive(),
+    amount: z.coerce.number().nonnegative(),
+    description: z.string().max(500).nullish(),
+    reference: z.string().max(100).nullish(),
+    transactionDateTime: z.string().max(40).nullish(),
+    paymentLinkId: z.string().max(100).nullish(),
+    code: z.string().max(10).nullish(),
+    counterAccountBankName: z.string().max(200).nullish(),
+  }).passthrough(),
+  signature: z.string().max(200).nullish(),
 }).passthrough();
 
-// Mã thanh toán in trong QR và nội dung chuyển khoản: HRMSS + payment_id (cấu hình tiền tố trên SePay).
-export const PAYMENT_CODE_PREFIX = 'HRMSS';
-const PAYMENT_CODE_RE = /HRMSS(\d{1,18})/;
-// Lấy payment_id từ mã SePay nhận diện được hoặc từ nội dung chuyển khoản (ngân hàng có thể thêm chữ trước/sau, đổi hoa thường).
-export function extractPaymentId(text) {
-  const m = String(text ?? '').toUpperCase().replace(/[^A-Z0-9]+/g, ' ').replace(/HRMSS (\d)/g, 'HRMSS$1').match(PAYMENT_CODE_RE);
-  return m ? Number(m[1]) : null;
+/**
+ * Nội dung chuyển khoản nhận được có đúng nội dung đã cấp cho link không (provider_payload.description).
+ * So theo "từ": không phân biệt hoa thường, bỏ dấu câu; ngân hàng có thể thêm chữ trước / sau
+ * (vd. "MBVCB.123456.HR12.CT tu ...") nhưng nội dung đã cấp phải đứng riêng, đủ ký tự (HR12 khác HR123).
+ */
+export function sameTransferContent(received, expected) {
+  const norm = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase()
+    .replace(/[^A-Z0-9]+/g, ' ').trim();
+  const want = norm(expected);
+  return Boolean(want) && ` ${norm(received)} `.includes(` ${want} `);
 }
 
 // Đơn ở các trạng thái này mới có số tiền chốt để trả (app cho trả khi đang sửa hoặc đã xong).
@@ -238,10 +248,14 @@ export function createBillingService({
   inspectionFee = env.INSPECTION_FEE_VND,
   notifier = defaultNotifier,
   realtime = realtimeHub,
-  vietqr = { bin: env.VIETQR_BANK_BIN, accountNo: env.VIETQR_ACCOUNT_NO, accountName: env.VIETQR_ACCOUNT_NAME },
   now = () => new Date(),
-  // Khóa HMAC webhook SePay (route payments.routes.js đọc từ đây; test truyền khóa riêng).
-  sepayWebhookSecret = env.SEPAY_WEBHOOK_SECRET,
+  // payOS nhận biết chuyển khoản: khóa kiểm chữ ký webhook (route payments.routes.js đọc từ đây), client gọi API
+  // (test truyền client giả, không gọi mạng), URL quay về sau khi trả trên trang payOS, hạn link và tiền tố nội dung CK.
+  payosChecksumKey = env.PAYOS_CHECKSUM_KEY,
+  payos = createPayosClient({ clientId: env.PAYOS_CLIENT_ID, apiKey: env.PAYOS_API_KEY, checksumKey: payosChecksumKey,
+    baseUrl: env.PAYOS_API_URL }),
+  payosOptions = { returnUrl: env.PAYOS_RETURN_URL, cancelUrl: env.PAYOS_CANCEL_URL,
+    linkTtlMinutes: env.PAYOS_LINK_TTL_MINUTES, descriptionPrefix: env.PAYOS_DESCRIPTION_PREFIX },
 } = {}) {
   // Chống IDOR: đơn phải thuộc khách của phiên đăng nhập.
   async function ownRequest(repo, userId, rawId, { forUpdate = false } = {}) {
@@ -295,10 +309,22 @@ export function createBillingService({
     await repo.updatePayment(pendingPayment.payment_id, { payment_status: 'FAILED', notes });
     const txn = await repo.findOnlineTxnByPayment(pendingPayment.payment_id);
     if (txn) await repo.updateOnlineTxn(txn.online_transaction_id, { transaction_status: 'FAILED' });
+    await cancelPayosLink(txn, notes);
+  }
+
+  // Hủy link payOS của giao dịch bị bỏ. Lỗi mạng không chặn nghiệp vụ: nếu khách vẫn chuyển vào link cũ,
+  // webhook ghi tiền vào đơn như "mã đã đóng" để văn phòng kiểm tra / hoàn tiền.
+  async function cancelPayosLink(txn, reason) {
+    if (!txn || txn.provider !== 'PAYOS' || !payos.configured) return;
+    try {
+      await payos.cancelPaymentLink(txn.provider_transaction_reference, reason);
+    } catch {
+      log.warn('Could not cancel the payOS payment link', { paymentId: Number(txn.payment_id) });
+    }
   }
 
   return {
-    sepayWebhookSecret,
+    payosChecksumKey,
 
     // GET /technician/jobs/:id/bill — thợ xem hóa đơn việc của mình (đang làm hoặc đã xong) để biết số tiền mặt cần thu.
     // Phân công bị hủy (trả việc / đổi thợ) không còn xem được. Không trả danh sách giao dịch chi tiết của khách.
@@ -375,10 +401,12 @@ export function createBillingService({
       return result;
     },
 
-    // POST /customer/requests/:id/payments/vietqr — tạo (hoặc lấy lại) giao dịch chuyển khoản đang chờ + nội dung QR.
+    // POST /customer/requests/:id/payments/vietqr — tạo (hoặc lấy lại) link chuyển khoản payOS đang chờ + ảnh VietQR.
+    // payOS cấp tài khoản nhận + nội dung chuyển khoản cho từng link và tự nhận biết tiền về (webhook).
+    // Giữ tên API và các trường cũ để app không phải sửa; thêm provider / qr_code / checkout_url / expires_at.
     async createVietQr(userId, rawId) {
-      if (!vietqr.bin || !vietqr.accountNo) {
-        throw new AppError(503, 'VIETQR_NOT_CONFIGURED', 'The receiving bank account is not configured (VIETQR_BANK_BIN, VIETQR_ACCOUNT_NO).');
+      if (!payos.configured) {
+        throw new AppError(503, 'PAYOS_NOT_CONFIGURED', 'Bank transfer is not configured (PAYOS_CLIENT_ID, PAYOS_API_KEY, PAYOS_CHECKSUM_KEY).');
       }
       const result = await transaction(async (client) => {
         const repo = repository(client);
@@ -391,35 +419,61 @@ export function createBillingService({
         }
         let payment = state.pending;
         let txn = payment ? await repo.findOnlineTxnByPayment(payment.payment_id) : null;
-        if (payment && money(payment.amount) !== remaining) {
-          // Số tiền đổi (vd. duyệt thêm báo giá): hủy giao dịch cũ, tạo giao dịch mới đúng số tiền.
-          await repo.updatePayment(payment.payment_id, { payment_status: 'FAILED' });
-          if (txn) await repo.updateOnlineTxn(txn.online_transaction_id, { transaction_status: 'FAILED' });
+        const link = txn?.provider === 'PAYOS' ? txn.provider_payload : null;
+        const expired = Boolean(link?.expiredAt) && Number(link.expiredAt) * 1000 <= now().getTime();
+        if (payment && (money(payment.amount) !== remaining || !link || expired)) {
+          // Số tiền đổi (vd. duyệt thêm báo giá), mã cũ thời SePay hoặc link hết hạn: hủy giao dịch cũ, tạo link mới đúng số tiền.
+          const reason = money(payment.amount) !== remaining ? 'Huỷ: số tiền cần trả đã thay đổi' : 'Huỷ: tạo lại link payOS';
+          await cancelPendingBankTransfer(repo, payment, reason);
           payment = null; txn = null;
         }
         if (!payment) {
           payment = await repo.insertPayment({
             request_id: request.request_id, amount: remaining, payment_method: 'BANK_TRANSFER', payment_channel: 'ONLINE',
-            payment_status: 'PENDING', recorded_by: userId, notes: 'Chuyển khoản VietQR từ app',
+            payment_status: 'PENDING', recorded_by: userId, notes: 'Chuyển khoản payOS từ app',
+          });
+          // orderCode = payment_id (duy nhất); webhook payOS trả lại đúng orderCode để tìm khoản thanh toán.
+          const orderCode = Number(payment.payment_id);
+          const ttl = Number(payosOptions.linkTtlMinutes || 0);
+          const expiredAt = ttl > 0 ? Math.floor(now().getTime() / 1000) + ttl * 60 : null;
+          const data = await payos.createPaymentLink({
+            orderCode, amount: remaining,
+            // payOS giới hạn 9 ký tự với tài khoản không liên kết qua payOS: tiền tố ngắn + payment_id.
+            description: `${payosOptions.descriptionPrefix ?? ''}${orderCode}`,
+            returnUrl: payosOptions.returnUrl, cancelUrl: payosOptions.cancelUrl, expiredAt,
           });
           txn = await repo.insertOnlineTxn({
-            payment_id: payment.payment_id, request_id: request.request_id, provider: 'VIETQR',
-            // Mã thanh toán = nội dung chuyển khoản: tiền tố HRMSS + payment_id (khớp "Cấu hình mã thanh toán" trên SePay).
-            provider_transaction_reference: `${PAYMENT_CODE_PREFIX}${payment.payment_id}`,
+            payment_id: payment.payment_id, request_id: request.request_id, provider: 'PAYOS',
+            provider_transaction_reference: String(orderCode),
             requested_amount: remaining, transaction_status: 'INITIATED', initiated_at: now(),
+            // Lưu đúng dữ liệu payOS trả về: mở lại màn QR không phải tạo link mới.
+            provider_payload: {
+              paymentLinkId: data.paymentLinkId, checkoutUrl: data.checkoutUrl ?? null, qrCode: data.qrCode ?? null,
+              bin: data.bin, accountNumber: data.accountNumber, accountName: data.accountName ?? null,
+              description: data.description, amount: Number(data.amount), expiredAt,
+            },
           });
           await repo.updateRequest(request.request_id, { preferred_payment_method: 'BANK_TRANSFER' });
         }
-        const content = txn.provider_transaction_reference;
+        const p = txn.provider_payload;
+        const amount = money(payment.amount);
         return {
-          payment_id: Number(payment.payment_id), amount: money(payment.amount),
-          bank_bin: vietqr.bin, account_no: vietqr.accountNo, account_name: vietqr.accountName || null,
-          transfer_content: content,
-          // Ảnh QR chuẩn VietQR (napas247) do img.vietqr.io sinh từ các trường trên.
+          payment_id: Number(payment.payment_id), amount, provider: 'PAYOS',
+          bank_bin: p.bin, account_no: p.accountNumber, account_name: p.accountName || null,
+          // Nội dung chuyển khoản do payOS cấp: khách phải giữ nguyên để payOS nhận biết giao dịch.
+          transfer_content: p.description,
+          // Ảnh QR chuẩn VietQR (napas247) do img.vietqr.io sinh từ tài khoản + nội dung payOS cấp.
           // img.vietqr.io luôn trả SVG (kể cả đuôi .png) -> app hiển thị bằng SvgUri của react-native-svg, không dùng <Image>.
-          qr_image_url: `https://img.vietqr.io/image/${vietqr.bin}-${vietqr.accountNo}-compact2.png?amount=${money(payment.amount)}&addInfo=${encodeURIComponent(content)}`
-            + (vietqr.accountName ? `&accountName=${encodeURIComponent(vietqr.accountName)}` : ''),
+          // Đã chuyển một phần: cùng link, số tiền trên ảnh là phần còn thiếu (payOS nhận nhiều lần chuyển cho một link).
+          qr_image_url: `https://img.vietqr.io/image/${p.bin}-${p.accountNumber}-compact2.png?amount=${amount}&addInfo=${encodeURIComponent(p.description)}`
+            + (p.accountName ? `&accountName=${encodeURIComponent(p.accountName)}` : ''),
           qr_image_format: 'svg',
+          // Chuỗi VietQR gốc của payOS (chỉ đúng khi còn phải trả đủ số tiền của link) và trang thanh toán của payOS.
+          qr_code: amount === Number(p.amount) ? p.qrCode ?? null : null,
+          checkout_url: p.checkoutUrl ?? null,
+          // Mã link payOS (nằm sẵn trong checkout_url, không bí mật): văn phòng / Postman dùng để đối soát.
+          payment_link_id: p.paymentLinkId ?? null,
+          expires_at: p.expiredAt ? new Date(Number(p.expiredAt) * 1000).toISOString() : null,
         };
       });
       log.operation('CREATE', 'online_payment_transaction', { serviceRequestId: Number(rawId), paymentId: result.payment_id });
@@ -429,7 +483,7 @@ export function createBillingService({
     // POST /customer/requests/:id/payments/confirm — app: nút "Tôi đã thanh toán tiền mặt".
     // Khách KHÔNG tự xác nhận được tiền: chỉ ghi 1 khoản tiền mặt CHỜ XÁC NHẬN (PENDING) và báo thợ; đơn chỉ tính là
     // đã trả khi thợ (POST /technician/jobs/:id/payments/confirm-cash) hoặc văn phòng xác nhận đã nhận tiền.
-    // Chuyển khoản do SePay báo tiền về (webhook) hoặc văn phòng xác nhận tay.
+    // Chuyển khoản do payOS báo tiền về (webhook) hoặc văn phòng xác nhận tay.
     async confirmPayment(userId, rawId, input) {
       const { method } = parse(methodSchema, input, 'Invalid payment method.');
       const result = await transaction(async (client) => {
@@ -500,32 +554,58 @@ export function createBillingService({
       return result;
     },
 
-    // POST /payments/sepay/webhook — SePay báo có giao dịch (chữ ký HMAC đã kiểm ở route).
-    // Luôn trả kết quả để SePay nhận 200 {success:true}; chỉ ghi nhận tiền khi: tiền VÀO, đúng tài khoản nhận,
-    // mã HRMSS<payment_id> khớp khoản đang chờ, đủ số tiền, chưa xử lý giao dịch SePay này (chống gửi lại).
-    async handleSepayWebhook(input) {
-      const tx = parse(sepayPayloadSchema, input, 'Invalid SePay payload.');
+    // POST /payments/payos/webhook — payOS báo link thanh toán nhận được tiền (chữ ký HMAC đã kiểm ở route).
+    // Luôn trả kết quả để payOS nhận 2XX; chỉ ghi nhận tiền khi: giao dịch thành công (code "00"), orderCode là link
+    // payOS hệ thống đã tạo (cùng paymentLinkId), số tiền > 0, chưa xử lý giao dịch ngân hàng này (chống gửi lại).
+    async handlePayosWebhook(input) {
+      const body = parse(payosWebhookSchema, input, 'Invalid payOS payload.');
+      const tx = body.data;
       const result = await transaction(async (client) => {
         const repo = repository(client);
-        if (tx.transferType !== 'in') return { result: 'IGNORED_OUTGOING' };
-        // Đã cấu hình tài khoản nhận thì giao dịch phải ghi rõ đúng tài khoản đó (thiếu accountNumber cũng bỏ qua).
-        if (vietqr.accountNo && String(tx.accountNumber ?? '') !== String(vietqr.accountNo)) {
-          return { result: 'IGNORED_OTHER_ACCOUNT' };
-        }
-        const reference = `SEPAY-${tx.id}`;
-        const paymentId = extractPaymentId(tx.code) ?? extractPaymentId(tx.content);
-        if (!paymentId) return { result: 'NO_PAYMENT_CODE' };
+        if ((tx.code ?? body.code) !== '00') return { result: 'IGNORED_NOT_SUCCESS' };
+        const paymentId = Number(tx.orderCode);
         const target = await repo.findPaymentById(paymentId);
         if (!target || target.payment_method !== 'BANK_TRANSFER') return { result: 'UNKNOWN_PAYMENT' };
+        // orderCode phải là link payOS do hệ thống tạo cho đúng khoản này; paymentLinkId khác
+        // (vd. webhook thử payOS gửi lúc đăng ký URL) -> bỏ qua, không ghi tiền.
+        const link = await repo.findOnlineTxnByPayment(paymentId);
+        if (!link || link.provider !== 'PAYOS' || String(link.provider_transaction_reference) !== String(paymentId)
+          || (link.provider_payload?.paymentLinkId && link.provider_payload.paymentLinkId !== tx.paymentLinkId)) {
+          return { result: 'UNKNOWN_PAYMENT' };
+        }
         // Khóa đơn rồi mới khóa khoản thanh toán: cùng thứ tự với luồng tạo QR / xác nhận của khách và văn phòng (tránh deadlock).
         await repo.findRequest(target.request_id, { forUpdate: true });
         const payment = await repo.findPaymentById(paymentId, { forUpdate: true });
-        // Kiểm tra trùng SAU khi giữ khóa: SePay gửi lại song song thì lượt sau chờ khóa và thấy dòng lượt trước đã commit.
+        // Mã giao dịch ngân hàng (reference) là duy nhất cho mỗi lần chuyển; thiếu thì ghép link + thời điểm + số tiền.
+        const reference = `PAYOS-${tx.reference || `${tx.paymentLinkId}-${tx.transactionDateTime}-${tx.amount}`}`.slice(0, 100);
+        // Kiểm tra trùng SAU khi giữ khóa: payOS gửi lại song song thì lượt sau chờ khóa và thấy dòng lượt trước đã commit.
         if (await repo.findPaymentByReference(reference)) return { result: 'DUPLICATE' };
-        const received = Number(tx.transferAmount);
+        const received = Number(tx.amount);
         if (!(received > 0)) return { result: 'IGNORED_ZERO_AMOUNT', payment_id: paymentId };
         const vnd = (n) => Math.round(n).toLocaleString('vi-VN') + 'đ';
-        const sepayNote = (extra) => ['SePay #' + tx.id, tx.referenceCode, tx.gateway, extra].filter(Boolean).join(' · ');
+        const payosNote = (extra) => ['payOS', tx.reference ? 'ref ' + tx.reference : null, tx.counterAccountBankName, extra]
+          .filter(Boolean).join(' · ');
+
+        // Nội dung chuyển khoản phải đúng nội dung đã cấp cho link (đối chiếu provider_payload.description trong DB).
+        // Khách sửa nội dung -> KHÔNG tự ghi nhận: giữ khoản chờ, lưu vết số tiền đã về (dòng FAILED + ghi chú, chống ghi trùng
+        // theo mã giao dịch) để văn phòng đối soát sao kê rồi xác nhận tay (POST /office/requests/:id/payments/confirm).
+        const expected = link.provider_payload?.description;
+        if (expected && !sameTransferContent(tx.description, expected)) {
+          await repo.insertPayment({
+            request_id: payment.request_id, amount: received, payment_method: 'BANK_TRANSFER', payment_channel: 'ONLINE',
+            payment_status: 'FAILED', transaction_reference: reference,
+            notes: payosNote(`TIỀN ĐÃ VỀ nhưng nội dung CK "${String(tx.description ?? '').slice(0, 80)}" khác "${expected}"`
+              + ' - văn phòng đối soát sao kê rồi xác nhận tay'),
+          });
+          log.warn('payOS transfer content differs from the payment link; held for manual review',
+            { paymentId, serviceRequestId: Number(payment.request_id) });
+          await notifier(client).requestCustomer(payment.request_id, {
+            type: 'PAYMENT_REVIEW', icon: '⚠️', title: 'Nội dung chuyển khoản không đúng',
+            body: `HRMSS đã nhận ${vnd(received)} nhưng nội dung chuyển khoản khác "${expected}". `
+              + 'Văn phòng sẽ kiểm tra và xác nhận cho bạn.',
+          });
+          return { result: 'DESCRIPTION_MISMATCH', payment_id: paymentId, received_amount: received };
+        }
 
         // Mã đã trả xong / mã cũ đã bị thay (FAILED): tiền vẫn về tài khoản -> GHI VÀO ĐƠN thành tiền dư để văn phòng hoàn,
         // không bỏ qua (trước đây trả ALREADY_PAID / PAYMENT_NOT_PENDING và tiền thật không có trong sổ).
@@ -533,9 +613,9 @@ export function createBillingService({
           const extra = await repo.insertPayment({
             request_id: payment.request_id, amount: received, payment_method: 'BANK_TRANSFER', payment_channel: 'ONLINE',
             payment_status: 'CONFIRMED', paid_at: now(), transaction_reference: reference,
-            notes: sepayNote(`chuyển vào mã ${PAYMENT_CODE_PREFIX}${paymentId} ${payment.payment_status === 'CONFIRMED' ? 'đã thanh toán' : 'đã huỷ'} - kiểm tra / hoàn tiền`),
+            notes: payosNote(`chuyển vào link payOS #${paymentId} ${payment.payment_status === 'CONFIRMED' ? 'đã thanh toán' : 'đã huỷ'} - kiểm tra / hoàn tiền`),
           });
-          log.warn('SePay transfer to a closed payment code; credited to the request', { paymentId, serviceRequestId: Number(payment.request_id) });
+          log.warn('payOS transfer to a closed payment link; credited to the request', { paymentId, serviceRequestId: Number(payment.request_id) });
           await notifier(client).requestCustomer(payment.request_id, {
             type: 'PAYMENT_RECEIVED', icon: '💰', title: 'HRMSS đã nhận thêm tiền chuyển khoản',
             body: `HRMSS đã nhận ${vnd(received)}. Nếu bạn chuyển dư, văn phòng sẽ liên hệ hoàn lại.`,
@@ -552,12 +632,12 @@ export function createBillingService({
           await repo.insertPayment({
             request_id: payment.request_id, amount: received, payment_method: 'BANK_TRANSFER', payment_channel: 'ONLINE',
             payment_status: 'CONFIRMED', paid_at: now(), transaction_reference: reference,
-            notes: sepayNote(`chuyển thiếu ${vnd(requested - received)} so với mã ${PAYMENT_CODE_PREFIX}${paymentId}`),
+            notes: payosNote(`chuyển thiếu ${vnd(requested - received)} so với link payOS #${paymentId}`),
           });
           await repo.updatePayment(payment.payment_id, { amount: requested - received });
           const txn = await repo.findOnlineTxnByPayment(payment.payment_id);
           if (txn) await repo.updateOnlineTxn(txn.online_transaction_id, { requested_amount: requested - received });
-          log.warn('SePay transfer below the requested amount', { paymentId, serviceRequestId: Number(payment.request_id) });
+          log.warn('payOS transfer below the requested amount', { paymentId, serviceRequestId: Number(payment.request_id) });
           await notifier(client).requestCustomer(payment.request_id, {
             type: 'PAYMENT_RECEIVED', icon: '💰', title: 'HRMSS đã nhận một phần tiền chuyển khoản',
             body: `HRMSS đã nhận ${vnd(received)}, còn thiếu ${vnd(requested - received)}. Mở đơn để quét mã thanh toán phần còn lại.`,
@@ -571,13 +651,13 @@ export function createBillingService({
         if (received > requested) {
           outcome = 'OVERPAID';
           customerBody = `HRMSS đã nhận ${vnd(received)}, dư ${vnd(received - requested)} so với số cần trả. Văn phòng sẽ liên hệ hoàn lại phần dư.`;
-          log.warn('SePay transfer above the requested amount', { paymentId, serviceRequestId: Number(payment.request_id) });
+          log.warn('payOS transfer above the requested amount', { paymentId, serviceRequestId: Number(payment.request_id) });
         }
-        const note = sepayNote(outcome === 'OVERPAID' ? 'chuyển dư ' + vnd(received - requested) + ' - cần hoàn' : null);
+        const note = payosNote(outcome === 'OVERPAID' ? 'chuyển dư ' + vnd(received - requested) + ' - cần hoàn' : null);
         await confirmTransfer(repo, client, payment, { reference, by: null, note, amount: received, customerBody });
         return { result: outcome, payment_id: paymentId, received_amount: received, requested_amount: requested };
       });
-      log.operation('UPDATE', 'payment', { action: 'sepay_' + result.result.toLowerCase(), paymentId: result.payment_id });
+      log.operation('UPDATE', 'payment', { action: 'payos_' + result.result.toLowerCase(), paymentId: result.payment_id });
       return result;
     },
 

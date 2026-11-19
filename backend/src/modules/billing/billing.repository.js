@@ -88,7 +88,7 @@ export function createBillingRepository(context) {
       return Payment.findOne({ ...options, where: { payment_id: paymentId }, raw: true, ...(forUpdate ? { lock: true } : {}) });
     },
 
-    // Chống xử lý trùng webhook: transaction_reference = 'SEPAY-<id giao dịch SePay>'.
+    // Chống xử lý trùng webhook: transaction_reference = 'PAYOS-<mã giao dịch ngân hàng>' (dữ liệu cũ: 'SEPAY-<id>').
     async findPaymentByReference(reference) {
       return Payment.findOne({ ...options, where: { transaction_reference: reference }, attributes: ['payment_id'], raw: true });
     },

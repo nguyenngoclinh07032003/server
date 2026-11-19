@@ -146,7 +146,7 @@ export function createRoutes(
   // Ca làm việc + lịch theo ngày: văn phòng (/office/shifts), thợ (/technician/schedule).
   router.use("/office/shifts", createOfficeShiftRoutes(technicianShiftsService, sessionService));
   router.use("/technician/schedule", createTechnicianScheduleRoutes(technicianShiftsService, sessionService));
-  // Webhook ngân hàng (SePay) báo tiền về - xác thực bằng chữ ký HMAC, không dùng phiên đăng nhập.
+  // Webhook payOS báo tiền chuyển khoản về - xác thực bằng chữ ký HMAC (checksum key), không dùng phiên đăng nhập.
   router.use("/payments", createPaymentWebhookRoutes(billingService));
 
   // Khu vực phục vụ: 126 phường/xã Hà Nội sau sáp nhập (công khai, chỉ đọc).

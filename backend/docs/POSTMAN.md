@@ -73,6 +73,6 @@ Collection `HRMSS-Order-Lifecycle-2026-11-12.insomnia.json` (58 request, 102 tes
 1. Import file vào Insomnia (cần bản có script, v9 trở lên), chọn sub environment `VPS` hoặc `Local`.
 2. Điền `*_identifier` / `*_password` của 5 vai trò trong Base Environment, chạy thư mục `00 - Đăng nhập & phiên`: token lưu vào `token_ADMIN`, `token_MANAGER`, `token_STAFF`, `token_TECH`, `token_CUSTOMER`.
 3. ID (`request_id`, `job_id`, `service_id`, `address_id`...) lấy từ request tạo / danh sách rồi điền vào môi trường; một số request tạo mới tự lưu ID. Giờ hẹn khi đặt đơn tự đặt là 9:00 sáng mai (giờ VN).
-4. `/auth/refresh`, `/auth/logout*` cần biến `origin` thuộc `CORS_ORIGIN` của server. Webhook SePay gửi tay luôn 401 (thiếu chữ ký HMAC) — chỉ để kiểm tra chặn chữ ký sai.
+4. `/auth/refresh`, `/auth/logout*` cần biến `origin` thuộc `CORS_ORIGIN` của server. Webhook payOS gửi tay luôn 401 (thiếu chữ ký HMAC của `data`) — chỉ để kiểm tra chặn chữ ký sai.
 
 Request có ghi "CẨN THẬN" sẽ xóa dữ liệu thật. Không export lại file sau khi đã điền mật khẩu / token.
