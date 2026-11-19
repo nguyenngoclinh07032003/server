@@ -57,6 +57,8 @@ import { createPeriodsViolationsService } from "./modules/attendance/periods-vio
 import { createDispatchSettingsRoutes } from "./modules/system-settings/system-settings.routes.js";
 import { createSystemSettingsService } from "./modules/system-settings/system-settings.service.js";
 import { createAttendanceService } from "./modules/attendance/attendance.service.js";
+import { createSalaryConfigRoutes } from "./modules/salaries/salary-config.routes.js";
+import { createSalaryConfigService } from "./modules/salaries/salary-config.service.js";
 import { createFollowUpVisitRoutes } from "./modules/follow-up-visits/follow-up-visits.routes.js";
 import { createFollowUpVisitsService } from "./modules/follow-up-visits/follow-up-visits.service.js";
 import { authenticate } from "./shared/middlewares/authenticate.js";
@@ -92,6 +94,7 @@ export function createRoutes(
   workShiftsService = createWorkShiftsService(),
   periodsViolationsService = createPeriodsViolationsService(),
   systemSettingsService = createSystemSettingsService(),
+  salaryConfigService = createSalaryConfigService(),
 ) {
   const router = Router();
   const serviceCatalogController = createServiceCatalogController(serviceCatalogService);
@@ -165,6 +168,8 @@ export function createRoutes(
   router.use("/attendance/periods", createAttendancePeriodRoutes(periodsViolationsService, sessionService));
   router.use("/attendance", createAttendanceRoutes(attendanceService, sessionService));
   router.use("/violations", createViolationRoutes(periodsViolationsService, sessionService));
+  // Cấu hình lương: chính sách chức vụ + ghi đè riêng (đơn giá ca, phụ cấp, thưởng chuyên cần). Không tính lương.
+  router.use("/salaries/config", createSalaryConfigRoutes(salaryConfigService, sessionService));
   // Webhook payOS báo tiền chuyển khoản về - xác thực bằng chữ ký HMAC (checksum key), không dùng phiên đăng nhập.
   router.use("/payments", createPaymentWebhookRoutes(billingService));
 

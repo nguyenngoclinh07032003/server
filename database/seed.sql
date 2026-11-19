@@ -378,6 +378,19 @@ INSERT INTO hrmss.permission (permission_code, description) VALUES
 ('request.read.all', 'Read all service requests (menu visibility)')
 ON CONFLICT DO NOTHING;
 
+-- 2f. Chấm công / vi phạm / cấu hình lương (19/11/2026). Có trên VPS. Id lấy từ bộ đếm.
+INSERT INTO hrmss.permission (permission_code, description) VALUES
+('attendance.clock.own', 'Check in to own shifts, view own attendance and violations'),
+('attendance.read.all', 'View the attendance board of all staff'),
+('attendance.manage', 'Record shifts on behalf of staff, mark days off, remove shifts'),
+('attendance.review', 'Approve or reject recorded shifts'),
+('attendance.config.manage', 'Manage the office shift catalog'),
+('violation.read', 'View violations of all staff'),
+('violation.manage', 'Create, edit and delete violations'),
+('salary.config.read', 'View salary configuration and attendance periods'),
+('salary.config.manage', 'Manage salary configuration and attendance periods')
+ON CONFLICT DO NOTHING;
+
 -- 3. Vai trò gốc (DB mới: migration chạy trước seed). Trùng với seed_master_data_final.sql -> bỏ qua.
 INSERT INTO hrmss.role (role_id, role_code, role_name, description, is_internal) VALUES
 (1, 'CUSTOMER',     'Khách hàng',          'Khách hàng sử dụng ứng dụng di động để đặt và theo dõi dịch vụ sửa chữa', FALSE),
@@ -451,12 +464,56 @@ FROM (VALUES
   ('MANAGER', 'request.manage'),
   ('MANAGER', 'request.read.all'),
   ('OFFICE_STAFF', 'request.read.all'),
-  ('MANAGER', 'report.read')
+  ('MANAGER', 'report.read'),
+  ('MANAGER', 'attendance.clock.own'),
+  ('OFFICE_STAFF', 'attendance.clock.own'),
+  ('TECHNICIAN', 'attendance.clock.own'),
+  ('ADMIN', 'attendance.read.all'),
+  ('MANAGER', 'attendance.read.all'),
+  ('ADMIN', 'attendance.manage'),
+  ('MANAGER', 'attendance.manage'),
+  ('ADMIN', 'attendance.review'),
+  ('MANAGER', 'attendance.review'),
+  ('ADMIN', 'attendance.config.manage'),
+  ('MANAGER', 'attendance.config.manage'),
+  ('ADMIN', 'violation.read'),
+  ('MANAGER', 'violation.read'),
+  ('ADMIN', 'violation.manage'),
+  ('MANAGER', 'violation.manage'),
+  ('ADMIN', 'salary.config.read'),
+  ('MANAGER', 'salary.config.read'),
+  ('ADMIN', 'salary.config.manage'),
+  ('MANAGER', 'salary.config.manage')
 ) AS g(role_code, permission_code)
 JOIN hrmss.role r ON r.role_code = g.role_code
 JOIN hrmss.permission p ON p.permission_code = g.permission_code
 ON CONFLICT DO NOTHING;
 
+
+-- 4b. Chức vụ thuộc role (19/11/2026). Chỉ gắn chức vụ chưa có role, bỏ qua nếu đã có nhân sự role khác giữ chức vụ đó.
+UPDATE hrmss."position" p
+SET role_id = r.role_id
+FROM (VALUES (1, 'TECHNICIAN'), (2, 'TECHNICIAN'), (3, 'TECHNICIAN'),
+             (4, 'OFFICE_STAFF'), (6, 'OFFICE_STAFF'),
+             (7, 'MANAGER'), (8, 'ADMIN')) AS m(position_id, role_code)
+JOIN hrmss.role r ON r.role_code = m.role_code
+WHERE p.position_id = m.position_id
+  AND p.role_id IS NULL
+  AND NOT EXISTS (
+    SELECT 1 FROM hrmss.user_information ui
+    JOIN hrmss.user_account ua ON ua.user_id = ui.user_id
+    WHERE ui.position_id = p.position_id AND ua.role_id <> r.role_id);
+
+-- 4c. Ca mẫu văn phòng (sửa / thêm trên web sau). Đã có mã -> bỏ qua.
+INSERT INTO hrmss.work_shift (shift_code, shift_name, start_time, end_time, sort_order) VALUES
+('S', 'Ca sáng', '08:00', '12:00', 10),
+('C', 'Ca chiều', '13:30', '17:30', 20)
+ON CONFLICT DO NOTHING;
+
+-- 4d. Tự động phân công thợ: BẬT (giống hành vi khi chưa có dòng cấu hình). Đã có -> giữ nguyên.
+INSERT INTO hrmss.system_setting (setting_key, setting_value, description)
+VALUES ('dispatch.auto_assign_enabled', 'true'::jsonb, 'Tự động bắn đơn cho thợ. false = đơn chờ văn phòng gán tay')
+ON CONFLICT DO NOTHING;
 
 -- 5. Menu sidebar mặc định (đúng 8 dòng đang chạy trên VPS)
 INSERT INTO hrmss.menu (menu_key, type, title, path, icon, permission_id, sort_order, is_active)
@@ -474,6 +531,25 @@ FROM (VALUES
 LEFT JOIN hrmss.permission p ON p.permission_code = m.permission_code
 -- Đã có dòng menu: chỉ điền quyền khi còn trống (DB mới: lần chạy trước seed chưa có quyền gốc), không ghi đè chỉnh sửa trên web.
 ON CONFLICT (menu_key) DO UPDATE SET permission_id = COALESCE(hrmss.menu.permission_id, EXCLUDED.permission_id);
+
+-- 5b. Menu các trang mới (19/11/2026): Lịch ca thợ, Báo cáo, Lương, Chấm công.
+--     Đã có menu_key, HOẶC đã có mục trỏ tới cùng trang (thêm tay với key khác) -> bỏ qua, không tạo trùng.
+--     Sidebar ẩn / hiện theo quyền thật của trang (backend menu.policy.js).
+INSERT INTO hrmss.menu (menu_key, type, title, path, icon, permission_id, sort_order, is_active)
+SELECT m.menu_key, m.type, m.title, m.path, m.icon, p.permission_id, m.sort_order, true
+FROM (VALUES
+  ('schedule', 'item', 'Lịch ca thợ', '/admin/schedule', 'calendar-days', 'request.read.all', 82),
+  ('reports', 'item', 'Báo cáo', '/admin/reports', 'chart-column', 'report.read', 85),
+  ('salary_heading', 'heading', 'Lương', NULL, NULL, NULL, 151),
+  ('salary_config', 'item', 'Cấu hình lương', '/salaries/config', 'banknote', 'salary.config.read', 152),
+  ('attendance_heading', 'heading', 'Chấm công', NULL, NULL, NULL, 153),
+  ('work_shifts', 'item', 'Ca làm việc', '/attendance/shifts', 'clock', 'attendance.config.manage', 154),
+  ('attendance_board', 'item', 'Bảng chấm công', '/attendance', 'calendar-check', 'attendance.read.all', 155),
+  ('violations', 'item', 'Vi phạm', '/violations', 'triangle-alert', 'violation.read', 156)
+) AS m(menu_key, type, title, path, icon, permission_code, sort_order)
+LEFT JOIN hrmss.permission p ON p.permission_code = m.permission_code
+WHERE m.path IS NULL OR NOT EXISTS (SELECT 1 FROM hrmss.menu x WHERE x.path = m.path)
+ON CONFLICT (menu_key) DO NOTHING;
 
 -- 6. Mục "Quản lý khách hàng" chuyển từ account.read sang customer.read (MANAGER, OFFICE_STAFF cũng thấy).
 --    Chỉ đổi khi mục vẫn còn quyền mặc định cũ; ADMIN đã chỉnh quyền khác trên web thì giữ nguyên.
