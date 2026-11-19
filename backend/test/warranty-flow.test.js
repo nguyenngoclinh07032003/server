@@ -14,6 +14,7 @@ import {
   evaluateWarrantyEligibility,
   parseSlotRangeUtc,
   toVnClock,
+  warrantySlotsForDate,
 } from '../src/modules/customer-requests/warranty-policy.js';
 import { createSchedulerService } from '../src/modules/scheduler/scheduler.service.js';
 
@@ -135,6 +136,82 @@ test('TC-01..TC-03: warranty-policy evaluates active, final day before 18:00, an
   const { scheduled_start, scheduled_end } = parseSlotRangeUtc('2026-10-20', '08h00 - 10h00');
   assert.equal(scheduled_start.toISOString(), '2026-10-20T01:00:00.000Z');
   assert.equal(scheduled_end.toISOString(), '2026-10-20T03:00:00.000Z');
+});
+
+test('Ngày hết hạn bảo hành chỉ nhận ca BẮT ĐẦU trước 18h00 (khớp app), cả khi đặt trước', () => {
+  const original = {
+    request_id: '1',
+    request_type: 'STANDARD',
+    request_status: 'COMPLETED',
+    warranty_days: 30,
+    warranty_start_date: '2026-10-01',
+    warranty_end_date: '2026-10-31',
+    status_history: [{ new_status: 'COMPLETED', changed_at: '2026-10-01T03:00:00Z' }],
+  };
+  const ALL = ['08h00 - 10h00', '10h00 - 12h00', '12h00 - 14h00', '14h00 - 16h00', '16h00 - 18h00', '18h00 - 20h00'];
+
+  // Ngày cuối 10:00 VN: còn 12h, 14h, 16h; không có 18h00 - 20h00.
+  const morning = evaluateWarrantyEligibility(original, { now: new Date('2026-10-31T03:00:00Z') });
+  assert.equal(morning.eligible, true);
+  assert.deepEqual(morning.available_slots_today, ['12h00 - 14h00', '14h00 - 16h00', '16h00 - 18h00']);
+
+  // 15:30 VN: ca 16h00 vừa đủ báo trước 30 phút -> vẫn đặt được.
+  const at1530 = evaluateWarrantyEligibility(original, { now: new Date('2026-10-31T08:30:00Z') });
+  assert.equal(at1530.eligible, true);
+  assert.deepEqual(at1530.available_slots_today, ['16h00 - 18h00']);
+  assert.deepEqual(at1530.available_dates, ['2026-10-31']);
+
+  // 15:31 -> 17:59 VN: chỉ còn ca 18h (không nhận ngày cuối) -> hết hạn đặt, giống app.
+  for (const iso of ['2026-10-31T08:31:00Z', '2026-10-31T10:59:00Z']) {
+    const r = evaluateWarrantyEligibility(original, { now: new Date(iso) });
+    assert.equal(r.eligible, false, iso);
+    assert.equal(r.reason_code, 'WARRANTY_FINAL_DAY_CUTOFF', iso);
+    assert.match(r.message, /không còn ca/, iso);
+    assert.equal(r.retention_voucher.code, 'TRIAN15');
+  }
+  assert.match(evaluateWarrantyEligibility(original, { now: new Date('2026-10-31T11:05:00Z') }).message, /sau 18h00/);
+
+  // Đặt trước (28/10 10:00 VN): ngày 31/10 chọn được nhưng không có ca 18h; ngày 30/10 vẫn có ca 18h.
+  const ahead = new Date('2026-10-28T03:00:00Z');
+  const aheadElig = evaluateWarrantyEligibility(original, { now: ahead });
+  assert.deepEqual(aheadElig.available_dates, ['2026-10-28', '2026-10-29', '2026-10-30', '2026-10-31']);
+  assert.deepEqual(warrantySlotsForDate('2026-10-31', '2026-10-31', ahead), ALL.slice(0, 5));
+  assert.deepEqual(warrantySlotsForDate('2026-10-30', '2026-10-31', ahead), ALL);
+  assert.deepEqual(warrantySlotsForDate('2026-11-01', '2026-10-31', ahead), [], 'quá hạn bảo hành');
+  assert.deepEqual(warrantySlotsForDate('2026-10-27', '2026-10-31', ahead), [], 'ngày đã qua');
+
+  // Ngày thường sau 17:30 VN: hôm nay hết ca -> bắt đầu từ ngày mai (không đổi).
+  const evening = evaluateWarrantyEligibility(original, { now: new Date('2026-10-20T10:45:00Z') });
+  assert.equal(evening.available_dates[0], '2026-10-21');
+  assert.deepEqual(evening.available_slots_today, []);
+});
+
+test('POST /warranty: ngày hết hạn chọn ca 18h00 - 20h00 bị từ chối, ca 16h00 - 18h00 được nhận', async () => {
+  const todayVn = toVnClock(new Date()).ymd;
+  const endYmd = addDaysYmd(todayVn, 3);
+  const repo = makeWarrantyRepo({ startYmd: addDaysYmd(todayVn, -20), endYmd });
+  const customerRequestsService = createCustomerRequestsService({
+    repository: () => repo,
+    transaction: noTx,
+    notifier: noopNotifier,
+    dispatch: noopDispatch,
+  });
+  const { server, call } = await start({ customerRequestsService });
+  try {
+    const elig = await call('GET', '/customer/requests/1/warranty-eligibility');
+    assert.ok(elig.body.data.available_dates.includes(endYmd));
+    const late = await call('POST', '/customer/requests/1/warranty', { scheduled_date: endYmd, time_slot: '18h00 - 20h00' });
+    assert.equal(late.status, 400);
+    assert.equal(late.body.code, 'INVALID_TIME_SLOT');
+    const dayBefore = await call('POST', '/customer/requests/1/warranty', {
+      scheduled_date: addDaysYmd(endYmd, -1), time_slot: '18h00 - 20h00',
+    });
+    assert.equal(dayBefore.status, 201, 'ngày trước hạn vẫn nhận ca 18h00');
+    const ok = await call('POST', '/customer/requests/1/warranty', { scheduled_date: endYmd, time_slot: '16h00 - 18h00' });
+    assert.equal(ok.status, 201);
+  } finally {
+    server.close();
+  }
 });
 
 test('TC-04..TC-07: HTTP GET warranty-eligibility & POST warranty validation + booking', async () => {

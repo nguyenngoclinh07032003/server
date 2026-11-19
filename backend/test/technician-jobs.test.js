@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { createApp } from '../src/app.js';
-import { createTechnicianJobsService } from '../src/modules/technician-jobs/technician-jobs.service.js';
+import { createTechnicianJobsService, isSameAsLatestDiagnosis } from '../src/modules/technician-jobs/technician-jobs.service.js';
 import { noopDispatch } from '../src/modules/dispatch/dispatch.service.js';
 
 const tokens = { TECH_A: 'a1'.repeat(32), TECH_B: 'b2'.repeat(32), CUSTOMER: 'c3'.repeat(32) };
@@ -46,7 +46,12 @@ function fakeRepo() {
     async updateVisit(_id, f) { Object.assign(visit, f); },
     async updateAssignment(_id, f) { Object.assign(job, f); },
     async changeRequestStatus({ from, to }) { req.request_status = to; history.push([from, to]); },
-    async insertDiagnosis(d) { visit.diagnoses.push({ diagnosis_id: '1', ...d, repair_recommendation: d.recommendation }); },
+    async insertDiagnosis(d) {
+      visit.diagnoses.push({
+        diagnosis_id: String(visit.diagnoses.length + 1), recorded_by: d.recordedBy,
+        symptoms: d.symptoms, findings: d.findings, repair_recommendation: d.recommendation,
+      });
+    },
     async listMaterials() { return materials; },
     async findMaterialById(id) { return materials.find((m) => m.material_id === String(id)) || null; },
     async insertMaterialUsage({ materialId, usedQuantity, notes }) {
@@ -85,6 +90,25 @@ function fakeRepo() {
       for (const q of req.quotations) for (const it of q.items) if (it.quotation_item_id === String(itemId)) it.receipt_attachment_id = attachmentId;
     },
     async findVisitPhotos(ids, visitId, by) { return ids.filter((id) => String(id) === '70' && visitId === '5' && String(by) === '54').map((id) => ({ attachment_id: id })); },
+    // Ảnh thợ 54 tải cho lượt đến 5: 70, 74 = ảnh chứng từ (DOCUMENT); 72 = ảnh bàn giao; 73 = DOCUMENT đã gắn bước quy trình.
+    photos: {
+      70: { evidence_type: 'DOCUMENT', procedure_step_id: null },
+      72: { evidence_type: 'AFTER_REPAIR', procedure_step_id: null },
+      73: { evidence_type: 'DOCUMENT', procedure_step_id: '8' },
+      74: { evidence_type: 'DOCUMENT', procedure_step_id: null },
+    },
+    async findReceiptPhoto(id, visitId, by) {
+      const p = this.photos[String(id)];
+      return p && visitId === '5' && String(by) === '54' ? { attachment_id: String(id), ...p } : null;
+    },
+    async findReceiptUsage(attachmentId, exceptItemId) {
+      for (const q of req.quotations) {
+        for (const it of q.items) {
+          if (String(it.receipt_attachment_id) === String(attachmentId) && it.quotation_item_id !== String(exceptItemId)) return it;
+        }
+      }
+      return null;
+    },
     async onTheWayRequestIds() { return []; },
     async upsertTechnicianLocation({ technicianId, latitude, longitude, accuracy, sharingEnabled }) {
       return {
@@ -271,6 +295,88 @@ test('Linh kiện mua ngoài: báo giá phát sinh đánh dấu mua ngoài, khá
     assert.equal(attached.body.data.job.quotations[0].items[0].receipt_attachment_id, 70);
     assert.equal((await call('/3/complete', { method: 'PATCH', body: { work_performed: 'Thay tụ nguồn mới' } })).status, 200);
   } finally { server.close(); }
+});
+
+test('Biên lai mua ngoài (luật chặt): chỉ ảnh DOCUMENT chưa gắn bước quy trình, mỗi ảnh chỉ cho 1 dòng linh kiện', async () => {
+  const repo = fakeRepo();
+  const { server, call } = await start(repo);
+  try {
+    repo.job.arrived_at = new Date();
+    assert.equal((await call('/3/start', { method: 'PATCH' })).status, 200);
+    const part = (name, price) => ({ item_type: 'MATERIAL', description_snapshot: name, quantity: 1, unit_price: price, external_purchase: true });
+    const sent = await call('/3/quotation', { method: 'POST', body: { items: [part('Tụ nguồn 400V', 150000), part('Rắc co đồng 6.35', 200000)] } });
+    assert.equal(sent.status, 201);
+    repo.job.visit.request.quotations[0].quotation_status = 'APPROVED';
+    repo.job.visit.request.request_status = 'READY_FOR_REPAIR';
+    const receipt = (itemId, attachment_id) => call(`/3/quotation-items/${itemId}/receipt`, { method: 'PATCH', body: { attachment_id } });
+    const receiptsNow = () => repo.job.visit.request.quotations[0].items.map((it) => it.receipt_attachment_id);
+
+    assert.equal((await receipt(1, 70)).status, 200, 'app gửi attachment_id dạng số');
+    const reused = await receipt(2, '70');
+    assert.equal(reused.status, 409);
+    assert.equal(reused.body.code, 'RECEIPT_ALREADY_USED');
+    assert.deepEqual(reused.body.errors, [{ field: 'quotation_items.1', message: 'Tụ nguồn 400V' }]);
+    for (const [id, why] of [[72, 'ảnh bàn giao không phải chứng từ'], [73, 'ảnh đã gắn bước quy trình']]) {
+      const bad = await receipt(2, id);
+      assert.equal(bad.status, 400, why);
+      assert.equal(bad.body.code, 'INVALID_RECEIPT_PHOTO', why);
+    }
+    assert.equal((await receipt(2, 71)).body.code, 'INVALID_PHOTO', 'ảnh không phải của thợ / lượt đến này');
+    assert.deepEqual(receiptsNow(), ['70', null], 'các lần bị chặn không ghi gì');
+
+    // Còn thiếu biên lai dòng 2 -> chưa nộp biên bản được.
+    const blocked = await call('/3/complete', { method: 'PATCH', body: { work_performed: 'Thay tụ nguồn và rắc co' } });
+    assert.equal(blocked.body.code, 'RECEIPT_REQUIRED');
+    assert.deepEqual(blocked.body.errors, [{ field: 'quotation_items.2', message: 'Rắc co đồng 6.35' }]);
+
+    assert.equal((await receipt(2, 74)).status, 200);
+    assert.equal((await receipt(1, 70)).status, 200, 'gắn lại đúng ảnh cũ cho đúng dòng vẫn được');
+    assert.equal((await receipt(1, 74)).body.code, 'RECEIPT_ALREADY_USED', 'không lấy biên lai dòng khác');
+    assert.deepEqual(receiptsNow(), ['70', '74']);
+    assert.equal((await call('/3/complete', { method: 'PATCH', body: { work_performed: 'Thay tụ nguồn và rắc co' } })).status, 200);
+  } finally { server.close(); }
+});
+
+test('Chẩn đoán gửi lặp đúng nội dung bản mới nhất của chính thợ không ghi thêm; trạng thái đơn vẫn xử lý', async () => {
+  const repo = fakeRepo();
+  const { server, call } = await start(repo);
+  try {
+    repo.job.arrived_at = new Date();
+    assert.equal((await call('/3/start', { method: 'PATCH' })).status, 200);
+    const a = { symptoms: 'Hỏng tụ (Thay thế), Rò gas (Sửa chữa)', findings: 'Tụ phồng, rò gas rắc co', repair_recommendation: 'Thay tụ, hàn rắc co' };
+    const post = (body) => call('/3/diagnosis', { method: 'POST', body });
+    assert.equal((await post({ ...a, needs_quotation: false })).status, 201);
+    assert.equal(repo.job.visit.diagnoses.length, 1);
+    // Gửi lại y hệt nhưng có phát sinh -> không thêm bản ghi, đơn vẫn chuyển sang chờ báo giá.
+    const again = await post({ ...a, needs_quotation: true });
+    assert.equal(again.status, 201);
+    assert.equal(repo.job.visit.diagnoses.length, 1);
+    assert.equal(repo.job.visit.request.request_status, 'DIAGNOSED_PENDING_QUOTATION');
+    assert.ok(!('recorded_by' in again.body.data.job.diagnoses[0]), 'không trả người ghi ra app');
+    // Khoảng trắng đầu/cuối bị cắt như lúc lưu -> vẫn coi là trùng.
+    await post({ ...a, findings: '  Tụ phồng, rò gas rắc co  ' });
+    assert.equal(repo.job.visit.diagnoses.length, 1);
+    await post({ ...a, repair_recommendation: null });
+    assert.equal(repo.job.visit.diagnoses.length, 2, 'khác hướng xử lý -> bản mới');
+    await post(a);
+    assert.equal(repo.job.visit.diagnoses.length, 3, 'giống bản cũ nhưng không phải bản mới nhất -> vẫn ghi');
+    assert.deepEqual(again.body.data.job.diagnoses.map((d) => d.diagnosis_id), [1]);
+  } finally { server.close(); }
+});
+
+test('isSameAsLatestDiagnosis: so bản có id lớn nhất, chỉ khi cùng thợ ghi', () => {
+  const entry = { symptoms: 'Rò gas', findings: 'Rò rắc co', recommendation: null };
+  const rows = [
+    { diagnosis_id: '9', recorded_by: '54', symptoms: 'Khác', findings: 'Khác', repair_recommendation: null },
+    { diagnosis_id: '10', recorded_by: '54', symptoms: 'Rò gas', findings: 'Rò rắc co', repair_recommendation: '' },
+  ];
+  assert.equal(isSameAsLatestDiagnosis(rows, '54', entry), true, "'10' > '9' theo số, '' coi như null");
+  assert.equal(isSameAsLatestDiagnosis([...rows].reverse(), 54, entry), true, 'không phụ thuộc thứ tự mảng');
+  assert.equal(isSameAsLatestDiagnosis(rows, '55', entry), false, 'bản mới nhất của thợ khác -> ghi bản riêng');
+  assert.equal(isSameAsLatestDiagnosis(rows, '54', { ...entry, findings: 'Rò rắc co dàn nóng' }), false);
+  assert.equal(isSameAsLatestDiagnosis([], '54', entry), false);
+  assert.equal(isSameAsLatestDiagnosis(undefined, '54', entry), false);
+  assert.equal(isSameAsLatestDiagnosis([{ ...rows[1], recorded_by: null }], '54', entry), false);
 });
 
 test('Khách yêu cầu báo giá lại báo giá trước khi đi: thợ không xuất phát / check-in được tới khi gửi báo giá mới', async () => {

@@ -59,6 +59,16 @@ export function availableSlotsForDate(dateYmd, now = new Date()) {
     .map((s) => s.id);
 }
 
+// Ca đặt được cho một ngày khi đặt lịch BẢO HÀNH (khớp app: utils/warrantyPolicy.getSlotsForDate):
+// như ngày thường (bỏ ca đã qua / sát giờ), không quá ngày hết hạn, và RIÊNG ngày hết hạn bảo hành
+// (dù đặt trong ngày hay đặt trước) chỉ nhận ca BẮT ĐẦU trước 18h00 -> bỏ ca 18h00 - 20h00.
+export function warrantySlotsForDate(dateYmd, endYmd, now = new Date()) {
+  if (endYmd && dateYmd > endYmd) return [];
+  const slots = availableSlotsForDate(dateYmd, now);
+  if (dateYmd !== endYmd) return slots;
+  return slots.filter((id) => WORKING_SLOTS.find((s) => s.id === id).startHour < FINAL_DAY_CUTOFF_HOUR);
+}
+
 // Tính ngày bắt đầu/hết hạn bảo hành, các ngày/ca hợp lệ và quy tắc biên ngày cuối (18h00 VN).
 export function evaluateWarrantyEligibility(original, { openWarranty = null, customerLifetimePoints = 0, now = new Date() } = {}) {
   const base = { request_id: Number(original.request_id) };
@@ -112,13 +122,20 @@ export function evaluateWarrantyEligibility(original, { openWarranty = null, cus
 
   const isFinalDay = vn.ymd === endYmd;
   const daysRemaining = isFinalDay ? 1 : diffDaysYmd(vn.ymd, endYmd) + 1;
+  // Ca còn đặt được hôm nay (đã áp luật ngày cuối nếu hôm nay là ngày hết hạn).
+  const slotsToday = warrantySlotsForDate(vn.ymd, endYmd, now);
+  const pastCutoff = vn.minutes >= FINAL_DAY_CUTOFF_HOUR * 60;
 
-  if (isFinalDay && vn.minutes >= FINAL_DAY_CUTOFF_HOUR * 60) {
+  // Ngày cuối: sau 18h00, hoặc trước 18h00 nhưng không còn ca nào kịp bắt đầu trước 18h00 (cần báo trước 30 phút)
+  // -> không đặt được nữa (app hiện màn hình hết hạn + hotline + voucher giữ chân, giống nhau ở cả 2 trường hợp).
+  if (isFinalDay && (pastCutoff || slotsToday.length === 0)) {
     return {
       ...base,
       eligible: false,
       reason_code: 'WARRANTY_FINAL_DAY_CUTOFF',
-      message: 'Hôm nay là ngày cuối cùng của thời hạn bảo hành và đã quá giờ làm việc khả dụng của kỹ thuật viên (sau 18h00).',
+      message: pastCutoff
+        ? 'Hôm nay là ngày cuối cùng của thời hạn bảo hành và đã quá giờ làm việc khả dụng của kỹ thuật viên (sau 18h00).'
+        : 'Hôm nay là ngày cuối cùng của thời hạn bảo hành và không còn ca kiểm tra nào kịp bắt đầu trước 18h00.',
       warranty_days: days,
       completed_at: completedAt ? new Date(completedAt).toISOString() : startDate.toISOString(),
       warranty_end_date: endYmd,
@@ -136,20 +153,14 @@ export function evaluateWarrantyEligibility(original, { openWarranty = null, cus
     };
   }
 
-  const slotsToday = availableSlotsForDate(vn.ymd, now);
   const maxDate = (() => {
     const plus7 = addDaysYmd(vn.ymd, MAX_BOOK_AHEAD_DAYS);
     return plus7 < endYmd ? plus7 : endYmd;
   })();
+  // Chỉ liệt kê ngày còn ít nhất 1 ca đặt được (cùng hàm kiểm tra lúc POST /warranty).
   const availableDates = [];
-  if (isFinalDay) {
-    if (slotsToday.length > 0) availableDates.push(vn.ymd);
-  } else {
-    let cur = slotsToday.length > 0 ? vn.ymd : addDaysYmd(vn.ymd, 1);
-    while (cur <= maxDate) {
-      availableDates.push(cur);
-      cur = addDaysYmd(cur, 1);
-    }
+  for (let cur = vn.ymd; cur <= (isFinalDay ? vn.ymd : maxDate); cur = addDaysYmd(cur, 1)) {
+    if (warrantySlotsForDate(cur, endYmd, now).length > 0) availableDates.push(cur);
   }
 
   return {

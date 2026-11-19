@@ -94,7 +94,11 @@ export function createUploadsService({
     const role = account.role?.role_code;
     const requestId = row.request_id ?? (row.visit_id ? (await repo.findVisitRequestId(row.visit_id))?.request_id : null);
     if (role === 'CUSTOMER') return Boolean(requestId && await repo.findCustomerRequest(requestId, account.user_id));
-    if (role === 'TECHNICIAN') return Boolean(row.visit_id && await repo.technicianHasVisit(account.user_id, row.visit_id));
+    if (role === 'TECHNICIAN') {
+      if (row.visit_id) return repo.technicianHasVisit(account.user_id, row.visit_id);
+      // Ảnh khách gắn vào đơn: cùng luật với GET /uploads?request_id (thợ đang làm / đã làm xong đơn).
+      return Boolean(row.request_id && await repo.technicianOnRequest(account.user_id, row.request_id));
+    }
     return false;
   }
 
@@ -215,8 +219,15 @@ export function createUploadsService({
         const job = await repo.findTechnicianAssignment(data.job_id, account.user_id);
         if (!job) throw new AppError(404, 'JOB_NOT_FOUND', 'Job not found.');
         where = { visitId: job.visit_id };
+      } else if (role === 'TECHNICIAN' && data.request_id) {
+        // App thợ: ảnh khách gửi lúc đặt đơn (hiện trạng / triệu chứng ban đầu) để chẩn đoán.
+        // Chỉ thợ đang làm / đã làm xong đơn này; chỉ trả ảnh của khách (ảnh của thợ lấy bằng job_id).
+        if (!await repo.technicianOnRequest(account.user_id, data.request_id)) {
+          throw new AppError(404, 'REQUEST_NOT_FOUND', 'Request not found.');
+        }
+        where = { requestId: data.request_id, customerOnly: true };
       } else {
-        throw new AppError(400, 'VALIDATION_ERROR', 'Customers use request_id; technicians use job_id.');
+        throw new AppError(400, 'VALIDATION_ERROR', 'Customers use request_id; technicians use job_id (or request_id for the customer photos of their job).');
       }
       const rows = await repo.listAttachments(where);
       return { items: rows.map(toDto) };

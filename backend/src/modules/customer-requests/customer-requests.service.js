@@ -14,7 +14,7 @@ import { toGeoPoint } from '../../shared/utils/geo.js';
 import { defaultDispatch } from '../dispatch/dispatch.service.js';
 import {
   evaluateWarrantyEligibility,
-  availableSlotsForDate,
+  warrantySlotsForDate,
   parseSlotRangeUtc,
   WORKING_SLOT_IDS,
 } from './warranty-policy.js';
@@ -389,7 +389,8 @@ export function createCustomerRequestsService({
             if (data.scheduled_date < eligibility.server_today || data.scheduled_date > eligibility.max_selectable_date) {
               throw new AppError(400, 'DATE_OUT_OF_RANGE', 'Selected date is outside the allowed warranty booking range.');
             }
-            const validSlots = availableSlotsForDate(data.scheduled_date, now);
+            // Cùng luật với danh sách ca trả cho app: ngày hết hạn bảo hành chỉ nhận ca bắt đầu trước 18h00.
+            const validSlots = warrantySlotsForDate(data.scheduled_date, eligibility.warranty_end_date, now);
             if (!validSlots.includes(data.time_slot)) {
               throw new AppError(400, 'INVALID_TIME_SLOT', 'The selected time slot is no longer available.');
             }

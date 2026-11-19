@@ -55,18 +55,24 @@ test('Cloudinary: upload gửi form có chữ ký, chế độ authenticated, kh
 });
 
 // ---------------- HTTP ----------------
-const tokens = { C1: 'c1'.repeat(32), C2: 'c2'.repeat(32), T1: 'b1'.repeat(32), T2: 'b2'.repeat(32), STAFF: 'aa'.repeat(32) };
+const tokens = { C1: 'c1'.repeat(32), C2: 'c2'.repeat(32), T1: 'b1'.repeat(32), T2: 'b2'.repeat(32), T3: 'b3'.repeat(32), STAFF: 'aa'.repeat(32) };
 const accounts = {
   [tokens.C1]: { user_id: '10', role: { role_code: 'CUSTOMER' } },
   [tokens.C2]: { user_id: '20', role: { role_code: 'CUSTOMER' } },
   [tokens.T1]: { user_id: '30', role: { role_code: 'TECHNICIAN' } },
   [tokens.T2]: { user_id: '40', role: { role_code: 'TECHNICIAN' } },
   [tokens.STAFF]: { user_id: '50', role: { role_code: 'OFFICE_STAFF' } },
+  [tokens.T3]: { user_id: '60', role: { role_code: 'TECHNICIAN' } },
 };
 
 function fakeRepo() {
   const requests = { 1: { request_id: '1', request_status: 'RECEIVED', user: '10', visits: ['100'] }, 2: { request_id: '2', request_status: 'CANCELLED_BY_CUSTOMER', user: '10', visits: [] } };
-  const assignments = { 500: { assignment_id: '500', visit_id: '100', technician_id: '30', assignment_status: 'ACTIVE' }, 501: { assignment_id: '501', visit_id: '101', technician_id: '30', assignment_status: 'ENDED' } };
+  const assignments = {
+    500: { assignment_id: '500', visit_id: '100', technician_id: '30', assignment_status: 'ACTIVE' },
+    501: { assignment_id: '501', visit_id: '101', technician_id: '30', assignment_status: 'ENDED' },
+    // Thợ 60 đã trả việc đơn 1 -> không còn xem ảnh khách của đơn.
+    502: { assignment_id: '502', visit_id: '100', technician_id: '60', assignment_status: 'CANCELLED' },
+  };
   const rows = [];
   return {
     rows,
@@ -74,11 +80,16 @@ function fakeRepo() {
     async findTechnicianAssignment(id, techId) { const a = assignments[id]; return a && a.technician_id === String(techId) ? a : null; },
     async findVisitRequestId(visitId) { const r = Object.values(requests).find((x) => x.visits.includes(String(visitId))); return r ? { request_id: r.request_id } : null; },
     async technicianHasVisit(techId, visitId) { return Object.values(assignments).some((a) => a.technician_id === String(techId) && a.visit_id === String(visitId)); },
+    async technicianOnRequest(techId, requestId) {
+      const visits = requests[requestId]?.visits || [];
+      return Object.values(assignments).some((a) => a.technician_id === String(techId) && visits.includes(a.visit_id) && a.assignment_status !== 'CANCELLED');
+    },
     async lockOwner() {},
     async countAttachments({ requestId, visitId }) { return rows.filter((r) => (requestId ? r.request_id === requestId : r.visit_id === visitId)).length; },
     async insertAttachment(f) { const row = { attachment_id: String(rows.length + 1), uploaded_at: new Date(), ...f }; rows.push(row); return row; },
     async findAttachmentById(id) { return rows.find((r) => r.attachment_id === String(id)) || null; },
-    async listAttachments({ requestId, visitId }) {
+    async listAttachments({ requestId, visitId, customerOnly }) {
+      if (requestId && customerOnly) return rows.filter((r) => r.request_id === requestId);
       const visits = requestId ? requests[requestId].visits : [];
       return rows.filter((r) => (requestId ? (r.request_id === requestId || visits.includes(r.visit_id)) : r.visit_id === visitId));
     },
@@ -205,6 +216,38 @@ test('Uploads: thợ tải ảnh trước/sau vào việc của mình; khách ch
     assert.equal((await get(tokens.C2, '/?request_id=1')).status, 404);
     const techList = await get(tokens.T1, '/?job_id=500');
     assert.equal(techList.body.data.items.length, 1);
+  } finally { server.close(); }
+});
+
+test('Uploads: thợ đang làm / đã làm xong đơn xem được ảnh khách gửi lúc đặt (request_id), chỉ ảnh của khách', async () => {
+  const { server, upload, get } = await start();
+  try {
+    const custPhoto = await upload(tokens.C1, { request_id: '1', description: 'Máy kêu to khi chạy' });
+    const techPhoto = await upload(tokens.T1, { job_id: '500', evidence_type: 'PROBLEM_PHOTO', description: '[Triệu chứng] Rò gas' });
+    assert.equal(custPhoto.status, 201);
+    assert.equal(techPhoto.status, 201);
+
+    // App thợ: GET /uploads?request_id= (listRequestPhotos) -> chỉ ảnh khách, ảnh của thợ đã có ở job_id.
+    const list = await get(tokens.T1, '/?request_id=1');
+    assert.equal(list.status, 200);
+    assert.deepEqual(list.body.data.items.map((a) => [a.attachment_id, a.request_id, a.visit_id]),
+      [[custPhoto.body.data.attachment.attachment_id, 1, null]]);
+    assert.equal(list.body.data.items[0].description, 'Máy kêu to khi chạy');
+
+    // Thợ không được giao / đã trả việc -> 404 như đơn không tồn tại; đơn không có thật -> 404.
+    assert.equal((await get(tokens.T2, '/?request_id=1')).body.code, 'REQUEST_NOT_FOUND');
+    assert.equal((await get(tokens.T3, '/?request_id=1')).body.code, 'REQUEST_NOT_FOUND');
+    assert.equal((await get(tokens.T1, '/?request_id=999')).status, 404);
+    assert.equal((await get(tokens.T1, '/?request_id=abc')).status, 400);
+
+    // Xem từng ảnh khách: cùng luật.
+    const id = custPhoto.body.data.attachment.attachment_id;
+    assert.equal((await get(tokens.T1, `/${id}`)).status, 200);
+    assert.equal((await get(tokens.T2, `/${id}`)).status, 404);
+    assert.equal((await get(tokens.T3, `/${id}`)).status, 404);
+
+    // Khách vẫn thấy đủ cả ảnh mình và ảnh thợ.
+    assert.equal((await get(tokens.C1, '/?request_id=1')).body.data.items.length, 2);
   } finally { server.close(); }
 });
 

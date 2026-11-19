@@ -51,6 +51,18 @@ export function createUploadsRepository(context) {
       return Boolean(row);
     },
 
+    // Thợ đang làm (ACTIVE) hoặc đã làm xong (ENDED) một lượt đến của đơn; phân công đã hủy / trả việc không tính.
+    async technicianOnRequest(technicianId, requestId) {
+      const row = await Assignment.findOne({
+        ...options,
+        attributes: ['assignment_id'],
+        where: { technician_id: technicianId, assignment_status: { [Op.in]: ['ACTIVE', 'ENDED'] } },
+        include: [{ model: RepairVisit, as: 'visit', attributes: [], required: true, where: { request_id: requestId } }],
+        raw: true,
+      });
+      return Boolean(row);
+    },
+
     // Thợ còn đang làm (ACTIVE) lần sửa này thì mới được sửa/xóa ảnh của mình.
     async technicianActiveOnVisit(technicianId, visitId) {
       const row = await Assignment.findOne({
@@ -91,9 +103,12 @@ export function createUploadsRepository(context) {
     },
 
     // Theo đơn: ảnh khách gửi kèm đơn + ảnh thợ chụp ở mọi lần sửa của đơn đó. Theo lần sửa: chỉ ảnh lần sửa.
-    async listAttachments({ requestId, visitId }) {
+    // customerOnly: chỉ ảnh khách gắn thẳng vào đơn (request_id), không lấy ảnh các lượt đến (dùng cho thợ).
+    async listAttachments({ requestId, visitId, customerOnly = false }) {
       let where;
-      if (requestId) {
+      if (requestId && customerOnly) {
+        where = { request_id: requestId };
+      } else if (requestId) {
         const visits = await RepairVisit.findAll({ ...options, attributes: ['visit_id'], where: { request_id: requestId }, raw: true });
         const visitIds = visits.map((v) => v.visit_id);
         where = visitIds.length

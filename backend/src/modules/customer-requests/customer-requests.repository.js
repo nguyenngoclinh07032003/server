@@ -29,7 +29,28 @@ export function createCustomerRequestsRepository(context) {
     loyalty_point_transaction: PointTxn,
     service_procedure_step: ProcedureTemplate,
     request_procedure_step: ProcedureStep,
+    diagnosis: Diagnosis,
   } = models;
+
+  // Chẩn đoán của thợ trên mọi lượt đến của đơn (triệu chứng, kết luận, hướng xử lý) cho app Khách.
+  // Truy vấn riêng, không include lồng vào findRequestById: include hasMany lồng sẽ nhân chéo số dòng
+  // với items/procedure_steps/quotations/status_history. Chỉ lấy cột khách được xem (không lấy recorded_by).
+  async function findRequestDiagnoses(requestId) {
+    return Diagnosis.findAll({
+      ...options,
+      attributes: ['diagnosis_id', 'symptoms', 'findings', 'repair_recommendation', 'recorded_at'],
+      include: [{
+        model: RepairVisit, as: 'visit', required: true, attributes: ['visit_number'], where: { request_id: requestId },
+      }],
+      order: [
+        [{ model: RepairVisit, as: 'visit' }, 'visit_number', 'ASC'],
+        ['recorded_at', 'ASC'],
+        ['diagnosis_id', 'ASC'],
+      ],
+      raw: true,
+      nest: true,
+    });
+  }
 
   // Đóng mọi phân công còn ACTIVE của đơn (khách hủy / từ chối báo giá) để thợ không thao tác tiếp.
   async function endActiveAssignments(requestId, reason) {
@@ -344,8 +365,13 @@ export function createCustomerRequestsRepository(context) {
         ],
       });
 
-      return found ? found.get({ plain: true }) : null;
+      if (!found) return null;
+      const request = found.get({ plain: true });
+      request.diagnoses = await findRequestDiagnoses(request.request_id);
+      return request;
     },
+
+    findRequestDiagnoses,
 
     // Đơn bảo hành còn đang xử lý của một đơn gốc (chặn gửi trùng).
     findOpenWarrantyOf(originalRequestId) {

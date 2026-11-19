@@ -95,6 +95,9 @@ export function toCustomerRequestSummary(row) {
     // Đơn bảo hành thợ xác định ngoài phạm vi bảo hành -> tính tiền như đơn thường (app: outOfWarranty).
     out_of_warranty: Boolean(row.out_of_warranty_at),
     out_of_warranty_reason: row.out_of_warranty_reason ?? null,
+    // Thợ check-in trễ (ghi lúc /arrive): app khách hiện "Thợ check-in trễ X phút" cạnh khoản bồi thường trên hóa đơn.
+    late_minutes: row.late_minutes == null ? null : Number(row.late_minutes),
+    late_tier: row.late_tier ?? null,
     created_at: toIso(row.created_at),
     updated_at: toIso(row.updated_at),
     items: items.map((it) => ({
@@ -156,6 +159,19 @@ export function toCustomerRequestSummary(row) {
   };
 }
 
+// Chẩn đoán của thợ cho khách đọc (app: diagnosisReport, mục Triệu chứng). Chỉ trả nội dung,
+// không trả người ghi (recorded_by) hay visit_id nội bộ; visit_number để biết thuộc lượt đến nào.
+export function toCustomerDiagnosis(d) {
+  return {
+    diagnosis_id: safeId(d.diagnosis_id),
+    visit_number: safeId(d.visit?.visit_number ?? d.visit_number),
+    symptoms: d.symptoms ?? null,
+    findings: d.findings ?? null,
+    repair_recommendation: d.repair_recommendation ?? null,
+    recorded_at: toIso(d.recorded_at),
+  };
+}
+
 export function toCustomerRequestDetail(row) {
   if (!row) return null;
   const summary = toCustomerRequestSummary(row);
@@ -168,6 +184,8 @@ export function toCustomerRequestDetail(row) {
       contact_phone: row.contact_phone_snapshot,
     },
     procedure: toProcedure(row.items),
+    // Cũ -> mới (repository đã sắp theo lượt đến, giờ ghi); app lấy phần tử cuối làm chẩn đoán mới nhất.
+    diagnoses: (row.diagnoses || []).map(toCustomerDiagnosis),
   };
 }
 

@@ -91,7 +91,8 @@ export function createTechnicianJobsRepository(context) {
           model: Diagnosis,
           as: 'diagnoses',
           required: false,
-          attributes: ['diagnosis_id', 'visit_id', 'symptoms', 'findings', 'repair_recommendation', 'recorded_at'],
+          // recorded_by chỉ dùng trong service (chống ghi trùng), mapper không trả ra ngoài.
+          attributes: ['diagnosis_id', 'visit_id', 'recorded_by', 'symptoms', 'findings', 'repair_recommendation', 'recorded_at'],
         },
         {
           model: MaterialUsage,
@@ -587,6 +588,26 @@ export function createTechnicianJobsRepository(context) {
         raw: true, nest: true,
       });
       return row ?? null;
+    },
+
+    // Ảnh định dùng làm biên lai: phải do chính thợ tải cho lượt đến này; trả kèm loại ảnh và bước quy trình đã gắn.
+    findReceiptPhoto(attachmentId, visitId, uploadedBy) {
+      return Attachment.findOne({
+        ...options,
+        attributes: ['attachment_id', 'evidence_type', 'procedure_step_id'],
+        where: { attachment_id: attachmentId, visit_id: visitId, uploaded_by: uploadedBy },
+        raw: true,
+      });
+    },
+
+    // Dòng báo giá KHÁC đang dùng ảnh này làm biên lai (mỗi ảnh chỉ là biên lai của 1 linh kiện).
+    findReceiptUsage(attachmentId, exceptItemId) {
+      return QuotationItem.findOne({
+        ...options,
+        attributes: ['quotation_item_id', 'description_snapshot'],
+        where: { receipt_attachment_id: attachmentId, quotation_item_id: { [Op.ne]: exceptItemId } },
+        raw: true,
+      });
     },
 
     async setQuotationItemReceipt(itemId, attachmentId) {

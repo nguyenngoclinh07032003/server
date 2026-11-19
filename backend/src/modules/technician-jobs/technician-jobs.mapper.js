@@ -108,7 +108,8 @@ export function toTechnicianJob(row) {
         note: p.note ?? null,
         recorded_at: iso(p.recorded_at),
       })),
-    diagnoses: (visit.diagnoses || []).map((d) => ({
+    // Include không ORDER BY -> sắp theo thứ tự tạo để phần tử cuối luôn là chẩn đoán mới nhất.
+    diagnoses: sortById(visit.diagnoses, 'diagnosis_id').map((d) => ({
       diagnosis_id: safeId(d.diagnosis_id),
       symptoms: d.symptoms,
       findings: d.findings,

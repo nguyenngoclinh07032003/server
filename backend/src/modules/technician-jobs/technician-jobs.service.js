@@ -56,6 +56,20 @@ const log = logger.child('TechnicianJobs');
 const parseOrThrow = (schema, input, message) => sharedParse(schema, input ?? {}, message, 'body');
 
 const clean = (v) => (v ? sanitizeRichText(v) : null);
+
+// Bản chẩn đoán mới nhất (diagnosis_id lớn nhất) của lượt đến có phải của chính thợ này và trùng hệt nội dung
+// sắp ghi không. Giá trị so sánh đã qua clean() như lúc lưu nên khớp với dữ liệu trong DB.
+export function isSameAsLatestDiagnosis(diagnoses, technicianId, { symptoms, findings, recommendation }) {
+  const latest = (diagnoses || []).reduce(
+    (best, d) => (!best || BigInt(d.diagnosis_id) > BigInt(best.diagnosis_id) ? d : best),
+    null,
+  );
+  if (!latest || latest.recorded_by == null || String(latest.recorded_by) !== String(technicianId)) return false;
+  const same = (a, b) => (a || null) === (b || null);
+  return same(latest.symptoms, symptoms)
+    && same(latest.findings, findings)
+    && same(latest.repair_recommendation, recommendation);
+}
 // So tên dịch vụ: bỏ khoảng trắng thừa, không phân biệt hoa thường.
 const normalizeName = (v) => String(v ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
 
@@ -642,10 +656,16 @@ export function createTechnicianJobsService({
         const job = await lockOwnActiveJob(repo, technicianId, rawId);
         if (job.visit.visit_status !== 'IN_PROGRESS')
           throw new AppError(409, 'INVALID_VISIT_STATE', 'Check in before recording a diagnosis.');
-        await repo.insertDiagnosis({
-          visitId: job.visit_id, recordedBy: technicianId, symptoms: clean(data.symptoms),
-          findings: clean(data.findings), recommendation: clean(data.repair_recommendation),
-        });
+        const entry = {
+          symptoms: clean(data.symptoms),
+          findings: clean(data.findings),
+          recommendation: clean(data.repair_recommendation),
+        };
+        // App gửi lại đúng nội dung bản mới nhất của chính thợ (bấm lặp, gửi báo giá bổ sung kèm chẩn đoán cũ)
+        // -> không ghi thêm bản trùng (khách sẽ thấy 2 dòng giống hệt); trạng thái đơn vẫn xử lý như dưới.
+        if (!isSameAsLatestDiagnosis(job.visit.diagnoses, technicianId, entry)) {
+          await repo.insertDiagnosis({ visitId: job.visit_id, recordedBy: technicianId, ...entry });
+        }
         const reqStatus = job.visit.request.request_status;
         if (data.needs_quotation && reqStatus === 'IN_PROGRESS') {
           await repo.changeRequestStatus({
@@ -787,7 +807,10 @@ export function createTechnicianJobsService({
     },
 
     // PATCH /technician/jobs/:id/quotation-items/:itemId/receipt — gắn ảnh biên lai cho linh kiện mua ngoài khách đã duyệt.
-    // Ảnh tải trước bằng POST /uploads (job_id); gửi lại thì thay ảnh cũ.
+    // Ảnh tải trước bằng POST /uploads (job_id, evidence_type=DOCUMENT); gửi lại thì thay ảnh cũ.
+    // Luật chặt: ảnh phải là ảnh chứng từ (DOCUMENT) của chính thợ cho lượt đến này, chưa gắn vào bước quy trình,
+    // và mỗi ảnh chỉ làm biên lai cho đúng 1 dòng linh kiện (chặn 1 hóa đơn dùng cho nhiều linh kiện,
+    // hay lấy ảnh hiện trường / ảnh bàn giao làm biên lai).
     async attachReceipt(technicianId, rawId, rawItemId, input) {
       const { itemId } = parseOrThrow(quotationItemParamsSchema, { id: rawId, itemId: rawItemId }, 'Invalid ID.');
       const { attachment_id: attachmentId } = parseOrThrow(receiptSchema, input, 'Invalid receipt data.');
@@ -801,9 +824,21 @@ export function createTechnicianJobsService({
         if (!item.is_external_purchase) throw new AppError(409, 'NOT_EXTERNAL_PURCHASE', 'This line is not an externally bought part.');
         if (item.quotation.quotation_status !== 'APPROVED')
           throw new AppError(409, 'QUOTATION_NOT_APPROVED', 'Buy the part only after the customer approves the quotation.');
-        if ((await repo.findVisitPhotos([attachmentId], job.visit_id, technicianId)).length !== 1) {
+        const photo = await repo.findReceiptPhoto(attachmentId, job.visit_id, technicianId);
+        if (!photo) {
           throw new AppError(400, 'INVALID_PHOTO', 'The receipt must be uploaded by you for this job (POST /uploads with job_id).',
             [{ field: 'attachment_id', message: 'The image does not belong to this job.' }]);
+        }
+        if (photo.evidence_type !== 'DOCUMENT' || photo.procedure_step_id != null) {
+          throw new AppError(400, 'INVALID_RECEIPT_PHOTO',
+            'The receipt must be a document photo (POST /uploads with evidence_type=DOCUMENT) that is not attached to a procedure step.',
+            [{ field: 'attachment_id', message: 'Upload the receipt photo with evidence_type DOCUMENT.' }]);
+        }
+        const usedBy = await repo.findReceiptUsage(attachmentId, itemId);
+        if (usedBy) {
+          throw new AppError(409, 'RECEIPT_ALREADY_USED',
+            'This receipt is already attached to another part line; upload a separate receipt for each part.',
+            [{ field: `quotation_items.${usedBy.quotation_item_id}`, message: usedBy.description_snapshot ?? 'Part line' }]);
         }
         await repo.setQuotationItemReceipt(itemId, attachmentId);
         return { job: toTechnicianJob(await repo.findJob(job.assignment_id)) };
