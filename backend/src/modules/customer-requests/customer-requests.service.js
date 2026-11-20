@@ -797,7 +797,8 @@ export function createCustomerRequestsService({
       async getTracking(userId, rawRequestId) {
         const { id: requestId } = parseOrThrow(requestIdParamSchema, { id: rawRequestId }, 'Invalid request ID.', 'params');
         const repo = repository();
-        const request = await ownRequest(repo, userId, requestId);
+        // Chỉ cần chủ đơn, trạng thái, tọa độ: đọc bản gọn (app gọi API này cho ~20 đơn mỗi lần đồng bộ).
+        const request = await ownRequest(repo, userId, requestId, { header: true });
         const t = await repo.findTracking(requestId);
         const base = {
           request_id: safeIdOut(request.request_id),
@@ -957,9 +958,12 @@ export function createCustomerRequestsService({
     };
 
   // Đơn phải thuộc đúng khách đang đăng nhập (chống IDOR); trả 404 nếu không có, 403 nếu của người khác.
-  async function ownRequest(repo, userId, requestId) {
+  // header = true: chỉ đọc bản gọn của đơn (không danh sách con) cho API chỉ cần chủ đơn / trạng thái.
+  async function ownRequest(repo, userId, requestId, { header = false } = {}) {
     const customer = await repo.findCustomerByUserId(userId);
-    const request = await repo.findRequestById(requestId);
+    const request = header && typeof repo.findRequestHeader === 'function'
+      ? await repo.findRequestHeader(requestId)
+      : await repo.findRequestById(requestId);
     if (!request) throw new AppError(404, 'REQUEST_NOT_FOUND', 'Repair request not found.');
     if (!customer || String(request.customer_id) !== String(customer.customer_id)) {
       throw new AppError(403, 'FORBIDDEN', 'You do not have permission to access this request.');

@@ -370,6 +370,17 @@ export function createCustomerRequestsRepository(context) {
 
     findRequestDiagnoses,
 
+    // Bản gọn của đơn (không danh sách con): đủ để kiểm tra chủ đơn + trạng thái + tọa độ, dùng cho
+    // API gọi nhiều lần mỗi lượt đồng bộ của app (theo dõi thợ) thay vì tải cả chi tiết đơn.
+    findRequestHeader(requestId) {
+      return ServiceRequest.findOne({
+        ...options,
+        attributes: ['request_id', 'customer_id', 'request_status', 'service_latitude', 'service_longitude'],
+        where: { request_id: requestId },
+        raw: true,
+      });
+    },
+
     // Đơn bảo hành còn đang xử lý của một đơn gốc (chặn gửi trùng).
     findOpenWarrantyOf(originalRequestId) {
       return ServiceRequest.findOne({
