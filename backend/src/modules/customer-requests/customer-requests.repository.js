@@ -32,6 +32,32 @@ export function createCustomerRequestsRepository(context) {
     diagnosis: Diagnosis,
   } = models;
 
+  // Danh sách con của đơn (dịch vụ, bước, lượt đến, lịch sử, báo giá, dòng báo giá) đọc bằng truy vấn
+  // riêng (separate: một câu mỗi bảng, lọc theo danh sách id đơn) thay vì JOIN chung: JOIN chung nhân
+  // số dòng các bảng con với nhau (một đơn vài trăm - vài nghìn dòng). Thứ tự cố định theo thứ tự tạo
+  // (lượt đến theo số lượt). Đánh giá (1-1) vẫn JOIN. Không dùng kèm lock (khóa đơn: lockRequest).
+  const requestIncludes = ({ withSteps }) => [
+    {
+      model: RequestService,
+      as: 'items',
+      separate: true,
+      order: [['request_service_id', 'ASC']],
+      ...(withSteps ? {
+        include: [{ model: ProcedureStep, as: 'procedure_steps', separate: true, order: [['step_no', 'ASC']] }],
+      } : {}),
+    },
+    { model: RepairVisit, as: 'visits', separate: true, order: [['visit_number', 'ASC'], ['visit_id', 'ASC']] },
+    { model: StatusHistory, as: 'status_history', separate: true, order: [['history_id', 'ASC']] },
+    {
+      model: Quotation,
+      as: 'quotations',
+      separate: true,
+      order: [['quotation_id', 'ASC']],
+      include: [{ model: QuotationItem, as: 'items', separate: true, order: [['quotation_item_id', 'ASC']] }],
+    },
+    { model: CustomerReview, as: 'review', required: false },
+  ];
+
   // Chẩn đoán của thợ trên mọi lượt đến của đơn (triệu chứng, kết luận, hướng xử lý) cho app Khách.
   // Truy vấn riêng, không include lồng vào findRequestById: include hasMany lồng sẽ nhân chéo số dòng
   // với items/procedure_steps/quotations/status_history. Chỉ lấy cột khách được xem (không lấy recorded_by).
@@ -277,18 +303,7 @@ export function createCustomerRequestsRepository(context) {
       const { rows, count } = await ServiceRequest.findAndCountAll({
         ...options,
         where,
-        include: [
-          { model: RequestService, as: 'items', required: false },
-          { model: RepairVisit, as: 'visits', required: false },
-          { model: StatusHistory, as: 'status_history', required: false },
-          {
-            model: Quotation,
-            as: 'quotations',
-            required: false,
-            include: [{ model: QuotationItem, as: 'items', required: false }],
-          },
-          { model: CustomerReview, as: 'review', required: false },
-        ],
+        include: requestIncludes({ withSteps: false }),
         order: [['request_id', 'DESC']],
         limit,
         offset: (page - 1) * limit,
@@ -344,25 +359,7 @@ export function createCustomerRequestsRepository(context) {
       const found = await ServiceRequest.findOne({
         ...options,
         where,
-        include: [
-          {
-            model: RequestService, as: 'items', required: false,
-            include: [{ model: ProcedureStep, as: 'procedure_steps', required: false }],
-          },
-          { model: RepairVisit, as: 'visits', required: false },
-          { model: StatusHistory, as: 'status_history', required: false },
-          {
-            model: Quotation,
-            as: 'quotations',
-            required: false,
-            include: [{ model: QuotationItem, as: 'items', required: false }],
-          },
-          { model: CustomerReview, as: 'review', required: false },
-        ],
-        order: [
-          [{ model: RepairVisit, as: 'visits' }, 'visit_number', 'ASC'],
-          [{ model: StatusHistory, as: 'status_history' }, 'history_id', 'ASC'],
-        ],
+        include: requestIncludes({ withSteps: true }),
       });
 
       if (!found) return null;

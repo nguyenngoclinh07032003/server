@@ -2478,6 +2478,30 @@ COMMIT;
 
 
 -- ==============================================================================
+-- PHẦN 29: 20261120_read_indexes (chỉ mục cho các truy vấn đọc thường dùng)
+--   Các cột khóa ngoại được tìm theo nhưng chưa có chỉ mục dùng được (ux_quotation_one_initial chỉ
+--   phủ báo giá INITIAL nên lấy báo giá theo đơn phải quét cả bảng). Chỉ thêm chỉ mục, không đổi dữ liệu;
+--   chạy lại an toàn (IF NOT EXISTS).
+-- ==============================================================================
+BEGIN;
+
+-- Chi tiết / danh sách đơn, việc của thợ, hóa đơn: báo giá theo đơn (sắp theo thứ tự tạo).
+CREATE INDEX IF NOT EXISTS ix_quotation_request ON hrmss.quotation (request_id, quotation_id);
+-- Sổ địa chỉ của khách (chỉ mục cũ chỉ phủ địa chỉ mặc định).
+CREATE INDEX IF NOT EXISTS ix_service_address_customer ON hrmss.service_address (customer_id);
+-- Ca làm của thợ theo thời gian (phân công, lịch theo ngày, chấm công).
+CREATE INDEX IF NOT EXISTS ix_technician_shift_technician ON hrmss.technician_shift (technician_id, starts_at);
+-- Điểm thưởng đã cộng / trừ cho đơn (chống cộng trùng khi hoàn thành).
+CREATE INDEX IF NOT EXISTS ix_loyalty_txn_request ON hrmss.loyalty_point_transaction (request_id) WHERE request_id IS NOT NULL;
+-- Khóa ngoại ON DELETE SET NULL / tra theo đơn: xóa ảnh biên lai, voucher bồi thường của đơn, thông báo của đơn.
+CREATE INDEX IF NOT EXISTS ix_quotation_item_receipt ON hrmss.quotation_item (receipt_attachment_id) WHERE receipt_attachment_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS ix_customer_voucher_source_request ON hrmss.customer_voucher (source_request_id) WHERE source_request_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS ix_notification_request ON hrmss.notification (request_id) WHERE request_id IS NOT NULL;
+
+COMMIT;
+
+
+-- ==============================================================================
 -- KIỂM TRA SAU KHI CHẠY (mong đợi 54 bảng)
 -- ==============================================================================
 SELECT count(*) AS so_bang FROM information_schema.tables WHERE table_schema = 'hrmss' AND table_type = 'BASE TABLE';

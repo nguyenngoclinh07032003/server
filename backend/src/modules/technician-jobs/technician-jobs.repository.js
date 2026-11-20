@@ -32,6 +32,12 @@ export function createTechnicianJobsRepository(context) {
     attachment: Attachment,
   } = models;
 
+  // Danh sách con (hasMany) đọc bằng truy vấn riêng (separate: một câu mỗi bảng, lọc theo danh sách
+  // id cha) thay vì JOIN chung: JOIN chung nhân số dòng của mọi bảng con với nhau (dịch vụ x bước x ảnh
+  // x báo giá x dòng báo giá x chẩn đoán x vật tư x tiến độ) -> một việc ra hàng nghìn dòng, trang 20
+  // việc mất vài giây. Bảng con phải có cột khóa ngoại về cha trong attributes để Sequelize ghép.
+  // Sequelize truyền cả tùy chọn lock xuống các câu riêng, nên KHÔNG dùng include này kèm lock:
+  // khóa dòng làm bằng một câu riêng trước (xem findJob).
   const includeVisit = (withDetails = true) => ({
     model: Visit,
     as: 'visit',
@@ -58,20 +64,29 @@ export function createTechnicianJobsRepository(context) {
           {
             model: RequestService,
             as: 'items',
-            required: false,
+            separate: true,
+            order: [['request_service_id', 'ASC']],
             attributes: ['request_service_id', 'request_id', 'service_id', 'service_name_snapshot', 'selected_price', 'quantity'],
             // Các bước thực hiện của dòng dịch vụ + id ảnh minh chứng đã gắn vào từng bước.
             include: [{
               model: ProcedureStep,
               as: 'procedure_steps',
-              required: false,
-              include: [{ model: Attachment, as: 'photos', required: false, attributes: ['attachment_id'] }],
+              separate: true,
+              order: [['step_no', 'ASC']],
+              include: [{
+                model: Attachment,
+                as: 'photos',
+                separate: true,
+                order: [['attachment_id', 'ASC']],
+                attributes: ['attachment_id', 'procedure_step_id'],
+              }],
             }],
           },
           ...(withDetails ? [{
             model: Quotation,
             as: 'quotations',
-            required: false,
+            separate: true,
+            order: [['quotation_id', 'ASC']],
             attributes: [
               'quotation_id', 'request_id', 'quotation_code', 'quotation_type', 'quotation_status',
               'total_amount', 'sent_at', 'customer_decision', 'rejection_reason', 'revision_note',
@@ -79,7 +94,8 @@ export function createTechnicianJobsRepository(context) {
             include: [{
               model: QuotationItem,
               as: 'items',
-              required: false,
+              separate: true,
+              order: [['quotation_item_id', 'ASC']],
               attributes: ['quotation_item_id', 'quotation_id', 'item_type', 'description_snapshot', 'quantity', 'unit_price',
                 'is_external_purchase', 'receipt_attachment_id'],
             }],
@@ -90,14 +106,16 @@ export function createTechnicianJobsRepository(context) {
         {
           model: Diagnosis,
           as: 'diagnoses',
-          required: false,
+          separate: true,
+          order: [['diagnosis_id', 'ASC']],
           // recorded_by chỉ dùng trong service (chống ghi trùng), mapper không trả ra ngoài.
           attributes: ['diagnosis_id', 'visit_id', 'recorded_by', 'symptoms', 'findings', 'repair_recommendation', 'recorded_at'],
         },
         {
           model: MaterialUsage,
           as: 'material_usages',
-          required: false,
+          separate: true,
+          order: [['usage_id', 'ASC']],
           attributes: ['usage_id', 'visit_id', 'material_id', 'used_quantity', 'notes', 'recorded_at'],
           include: [{
             model: Material,
@@ -109,7 +127,8 @@ export function createTechnicianJobsRepository(context) {
         {
           model: ProgressUpdate,
           as: 'progress_updates',
-          required: false,
+          separate: true,
+          order: [['recorded_at', 'ASC'], ['progress_id', 'ASC']],
           attributes: ['progress_id', 'visit_id', 'progress_percent', 'note', 'recorded_at'],
         },
       ] : []),
@@ -251,11 +270,23 @@ export function createTechnicianJobsRepository(context) {
 
     async findJob(assignmentId, { forUpdate = false } = {}) {
       if (forUpdate && !options.transaction) throw new TypeError('Transaction required for row lock');
+      // Khóa dòng phân công bằng câu riêng rồi mới đọc chi tiết: include dùng separate, nếu gắn lock vào
+      // câu chính thì Sequelize gắn "FOR UPDATE OF technician_assignment" cả vào các câu đọc bảng con
+      // (không có bảng đó trong FROM) và PostgreSQL báo lỗi. Trước đây cũng chỉ khóa dòng phân công.
+      if (forUpdate) {
+        const locked = await Assignment.findOne({
+          ...options,
+          where: { assignment_id: assignmentId },
+          attributes: ['assignment_id'],
+          lock: Transaction.LOCK.UPDATE,
+          raw: true,
+        });
+        if (!locked) return null;
+      }
       const row = await Assignment.findOne({
         ...options,
         where: { assignment_id: assignmentId },
         include: [includeVisit(true)],
-        ...(forUpdate ? { lock: { level: Transaction.LOCK.UPDATE, of: Assignment } } : {}),
       });
       return row ? row.get({ plain: true }) : null;
     },
