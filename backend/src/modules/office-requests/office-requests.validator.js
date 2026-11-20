@@ -22,6 +22,8 @@ export const officeListQuerySchema = z.object({
   source: z.enum(['APP', 'HOTLINE', 'REWORK']).optional(),
   // Lịch sử dịch vụ của một khách (SUC-104): customer_id lấy từ chi tiết đơn / danh sách khách.
   customer_id: z.string().regex(/^[1-9]\d{0,18}$/, 'customer_id must be a valid positive integer.').optional(),
+  // Cùng mục đích nhưng theo mã tài khoản của khách (trang Khách hàng chỉ có user_id, không có customer_id).
+  customer_user_id: z.string().regex(/^[1-9]\d{0,18}$/, 'customer_user_id must be a valid positive integer.').optional(),
   // Sắp xếp danh sách (SUC-025); mặc định mới tạo trước.
   sort: z.enum(['created_at', 'updated_at', 'preferred_time', 'request_code']).default('created_at'),
   order: z.enum(['asc', 'desc']).default('desc'),

@@ -124,8 +124,9 @@ test('HTTP tổng luồng với đủ role, PostgreSQL và Redis thật', { skip
       for (let index = 1; index <= 2; index++) {
         const body = { username: prefix + '_profile_' + index, email: prefix + '_profile_' + index + '@example.test',
           password, confirm_password: password, full_name: 'Customer profile ' + index, phone: '090000001' + index, address: 'Địa chỉ customer fixture ' + index + ', Hà Nội' };
-        assert.equal((await request('/auth/signup', { body: { ...body, phone: undefined } })).status, 400);
-        assert.equal((await request('/auth/signup', { body: { ...body, address: undefined } })).status, 400);
+        // Từ 06/11 (7f2b8a0) đăng ký công khai không bắt buộc phone/address, nhưng gửi lên thì phải đúng định dạng.
+        assert.equal((await request('/auth/signup', { body: { ...body, phone: 'abc' } })).status, 400);
+        assert.equal((await request('/auth/signup', { body: { ...body, address: 'HN' } })).status, 400);
         const signup = await request('/auth/signup', { body });
         assert.equal(signup.status, 201); assert.equal(signup.data.data.profile, undefined);
         const session = await request('/auth/login', { body: { identifier: body.username, password } });

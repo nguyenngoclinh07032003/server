@@ -9,6 +9,8 @@ import {
   MAX_SHIFT_HOURS, shiftParamsSchema, createShiftSchema, updateShiftSchema, shiftListQuerySchema,
   officeScheduleQuerySchema, technicianScheduleQuerySchema,
 } from './technician-shifts.validator.js';
+import { notifier as defaultNotifier } from '../notifications/notifications.notifier.js';
+import { workNotices } from '../notifications/work-notices.js';
 
 const log = logger.child('TechnicianShifts');
 
@@ -59,6 +61,7 @@ export function createTechnicianShiftsService({
   transaction = withTransaction,
   repository = createTechnicianShiftsRepository,
   now = () => new Date(),
+  notifier = defaultNotifier,
 } = {}) {
   async function lockTechnician(repo, technicianId) {
     const tech = await repo.lockTechnician(technicianId);
@@ -114,6 +117,7 @@ export function createTechnicianShiftsService({
           status_reason: data.shift_status === 'AVAILABLE' ? null : clean(data.status_reason),
           created_by: actorId, updated_by: actorId,
         });
+        await notifier(client).users([data.technician_id], workNotices.shiftAssigned(start, end));
         return { shift: toShift(await repo.getShift(created.shift_id)) };
       });
       log.operation('CREATE', 'technician_shift', { shiftId: result.shift.shift_id, technicianId: Number(data.technician_id) });
@@ -142,6 +146,9 @@ export function createTechnicianShiftsService({
         checkTimes(start, end);
         if (status !== 'CANCELLED') await assertNoOverlap(repo, shift.technician_id, start, end, shift.shift_id);
         await repo.updateShift(shift.shift_id, { starts_at: start, ends_at: end, shift_status: status, status_reason: reason, updated_by: actorId });
+        await notifier(client).users([shift.technician_id], status === 'CANCELLED'
+          ? workNotices.shiftCancelled(start, end, reason)
+          : workNotices.shiftUpdated(start, end, status));
         return { shift: toShift(await repo.getShift(shift.shift_id)) };
       });
       log.operation('UPDATE', 'technician_shift', { shiftId: result.shift.shift_id, status: result.shift.shift_status });

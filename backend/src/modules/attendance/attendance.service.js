@@ -8,6 +8,9 @@ import { parseOrThrow } from '../../shared/utils/validation.js';
 import { createAccountScope } from '../roles/account-scope.js';
 import { createAttendanceRepository } from './attendance.repository.js';
 import { toGridRow, toPending } from './attendance.mapper.js';
+import { notifier as defaultNotifier } from '../notifications/notifications.notifier.js';
+import { workNotices } from '../notifications/work-notices.js';
+import { PERMISSIONS } from '../../shared/constants/permissions.js';
 import {
   ATTENDANCE_POLICY, CLOCKING_ROLES, OFFICE_ROLES, crossesMidnight, gridRange, officeGeofence, technicianShiftLabel, vnDate,
 } from './attendance.policy.js';
@@ -49,6 +52,7 @@ export function createAttendanceService({
   office = officeFromEnv(),
   policy = ATTENDANCE_POLICY,
   now = () => new Date(),
+  notifier = defaultNotifier,
 } = {}) {
   const isOffice = (roleCode) => OFFICE_ROLES.includes(roleCode);
 
@@ -196,6 +200,9 @@ export function createAttendanceService({
             check_in_latitude: data.latitude, check_in_longitude: data.longitude, check_in_accuracy_m: data.accuracyM ?? null,
             check_in_distance_m: distanceM, outside_office_area: outside, employee_note: clean(data.note),
           });
+          // Chỉ ca ngoài văn phòng mới báo người duyệt (ca bình thường không làm phiền).
+          if (outside) await notifier(client).permission(PERMISSIONS.ATTENDANCE_REVIEW,
+            workNotices.attendanceOutsideOffice(day, shift.name), { except: user.user_id });
           return { date: day, attendanceId: toId(dayRow.attendance_id), entryId: toId(entryId), outsideOfficeArea: outside, distanceM };
         });
         log.operation('CREATE', 'attendance_entry', { entryId: result.entryId, action: 'check_in', outside: result.outsideOfficeArea });
@@ -330,6 +337,9 @@ export function createAttendanceService({
         const entry = await repo.findEntry(id, entryId);
         if (!entry) throw new AppError(404, 'ATTENDANCE_ENTRY_NOT_FOUND', 'Shift record not found.');
         await repo.updateEntry(entryId, { status: decision, approved_by: actor.userId, approved_at: now(), reject_reason: clean(reason) });
+        await notifier(client).users([dayRow.user_id], decision === 'rejected'
+          ? workNotices.attendanceRejected(dayRow.work_date, entry.shift_name, clean(reason))
+          : workNotices.attendanceApproved(dayRow.work_date, entry.shift_name));
       });
       log.operation('UPDATE', 'attendance_entry', { entryId: Number(entryId), action: decision });
       return null;

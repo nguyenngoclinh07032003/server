@@ -51,11 +51,39 @@ export function createNotifier(repository = createNotificationsRepository, hub =
       async requestPaymentTechnicians(requestId, n) {
         await send(await repo.paymentTechnicianIdsOfRequest(requestId), requestId, n);
       },
+      // Mọi tài khoản ACTIVE của một role; except = người vừa thao tác (không tự báo cho mình).
+      async role(roleId, n, { except } = {}) {
+        await send(withoutUser(await repo.activeUserIdsByRole(roleId), except), null, n);
+      },
+      // Mọi tài khoản ACTIVE có một mã quyền.
+      async permission(permissionCode, n, { except } = {}) {
+        await send(withoutUser(await repo.activeUserIdsWithPermission(permissionCode), except), null, n);
+      },
     };
   };
 }
 
+const withoutUser = (ids, except) => (except == null ? ids : ids.filter((id) => String(id) !== String(except)));
+
 export const notifier = createNotifier();
 
 // Dùng trong test: không ghi gì.
-export const noopNotifier = () => ({ async users() {}, async requestCustomer() {}, async requestTechnicians() {}, async requestPaymentTechnicians() {} });
+export const noopNotifier = () => ({
+  async users() {}, async requestCustomer() {}, async requestTechnicians() {}, async requestPaymentTechnicians() {},
+  async role() {}, async permission() {},
+});
+
+// Dùng trong test: ghi lại các lần gọi để kiểm tra người nhận và loại thông báo.
+export function recordingNotifier() {
+  const sent = [];
+  const make = () => ({
+    async users(userIds, n, requestId = null) { sent.push({ to: 'users', userIds: userIds.map(String), requestId, ...n }); },
+    async requestCustomer(requestId, n) { sent.push({ to: 'requestCustomer', requestId, ...n }); },
+    async requestTechnicians(requestId, n) { sent.push({ to: 'requestTechnicians', requestId, ...n }); },
+    async requestPaymentTechnicians(requestId, n) { sent.push({ to: 'requestPaymentTechnicians', requestId, ...n }); },
+    async role(roleId, n, { except } = {}) { sent.push({ to: 'role', roleId: String(roleId), except: except == null ? null : String(except), ...n }); },
+    async permission(code, n, { except } = {}) { sent.push({ to: 'permission', permission: code, except: except == null ? null : String(except), ...n }); },
+  });
+  make.sent = sent;
+  return make;
+}

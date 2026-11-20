@@ -5,6 +5,7 @@ import { once } from 'node:events';
 import { createApp } from '../src/app.js';
 import { createTechnicianShiftsService } from '../src/modules/technician-shifts/technician-shifts.service.js';
 import { AppError } from '../src/shared/utils/app-error.js';
+import { recordingNotifier } from '../src/modules/notifications/notifications.notifier.js';
 
 const ACCOUNTS = {
   MANAGER: { user_id: 2, username: 'manager01', role: { role_code: 'MANAGER' }, permissions: ['request.manage'] },
@@ -58,8 +59,9 @@ function fakeRepo() {
 }
 
 async function start(repo) {
+  const notifier = recordingNotifier();
   const technicianShiftsService = createTechnicianShiftsService({
-    transaction: (w) => w({}), repository: () => repo, now: () => at('2026-11-20T08:00:00'),
+    transaction: (w) => w({}), repository: () => repo, now: () => at('2026-11-20T08:00:00'), notifier,
   });
   const server = createApp({ sessionService, technicianShiftsService }).listen(0, '127.0.0.1');
   await once(server, 'listening');
@@ -69,7 +71,7 @@ async function start(repo) {
       body: body === undefined ? undefined : JSON.stringify(body) });
     return { status: r.status, body: await r.json() };
   };
-  return { server, call };
+  return { server, call, notifications: notifier.sent };
 }
 
 const shift = (startLocal, endLocal, extra = {}) => ({
@@ -168,4 +170,22 @@ test('Lịch theo ngày (SUC-038): văn phòng xem ca + việc của đội; th�
     assert.equal((await call('TECH', 'GET', '/technician/schedule?technician_id=41')).status, 400, 'không xem lịch thợ khác');
     assert.equal((await call('CUST', 'GET', '/technician/schedule')).status, 403);
   } finally { server.close(); }
+});
+
+test('Ca làm việc: xếp / đổi / hủy ca thì báo đúng thợ, giờ theo giờ VN; thao tác bị chặn thì không báo', async () => {
+  const repo = fakeRepo();
+  const { server, call, notifications } = await start(repo);
+  try {
+    await call('MANAGER', 'POST', '/office/shifts', shift('2026-11-20T16:00:00', '2026-11-20T08:00:00'));
+    assert.equal(notifications.length, 0, 'tạo ca lỗi thì không báo');
+    await call('MANAGER', 'POST', '/office/shifts', shift('2026-11-20T08:00:00', '2026-11-20T17:00:00'));
+    await call('MANAGER', 'PATCH', '/office/shifts/1', { starts_at: '2026-11-20T07:00:00+07:00' });
+    await call('MANAGER', 'PATCH', '/office/shifts/1', { shift_status: 'CANCELLED', status_reason: 'Thợ nghỉ ốm' });
+    assert.deepEqual(notifications.map((n) => [n.type, n.userIds]),
+      [['SHIFT_ASSIGNED', ['40']], ['SHIFT_UPDATED', ['40']], ['SHIFT_CANCELLED', ['40']]]);
+    assert.match(notifications[0].body, /08:00 20\/11 – 17:00 20\/11/);
+    assert.match(notifications[2].body, /Thợ nghỉ ốm/);
+  } finally {
+    server.close();
+  }
 });

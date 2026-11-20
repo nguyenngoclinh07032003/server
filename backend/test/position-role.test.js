@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createUsersService } from '../src/modules/users/users.service.js';
+import { recordingNotifier } from '../src/modules/notifications/notifications.notifier.js';
 import { createAccountScope } from '../src/modules/roles/account-scope.js';
 import { defaultPermissionsForRole } from '../src/shared/constants/permissions.js';
 
@@ -71,12 +72,14 @@ function setup() {
     },
   };
   const accountScope = createAccountScope({ permissionsForRole: async (code) => defaultPermissionsForRole(code) });
+  const notifier = recordingNotifier();
   const service = createUsersService({
     models: {}, repository, accountScope,
     database: { transaction: (work) => work({}) },
     sessionService: { logoutAll: async () => 0 },
+    notifier,
   });
-  return { service, accounts, positions, writes };
+  return { service, accounts, positions, writes, notifications: notifier.sent };
 }
 
 const rejectsWith = (promise, code) => assert.rejects(promise, (error) => error.code === code);
@@ -151,4 +154,14 @@ test('tạo/sửa chức vụ: gắn role; không gắn CUSTOMER; không đổi 
   // Bỏ gắn role (null) luôn được.
   await f.service.updatePosition('100', '5', { roleId: null });
   assert.equal(f.positions[2].role_id, null);
+});
+
+test('đổi chức vụ người khác -> báo người đó kèm tên chức vụ mới; giữ nguyên chức vụ thì không báo', async () => {
+  const f = setup();
+  await f.service.update('100', '300', { positionId: '4' });
+  await f.service.update('100', '300', { positionId: '4' });
+  const sent = f.notifications.filter((n) => n.type === 'ACCOUNT_POSITION_CHANGED');
+  assert.equal(sent.length, 1);
+  assert.deepEqual(sent[0].userIds, ['300']);
+  assert.match(sent[0].title, /CSKH/);
 });

@@ -68,7 +68,9 @@ function fakeRepo() {
 
 async function start(repo) {
   const sent = [];
-  const notifier = () => ({ ...noopNotifier(), async users(ids, n) { sent.push({ ids, type: n.type }); } });
+  const office = [];
+  const notifier = () => ({ ...noopNotifier(), async users(ids, n) { sent.push({ ids, type: n.type }); },
+    async permission(code, n, opts = {}) { office.push({ code, type: n.type, except: opts.except, body: n.body }); } });
   const cashHandoversService = createCashHandoversService({
     transaction: (w) => w({}), repository: () => repo, notifier, realtime: { toOffice() {} },
   });
@@ -80,12 +82,12 @@ async function start(repo) {
       body: body === undefined ? undefined : JSON.stringify(body) });
     return { status: r.status, body: await r.json() };
   };
-  return { server, call, sent };
+  return { server, call, sent, office };
 }
 
 test('Thợ nộp tiền mặt: chỉ khoản CASH đã xác nhận do chính mình nhận, không nộp trùng; tổng tiền đúng', async () => {
   const repo = fakeRepo();
-  const { server, call } = await start(repo);
+  const { server, call, office } = await start(repo);
   try {
     assert.equal((await call(null, 'GET', '/technician/handovers/pending')).status, 401);
     assert.equal((await call('CUST', 'GET', '/technician/handovers/pending')).status, 403);
@@ -104,6 +106,9 @@ test('Thợ nộp tiền mặt: chỉ khoản CASH đã xác nhận do chính m�
 
     const sub = await call('T1', 'POST', '/technician/handovers', { payment_ids: [1, '2'], notes: 'Nộp tiền ngày 17/11' });
     assert.equal(sub.status, 201);
+    // Văn phòng (request.manage) nhận thông báo phiếu mới; các lần nộp bị chặn trước đó không gửi gì.
+    assert.deepEqual(office.map((o) => [o.code, o.type]), [['request.manage', 'HANDOVER_SUBMITTED']]);
+    assert.match(office[0].body, /350\.000đ/);
     const h = sub.body.data.handover;
     assert.deepEqual([h.handover_id, h.handover_status, h.total_amount, h.items.length, h.technician.user_id], [1, 'SUBMITTED', 350000, 2, 40]);
     const again = await call('T1', 'POST', '/technician/handovers', { payment_ids: [2] });

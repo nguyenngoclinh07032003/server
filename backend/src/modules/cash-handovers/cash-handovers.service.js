@@ -6,6 +6,8 @@ import { toId, toIsoTimestamp } from '../../shared/utils/format.js';
 import { parseOrThrow } from '../../shared/utils/validation.js';
 import { realtimeHub } from '../../shared/realtime/realtime-hub.js';
 import { notifier as defaultNotifier } from '../notifications/notifications.notifier.js';
+import { workNotices } from '../notifications/work-notices.js';
+import { PERMISSIONS } from '../../shared/constants/permissions.js';
 import { createCashHandoversRepository, ACTIVE_HANDOVER_STATUSES } from './cash-handovers.repository.js';
 import {
   handoverParamsSchema, submitHandoverSchema, confirmHandoverSchema, rejectHandoverSchema,
@@ -100,7 +102,11 @@ export function createCashHandoversService({
         await repo.releaseItems(existing);
         const created = await repo.insertHandover({ technician_id: technicianId, handover_status: 'SUBMITTED', notes: clean(data.notes) }, ids);
         realtime.toOffice('handover:updated', { handover_id: toId(created.handover_id), handover_status: 'SUBMITTED' }, client);
-        return repo.findHandoverDetail(created.handover_id);
+        const detail = await repo.findHandoverDetail(created.handover_id);
+        // Báo văn phòng (người có request.manage) có phiếu mới chờ xác nhận.
+        await notifier(client).permission(PERMISSIONS.REQUEST_MANAGE,
+          workNotices.handoverSubmitted(toId(created.handover_id), toHandover(detail).total_amount), { except: technicianId });
+        return detail;
       });
       log.operation('CREATE', 'collection_handover', { handoverId: toId(handover.handover_id), payments: ids.length });
       return { handover: toHandover(handover) };

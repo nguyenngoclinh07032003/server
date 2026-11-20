@@ -23,7 +23,7 @@ const ACCOUNTS = [
 const INACTIVE_CATEGORY = { name: 'Dịch vụ ngừng kinh doanh (seed)', description: 'Danh mục ngừng hoạt động dùng để test' };
 const INACTIVE_SERVICES = [
   { category: INACTIVE_CATEGORY.name, name: 'Sửa đầu đĩa DVD (seed)', price: 120000 },
-  { category: 'Điện lạnh điều hòa & Máy lạnh không khí', name: 'Sửa điều hòa cửa sổ đời cũ (seed)', price: 200000 },
+  { category: 'Máy lạnh', name: 'Sửa điều hòa cửa sổ đời cũ (seed)', price: 200000 },
 ];
 
 if (!['development', 'test'].includes(env.NODE_ENV)) {
@@ -101,13 +101,13 @@ try {
 
   await client.query(
     `INSERT INTO service_category (category_name, description, is_active) VALUES ($1, $2, false)
-     ON CONFLICT (category_name) DO UPDATE SET is_active = false`,
+     ON CONFLICT ((lower(btrim(category_name)))) DO UPDATE SET is_active = false`,
     [INACTIVE_CATEGORY.name, INACTIVE_CATEGORY.description]);
   for (const s of INACTIVE_SERVICES) {
     await client.query(
       `INSERT INTO service (category_id, service_name, description, base_price, is_active)
        VALUES ((SELECT category_id FROM service_category WHERE category_name = $1), $2, 'Dịch vụ ngừng hoạt động dùng để test', $3, false)
-       ON CONFLICT (category_id, service_name) DO UPDATE SET is_active = false, base_price = EXCLUDED.base_price`,
+       ON CONFLICT (category_id, (lower(btrim(service_name)))) DO UPDATE SET is_active = false, base_price = EXCLUDED.base_price`,
       [s.category, s.name, s.price]);
   }
 

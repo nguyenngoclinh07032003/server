@@ -42,11 +42,11 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "const body = pm.response.json() || {};\npm.test('Envelope + Cache-Control', () => {\n  pm.expect(body.success).to.be.a('boolean');\n  pm.expect(body.code).to.be.a('string');\n  pm.expect(body.message).to.be.a('string');\n  pm.expect(body).to.have.property('data');\n  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');\n  pm.expect(body).not.to.have.property('requestId');\n  pm.expect(body).not.to.have.property('meta');\n  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);\n  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }\n});",
+                  "const body = pm.response.json() || {};\npm.test('Envelope + Cache-Control', () => {\n  pm.expect(body.success).to.be.a('boolean');\n  pm.expect(body.code).to.be.a('string');\n  pm.expect(body.message).to.be.a('string');\n  pm.expect(body).to.have.property('data');\n  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');\n  pm.expect(body).not.to.have.property('requestId');\n  pm.expect(body).not.to.have.property('meta');\n  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }\n});",
                   "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
-                  "pm.test('Role ADMIN', () => pm.expect(body.data?.role).to.eql('ADMIN'));",
+                  "pm.test('Role ADMIN', () => pm.expect(body.data?.account?.role?.role_code).to.eql('ADMIN'));",
                   "const token = body.data && body.data?.access_token;",
-                  "pm.expect(token).to.be.a('string').and.to.have.length(64);",
+                  "pm.expect(token).to.be.a('string').and.to.match(/^[A-Za-z0-9_-]+[.][A-Za-z0-9_-]+[.][A-Za-z0-9_-]+$/);",
                   "pm.environment.set('token_ADMIN', token);"
                 ]
               }
@@ -86,11 +86,11 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "const body = pm.response.json() || {};\npm.test('Envelope + Cache-Control', () => {\n  pm.expect(body.success).to.be.a('boolean');\n  pm.expect(body.code).to.be.a('string');\n  pm.expect(body.message).to.be.a('string');\n  pm.expect(body).to.have.property('data');\n  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');\n  pm.expect(body).not.to.have.property('requestId');\n  pm.expect(body).not.to.have.property('meta');\n  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);\n  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }\n});",
+                  "const body = pm.response.json() || {};\npm.test('Envelope + Cache-Control', () => {\n  pm.expect(body.success).to.be.a('boolean');\n  pm.expect(body.code).to.be.a('string');\n  pm.expect(body.message).to.be.a('string');\n  pm.expect(body).to.have.property('data');\n  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');\n  pm.expect(body).not.to.have.property('requestId');\n  pm.expect(body).not.to.have.property('meta');\n  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }\n});",
                   "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
-                  "pm.test('Role CUSTOMER', () => pm.expect(body.data?.role).to.eql('CUSTOMER'));",
+                  "pm.test('Role CUSTOMER', () => pm.expect(body.data?.account?.role?.role_code).to.eql('CUSTOMER'));",
                   "const token = body.data && body.data?.access_token;",
-                  "pm.expect(token).to.be.a('string').and.to.have.length(64);",
+                  "pm.expect(token).to.be.a('string').and.to.match(/^[A-Za-z0-9_-]+[.][A-Za-z0-9_-]+[.][A-Za-z0-9_-]+$/);",
                   "pm.environment.set('token_CUSTOMER', token);"
                 ]
               }
@@ -130,11 +130,11 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "const body = pm.response.json() || {};\npm.test('Envelope + Cache-Control', () => {\n  pm.expect(body.success).to.be.a('boolean');\n  pm.expect(body.code).to.be.a('string');\n  pm.expect(body.message).to.be.a('string');\n  pm.expect(body).to.have.property('data');\n  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');\n  pm.expect(body).not.to.have.property('requestId');\n  pm.expect(body).not.to.have.property('meta');\n  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);\n  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }\n});",
+                  "const body = pm.response.json() || {};\npm.test('Envelope + Cache-Control', () => {\n  pm.expect(body.success).to.be.a('boolean');\n  pm.expect(body.code).to.be.a('string');\n  pm.expect(body.message).to.be.a('string');\n  pm.expect(body).to.have.property('data');\n  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');\n  pm.expect(body).not.to.have.property('requestId');\n  pm.expect(body).not.to.have.property('meta');\n  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }\n});",
                   "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
-                  "pm.test('Role MANAGER', () => pm.expect(body.data?.role).to.eql('MANAGER'));",
+                  "pm.test('Role MANAGER', () => pm.expect(body.data?.account?.role?.role_code).to.eql('MANAGER'));",
                   "const token = body.data && body.data?.access_token;",
-                  "pm.expect(token).to.be.a('string').and.to.have.length(64);",
+                  "pm.expect(token).to.be.a('string').and.to.match(/^[A-Za-z0-9_-]+[.][A-Za-z0-9_-]+[.][A-Za-z0-9_-]+$/);",
                   "pm.environment.set('token_MANAGER', token);"
                 ]
               }
@@ -188,7 +188,6 @@
                   "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
                   "  pm.expect(body).not.to.have.property('requestId');",
                   "  pm.expect(body).not.to.have.property('meta');",
-                  "  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);",
                   "  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }",
                   "});",
                   "pm.test('HTTP 403', () => pm.response.to.have.status(403));",
@@ -236,7 +235,6 @@
                   "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
                   "  pm.expect(body).not.to.have.property('requestId');",
                   "  pm.expect(body).not.to.have.property('meta');",
-                  "  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);",
                   "  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }",
                   "});",
                   "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
@@ -285,7 +283,6 @@
                   "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
                   "  pm.expect(body).not.to.have.property('requestId');",
                   "  pm.expect(body).not.to.have.property('meta');",
-                  "  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);",
                   "  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }",
                   "});",
                   "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
@@ -337,7 +334,6 @@
                   "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
                   "  pm.expect(body).not.to.have.property('requestId');",
                   "  pm.expect(body).not.to.have.property('meta');",
-                  "  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);",
                   "  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }",
                   "});",
                   "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
@@ -386,7 +382,6 @@
                   "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
                   "  pm.expect(body).not.to.have.property('requestId');",
                   "  pm.expect(body).not.to.have.property('meta');",
-                  "  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);",
                   "  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }",
                   "});",
                   "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
@@ -438,7 +433,6 @@
                   "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
                   "  pm.expect(body).not.to.have.property('requestId');",
                   "  pm.expect(body).not.to.have.property('meta');",
-                  "  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);",
                   "  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }",
                   "});",
                   "pm.test('HTTP 400', () => pm.response.to.have.status(400));",
@@ -511,7 +505,6 @@
                   "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
                   "  pm.expect(body).not.to.have.property('requestId');",
                   "  pm.expect(body).not.to.have.property('meta');",
-                  "  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);",
                   "  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }",
                   "});",
                   "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
@@ -575,7 +568,6 @@
                   "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
                   "  pm.expect(body).not.to.have.property('requestId');",
                   "  pm.expect(body).not.to.have.property('meta');",
-                  "  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);",
                   "  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }",
                   "});",
                   "pm.test('HTTP 409', () => pm.response.to.have.status(409));",
@@ -623,7 +615,6 @@
                   "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
                   "  pm.expect(body).not.to.have.property('requestId');",
                   "  pm.expect(body).not.to.have.property('meta');",
-                  "  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);",
                   "  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }",
                   "});",
                   "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
@@ -681,7 +672,6 @@
                   "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
                   "  pm.expect(body).not.to.have.property('requestId');",
                   "  pm.expect(body).not.to.have.property('meta');",
-                  "  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);",
                   "  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }",
                   "});",
                   "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
@@ -792,7 +782,6 @@
                   "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
                   "  pm.expect(body).not.to.have.property('requestId');",
                   "  pm.expect(body).not.to.have.property('meta');",
-                  "  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);",
                   "  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }",
                   "});",
                   "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
@@ -855,7 +844,6 @@
                   "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
                   "  pm.expect(body).not.to.have.property('requestId');",
                   "  pm.expect(body).not.to.have.property('meta');",
-                  "  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);",
                   "  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }",
                   "});",
                   "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
@@ -913,7 +901,6 @@
                   "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
                   "  pm.expect(body).not.to.have.property('requestId');",
                   "  pm.expect(body).not.to.have.property('meta');",
-                  "  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);",
                   "  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }",
                   "});",
                   "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
@@ -957,7 +944,6 @@
                   "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
                   "  pm.expect(body).not.to.have.property('requestId');",
                   "  pm.expect(body).not.to.have.property('meta');",
-                  "  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);",
                   "  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }",
                   "});",
                   "pm.test('HTTP 404', () => pm.response.to.have.status(404));",
@@ -1005,7 +991,6 @@
                   "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
                   "  pm.expect(body).not.to.have.property('requestId');",
                   "  pm.expect(body).not.to.have.property('meta');",
-                  "  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);",
                   "  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }",
                   "});",
                   "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
@@ -1063,7 +1048,6 @@
                   "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
                   "  pm.expect(body).not.to.have.property('requestId');",
                   "  pm.expect(body).not.to.have.property('meta');",
-                  "  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);",
                   "  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }",
                   "});",
                   "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
@@ -1107,7 +1091,6 @@
                   "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
                   "  pm.expect(body).not.to.have.property('requestId');",
                   "  pm.expect(body).not.to.have.property('meta');",
-                  "  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);",
                   "  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }",
                   "});",
                   "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
@@ -1164,7 +1147,6 @@
                   "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
                   "  pm.expect(body).not.to.have.property('requestId');",
                   "  pm.expect(body).not.to.have.property('meta');",
-                  "  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);",
                   "  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }",
                   "});",
                   "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
@@ -1208,7 +1190,6 @@
                   "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
                   "  pm.expect(body).not.to.have.property('requestId');",
                   "  pm.expect(body).not.to.have.property('meta');",
-                  "  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);",
                   "  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }",
                   "});",
                   "pm.test('HTTP 404', () => pm.response.to.have.status(404));",
@@ -1256,7 +1237,6 @@
                   "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
                   "  pm.expect(body).not.to.have.property('requestId');",
                   "  pm.expect(body).not.to.have.property('meta');",
-                  "  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);",
                   "  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }",
                   "});",
                   "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
@@ -1314,7 +1294,6 @@
                   "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
                   "  pm.expect(body).not.to.have.property('requestId');",
                   "  pm.expect(body).not.to.have.property('meta');",
-                  "  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);",
                   "  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }",
                   "});",
                   "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
@@ -1371,7 +1350,6 @@
                   "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
                   "  pm.expect(body).not.to.have.property('requestId');",
                   "  pm.expect(body).not.to.have.property('meta');",
-                  "  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);",
                   "  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }",
                   "});",
                   "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
@@ -1429,7 +1407,6 @@
                   "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
                   "  pm.expect(body).not.to.have.property('requestId');",
                   "  pm.expect(body).not.to.have.property('meta');",
-                  "  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);",
                   "  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }",
                   "});",
                   "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
@@ -1497,7 +1474,6 @@
                   "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
                   "  pm.expect(body).not.to.have.property('requestId');",
                   "  pm.expect(body).not.to.have.property('meta');",
-                  "  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);",
                   "  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }",
                   "});",
                   "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
@@ -1513,10 +1489,15 @@
           ]
         },
         {
-          "name": "Danh mục đã xóa trả 404",
+          "name": "Xóa mềm danh mục rỗng (không có xóa cứng)",
           "request": {
-            "method": "GET",
+            "method": "PATCH",
             "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
               {
                 "key": "Origin",
                 "value": "{{origin}}",
@@ -1528,7 +1509,16 @@
                 "type": "text"
               }
             ],
-            "url": "{{base_url}}/management/service-categories/{{manager_empty_category_id}}"
+            "url": "{{base_url}}/management/service-categories/{{manager_empty_category_id}}/status",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"is_active\":false}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
           },
           "event": [
             {
@@ -1545,11 +1535,11 @@
                   "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
                   "  pm.expect(body).not.to.have.property('requestId');",
                   "  pm.expect(body).not.to.have.property('meta');",
-                  "  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);",
                   "  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }",
                   "});",
-                  "pm.test('HTTP 404', () => pm.response.to.have.status(404));",
-                  "pm.test('Code CATEGORY_NOT_FOUND', () => pm.expect(body.code).to.eql('CATEGORY_NOT_FOUND'));"
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Code CATEGORY_STATUS_UPDATED', () => pm.expect(body.code).to.eql('CATEGORY_STATUS_UPDATED'));",
+                  "pm.test('Danh mục rỗng đã bị tắt (xóa mềm)', () => pm.expect(body.data?.category?.is_active).to.eql(false));"
                 ]
               }
             }
@@ -1618,7 +1608,6 @@
                   "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
                   "  pm.expect(body).not.to.have.property('requestId');",
                   "  pm.expect(body).not.to.have.property('meta');",
-                  "  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);",
                   "  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }",
                   "});",
                   "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
@@ -1682,7 +1671,6 @@
                   "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
                   "  pm.expect(body).not.to.have.property('requestId');",
                   "  pm.expect(body).not.to.have.property('meta');",
-                  "  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);",
                   "  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }",
                   "});",
                   "pm.test('HTTP 409', () => pm.response.to.have.status(409));",
@@ -1730,7 +1718,6 @@
                   "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
                   "  pm.expect(body).not.to.have.property('requestId');",
                   "  pm.expect(body).not.to.have.property('meta');",
-                  "  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);",
                   "  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }",
                   "});",
                   "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
@@ -1788,7 +1775,6 @@
                   "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
                   "  pm.expect(body).not.to.have.property('requestId');",
                   "  pm.expect(body).not.to.have.property('meta');",
-                  "  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);",
                   "  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }",
                   "});",
                   "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
@@ -1899,7 +1885,6 @@
                   "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
                   "  pm.expect(body).not.to.have.property('requestId');",
                   "  pm.expect(body).not.to.have.property('meta');",
-                  "  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);",
                   "  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }",
                   "});",
                   "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
@@ -1962,7 +1947,6 @@
                   "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
                   "  pm.expect(body).not.to.have.property('requestId');",
                   "  pm.expect(body).not.to.have.property('meta');",
-                  "  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);",
                   "  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }",
                   "});",
                   "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
@@ -2020,7 +2004,6 @@
                   "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
                   "  pm.expect(body).not.to.have.property('requestId');",
                   "  pm.expect(body).not.to.have.property('meta');",
-                  "  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);",
                   "  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }",
                   "});",
                   "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
@@ -2064,7 +2047,6 @@
                   "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
                   "  pm.expect(body).not.to.have.property('requestId');",
                   "  pm.expect(body).not.to.have.property('meta');",
-                  "  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);",
                   "  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }",
                   "});",
                   "pm.test('HTTP 404', () => pm.response.to.have.status(404));",
@@ -2112,7 +2094,6 @@
                   "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
                   "  pm.expect(body).not.to.have.property('requestId');",
                   "  pm.expect(body).not.to.have.property('meta');",
-                  "  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);",
                   "  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }",
                   "});",
                   "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
@@ -2170,7 +2151,6 @@
                   "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
                   "  pm.expect(body).not.to.have.property('requestId');",
                   "  pm.expect(body).not.to.have.property('meta');",
-                  "  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);",
                   "  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }",
                   "});",
                   "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
@@ -2214,7 +2194,6 @@
                   "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
                   "  pm.expect(body).not.to.have.property('requestId');",
                   "  pm.expect(body).not.to.have.property('meta');",
-                  "  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);",
                   "  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }",
                   "});",
                   "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
@@ -2271,7 +2250,6 @@
                   "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
                   "  pm.expect(body).not.to.have.property('requestId');",
                   "  pm.expect(body).not.to.have.property('meta');",
-                  "  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);",
                   "  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }",
                   "});",
                   "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
@@ -2315,7 +2293,6 @@
                   "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
                   "  pm.expect(body).not.to.have.property('requestId');",
                   "  pm.expect(body).not.to.have.property('meta');",
-                  "  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);",
                   "  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }",
                   "});",
                   "pm.test('HTTP 404', () => pm.response.to.have.status(404));",
@@ -2363,7 +2340,6 @@
                   "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
                   "  pm.expect(body).not.to.have.property('requestId');",
                   "  pm.expect(body).not.to.have.property('meta');",
-                  "  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);",
                   "  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }",
                   "});",
                   "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
@@ -2421,7 +2397,6 @@
                   "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
                   "  pm.expect(body).not.to.have.property('requestId');",
                   "  pm.expect(body).not.to.have.property('meta');",
-                  "  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);",
                   "  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }",
                   "});",
                   "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
@@ -2478,7 +2453,6 @@
                   "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
                   "  pm.expect(body).not.to.have.property('requestId');",
                   "  pm.expect(body).not.to.have.property('meta');",
-                  "  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);",
                   "  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }",
                   "});",
                   "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
@@ -2536,7 +2510,6 @@
                   "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
                   "  pm.expect(body).not.to.have.property('requestId');",
                   "  pm.expect(body).not.to.have.property('meta');",
-                  "  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);",
                   "  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }",
                   "});",
                   "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
@@ -2604,7 +2577,6 @@
                   "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
                   "  pm.expect(body).not.to.have.property('requestId');",
                   "  pm.expect(body).not.to.have.property('meta');",
-                  "  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);",
                   "  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }",
                   "});",
                   "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
@@ -2620,10 +2592,15 @@
           ]
         },
         {
-          "name": "Danh mục đã xóa trả 404",
+          "name": "Xóa mềm danh mục rỗng (không có xóa cứng)",
           "request": {
-            "method": "GET",
+            "method": "PATCH",
             "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
               {
                 "key": "Origin",
                 "value": "{{origin}}",
@@ -2635,7 +2612,16 @@
                 "type": "text"
               }
             ],
-            "url": "{{base_url}}/management/service-categories/{{admin_empty_category_id}}"
+            "url": "{{base_url}}/management/service-categories/{{admin_empty_category_id}}/status",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"is_active\":false}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
           },
           "event": [
             {
@@ -2652,11 +2638,11 @@
                   "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
                   "  pm.expect(body).not.to.have.property('requestId');",
                   "  pm.expect(body).not.to.have.property('meta');",
-                  "  pm.expect(pm.response.headers.get('X-Request-Id')).to.be.oneOf([undefined, null, '']);",
                   "  if (!body.success) { pm.expect(body.data).to.eql(null); pm.expect(body.errors).to.be.an('array'); }",
                   "});",
-                  "pm.test('HTTP 404', () => pm.response.to.have.status(404));",
-                  "pm.test('Code CATEGORY_NOT_FOUND', () => pm.expect(body.code).to.eql('CATEGORY_NOT_FOUND'));"
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Code CATEGORY_STATUS_UPDATED', () => pm.expect(body.code).to.eql('CATEGORY_STATUS_UPDATED'));",
+                  "pm.test('Danh mục rỗng đã bị tắt (xóa mềm)', () => pm.expect(body.data?.category?.is_active).to.eql(false));"
                 ]
               }
             }

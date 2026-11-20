@@ -5,6 +5,7 @@ import express from 'express';
 import { Transaction } from 'sequelize';
 import { createUsersRoutes } from '../src/modules/users/users.routes.js';
 import { createUsersService } from '../src/modules/users/users.service.js';
+import { recordingNotifier, noopNotifier } from '../src/modules/notifications/notifications.notifier.js';
 import { createAccountScope } from '../src/modules/roles/account-scope.js';
 import { defaultPermissionsForRole } from '../src/shared/constants/permissions.js';
 // Phạm vi theo ma trận quyền mặc định (giống dữ liệu migration seed), không chạm Redis thật.
@@ -82,8 +83,9 @@ function fixture({ storage, specialtyRepository } = {}) {
     },
     logoutAll: async id => { if (failRedis) throw Error('Redis unavailable'); revocations.push(id); return 2; },
   };
-  const service = createUsersService({ models, database, sessionService, accountScope, storage, specialtyRepository });
-  return { transaction, models, service, sessionService, lockCalls, revocations, roles,
+  const notifier = recordingNotifier();
+  const service = createUsersService({ models, database, sessionService, accountScope, storage, specialtyRepository, notifier });
+  return { transaction, models, service, sessionService, lockCalls, revocations, roles, notifications: notifier.sent,
     accounts: () => accounts, profiles: () => profiles,
     failProfile: () => { failProfile = true; }, failRedis: () => { failRedis = true; },
     secondAdmin: () => { accounts.push({ user_id: '3', role_id: '1', username: 'admin2', account_status: 'ACTIVE' }); },
@@ -246,7 +248,7 @@ test('MANAGER sees customer ID card/bank as null and staff values masked; ADMIN 
     return { user_id: user.user_id, role: { role_code: user.role.role_code } };
   } };
   const app = express();
-  app.use('/users', createUsersRoutes(sessionService, { models, service: createUsersService({ models, accountScope }) }));
+  app.use('/users', createUsersRoutes(sessionService, { models, service: createUsersService({ models, accountScope, notifier: noopNotifier }) }));
   app.use(notFound); app.use(errorHandler);
   const server = app.listen(0, '127.0.0.1'); await once(server, 'listening');
   const get = (path, userId) => fetch(`http://127.0.0.1:${server.address().port}/users${path}`,
@@ -470,4 +472,25 @@ test('Tạo/sửa thợ kèm categoryIds: ghi technician_specialty cùng transac
   // MANAGER tạo được thợ nhưng không có specialty.manage -> không gán chuyên môn được.
   await assert.rejects(f.service.create('9', input('tech5', { categoryIds: ['1'] })), { status: 403 });
   await f.service.create('9', input('tech6'));
+});
+
+test('Thông báo tài khoản: mở khóa, ADMIN đặt lại mật khẩu, đổi vai trò gửi cho đúng người; khóa thì không báo', async () => {
+  const f = fixture();
+  const sentTo = (type) => f.notifications.filter((n) => n.type === type).map((n) => n.userIds);
+  // Khóa: người bị khóa bị đăng xuất ngay nên không gửi thông báo.
+  await f.service.updateStatus('1', '2', { isActive: false });
+  assert.equal(f.notifications.length, 0);
+  // Mở lại -> báo người được mở; mở tài khoản đang ACTIVE thì không báo lại.
+  await f.service.updateStatus('1', '2', { isActive: true });
+  await f.service.updateStatus('1', '2', { isActive: true });
+  assert.deepEqual(sentTo('ACCOUNT_UNLOCKED'), [['2']]);
+  // ADMIN đặt lại mật khẩu người khác -> cảnh báo bảo mật cho người đó.
+  await f.service.resetPassword('1', '2', { password: 'NewPassword123!' });
+  assert.deepEqual(sentTo('PASSWORD_RESET_BY_ADMIN'), [['2']]);
+  // Đổi vai trò -> báo người được đổi (kèm tên vai trò mới).
+  f.roles.push({ role_id: '4', role_code: 'CUSTOMER', role_name: 'Khách hàng' });
+  await f.service.assignRole('1', '2', { roleId: 4 });
+  const changed = f.notifications.find((n) => n.type === 'ACCOUNT_ROLE_CHANGED');
+  assert.deepEqual(changed.userIds, ['2']);
+  assert.match(changed.title, /Khách hàng/);
 });

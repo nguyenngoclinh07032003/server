@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRoleService } from '../src/modules/roles/role.service.js';
+import { recordingNotifier } from '../src/modules/notifications/notifications.notifier.js';
 
 // Danh mục quyền giả: id -> code.
 const CATALOG = {
@@ -42,7 +43,9 @@ function setup({ roles, holders = 0, invalidateFails = false } = {}) {
       state.invalidated.push(code);
     },
   };
-  const service = createRoleService({ permissionRepository, roleRepository, transaction, accessControl });
+  const notifier = recordingNotifier();
+  state.notifications = notifier.sent;
+  const service = createRoleService({ permissionRepository, roleRepository, transaction, accessControl, notifier });
   return { service, state };
 }
 
@@ -137,4 +140,21 @@ test('tạo role: mã chuẩn hóa in hoa, chống leo thang, validate strict', 
   const created = await service.createRole(admin, { role_code: 'ke_toan', role_name: 'Kế toán', permission_ids: ['1'] });
   assert.equal(created.role_code, 'KE_TOAN');
   assert.equal(created.is_system, false);
+});
+
+test('đổi ma trận quyền: báo cho người giữ role (trừ người sửa), liệt kê quyền thêm / gỡ; không đổi gì thì không báo', async () => {
+  const { service, state } = setup({ roles: [role(7, 'MANAGER', [1, 3])] });
+  await service.setPermissions(admin, '7', { permission_ids: ['1', '5'] });
+  assert.equal(state.notifications.length, 1);
+  const [n] = state.notifications;
+  assert.equal(n.to, 'role');
+  assert.equal(n.roleId, '7');
+  assert.equal(n.except, '1', 'không báo cho chính người sửa');
+  assert.equal(n.type, 'ROLE_PERMISSIONS_CHANGED');
+  assert.match(n.body, /Được cấp: permission\.read/);
+  assert.match(n.body, /Bị gỡ: service\.manage/);
+
+  const same = setup({ roles: [role(7, 'MANAGER', [1, 3])] });
+  await same.service.setPermissions(admin, '7', { permission_ids: ['3', '1'] });
+  assert.equal(same.state.notifications.length, 0, 'lưu lại ma trận y hệt thì không báo');
 });

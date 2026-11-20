@@ -121,7 +121,7 @@ test('Văn phòng: danh sách mọi đơn lọc theo nhóm trạng thái / tìm 
     assert.deepEqual(list.body.data.items[0].technician, { technician_id: 40, full_name: 'Thợ A', employee_code: 'TECH01', assignment_status: 'ACTIVE' });
     assert.equal(list.body.data.items[1].technician, null);
     assert.deepEqual(state.listCalls[0], { statuses: ['PENDING_PAYMENT', 'PARTIALLY_PAID_RECEIVABLE', 'PENDING_REVIEW'],
-      search: 'REQ-1', requestType: undefined, source: undefined, customerId: undefined,
+      search: 'REQ-1', requestType: undefined, source: undefined, customerId: undefined, customerUserId: undefined,
       sort: 'created_at', order: 'desc', limit: 10, offset: 10 });
     await call('STAFF', 'GET', '/all?status=COMPLETED&source=HOTLINE');
     assert.deepEqual([state.listCalls[1].statuses, state.listCalls[1].source], [['COMPLETED'], 'HOTLINE']);
@@ -136,6 +136,10 @@ test('Văn phòng: danh sách mọi đơn lọc theo nhóm trạng thái / tìm 
     assert.equal(state.listCalls.at(-1).customerId, '1');
     assert.equal((await call('STAFF', 'GET', '/all?customer_id=abc')).status, 400);
     assert.equal((await call('STAFF', 'GET', '/all?customer_id=0')).status, 400);
+    // Từ trang Khách hàng: lọc theo mã tài khoản của khách.
+    assert.equal((await call('STAFF', 'GET', '/all?customer_user_id=92')).status, 200);
+    assert.equal(state.listCalls.at(-1).customerUserId, '92');
+    assert.equal((await call('STAFF', 'GET', '/all?customer_user_id=x')).status, 400);
 
     assert.equal((await call('STAFF', 'GET', '/1')).body.data.request.request_code, 'REQ-1');
     assert.equal((await call('STAFF', 'GET', '/999')).status, 404);

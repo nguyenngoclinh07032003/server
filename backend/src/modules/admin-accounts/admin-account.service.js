@@ -14,6 +14,8 @@ import { createAccountScope, assertPermission } from '../roles/account-scope.js'
 import { createUserRepository } from '../users/user.repository.js';
 import { createPermissionRepository } from '../roles/permission.repository.js';
 import { toPublicAccount, toPublicProfile, toAccountListItem, toAdminAccount } from '../users/user.mapper.js';
+import { notifier as defaultNotifier } from '../notifications/notifications.notifier.js';
+import { accountNotices } from '../notifications/account-notices.js';
 
 const log = logger.child('AdminAccountService');
 // Điều phối tạo tài khoản nội bộ với kiểm tra quyền trực tiếp trong transaction.
@@ -22,6 +24,7 @@ export function createAdminAccountService({
   repository = createUserRepository,
   permissionRepository = createPermissionRepository,
   accountScope = createAccountScope(),
+  notifier = defaultNotifier,
 } = {}) {
   return {
       // POST /admin/accounts/customers — nhân viên (customer.create) tạo tài khoản KHÁCH HÀNG hộ khách.
@@ -170,6 +173,9 @@ export function createAdminAccountService({
           const profile = await users.findProfileByUserId(targetParsed.data);
           // Thu hồi phiên trước khi commit: Redis lỗi thì rollback, không để DB đã khóa mà API báo lỗi.
           if (newStatus !== 'ACTIVE') await sessionService.logoutAll(targetParsed.data);
+          // Mở lại tài khoản đang khóa / ngừng: báo người đó (thấy khi đăng nhập lại). Khóa thì không báo (bị đăng xuất ngay).
+          if (newStatus === 'ACTIVE' && target.account_status !== 'ACTIVE')
+            await notifier(client).users([targetParsed.data], accountNotices.unlocked());
           return {
             account: toPublicAccount(row),
             profile: toPublicProfile(profile),

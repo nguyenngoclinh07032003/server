@@ -2,15 +2,16 @@
 import { env } from '../src/config/env.js';
 import { sequelize } from '../src/config/sequelize.js';
 import { getModels } from '../src/db/sequelize.models.js';
-import { internalAccountSchema } from '../src/modules/auth/auth.validator.js';
+import { signupSchema } from '../src/modules/auth/auth.validator.js';
 import { createUserRepository } from '../src/modules/users/user.repository.js';
 import { withTransaction } from '../src/db/transaction.js';
 import { hashPassword } from '../src/shared/utils/password.js';
 try {
   if (!['development', 'test'].includes(env.NODE_ENV)) throw new Error('Bootstrap only allowed in Development/Test.');
-  const input = internalAccountSchema.parse({ username: process.env.BOOTSTRAP_USERNAME,
+  // Cùng luật trường tài khoản với đăng ký; role ADMIN gán cố định khi insert bên dưới.
+  const input = signupSchema.parse({ username: process.env.BOOTSTRAP_USERNAME,
     email: process.env.BOOTSTRAP_EMAIL, full_name: process.env.BOOTSTRAP_FULL_NAME,
-    password: process.env.BOOTSTRAP_PASSWORD, confirm_password: process.env.BOOTSTRAP_PASSWORD, role: 'ADMIN' });
+    password: process.env.BOOTSTRAP_PASSWORD, confirm_password: process.env.BOOTSTRAP_PASSWORD });
   const passwordHash = await hashPassword(input.password);
   await withTransaction(async client => {
     // Hai lần bootstrap cùng khóa role ADMIN; lần sau đọc được ADMIN mà lần trước đã tạo.

@@ -16,6 +16,8 @@ import { logger } from '../../shared/utils/logger.js';
 import { env } from '../../config/env.js';
 import { createTechnicianSpecialtyRepository } from '../technician-specialties/technician-specialty.repository.js';
 import { syncSpecialties } from '../technician-specialties/technician-specialty.service.js';
+import { notifier as defaultNotifier } from '../notifications/notifications.notifier.js';
+import { accountNotices } from '../notifications/account-notices.js';
 
 const log = logger.child('Users');
 // Avatar cắt vuông 512x512, lưu UPLOAD_DIR/avatars/<user_id>/<uuid>.webp, key ghi vào ava_storage_reference.
@@ -89,7 +91,7 @@ function parse(schema, input) {
 export function createUsersService({ models = getModels(), database = sequelize, sessionService,
   repository = createUsersRepository({ models }), accountScope = createAccountScope(),
   storage = createImageStorage({ rootDir: env.UPLOAD_DIR }),
-  specialtyRepository = createTechnicianSpecialtyRepository } = {}) {
+  specialtyRepository = createTechnicianSpecialtyRepository, notifier = defaultNotifier } = {}) {
   // viewerRole: role người thao tác (che CCCD/ngân hàng theo formatUser); bỏ trống = hồ sơ của chính mình.
   async function read(userId, transaction, viewerRole) {
     const user = await repository.findUserById(userId, transaction);
@@ -304,6 +306,9 @@ export function createUsersService({ models = getModels(), database = sequelize,
         await ensureScope(actor, [user.role?.role_code]);
         checkSpecialtyInput(actor, user.role?.role_code, data.categoryIds);
         if (data.positionId) await checkPositionForRole(data.positionId, user.role_id, transaction);
+        // Chức vụ trước khi sửa (đọc TRƯỚC khi ghi) để biết có thật sự đổi hay không.
+        const previousPositionId = data.positionId === undefined ? undefined
+          : (await repository.findUserById(user.user_id, transaction))?.profile?.position_id ?? null;
         const accountUpdates = {};
         if (data.email !== undefined) accountUpdates.email = data.email;
         // Email mới chưa được xác thực (cờ này chặn đặt đơn của khách) -> bắt xác thực lại.
@@ -327,6 +332,12 @@ export function createUsersService({ models = getModels(), database = sequelize,
           if (!updated && changingAvatar) throw new AppError(404, 'PROFILE_NOT_FOUND', 'Profile not found.');
         }
         if (data.categoryIds) await saveSpecialties(actor, user.user_id, data.categoryIds, transaction);
+        // Đổi chức vụ của người khác -> báo người đó.
+        if (data.positionId !== undefined && String(user.user_id) !== String(actor.account.user_id)
+          && String(previousPositionId ?? '') !== String(data.positionId ?? '')) {
+          const position = data.positionId ? await repository.findPositionById(data.positionId, transaction) : null;
+          await notifier(transaction).users([user.user_id], accountNotices.positionChanged(position?.name ?? null));
+        }
         return read(user.user_id, transaction, actor.roleCode);
       }));
       logSpecialties(result.id, data.categoryIds);
@@ -409,9 +420,12 @@ export function createUsersService({ models = getModels(), database = sequelize,
         await ensureScope(actor, [user.role?.role_code]);
         if (data.isActive === false) preventSelfLock(actor, user);
         await protectLastAdmin(user, data.isActive === false, transaction);
+        const wasActive = user.account_status === 'ACTIVE';
         if (data.isActive !== undefined) {
           await repository.updateRecord(user, { account_status: data.isActive ? 'ACTIVE' : 'LOCKED' }, transaction);
         }
+        // Mở lại tài khoản đang khóa -> báo người đó. Khóa thì không báo (bị đăng xuất ngay, không đọc được).
+        if (data.isActive === true && !wasActive) await notifier(transaction).users([user.user_id], accountNotices.unlocked());
         if (data.employmentStatus !== undefined) {
           await repository.updateProfile(user.user_id, { employment_status: data.employmentStatus }, transaction);
         }
@@ -427,6 +441,8 @@ export function createUsersService({ models = getModels(), database = sequelize,
         await ensureScope(actor, [user.role?.role_code]);
         await repository.updateRecord(user, { password_hash: passwordHash }, transaction);
         const revokedSessions = await sessionService.logoutAll(String(user.user_id));
+        if (String(user.user_id) !== String(actor.account.user_id))
+          await notifier(transaction).users([user.user_id], accountNotices.passwordReset());
         return { code: 'PASSWORD_RESET_SUCCESS', message: 'Password reset successfully.', revokedSessions };
       });
     },
@@ -447,9 +463,12 @@ export function createUsersService({ models = getModels(), database = sequelize,
           'You can only assign roles lower than your own.');
         await protectLastAdmin(user, role.role_code !== 'ADMIN', transaction);
         let positionCleared = false;
+        let positionChanged = false;
         if (positionId !== undefined) {
           // Đổi chức vụ cũng là sửa hồ sơ nhân sự -> cần thêm user.manage.
           assertPermission(actor, PERMISSIONS.USER_MANAGE);
+          const before = (await repository.findUserById(user.user_id, transaction))?.profile?.position_id ?? null;
+          positionChanged = String(before ?? '') !== String(positionId ?? '');
           if (positionId) await checkPositionForRole(positionId, role.role_id, transaction);
           await repository.updateProfile(user.user_id, { position_id: positionId }, transaction);
         } else {
@@ -462,6 +481,11 @@ export function createUsersService({ models = getModels(), database = sequelize,
         if (String(user.role_id) !== String(role.role_id)) {
           await repository.updateRecord(user, { role_id: role.role_id }, transaction);
           await sessionService.logoutAll(String(user.user_id));
+          await notifier(transaction).users([user.user_id], accountNotices.roleChanged(role.role_name ?? role.role_code, positionCleared));
+        } else if (positionChanged) {
+          // Chỉ đổi chức vụ (role giữ nguyên).
+          const position = positionId ? await repository.findPositionById(positionId, transaction) : null;
+          await notifier(transaction).users([user.user_id], accountNotices.positionChanged(position?.name ?? null));
         }
         return { success: true, message: 'Role assigned successfully.', positionCleared };
       });

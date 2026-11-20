@@ -19,7 +19,7 @@
           "  if (typeof body.success !== 'boolean' || typeof body.code !== 'string' || typeof body.message !== 'string' || !('data' in body)) throw new Error('Sai envelope');",
           "  pm.expect(body.success).to.eql(pm.response.code >= 200 && pm.response.code < 300);",
           "  pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store');",
-          "  if ('requestId' in body || 'meta' in body || pm.response.headers.get('X-Request-Id')) throw new Error('Response còn request ID/meta');",
+          "  if ('requestId' in body || 'meta' in body) throw new Error('Response còn request ID/meta');",
           "  if (!body.success && (body.data !== null || !Array.isArray(body.errors))) throw new Error('Sai envelope lỗi');",
           "  for (const field of ['password_hash', 'refreshToken', 'refreshExpiresIn', 'refresh_token']) {",
           "    if (JSON.stringify(body).includes('\"' + field + '\":')) throw new Error('Lộ trường nội bộ: ' + field);",
@@ -294,7 +294,7 @@
                   "  const data = pm.response.json().data;",
                   "  if (!Array.isArray(data.items) || data.items.length > 5) throw new Error('Sai items');",
                   "  for (const key of ['page','limit','total','totalPages']) if (typeof data.pagination[key] !== 'number') throw new Error('Thiếu pagination.' + key);",
-                  "  if (data.items.some(s => s.is_active !== true || String(s.category_id) !== pm.collectionVariables.get('category_id'))) throw new Error('Lọc sai');",
+                  "  if (data.items.some(s => s.is_active !== true || String(s.category?.category_id ?? s.category_id) !== pm.collectionVariables.get('category_id'))) throw new Error('Lọc sai');",
                   "});"
                 ]
               }

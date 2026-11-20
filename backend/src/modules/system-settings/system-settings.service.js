@@ -4,6 +4,9 @@ import { logger } from '../../shared/utils/logger.js';
 import { toId, toIsoTimestamp } from '../../shared/utils/format.js';
 import { parseOrThrow } from '../../shared/utils/validation.js';
 import { createSystemSettingsRepository } from './system-settings.repository.js';
+import { notifier as defaultNotifier } from '../notifications/notifications.notifier.js';
+import { workNotices } from '../notifications/work-notices.js';
+import { PERMISSIONS } from '../../shared/constants/permissions.js';
 
 const log = logger.child('SystemSettings');
 
@@ -31,6 +34,7 @@ const toDispatchSettings = (row) => ({
 export function createSystemSettingsService({
   transaction = withTransaction,
   repository = createSystemSettingsRepository,
+  notifier = defaultNotifier,
 } = {}) {
   return {
     async getDispatchSettings() {
@@ -43,6 +47,10 @@ export function createSystemSettingsService({
         const repo = repository(client);
         const previous = await isAutoAssignEnabled(repo);
         const row = await repo.set(AUTO_ASSIGN_KEY, data.auto_assign_enabled, actorId);
+        // Chỉ báo văn phòng khi cờ thật sự đổi (lưu lại cùng giá trị thì không làm phiền).
+        if (previous !== data.auto_assign_enabled)
+          await notifier(client).permission(PERMISSIONS.REQUEST_MANAGE,
+            workNotices.autoDispatchToggled(data.auto_assign_enabled), { except: actorId });
         return { before: previous, after: row };
       });
       if (before !== data.auto_assign_enabled) {

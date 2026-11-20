@@ -69,6 +69,7 @@ export function createOfficeRequestsService({
       const repo = repository();
       const { rows, count } = await repo.listRequests({
         statuses, search: q.search || null, requestType: q.request_type, source: q.source, customerId: q.customer_id,
+        customerUserId: q.customer_user_id,
         sort: q.sort, order: q.order,
         limit: q.limit, offset: (q.page - 1) * q.limit,
       });

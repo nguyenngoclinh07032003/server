@@ -5,6 +5,7 @@ import { once } from 'node:events';
 import { createDispatchOps } from '../src/modules/dispatch/dispatch.service.js';
 import { createSystemSettingsService, isAutoAssignEnabled } from '../src/modules/system-settings/system-settings.service.js';
 import { createDispatchSettingsRoutes } from '../src/modules/system-settings/system-settings.routes.js';
+import { recordingNotifier, noopNotifier } from '../src/modules/notifications/notifications.notifier.js';
 import { errorHandler, notFound } from '../src/shared/middlewares/error-handler.js';
 
 /*
@@ -64,10 +65,15 @@ test('TẮT -> không gán, không mở cho thợ tự nhận, báo người đi
 
 test('service: đọc mặc định BẬT; đổi cờ ghi người đổi; body sai -> 400', async () => {
   const repo = settingsRepo(undefined);
-  const service = createSystemSettingsService({ transaction: (work) => work({}), repository: () => repo });
+  const notifier = recordingNotifier();
+  const service = createSystemSettingsService({ transaction: (work) => work({}), repository: () => repo, notifier });
   assert.deepEqual(await service.getDispatchSettings(), { auto_assign_enabled: true, updated_by: null, updated_at: null });
   const off = await service.updateDispatchSettings('4', { auto_assign_enabled: false });
   assert.deepEqual(off, { auto_assign_enabled: false, updated_by: 4, updated_at: '2026-11-19T11:00:00.000Z' });
+  // Đổi thật -> báo văn phòng (request.manage) trừ người đổi; lưu lại cùng giá trị -> không báo.
+  assert.deepEqual(notifier.sent.map((n) => [n.type, n.permission, n.except]), [['AUTO_DISPATCH_TOGGLED', 'request.manage', '4']]);
+  await service.updateDispatchSettings('4', { auto_assign_enabled: false });
+  assert.equal(notifier.sent.length, 1);
   for (const body of [{}, { auto_assign_enabled: 'false' }, { auto_assign_enabled: false, extra: 1 }]) {
     await assert.rejects(service.updateDispatchSettings('4', body), { code: 'VALIDATION_ERROR' }, JSON.stringify(body));
   }
@@ -77,7 +83,7 @@ test('route: văn phòng xem được; chỉ request.manage đổi được; th�
   const roles = { a: 'MANAGER', b: 'OFFICE_STAFF', c: 'TECHNICIAN' };
   const sessionService = { authenticate: async (token) => ({ user_id: token.charCodeAt(0), role: { role_code: roles[token[0]] } }) };
   const repo = settingsRepo(true);
-  const service = createSystemSettingsService({ transaction: (work) => work({}), repository: () => repo });
+  const service = createSystemSettingsService({ transaction: (work) => work({}), repository: () => repo, notifier: noopNotifier });
   const app = express();
   app.use(express.json());
   app.use('/s', createDispatchSettingsRoutes(service, sessionService));

@@ -1,0 +1,2072 @@
+{
+  "_type": "export",
+  "__export_format": 4,
+  "__export_date": "2026-11-20T16:30:00.000Z",
+  "__export_source": "hrmss.nhattq.generator",
+  "resources": [
+    {
+      "_id": "wrk_nhattq_modules",
+      "_type": "workspace",
+      "parentId": null,
+      "name": "HRMSS - Module NhậtTQ (VPS, chỉ đọc)",
+      "description": "Phân quyền, menu, dashboard, báo cáo, nhật ký thao tác, văn phòng (ca, lịch, bàn giao tiền), chấm công, cấu hình lương. Chỉ gọi API đọc hoặc request bị chặn nên chạy được trên VPS. Điền tài khoản trong environment Credentials rồi chạy tuần tự.",
+      "scope": "collection"
+    },
+    {
+      "_id": "env_nt_base",
+      "_type": "environment",
+      "parentId": "wrk_nhattq_modules",
+      "name": "Base Environment",
+      "isPrivate": false,
+      "data": {
+        "base_url": "https://server.hrmss.cyou/api/v1",
+        "token_ADMIN": "",
+        "token_MANAGER": "",
+        "token_TECH": "",
+        "token_CUSTOMER": "",
+        "role_id": "",
+        "today": "",
+        "from_366": "",
+        "from_367": "",
+        "from_s30": "",
+        "from_s31": ""
+      }
+    },
+    {
+      "_id": "env_nt_private",
+      "_type": "environment",
+      "parentId": "env_nt_base",
+      "name": "Credentials - điền trên máy",
+      "isPrivate": true,
+      "data": {
+        "admin_identifier": "",
+        "admin_password": "",
+        "manager_identifier": "",
+        "manager_password": "",
+        "technician_identifier": "",
+        "technician_password": "",
+        "customer_identifier": "",
+        "customer_password": ""
+      }
+    },
+    {
+      "_id": "fld_nt_01",
+      "_type": "request_group",
+      "parentId": "wrk_nhattq_modules",
+      "name": "00 - Đăng nhập và lưu token",
+      "description": "",
+      "environment": {},
+      "metaSortKey": 1000
+    },
+    {
+      "_id": "req_nt_001",
+      "_type": "request",
+      "parentId": "fld_nt_01",
+      "name": "ADMIN - Login",
+      "method": "POST",
+      "url": "{{ _.base_url }}/auth/login",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"identifier\": \"{{ _.admin_identifier }}\",\n  \"password\": \"{{ _.admin_password }}\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "const vn = (d) => new Date(d.getTime() + 7 * 3600e3).toISOString().slice(0, 10);\nconst now = new Date();\ninsomnia.environment.set('today', vn(now));\ninsomnia.environment.set('from_366', vn(new Date(now.getTime() - 365 * 864e5)));\ninsomnia.environment.set('from_367', vn(new Date(now.getTime() - 366 * 864e5)));\ninsomnia.environment.set('from_s30', vn(new Date(now.getTime() - 30 * 864e5)));\ninsomnia.environment.set('from_s31', vn(new Date(now.getTime() - 31 * 864e5)));",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 200', () => insomnia.expect(insomnia.response.code).to.eql(200));\ninsomnia.test('Mã LOGIN_SUCCESS', () => insomnia.expect(b.code).to.eql('LOGIN_SUCCESS'));\ninsomnia.test('Role ADMIN', () => insomnia.expect(b.data.account.role.role_code).to.eql('ADMIN'));\ninsomnia.environment.set('token_ADMIN', b.data.access_token);",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 10
+    },
+    {
+      "_id": "req_nt_002",
+      "_type": "request",
+      "parentId": "fld_nt_01",
+      "name": "MANAGER - Login",
+      "method": "POST",
+      "url": "{{ _.base_url }}/auth/login",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"identifier\": \"{{ _.manager_identifier }}\",\n  \"password\": \"{{ _.manager_password }}\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 200', () => insomnia.expect(insomnia.response.code).to.eql(200));\ninsomnia.test('Mã LOGIN_SUCCESS', () => insomnia.expect(b.code).to.eql('LOGIN_SUCCESS'));\ninsomnia.test('Role MANAGER', () => insomnia.expect(b.data.account.role.role_code).to.eql('MANAGER'));\ninsomnia.environment.set('token_MANAGER', b.data.access_token);",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 20
+    },
+    {
+      "_id": "req_nt_003",
+      "_type": "request",
+      "parentId": "fld_nt_01",
+      "name": "TECH - Login",
+      "method": "POST",
+      "url": "{{ _.base_url }}/auth/login",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"identifier\": \"{{ _.technician_identifier }}\",\n  \"password\": \"{{ _.technician_password }}\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 200', () => insomnia.expect(insomnia.response.code).to.eql(200));\ninsomnia.test('Mã LOGIN_SUCCESS', () => insomnia.expect(b.code).to.eql('LOGIN_SUCCESS'));\ninsomnia.test('Role TECHNICIAN', () => insomnia.expect(b.data.account.role.role_code).to.eql('TECHNICIAN'));\ninsomnia.environment.set('token_TECH', b.data.access_token);",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 30
+    },
+    {
+      "_id": "req_nt_004",
+      "_type": "request",
+      "parentId": "fld_nt_01",
+      "name": "CUSTOMER - Login",
+      "method": "POST",
+      "url": "{{ _.base_url }}/auth/login",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"identifier\": \"{{ _.customer_identifier }}\",\n  \"password\": \"{{ _.customer_password }}\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 200', () => insomnia.expect(insomnia.response.code).to.eql(200));\ninsomnia.test('Mã LOGIN_SUCCESS', () => insomnia.expect(b.code).to.eql('LOGIN_SUCCESS'));\ninsomnia.test('Role CUSTOMER', () => insomnia.expect(b.data.account.role.role_code).to.eql('CUSTOMER'));\ninsomnia.environment.set('token_CUSTOMER', b.data.access_token);",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 40
+    },
+    {
+      "_id": "fld_nt_02",
+      "_type": "request_group",
+      "parentId": "wrk_nhattq_modules",
+      "name": "01 - Vai trò và quyền",
+      "description": "",
+      "environment": {},
+      "metaSortKey": 2000
+    },
+    {
+      "_id": "req_nt_005",
+      "_type": "request",
+      "parentId": "fld_nt_02",
+      "name": "Chưa đăng nhập xem vai trò",
+      "method": "GET",
+      "url": "{{ _.base_url }}/roles",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 401', () => insomnia.expect(insomnia.response.code).to.eql(401));\ninsomnia.test('Mã UNAUTHENTICATED', () => insomnia.expect(b.code).to.eql('UNAUTHENTICATED'));",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 50
+    },
+    {
+      "_id": "req_nt_006",
+      "_type": "request",
+      "parentId": "fld_nt_02",
+      "name": "CUSTOMER xem vai trò bị chặn",
+      "method": "GET",
+      "url": "{{ _.base_url }}/roles",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.token_CUSTOMER }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 403', () => insomnia.expect(insomnia.response.code).to.eql(403));\ninsomnia.test('Mã FORBIDDEN', () => insomnia.expect(b.code).to.eql('FORBIDDEN'));",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 60
+    },
+    {
+      "_id": "req_nt_007",
+      "_type": "request",
+      "parentId": "fld_nt_02",
+      "name": "ADMIN xem danh sách vai trò",
+      "method": "GET",
+      "url": "{{ _.base_url }}/roles",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.token_ADMIN }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 200', () => insomnia.expect(insomnia.response.code).to.eql(200));\ninsomnia.test('Mã ROLES_LIST', () => insomnia.expect(b.code).to.eql('ROLES_LIST'));\nconst list = Array.isArray(b.data) ? b.data : (b.data.items || b.data.roles || []);\ninsomnia.test('Có 5 role hệ thống', () => { const codes = list.map((r) => r.role_code); ['ADMIN','MANAGER','OFFICE_STAFF','TECHNICIAN','CUSTOMER'].forEach((c) => insomnia.expect(codes).to.include(c)); });\ninsomnia.environment.set('role_id', String(list[0].role_id ?? list[0].id));",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 70
+    },
+    {
+      "_id": "req_nt_008",
+      "_type": "request",
+      "parentId": "fld_nt_02",
+      "name": "ADMIN xem chi tiết vai trò",
+      "method": "GET",
+      "url": "{{ _.base_url }}/roles/{{ _.role_id }}",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.token_ADMIN }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 200', () => insomnia.expect(insomnia.response.code).to.eql(200));\ninsomnia.test('Mã ROLE_DETAIL', () => insomnia.expect(b.code).to.eql('ROLE_DETAIL'));",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 80
+    },
+    {
+      "_id": "req_nt_009",
+      "_type": "request",
+      "parentId": "fld_nt_02",
+      "name": "ADMIN xem ma trận quyền theo vai trò",
+      "method": "GET",
+      "url": "{{ _.base_url }}/roles/permissions",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.token_ADMIN }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 200', () => insomnia.expect(insomnia.response.code).to.eql(200));\ninsomnia.test('Mã ROLE_PERMISSIONS_LIST', () => insomnia.expect(b.code).to.eql('ROLE_PERMISSIONS_LIST'));",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 90
+    },
+    {
+      "_id": "req_nt_010",
+      "_type": "request",
+      "parentId": "fld_nt_02",
+      "name": "ADMIN xem danh mục quyền",
+      "method": "GET",
+      "url": "{{ _.base_url }}/permissions",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.token_ADMIN }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 200', () => insomnia.expect(insomnia.response.code).to.eql(200));\ninsomnia.test('Mã PERMISSIONS_LIST', () => insomnia.expect(b.code).to.eql('PERMISSIONS_LIST'));",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 100
+    },
+    {
+      "_id": "req_nt_011",
+      "_type": "request",
+      "parentId": "fld_nt_02",
+      "name": "Vai trò không tồn tại",
+      "method": "GET",
+      "url": "{{ _.base_url }}/roles/999999999",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.token_ADMIN }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 404', () => insomnia.expect(insomnia.response.code).to.eql(404));",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 110
+    },
+    {
+      "_id": "req_nt_012",
+      "_type": "request",
+      "parentId": "fld_nt_02",
+      "name": "CUSTOMER tạo vai trò bị chặn",
+      "method": "POST",
+      "url": "{{ _.base_url }}/roles",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"role_code\": \"X\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.token_CUSTOMER }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 403', () => insomnia.expect(insomnia.response.code).to.eql(403));\ninsomnia.test('Mã FORBIDDEN', () => insomnia.expect(b.code).to.eql('FORBIDDEN'));",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 120
+    },
+    {
+      "_id": "req_nt_013",
+      "_type": "request",
+      "parentId": "fld_nt_02",
+      "name": "ADMIN xem danh mục vai trò cho form tài khoản",
+      "method": "GET",
+      "url": "{{ _.base_url }}/settings/roles",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.token_ADMIN }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 200', () => insomnia.expect(insomnia.response.code).to.eql(200));",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 130
+    },
+    {
+      "_id": "fld_nt_03",
+      "_type": "request_group",
+      "parentId": "wrk_nhattq_modules",
+      "name": "02 - Menu theo quyền",
+      "description": "",
+      "environment": {},
+      "metaSortKey": 3000
+    },
+    {
+      "_id": "req_nt_014",
+      "_type": "request",
+      "parentId": "fld_nt_03",
+      "name": "Chưa đăng nhập xem menu",
+      "method": "GET",
+      "url": "{{ _.base_url }}/menu",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 401', () => insomnia.expect(insomnia.response.code).to.eql(401));\ninsomnia.test('Mã UNAUTHENTICATED', () => insomnia.expect(b.code).to.eql('UNAUTHENTICATED'));",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 140
+    },
+    {
+      "_id": "req_nt_015",
+      "_type": "request",
+      "parentId": "fld_nt_03",
+      "name": "ADMIN nhận sidebar theo quyền",
+      "method": "GET",
+      "url": "{{ _.base_url }}/menu",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.token_ADMIN }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 200', () => insomnia.expect(insomnia.response.code).to.eql(200));\ninsomnia.test('Mã MENU_RETRIEVED', () => insomnia.expect(b.code).to.eql('MENU_RETRIEVED'));\ninsomnia.test('Sidebar không lộ permission', () => insomnia.expect(JSON.stringify(b.data)).to.not.include('permission_code'));",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 150
+    },
+    {
+      "_id": "req_nt_016",
+      "_type": "request",
+      "parentId": "fld_nt_03",
+      "name": "TECHNICIAN nhận sidebar theo quyền",
+      "method": "GET",
+      "url": "{{ _.base_url }}/menu",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.token_TECH }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 200', () => insomnia.expect(insomnia.response.code).to.eql(200));\ninsomnia.test('Mã MENU_RETRIEVED', () => insomnia.expect(b.code).to.eql('MENU_RETRIEVED'));",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 160
+    },
+    {
+      "_id": "req_nt_017",
+      "_type": "request",
+      "parentId": "fld_nt_03",
+      "name": "ADMIN xem cây menu đầy đủ",
+      "method": "GET",
+      "url": "{{ _.base_url }}/menu/admin",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.token_ADMIN }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 200', () => insomnia.expect(insomnia.response.code).to.eql(200));\ninsomnia.test('Mã MENU_TREE_RETRIEVED', () => insomnia.expect(b.code).to.eql('MENU_TREE_RETRIEVED'));",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 170
+    },
+    {
+      "_id": "req_nt_018",
+      "_type": "request",
+      "parentId": "fld_nt_03",
+      "name": "ADMIN xem danh mục quyền cho menu",
+      "method": "GET",
+      "url": "{{ _.base_url }}/menu/admin/permissions",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.token_ADMIN }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 200', () => insomnia.expect(insomnia.response.code).to.eql(200));\ninsomnia.test('Mã PERMISSIONS_LIST', () => insomnia.expect(b.code).to.eql('PERMISSIONS_LIST'));",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 180
+    },
+    {
+      "_id": "req_nt_019",
+      "_type": "request",
+      "parentId": "fld_nt_03",
+      "name": "CUSTOMER quản trị menu bị chặn",
+      "method": "GET",
+      "url": "{{ _.base_url }}/menu/admin",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.token_CUSTOMER }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 403', () => insomnia.expect(insomnia.response.code).to.eql(403));\ninsomnia.test('Mã FORBIDDEN', () => insomnia.expect(b.code).to.eql('FORBIDDEN'));",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 190
+    },
+    {
+      "_id": "fld_nt_04",
+      "_type": "request_group",
+      "parentId": "wrk_nhattq_modules",
+      "name": "03 - Dashboard, báo cáo, nhật ký thao tác",
+      "description": "",
+      "environment": {},
+      "metaSortKey": 4000
+    },
+    {
+      "_id": "req_nt_020",
+      "_type": "request",
+      "parentId": "fld_nt_04",
+      "name": "Chưa đăng nhập xem dashboard",
+      "method": "GET",
+      "url": "{{ _.base_url }}/dashboard",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 401', () => insomnia.expect(insomnia.response.code).to.eql(401));\ninsomnia.test('Mã UNAUTHENTICATED', () => insomnia.expect(b.code).to.eql('UNAUTHENTICATED'));",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 200
+    },
+    {
+      "_id": "req_nt_021",
+      "_type": "request",
+      "parentId": "fld_nt_04",
+      "name": "MANAGER xem dashboard",
+      "method": "GET",
+      "url": "{{ _.base_url }}/dashboard",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.token_MANAGER }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 200', () => insomnia.expect(insomnia.response.code).to.eql(200));\ninsomnia.test('Mã DASHBOARD_RETRIEVED', () => insomnia.expect(b.code).to.eql('DASHBOARD_RETRIEVED'));",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 210
+    },
+    {
+      "_id": "req_nt_022",
+      "_type": "request",
+      "parentId": "fld_nt_04",
+      "name": "Báo cáo tổng quan mặc định 30 ngày",
+      "method": "GET",
+      "url": "{{ _.base_url }}/reports/summary",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.token_MANAGER }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 200', () => insomnia.expect(insomnia.response.code).to.eql(200));\ninsomnia.test('Mã REPORT_SUMMARY_RETRIEVED', () => insomnia.expect(b.code).to.eql('REPORT_SUMMARY_RETRIEVED'));",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 220
+    },
+    {
+      "_id": "req_nt_023",
+      "_type": "request",
+      "parentId": "fld_nt_04",
+      "name": "Báo cáo khối lượng thợ",
+      "method": "GET",
+      "url": "{{ _.base_url }}/reports/technicians",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.token_MANAGER }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 200', () => insomnia.expect(insomnia.response.code).to.eql(200));\ninsomnia.test('Mã TECHNICIAN_REPORT_RETRIEVED', () => insomnia.expect(b.code).to.eql('TECHNICIAN_REPORT_RETRIEVED'));",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 230
+    },
+    {
+      "_id": "req_nt_024",
+      "_type": "request",
+      "parentId": "fld_nt_04",
+      "name": "Báo cáo danh sách việc",
+      "method": "GET",
+      "url": "{{ _.base_url }}/reports/jobs",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.token_MANAGER }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 200', () => insomnia.expect(insomnia.response.code).to.eql(200));\ninsomnia.test('Mã JOB_REPORT_RETRIEVED', () => insomnia.expect(b.code).to.eql('JOB_REPORT_RETRIEVED'));",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 240
+    },
+    {
+      "_id": "req_nt_025",
+      "_type": "request",
+      "parentId": "fld_nt_04",
+      "name": "Kỳ báo cáo đúng 366 ngày",
+      "method": "GET",
+      "url": "{{ _.base_url }}/reports/summary?from={{ _.from_366 }}&to={{ _.today }}",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.token_MANAGER }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 200', () => insomnia.expect(insomnia.response.code).to.eql(200));\ninsomnia.test('Mã REPORT_SUMMARY_RETRIEVED', () => insomnia.expect(b.code).to.eql('REPORT_SUMMARY_RETRIEVED'));",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 250
+    },
+    {
+      "_id": "req_nt_026",
+      "_type": "request",
+      "parentId": "fld_nt_04",
+      "name": "Kỳ báo cáo 367 ngày bị từ chối",
+      "method": "GET",
+      "url": "{{ _.base_url }}/reports/summary?from={{ _.from_367 }}&to={{ _.today }}",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.token_MANAGER }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 400', () => insomnia.expect(insomnia.response.code).to.eql(400));\ninsomnia.test('Mã VALIDATION_ERROR', () => insomnia.expect(b.code).to.eql('VALIDATION_ERROR'));",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 260
+    },
+    {
+      "_id": "req_nt_027",
+      "_type": "request",
+      "parentId": "fld_nt_04",
+      "name": "Kỳ báo cáo from sau to",
+      "method": "GET",
+      "url": "{{ _.base_url }}/reports/summary?from=2026-11-10&to=2026-11-01",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.token_MANAGER }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 400', () => insomnia.expect(insomnia.response.code).to.eql(400));\ninsomnia.test('Mã VALIDATION_ERROR', () => insomnia.expect(b.code).to.eql('VALIDATION_ERROR'));",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 270
+    },
+    {
+      "_id": "req_nt_028",
+      "_type": "request",
+      "parentId": "fld_nt_04",
+      "name": "Tham số báo cáo lạ",
+      "method": "GET",
+      "url": "{{ _.base_url }}/reports/summary?sort=desc",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.token_MANAGER }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 400', () => insomnia.expect(insomnia.response.code).to.eql(400));\ninsomnia.test('Mã VALIDATION_ERROR', () => insomnia.expect(b.code).to.eql('VALIDATION_ERROR'));",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 280
+    },
+    {
+      "_id": "req_nt_029",
+      "_type": "request",
+      "parentId": "fld_nt_04",
+      "name": "CUSTOMER xem báo cáo bị chặn",
+      "method": "GET",
+      "url": "{{ _.base_url }}/reports/summary",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.token_CUSTOMER }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 403', () => insomnia.expect(insomnia.response.code).to.eql(403));\ninsomnia.test('Mã FORBIDDEN', () => insomnia.expect(b.code).to.eql('FORBIDDEN'));",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 290
+    },
+    {
+      "_id": "req_nt_030",
+      "_type": "request",
+      "parentId": "fld_nt_04",
+      "name": "ADMIN xem nhật ký thao tác",
+      "method": "GET",
+      "url": "{{ _.base_url }}/admin/activity-logs",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.token_ADMIN }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 200', () => insomnia.expect(insomnia.response.code).to.eql(200));\ninsomnia.test('Mã ACTIVITY_LOGS_RETRIEVED', () => insomnia.expect(b.code).to.eql('ACTIVITY_LOGS_RETRIEVED'));",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 300
+    },
+    {
+      "_id": "req_nt_031",
+      "_type": "request",
+      "parentId": "fld_nt_04",
+      "name": "Nhật ký thao tác tham số sai",
+      "method": "GET",
+      "url": "{{ _.base_url }}/admin/activity-logs?limit=0",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.token_ADMIN }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 400', () => insomnia.expect(insomnia.response.code).to.eql(400));\ninsomnia.test('Mã VALIDATION_ERROR', () => insomnia.expect(b.code).to.eql('VALIDATION_ERROR'));",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 310
+    },
+    {
+      "_id": "req_nt_032",
+      "_type": "request",
+      "parentId": "fld_nt_04",
+      "name": "CUSTOMER xem nhật ký bị chặn",
+      "method": "GET",
+      "url": "{{ _.base_url }}/admin/activity-logs",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.token_CUSTOMER }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 403', () => insomnia.expect(insomnia.response.code).to.eql(403));\ninsomnia.test('Mã FORBIDDEN', () => insomnia.expect(b.code).to.eql('FORBIDDEN'));",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 320
+    },
+    {
+      "_id": "req_nt_033",
+      "_type": "request",
+      "parentId": "fld_nt_04",
+      "name": "Nhật ký limit=100 (đúng giới hạn tối đa)",
+      "method": "GET",
+      "url": "{{ _.base_url }}/admin/activity-logs?limit=100",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.token_ADMIN }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 200', () => insomnia.expect(insomnia.response.code).to.eql(200));\ninsomnia.test('Mã ACTIVITY_LOGS_RETRIEVED', () => insomnia.expect(b.code).to.eql('ACTIVITY_LOGS_RETRIEVED'));",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 330
+    },
+    {
+      "_id": "req_nt_034",
+      "_type": "request",
+      "parentId": "fld_nt_04",
+      "name": "Nhật ký limit=101 (vượt giới hạn tối đa)",
+      "method": "GET",
+      "url": "{{ _.base_url }}/admin/activity-logs?limit=101",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.token_ADMIN }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 400', () => insomnia.expect(insomnia.response.code).to.eql(400));\ninsomnia.test('Mã VALIDATION_ERROR', () => insomnia.expect(b.code).to.eql('VALIDATION_ERROR'));",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 340
+    },
+    {
+      "_id": "req_nt_035",
+      "_type": "request",
+      "parentId": "fld_nt_04",
+      "name": "Báo cáo việc limit=100 (đúng giới hạn tối đa)",
+      "method": "GET",
+      "url": "{{ _.base_url }}/reports/jobs?limit=100",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.token_MANAGER }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 200', () => insomnia.expect(insomnia.response.code).to.eql(200));\ninsomnia.test('Mã JOB_REPORT_RETRIEVED', () => insomnia.expect(b.code).to.eql('JOB_REPORT_RETRIEVED'));",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 350
+    },
+    {
+      "_id": "req_nt_036",
+      "_type": "request",
+      "parentId": "fld_nt_04",
+      "name": "Báo cáo việc limit=101 (vượt giới hạn tối đa)",
+      "method": "GET",
+      "url": "{{ _.base_url }}/reports/jobs?limit=101",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.token_MANAGER }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 400', () => insomnia.expect(insomnia.response.code).to.eql(400));\ninsomnia.test('Mã VALIDATION_ERROR', () => insomnia.expect(b.code).to.eql('VALIDATION_ERROR'));",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 360
+    },
+    {
+      "_id": "fld_nt_05",
+      "_type": "request_group",
+      "parentId": "wrk_nhattq_modules",
+      "name": "04 - Văn phòng: ca thợ, lịch, bàn giao tiền, điều phối",
+      "description": "",
+      "environment": {},
+      "metaSortKey": 5000
+    },
+    {
+      "_id": "req_nt_037",
+      "_type": "request",
+      "parentId": "fld_nt_05",
+      "name": "MANAGER xem công tắc tự phân công",
+      "method": "GET",
+      "url": "{{ _.base_url }}/office/dispatch/settings",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.token_MANAGER }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 200', () => insomnia.expect(insomnia.response.code).to.eql(200));\ninsomnia.test('Mã DISPATCH_SETTINGS', () => insomnia.expect(b.code).to.eql('DISPATCH_SETTINGS'));",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 370
+    },
+    {
+      "_id": "req_nt_038",
+      "_type": "request",
+      "parentId": "fld_nt_05",
+      "name": "CUSTOMER xem công tắc bị chặn",
+      "method": "GET",
+      "url": "{{ _.base_url }}/office/dispatch/settings",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.token_CUSTOMER }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 403', () => insomnia.expect(insomnia.response.code).to.eql(403));\ninsomnia.test('Mã FORBIDDEN', () => insomnia.expect(b.code).to.eql('FORBIDDEN'));",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 380
+    },
+    {
+      "_id": "req_nt_039",
+      "_type": "request",
+      "parentId": "fld_nt_05",
+      "name": "MANAGER xem ca thợ hôm nay",
+      "method": "GET",
+      "url": "{{ _.base_url }}/office/shifts?from={{ _.today }}&to={{ _.today }}",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.token_MANAGER }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 200', () => insomnia.expect(insomnia.response.code).to.eql(200));\ninsomnia.test('Mã SHIFTS_RETRIEVED', () => insomnia.expect(b.code).to.eql('SHIFTS_RETRIEVED'));",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 390
+    },
+    {
+      "_id": "req_nt_040",
+      "_type": "request",
+      "parentId": "fld_nt_05",
+      "name": "Ca thợ khoảng 30 ngày (dưới giới hạn 31)",
+      "method": "GET",
+      "url": "{{ _.base_url }}/office/shifts?from={{ _.from_s30 }}&to={{ _.today }}",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.token_MANAGER }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 200', () => insomnia.expect(insomnia.response.code).to.eql(200));\ninsomnia.test('Mã SHIFTS_RETRIEVED', () => insomnia.expect(b.code).to.eql('SHIFTS_RETRIEVED'));",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 400
+    },
+    {
+      "_id": "req_nt_041",
+      "_type": "request",
+      "parentId": "fld_nt_05",
+      "name": "Ca thợ khoảng 31 ngày (vượt giới hạn)",
+      "method": "GET",
+      "url": "{{ _.base_url }}/office/shifts?from={{ _.from_s31 }}&to={{ _.today }}",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.token_MANAGER }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 400', () => insomnia.expect(insomnia.response.code).to.eql(400));\ninsomnia.test('Mã VALIDATION_ERROR', () => insomnia.expect(b.code).to.eql('VALIDATION_ERROR'));",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 410
+    },
+    {
+      "_id": "req_nt_042",
+      "_type": "request",
+      "parentId": "fld_nt_05",
+      "name": "MANAGER xem lịch đội theo ngày",
+      "method": "GET",
+      "url": "{{ _.base_url }}/office/shifts/schedule",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.token_MANAGER }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 200', () => insomnia.expect(insomnia.response.code).to.eql(200));\ninsomnia.test('Mã SCHEDULE_RETRIEVED', () => insomnia.expect(b.code).to.eql('SCHEDULE_RETRIEVED'));",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 420
+    },
+    {
+      "_id": "req_nt_043",
+      "_type": "request",
+      "parentId": "fld_nt_05",
+      "name": "TECHNICIAN xem lịch của mình",
+      "method": "GET",
+      "url": "{{ _.base_url }}/technician/schedule",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.token_TECH }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 200', () => insomnia.expect(insomnia.response.code).to.eql(200));\ninsomnia.test('Mã SCHEDULE_RETRIEVED', () => insomnia.expect(b.code).to.eql('SCHEDULE_RETRIEVED'));",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 430
+    },
+    {
+      "_id": "req_nt_044",
+      "_type": "request",
+      "parentId": "fld_nt_05",
+      "name": "CUSTOMER xem lịch thợ bị chặn",
+      "method": "GET",
+      "url": "{{ _.base_url }}/technician/schedule",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.token_CUSTOMER }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 403', () => insomnia.expect(insomnia.response.code).to.eql(403));\ninsomnia.test('Mã FORBIDDEN', () => insomnia.expect(b.code).to.eql('FORBIDDEN'));",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 440
+    },
+    {
+      "_id": "req_nt_045",
+      "_type": "request",
+      "parentId": "fld_nt_05",
+      "name": "MANAGER xem phiếu bàn giao tiền",
+      "method": "GET",
+      "url": "{{ _.base_url }}/office/handovers",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.token_MANAGER }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 200', () => insomnia.expect(insomnia.response.code).to.eql(200));\ninsomnia.test('Mã HANDOVERS_RETRIEVED', () => insomnia.expect(b.code).to.eql('HANDOVERS_RETRIEVED'));",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 450
+    },
+    {
+      "_id": "req_nt_046",
+      "_type": "request",
+      "parentId": "fld_nt_05",
+      "name": "Phiếu bàn giao không tồn tại",
+      "method": "GET",
+      "url": "{{ _.base_url }}/office/handovers/999999999",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.token_MANAGER }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 404', () => insomnia.expect(insomnia.response.code).to.eql(404));",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 460
+    },
+    {
+      "_id": "req_nt_047",
+      "_type": "request",
+      "parentId": "fld_nt_05",
+      "name": "TECHNICIAN xem tiền mặt chưa nộp",
+      "method": "GET",
+      "url": "{{ _.base_url }}/technician/handovers/pending",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.token_TECH }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 200', () => insomnia.expect(insomnia.response.code).to.eql(200));\ninsomnia.test('Mã PENDING_CASH_RETRIEVED', () => insomnia.expect(b.code).to.eql('PENDING_CASH_RETRIEVED'));",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 470
+    },
+    {
+      "_id": "req_nt_048",
+      "_type": "request",
+      "parentId": "fld_nt_05",
+      "name": "TECHNICIAN xem phiếu đã nộp",
+      "method": "GET",
+      "url": "{{ _.base_url }}/technician/handovers",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.token_TECH }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 200', () => insomnia.expect(insomnia.response.code).to.eql(200));\ninsomnia.test('Mã HANDOVERS_RETRIEVED', () => insomnia.expect(b.code).to.eql('HANDOVERS_RETRIEVED'));",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 480
+    },
+    {
+      "_id": "req_nt_049",
+      "_type": "request",
+      "parentId": "fld_nt_05",
+      "name": "CUSTOMER nộp tiền mặt bị chặn",
+      "method": "POST",
+      "url": "{{ _.base_url }}/technician/handovers",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.token_CUSTOMER }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 403', () => insomnia.expect(insomnia.response.code).to.eql(403));\ninsomnia.test('Mã FORBIDDEN', () => insomnia.expect(b.code).to.eql('FORBIDDEN'));",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 490
+    },
+    {
+      "_id": "fld_nt_06",
+      "_type": "request_group",
+      "parentId": "wrk_nhattq_modules",
+      "name": "05 - Chấm công và cấu hình lương",
+      "description": "",
+      "environment": {},
+      "metaSortKey": 6000
+    },
+    {
+      "_id": "req_nt_050",
+      "_type": "request",
+      "parentId": "fld_nt_06",
+      "name": "MANAGER xem danh mục ca",
+      "method": "GET",
+      "url": "{{ _.base_url }}/shifts",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.token_MANAGER }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 200', () => insomnia.expect(insomnia.response.code).to.eql(200));\ninsomnia.test('Mã SHIFTS_RETRIEVED', () => insomnia.expect(b.code).to.eql('SHIFTS_RETRIEVED'));",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 500
+    },
+    {
+      "_id": "req_nt_051",
+      "_type": "request",
+      "parentId": "fld_nt_06",
+      "name": "MANAGER xem bảng công công ty",
+      "method": "GET",
+      "url": "{{ _.base_url }}/attendance?month=11&year=2026",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.token_MANAGER }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 200', () => insomnia.expect(insomnia.response.code).to.eql(200));\ninsomnia.test('Mã ATTENDANCE_GRID', () => insomnia.expect(b.code).to.eql('ATTENDANCE_GRID'));",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 510
+    },
+    {
+      "_id": "req_nt_052",
+      "_type": "request",
+      "parentId": "fld_nt_06",
+      "name": "Bảng công thiếu tháng/năm",
+      "method": "GET",
+      "url": "{{ _.base_url }}/attendance",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.token_MANAGER }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 400', () => insomnia.expect(insomnia.response.code).to.eql(400));\ninsomnia.test('Mã VALIDATION_ERROR', () => insomnia.expect(b.code).to.eql('VALIDATION_ERROR'));",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 520
+    },
+    {
+      "_id": "req_nt_053",
+      "_type": "request",
+      "parentId": "fld_nt_06",
+      "name": "Bảng công tháng 12 (giới hạn trên)",
+      "method": "GET",
+      "url": "{{ _.base_url }}/attendance?month=12&year=2026",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.token_MANAGER }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 200', () => insomnia.expect(insomnia.response.code).to.eql(200));\ninsomnia.test('Mã ATTENDANCE_GRID', () => insomnia.expect(b.code).to.eql('ATTENDANCE_GRID'));",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 530
+    },
+    {
+      "_id": "req_nt_054",
+      "_type": "request",
+      "parentId": "fld_nt_06",
+      "name": "Bảng công tháng 13 (vượt giới hạn)",
+      "method": "GET",
+      "url": "{{ _.base_url }}/attendance?month=13&year=2026",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.token_MANAGER }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 400', () => insomnia.expect(insomnia.response.code).to.eql(400));\ninsomnia.test('Mã VALIDATION_ERROR', () => insomnia.expect(b.code).to.eql('VALIDATION_ERROR'));",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 540
+    },
+    {
+      "_id": "req_nt_055",
+      "_type": "request",
+      "parentId": "fld_nt_06",
+      "name": "Bảng công tháng 0 (dưới giới hạn)",
+      "method": "GET",
+      "url": "{{ _.base_url }}/attendance?month=0&year=2026",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.token_MANAGER }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 400', () => insomnia.expect(insomnia.response.code).to.eql(400));\ninsomnia.test('Mã VALIDATION_ERROR', () => insomnia.expect(b.code).to.eql('VALIDATION_ERROR'));",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 550
+    },
+    {
+      "_id": "req_nt_056",
+      "_type": "request",
+      "parentId": "fld_nt_06",
+      "name": "MANAGER xem ca chờ duyệt",
+      "method": "GET",
+      "url": "{{ _.base_url }}/attendance/pending",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.token_MANAGER }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 200', () => insomnia.expect(insomnia.response.code).to.eql(200));\ninsomnia.test('Mã ATTENDANCE_PENDING', () => insomnia.expect(b.code).to.eql('ATTENDANCE_PENDING'));",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 560
+    },
+    {
+      "_id": "req_nt_057",
+      "_type": "request",
+      "parentId": "fld_nt_06",
+      "name": "MANAGER xem kỳ công",
+      "method": "GET",
+      "url": "{{ _.base_url }}/attendance/periods",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.token_MANAGER }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 200', () => insomnia.expect(insomnia.response.code).to.eql(200));\ninsomnia.test('Mã PERIODS_RETRIEVED', () => insomnia.expect(b.code).to.eql('PERIODS_RETRIEVED'));",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 570
+    },
+    {
+      "_id": "req_nt_058",
+      "_type": "request",
+      "parentId": "fld_nt_06",
+      "name": "MANAGER xem vi phạm",
+      "method": "GET",
+      "url": "{{ _.base_url }}/violations",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.token_MANAGER }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 200', () => insomnia.expect(insomnia.response.code).to.eql(200));\ninsomnia.test('Mã VIOLATIONS_RETRIEVED', () => insomnia.expect(b.code).to.eql('VIOLATIONS_RETRIEVED'));",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 580
+    },
+    {
+      "_id": "req_nt_059",
+      "_type": "request",
+      "parentId": "fld_nt_06",
+      "name": "MANAGER xem bảng công của mình",
+      "method": "GET",
+      "url": "{{ _.base_url }}/attendance/me?month=11&year=2026",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.token_MANAGER }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 200', () => insomnia.expect(insomnia.response.code).to.eql(200));\ninsomnia.test('Mã ATTENDANCE_ME', () => insomnia.expect(b.code).to.eql('ATTENDANCE_ME'));",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 590
+    },
+    {
+      "_id": "req_nt_060",
+      "_type": "request",
+      "parentId": "fld_nt_06",
+      "name": "MANAGER xem ca được chấm hôm nay",
+      "method": "GET",
+      "url": "{{ _.base_url }}/attendance/me/shift-options",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.token_MANAGER }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 200', () => insomnia.expect(insomnia.response.code).to.eql(200));\ninsomnia.test('Mã SHIFT_OPTIONS', () => insomnia.expect(b.code).to.eql('SHIFT_OPTIONS'));",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 600
+    },
+    {
+      "_id": "req_nt_061",
+      "_type": "request",
+      "parentId": "fld_nt_06",
+      "name": "MANAGER xem vi phạm của mình",
+      "method": "GET",
+      "url": "{{ _.base_url }}/violations/me",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.token_MANAGER }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 200', () => insomnia.expect(insomnia.response.code).to.eql(200));\ninsomnia.test('Mã VIOLATIONS_ME', () => insomnia.expect(b.code).to.eql('VIOLATIONS_ME'));",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 610
+    },
+    {
+      "_id": "req_nt_062",
+      "_type": "request",
+      "parentId": "fld_nt_06",
+      "name": "CUSTOMER vào ca bị chặn",
+      "method": "POST",
+      "url": "{{ _.base_url }}/attendance/check-in",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.token_CUSTOMER }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 403', () => insomnia.expect(insomnia.response.code).to.eql(403));\ninsomnia.test('Mã FORBIDDEN', () => insomnia.expect(b.code).to.eql('FORBIDDEN'));",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 620
+    },
+    {
+      "_id": "req_nt_063",
+      "_type": "request",
+      "parentId": "fld_nt_06",
+      "name": "Đơn giá ca đang áp dụng",
+      "method": "GET",
+      "url": "{{ _.base_url }}/salaries/config/shift-rates/current",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.token_MANAGER }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 200', () => insomnia.expect(insomnia.response.code).to.eql(200));\ninsomnia.test('Mã SHIFT_RATE_CURRENT_RETRIEVED', () => insomnia.expect(b.code).to.eql('SHIFT_RATE_CURRENT_RETRIEVED'));",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 630
+    },
+    {
+      "_id": "req_nt_064",
+      "_type": "request",
+      "parentId": "fld_nt_06",
+      "name": "Lịch sử phụ cấp",
+      "method": "GET",
+      "url": "{{ _.base_url }}/salaries/config/allowances",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.token_MANAGER }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 200', () => insomnia.expect(insomnia.response.code).to.eql(200));\ninsomnia.test('Mã ALLOWANCE_LIST_RETRIEVED', () => insomnia.expect(b.code).to.eql('ALLOWANCE_LIST_RETRIEVED'));",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 640
+    },
+    {
+      "_id": "req_nt_065",
+      "_type": "request",
+      "parentId": "fld_nt_06",
+      "name": "Thưởng chuyên cần đang áp dụng",
+      "method": "GET",
+      "url": "{{ _.base_url }}/salaries/config/attendance-bonuses/current",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.token_MANAGER }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 200', () => insomnia.expect(insomnia.response.code).to.eql(200));\ninsomnia.test('Mã ATTENDANCE_BONUS_CURRENT_RETRIEVED', () => insomnia.expect(b.code).to.eql('ATTENDANCE_BONUS_CURRENT_RETRIEVED'));",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 650
+    },
+    {
+      "_id": "req_nt_066",
+      "_type": "request",
+      "parentId": "fld_nt_06",
+      "name": "Chính sách chức vụ đang áp dụng",
+      "method": "GET",
+      "url": "{{ _.base_url }}/salaries/config/position-policies/current",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.token_MANAGER }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 200', () => insomnia.expect(insomnia.response.code).to.eql(200));\ninsomnia.test('Mã POSITION_POLICY_CURRENT_RETRIEVED', () => insomnia.expect(b.code).to.eql('POSITION_POLICY_CURRENT_RETRIEVED'));",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 660
+    },
+    {
+      "_id": "req_nt_067",
+      "_type": "request",
+      "parentId": "fld_nt_06",
+      "name": "Lịch sử chính sách chức vụ thiếu positionId",
+      "method": "GET",
+      "url": "{{ _.base_url }}/salaries/config/position-policies",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.token_MANAGER }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 400', () => insomnia.expect(insomnia.response.code).to.eql(400));\ninsomnia.test('Mã VALIDATION_ERROR', () => insomnia.expect(b.code).to.eql('VALIDATION_ERROR'));",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 670
+    },
+    {
+      "_id": "req_nt_068",
+      "_type": "request",
+      "parentId": "fld_nt_06",
+      "name": "CUSTOMER xem cấu hình lương bị chặn",
+      "method": "GET",
+      "url": "{{ _.base_url }}/salaries/config/shift-rates/current",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.token_CUSTOMER }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 403', () => insomnia.expect(insomnia.response.code).to.eql(403));\ninsomnia.test('Mã FORBIDDEN', () => insomnia.expect(b.code).to.eql('FORBIDDEN'));",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 680
+    }
+  ]
+}

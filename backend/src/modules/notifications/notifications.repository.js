@@ -1,11 +1,11 @@
-import { Op } from 'sequelize';
+import { Op, QueryTypes } from 'sequelize';
 import { ormContext } from '../../db/orm-context.js';
 
 const FIELDS = ['notification_id', 'notification_type', 'title', 'body', 'icon', 'request_id', 'is_read', 'created_at', 'read_at'];
 
 // Bảng notification (thông báo trong app) và truy vấn người nhận theo đơn.
 export function createNotificationsRepository(context) {
-  const { models, options } = ormContext(context);
+  const { models, database, options } = ormContext(context);
   const {
     notification: Notification,
     service_request: ServiceRequest,
@@ -59,6 +59,25 @@ export function createNotificationsRepository(context) {
         raw: true,
       });
       return technicianIds([...await activeAssignments(visitIds), ...(lastCompleted ? [lastCompleted] : [])]);
+    },
+
+    // Tài khoản ACTIVE đang giữ một role (thông báo đổi quyền của role).
+    async activeUserIdsByRole(roleId) {
+      const rows = await database.query(
+        `SELECT user_id FROM hrmss.user_account WHERE role_id = $1 AND account_status = 'ACTIVE'`,
+        { ...options, bind: [roleId], type: QueryTypes.SELECT });
+      return rows.map((r) => String(r.user_id));
+    },
+
+    // Tài khoản ACTIVE có một mã quyền qua role (vd request.manage = văn phòng, attendance.review = người duyệt công).
+    async activeUserIdsWithPermission(permissionCode) {
+      const rows = await database.query(
+        `SELECT DISTINCT u.user_id FROM hrmss.user_account u
+           JOIN hrmss.role_permission rp ON rp.role_id = u.role_id
+           JOIN hrmss.permission p ON p.permission_id = rp.permission_id AND p.permission_code = $1
+          WHERE u.account_status = 'ACTIVE'`,
+        { ...options, bind: [permissionCode], type: QueryTypes.SELECT });
+      return rows.map((r) => String(r.user_id));
     },
 
     async list({ recipientId, unreadOnly, page, limit }) {

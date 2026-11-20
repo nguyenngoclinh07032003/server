@@ -7,6 +7,8 @@ import { createAccountScope } from '../roles/account-scope.js';
 import { createAttendanceRepository } from './attendance.repository.js';
 import { toPeriod, toViolation } from './attendance.mapper.js';
 import { CLOCKING_ROLES } from './attendance.policy.js';
+import { notifier as defaultNotifier } from '../notifications/notifications.notifier.js';
+import { workNotices } from '../notifications/work-notices.js';
 import {
   idParams, myViolationsQuerySchema, periodCreateSchema, periodListQuerySchema, periodUpdateSchema,
   violationCreateSchema, violationsQuerySchema, violationUpdateSchema,
@@ -27,6 +29,7 @@ export function createPeriodsViolationsService({
   transaction = withTransaction,
   repository = createAttendanceRepository,
   accountScope = createAccountScope(),
+  notifier = defaultNotifier,
 } = {}) {
   const assertScope = (actor, roleCode) =>
     accountScope.assertCanManage(actor, [roleCode], 'You can only manage violations of staff below your role.');
@@ -128,10 +131,12 @@ export function createPeriodsViolationsService({
         if (!CLOCKING_ROLES.includes(user.role_code))
           throw new AppError(422, 'VIOLATION_NOT_APPLICABLE', `Violations apply to staff who clock in, not ${user.role_code}.`);
         await assertScope(actor, user.role_code);
-        return repo.insertViolation({
+        const violationId = await repo.insertViolation({
           user_id: d.userId, violation_date: d.violationDate, fine_amount: d.fineAmount,
           description: clean(d.description), recorded_by: actor.userId,
         });
+        await notifier(client).users([d.userId], workNotices.violationRecorded(d.violationDate, d.fineAmount));
+        return violationId;
       });
       log.operation('CREATE', 'employee_violation', { violationId: Number(id), userId: Number(d.userId) });
       return findOne(id);

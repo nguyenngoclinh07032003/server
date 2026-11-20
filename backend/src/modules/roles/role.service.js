@@ -6,6 +6,7 @@ import { parseOrThrow } from '../../shared/utils/validation.js';
 import { sanitizeRichText } from '../../shared/utils/security.js';
 import { withTransaction } from '../../db/transaction.js';
 import { logger } from '../../shared/utils/logger.js';
+import { notifier as defaultNotifier } from '../notifications/notifications.notifier.js';
 import {
   LOCKED_PERMISSION_ROLE,
   SELF_LOCKOUT_PERMISSIONS,
@@ -47,6 +48,7 @@ export function createRoleService({
   roleRepository = createRoleRepository,
   transaction = withTransaction,
   accessControl = defaultAccessControl,
+  notifier = defaultNotifier,
 } = {}) {
   async function loadRole(roleId) {
     const role = await permissionRepository().findRoleById(roleId);
@@ -198,6 +200,18 @@ export function createRoleService({
         await assertNoEscalation(repo, actor, currentCodes, permissionIds);
         const result = await repo.replacePermissions(roleId, permissionIds);
         await accessControl.invalidateRole(role.role_code);
+        // Báo cho người đang giữ role (trừ người sửa): một thông báo cho mỗi lần lưu, liệt kê quyền thêm / gỡ.
+        const nextCodes = await repo.findPermissionCodesByIds(permissionIds);
+        const added = nextCodes.filter((code) => !currentCodes.includes(code));
+        const removed = currentCodes.filter((code) => !nextCodes.includes(code));
+        if (added.length || removed.length) {
+          await notifier(client).role(roleId, {
+            type: 'ROLE_PERMISSIONS_CHANGED', icon: '🔐',
+            title: `Quyền của vai trò ${role.role_name ?? role.role_code} đã thay đổi`,
+            body: [added.length ? `Được cấp: ${added.join(', ')}` : null, removed.length ? `Bị gỡ: ${removed.join(', ')}` : null]
+              .filter(Boolean).join('. ') + '. Tải lại trang để cập nhật menu.',
+          }, { except: actor.userId });
+        }
         return result;
       });
       await invalidateAfterCommit(role.role_code);

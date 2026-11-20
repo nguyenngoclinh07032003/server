@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createAttendanceService } from '../src/modules/attendance/attendance.service.js';
 import { createAccountScope } from '../src/modules/roles/account-scope.js';
 import { defaultPermissionsForRole } from '../src/shared/constants/permissions.js';
+import { recordingNotifier } from '../src/modules/notifications/notifications.notifier.js';
 
 /*
  * Đặc tả nhóm chốt 19-20/11/2026 (docs/PROMPT_FE_CHAM_CONG_LUONG_V2.md):
@@ -73,7 +74,9 @@ function setup({ office = HQ } = {}) {
     deleteEntry: async (id) => entries.splice(entries.findIndex((e) => e.entry_id === String(id)), 1),
     findEntry: async (dayId, id) => entries.find((e) => e.entry_id === String(id) && e.attendance_id === String(dayId)) ?? null,
   };
+  const notifier = recordingNotifier();
   const service = createAttendanceService({
+    notifier,
     transaction: (work) => work({}),
     repository: () => repo,
     accountScope: createAccountScope({ permissionsForRole: async (code) => defaultPermissionsForRole(code) }),
@@ -81,7 +84,7 @@ function setup({ office = HQ } = {}) {
     now: () => clock.now,
   });
   const actor = (id) => ({ userId: String(id), roleCode: users[id].role_code, permissions: new Set(defaultPermissionsForRole(users[id].role_code)) });
-  return { service, clock, days, entries, shifts, actor };
+  return { service, clock, days, entries, shifts, actor, notifications: notifier.sent };
 }
 
 const rejectsWith = (promise, code) => assert.rejects(promise, (error) => {
@@ -208,4 +211,21 @@ test('ngày nghỉ chỉ đặt được khi không còn ca chưa bị từ ch�
   await rejectsWith(f.service.updateDay(f.actor(11), day, { isDayOff: true }), 'ATTENDANCE_DAY_HAS_SHIFTS');
   await f.service.deleteEntry(f.actor(11), day, f.entries[0].entry_id);
   assert.deepEqual([f.entries.length, f.days.length], [0, 0]);
+});
+
+test('thông báo chấm công: ca ngoài văn phòng báo người duyệt (trừ người chấm); duyệt / từ chối báo chủ ca kèm lý do', async () => {
+  const f = setup();
+  await f.service.checkIn(f.actor(10), { shiftId: 1, ...AT_HQ });
+  assert.equal(f.notifications.length, 0, 'ca trong vùng không làm phiền người duyệt');
+  const day = f.days[0].attendance_id;
+  await f.service.review(f.actor(11), day, f.entries[0].entry_id, 'approved');
+  await f.service.review(f.actor(11), day, f.entries[0].entry_id, 'rejected', { reason: 'Không có mặt' });
+  assert.deepEqual(f.notifications.map((n) => [n.type, n.userIds]),
+    [['ATTENDANCE_APPROVED', ['10']], ['ATTENDANCE_REJECTED', ['10']]]);
+  assert.match(f.notifications[1].body, /Không có mặt/);
+
+  const g = setup();
+  await g.service.checkIn(g.actor(10), { shiftId: 1, ...FAR, note: 'Đi gặp khách hàng' });
+  assert.deepEqual(g.notifications.map((n) => [n.type, n.to, n.permission, n.except]),
+    [['ATTENDANCE_OUTSIDE_OFFICE', 'permission', 'attendance.review', '10']]);
 });

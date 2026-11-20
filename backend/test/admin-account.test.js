@@ -6,6 +6,7 @@ import fs from 'node:fs/promises';
 import pg from 'pg';
 import { createClient } from 'redis';
 import { TestDatabase } from '../testing/database.js';
+import { noopNotifier } from '../src/modules/notifications/notifications.notifier.js';
 import { createApp } from '../src/app.js';
 import { createSessionService } from '../src/modules/auth/session.service.js';
 import { createAdminAccountService } from '../src/modules/admin-accounts/admin-account.service.js';
@@ -156,14 +157,17 @@ test('Admin APIs với Sequelize, phân quyền, thu hồi phiên và bảo vệ
       assert.equal(await users.findProfileByUserId(target.id), null);
       assert.equal((await request('/auth/profile', { token: targetToken })).status, 401);
       assert.equal((await remove(target.id)).status, 404);
-      // technician_specialty tham chiếu RESTRICT → 409 thay vì xóa mất dữ liệu nghiệp vụ.
+      // technician_specialty là cấu hình (schema.sql: ON DELETE CASCADE) → xóa thợ thì chuyên môn xóa theo.
       const busy = await account('delete_busy', 'TECHNICIAN');
       const [{ category_id: categoryId }] = (await db.sequelize.query(
         "INSERT INTO hrmss.service_category(category_name) VALUES ('Danh mục test xóa') RETURNING category_id"))[0];
       await db.sequelize.query('INSERT INTO hrmss.technician_specialty(technician_id, category_id, maintained_by) VALUES ($1, $2, $3)',
         { bind: [busy.id, categoryId, owner.id] });
-      assert.equal((await remove(busy.id)).result.code, 'ACCOUNT_IN_USE');
-      assert.ok(await users.findAccountById(busy.id));
+      assert.equal((await remove(busy.id)).result.code, 'ACCOUNT_DELETED');
+      assert.equal(await users.findAccountById(busy.id), null);
+      const [left] = await db.sequelize.query('SELECT count(*)::int AS n FROM hrmss.technician_specialty WHERE technician_id = $1',
+        { bind: [busy.id] });
+      assert.equal(left[0].n, 0);
     });
     await t.test('danh mục + chuyên môn thợ trên DB thật: tạo, gán, giữ liên kết khi tắt danh mục, gỡ rồi xóa thợ', async () => {
       const created = await request('/management/service-categories', { method: 'POST', token: ownerToken,
@@ -188,8 +192,7 @@ test('Admin APIs với Sequelize, phân quyền, thu hồi phiên và bảo vệ
       const other = await account('specialty_tech_2', 'TECHNICIAN');
       assert.equal((await request('/admin/technicians/' + other.id + '/specialties', { method: 'PUT', token: ownerToken,
         body: { category_ids: [String(categoryId)] } })).result.code, 'CATEGORY_INACTIVE');
-      // Còn chuyên môn thì không xóa cứng được; gỡ hết rồi xóa.
-      assert.equal((await request('/admin/accounts/' + technician.id, { method: 'DELETE', token: ownerToken })).result.code, 'ACCOUNT_IN_USE');
+      // Gỡ hết chuyên môn rồi xóa thợ (còn chuyên môn cũng xóa được: CASCADE).
       assert.deepEqual((await request(path, { method: 'PUT', token: ownerToken, body: { category_ids: [] } })).result.data.specialties, []);
       assert.equal((await request('/admin/accounts/' + technician.id, { method: 'DELETE', token: ownerToken })).status, 200);
     });
@@ -222,7 +225,7 @@ test('Xóa cứng tài khoản: tự xóa, không tồn tại, bị tham chiếu
   });
   const revoked = [];
   const sessionService = { logoutAll: async id => revoked.push(id) };
-  const service = createAdminAccountService({ transaction: work => work({}), repository, accountScope });
+  const service = createAdminAccountService({ transaction: work => work({}), repository, accountScope, notifier: noopNotifier });
 
   await assert.rejects(service.deleteAccount('1', '1', sessionService), { status: 409, code: 'CANNOT_DELETE_SELF' });
   assert.deepEqual(calls, []);
@@ -268,7 +271,7 @@ test('MANAGER: chỉ xóa mềm (LOCKED/INACTIVE) role thấp hơn; xóa cứng 
     permissionsFor: async account => managerPermissions(account.role.role_code),
     logoutAll: async id => revoked.push(id),
   };
-  const service = createAdminAccountService({ transaction: work => work({}), repository,
+  const service = createAdminAccountService({ transaction: work => work({}), repository, notifier: noopNotifier,
     accountScope: createAccountScope({ permissionsForRole: managerPermissions }),
     permissionRepository: () => ({ hasPermission: async (_id, code) => code === 'user.create',
       findPermissionsByUserId: async () => [] }) });
