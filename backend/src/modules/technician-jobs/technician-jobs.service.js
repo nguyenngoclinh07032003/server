@@ -807,10 +807,9 @@ export function createTechnicianJobsService({
     },
 
     // PATCH /technician/jobs/:id/quotation-items/:itemId/receipt — gắn ảnh biên lai cho linh kiện mua ngoài khách đã duyệt.
-    // Ảnh tải trước bằng POST /uploads (job_id, evidence_type=DOCUMENT); gửi lại thì thay ảnh cũ.
-    // Luật chặt: ảnh phải là ảnh chứng từ (DOCUMENT) của chính thợ cho lượt đến này, chưa gắn vào bước quy trình,
-    // và mỗi ảnh chỉ làm biên lai cho đúng 1 dòng linh kiện (chặn 1 hóa đơn dùng cho nhiều linh kiện,
-    // hay lấy ảnh hiện trường / ảnh bàn giao làm biên lai).
+    // Ảnh tải trước bằng POST /uploads (job_id); gửi lại thì thay ảnh cũ.
+    // Theo app (reconcileMissingPartReceipts tự gắn lại từ ảnh đã tải): không ràng buộc loại ảnh,
+    // một ảnh dùng được cho nhiều dòng; chỉ cần ảnh do chính thợ tải cho lượt đến này.
     async attachReceipt(technicianId, rawId, rawItemId, input) {
       const { itemId } = parseOrThrow(quotationItemParamsSchema, { id: rawId, itemId: rawItemId }, 'Invalid ID.');
       const { attachment_id: attachmentId } = parseOrThrow(receiptSchema, input, 'Invalid receipt data.');
@@ -824,21 +823,9 @@ export function createTechnicianJobsService({
         if (!item.is_external_purchase) throw new AppError(409, 'NOT_EXTERNAL_PURCHASE', 'This line is not an externally bought part.');
         if (item.quotation.quotation_status !== 'APPROVED')
           throw new AppError(409, 'QUOTATION_NOT_APPROVED', 'Buy the part only after the customer approves the quotation.');
-        const photo = await repo.findReceiptPhoto(attachmentId, job.visit_id, technicianId);
-        if (!photo) {
+        if ((await repo.findVisitPhotos([attachmentId], job.visit_id, technicianId)).length !== 1) {
           throw new AppError(400, 'INVALID_PHOTO', 'The receipt must be uploaded by you for this job (POST /uploads with job_id).',
             [{ field: 'attachment_id', message: 'The image does not belong to this job.' }]);
-        }
-        if (photo.evidence_type !== 'DOCUMENT' || photo.procedure_step_id != null) {
-          throw new AppError(400, 'INVALID_RECEIPT_PHOTO',
-            'The receipt must be a document photo (POST /uploads with evidence_type=DOCUMENT) that is not attached to a procedure step.',
-            [{ field: 'attachment_id', message: 'Upload the receipt photo with evidence_type DOCUMENT.' }]);
-        }
-        const usedBy = await repo.findReceiptUsage(attachmentId, itemId);
-        if (usedBy) {
-          throw new AppError(409, 'RECEIPT_ALREADY_USED',
-            'This receipt is already attached to another part line; upload a separate receipt for each part.',
-            [{ field: `quotation_items.${usedBy.quotation_item_id}`, message: usedBy.description_snapshot ?? 'Part line' }]);
         }
         await repo.setQuotationItemReceipt(itemId, attachmentId);
         return { job: toTechnicianJob(await repo.findJob(job.assignment_id)) };

@@ -1,8 +1,8 @@
-// Test tích hợp PostgreSQL thật cho 3 luật mới:
+// Test tích hợp PostgreSQL thật cho các thay đổi khớp app 9621d37:
 //  1) Khách xem chẩn đoán của thợ: GET /customer/requests/:id trả `diagnoses` (sắp theo lượt đến, giờ ghi), không lộ người ghi.
 //  2) Thợ gửi lại đúng nội dung chẩn đoán mới nhất -> không ghi thêm bản trùng.
-//  3) Gắn ảnh biên lai linh kiện mua ngoài: chỉ ảnh DOCUMENT của chính thợ cho lượt đến này, chưa gắn bước quy trình,
-//     mỗi ảnh chỉ làm biên lai cho 1 dòng.
+//  3) Gắn ảnh biên lai linh kiện mua ngoài theo cách app làm (dùng lại ảnh được), chỉ cần ảnh của chính thợ cho lượt đến này.
+//  4) Thợ xem ảnh khách gửi lúc đặt đơn (GET /uploads?request_id=).
 // Gọi service THẬT (transaction, repository Sequelize) trên DB test do `npm run test:full` tạo.
 // Chỉ chạy khi DB_NAME là DB test hrmss_test_*: không bao giờ ghi vào DB đang chạy.
 import test from 'node:test';
@@ -69,9 +69,8 @@ test('Tích hợp PostgreSQL: khách xem chẩn đoán, chẩn đoán gửi lặ
         service_address_snapshot, contact_name_snapshot, contact_phone_snapshot, request_status)
       VALUES ($1, $2, $3, '1 Phố Test, Hà Nội', 'Khách test', '0900000000', 'IN_PROGRESS') RETURNING request_id::text`,
     [`${tag.toUpperCase()}-1`, customerId, custUser]);
-    const { request_service_id: lineId } = await one(`INSERT INTO hrmss.service_request_service
-        (request_id, service_id, service_name_snapshot, selected_price)
-      VALUES ($1, $2, 'Dịch vụ test', 100000) RETURNING request_service_id::text`, [requestId, serviceId]);
+    await db.query(`INSERT INTO hrmss.service_request_service (request_id, service_id, service_name_snapshot, selected_price)
+      VALUES ($1, $2, 'Dịch vụ test', 100000)`, [requestId, serviceId]);
     const visit = async (no, status) => (await one(`INSERT INTO hrmss.repair_visit (request_id, visit_number, visit_status)
       VALUES ($1, $2, $3) RETURNING visit_id::text`, [requestId, no, status])).visit_id;
     const visit1 = await visit(1, 'WORK_COMPLETED');
@@ -144,26 +143,21 @@ test('Tích hợp PostgreSQL: khách xem chẩn đoán, chẩn đoán gửi lặ
     const valveReceipt = await photo(visit2, 'DOCUMENT');
     const handoverPhoto = await photo(visit2, 'AFTER_REPAIR');
     const oldVisitDoc = await photo(visit1, 'DOCUMENT');
-    const stepDoc = await photo(visit2, 'DOCUMENT');
-    const { step_id: stepId } = await one(`INSERT INTO hrmss.request_procedure_step (request_id, request_service_id, step_no, title)
-      VALUES ($1, $2, 1, 'Kiểm tra tổng quát') RETURNING step_id::text`, [requestId, lineId]);
-    await db.query('UPDATE hrmss.attachment SET procedure_step_id = $1 WHERE attachment_id = $2', [stepId, stepDoc]);
 
     const attach = (itemId, attachmentId) => techJobs.attachReceipt(tech, jobId, itemId, { attachment_id: attachmentId });
     const receiptOf = async (itemId) =>
       (await one('SELECT receipt_attachment_id::text AS r FROM hrmss.quotation_item WHERE quotation_item_id = $1', [itemId])).r;
 
+    // Theo app: attachment_id dạng số; app tự gắn lại có thể dùng lại ảnh hoặc ảnh không phải DOCUMENT -> backend nhận.
     await attach(capLine, Number(capReceipt));
     assert.equal(await receiptOf(capLine), capReceipt);
-    await rejectsWith(attach(valveLine, capReceipt), 'RECEIPT_ALREADY_USED');
-    await rejectsWith(attach(valveLine, handoverPhoto), 'INVALID_RECEIPT_PHOTO');
-    await rejectsWith(attach(valveLine, stepDoc), 'INVALID_RECEIPT_PHOTO');
+    await attach(valveLine, capReceipt);
+    assert.equal(await receiptOf(valveLine), capReceipt, 'một hóa đơn cho nhiều linh kiện');
+    await attach(valveLine, handoverPhoto);
+    assert.equal(await receiptOf(valveLine), handoverPhoto);
+    // Giữ luật cũ: ảnh phải do chính thợ tải cho lượt đến đang làm.
     await rejectsWith(attach(valveLine, oldVisitDoc), 'INVALID_PHOTO');
-    assert.equal(await receiptOf(valveLine), null, 'các lần bị chặn không ghi gì');
     await attach(valveLine, valveReceipt);
-    await attach(capLine, capReceipt);
-    assert.equal(await receiptOf(capLine), capReceipt, 'gắn lại đúng ảnh cũ cho đúng dòng vẫn được');
-    await rejectsWith(attach(capLine, valveReceipt), 'RECEIPT_ALREADY_USED');
     const receipts = await all(`SELECT quotation_item_id::text AS id, receipt_attachment_id::text AS r FROM hrmss.quotation_item
       WHERE quotation_id = $1 ORDER BY quotation_item_id`, [quotationId]);
     assert.deepEqual(receipts.map((x) => [x.id, x.r]), [[capLine, capReceipt], [valveLine, valveReceipt]]);

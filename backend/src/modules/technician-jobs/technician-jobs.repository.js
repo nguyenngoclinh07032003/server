@@ -590,26 +590,6 @@ export function createTechnicianJobsRepository(context) {
       return row ?? null;
     },
 
-    // Ảnh định dùng làm biên lai: phải do chính thợ tải cho lượt đến này; trả kèm loại ảnh và bước quy trình đã gắn.
-    findReceiptPhoto(attachmentId, visitId, uploadedBy) {
-      return Attachment.findOne({
-        ...options,
-        attributes: ['attachment_id', 'evidence_type', 'procedure_step_id'],
-        where: { attachment_id: attachmentId, visit_id: visitId, uploaded_by: uploadedBy },
-        raw: true,
-      });
-    },
-
-    // Dòng báo giá KHÁC đang dùng ảnh này làm biên lai (mỗi ảnh chỉ là biên lai của 1 linh kiện).
-    findReceiptUsage(attachmentId, exceptItemId) {
-      return QuotationItem.findOne({
-        ...options,
-        attributes: ['quotation_item_id', 'description_snapshot'],
-        where: { receipt_attachment_id: attachmentId, quotation_item_id: { [Op.ne]: exceptItemId } },
-        raw: true,
-      });
-    },
-
     async setQuotationItemReceipt(itemId, attachmentId) {
       await QuotationItem.update({ receipt_attachment_id: attachmentId },
         { ...options, where: { quotation_item_id: itemId, is_external_purchase: true } });

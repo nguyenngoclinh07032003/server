@@ -90,25 +90,6 @@ function fakeRepo() {
       for (const q of req.quotations) for (const it of q.items) if (it.quotation_item_id === String(itemId)) it.receipt_attachment_id = attachmentId;
     },
     async findVisitPhotos(ids, visitId, by) { return ids.filter((id) => String(id) === '70' && visitId === '5' && String(by) === '54').map((id) => ({ attachment_id: id })); },
-    // Ảnh thợ 54 tải cho lượt đến 5: 70, 74 = ảnh chứng từ (DOCUMENT); 72 = ảnh bàn giao; 73 = DOCUMENT đã gắn bước quy trình.
-    photos: {
-      70: { evidence_type: 'DOCUMENT', procedure_step_id: null },
-      72: { evidence_type: 'AFTER_REPAIR', procedure_step_id: null },
-      73: { evidence_type: 'DOCUMENT', procedure_step_id: '8' },
-      74: { evidence_type: 'DOCUMENT', procedure_step_id: null },
-    },
-    async findReceiptPhoto(id, visitId, by) {
-      const p = this.photos[String(id)];
-      return p && visitId === '5' && String(by) === '54' ? { attachment_id: String(id), ...p } : null;
-    },
-    async findReceiptUsage(attachmentId, exceptItemId) {
-      for (const q of req.quotations) {
-        for (const it of q.items) {
-          if (String(it.receipt_attachment_id) === String(attachmentId) && it.quotation_item_id !== String(exceptItemId)) return it;
-        }
-      }
-      return null;
-    },
     async onTheWayRequestIds() { return []; },
     async upsertTechnicianLocation({ technicianId, latitude, longitude, accuracy, sharingEnabled }) {
       return {
@@ -297,7 +278,7 @@ test('Linh kiện mua ngoài: báo giá phát sinh đánh dấu mua ngoài, khá
   } finally { server.close(); }
 });
 
-test('Biên lai mua ngoài (luật chặt): chỉ ảnh DOCUMENT chưa gắn bước quy trình, mỗi ảnh chỉ cho 1 dòng linh kiện', async () => {
+test('Biên lai mua ngoài theo app: attachment_id dạng số, một ảnh dùng cho nhiều dòng; thiếu dòng nào thì chặn nộp biên bản', async () => {
   const repo = fakeRepo();
   const { server, call } = await start(repo);
   try {
@@ -306,33 +287,24 @@ test('Biên lai mua ngoài (luật chặt): chỉ ảnh DOCUMENT chưa gắn bư
     const part = (name, price) => ({ item_type: 'MATERIAL', description_snapshot: name, quantity: 1, unit_price: price, external_purchase: true });
     const sent = await call('/3/quotation', { method: 'POST', body: { items: [part('Tụ nguồn 400V', 150000), part('Rắc co đồng 6.35', 200000)] } });
     assert.equal(sent.status, 201);
-    repo.job.visit.request.quotations[0].quotation_status = 'APPROVED';
-    repo.job.visit.request.request_status = 'READY_FOR_REPAIR';
     const receipt = (itemId, attachment_id) => call(`/3/quotation-items/${itemId}/receipt`, { method: 'PATCH', body: { attachment_id } });
     const receiptsNow = () => repo.job.visit.request.quotations[0].items.map((it) => it.receipt_attachment_id);
 
-    assert.equal((await receipt(1, 70)).status, 200, 'app gửi attachment_id dạng số');
-    const reused = await receipt(2, '70');
-    assert.equal(reused.status, 409);
-    assert.equal(reused.body.code, 'RECEIPT_ALREADY_USED');
-    assert.deepEqual(reused.body.errors, [{ field: 'quotation_items.1', message: 'Tụ nguồn 400V' }]);
-    for (const [id, why] of [[72, 'ảnh bàn giao không phải chứng từ'], [73, 'ảnh đã gắn bước quy trình']]) {
-      const bad = await receipt(2, id);
-      assert.equal(bad.status, 400, why);
-      assert.equal(bad.body.code, 'INVALID_RECEIPT_PHOTO', why);
-    }
-    assert.equal((await receipt(2, 71)).body.code, 'INVALID_PHOTO', 'ảnh không phải của thợ / lượt đến này');
-    assert.deepEqual(receiptsNow(), ['70', null], 'các lần bị chặn không ghi gì');
+    // App gắn ngay sau khi gửi: chưa duyệt -> 409, app tự hoãn và gắn lại sau khi khách duyệt.
+    assert.equal((await receipt(1, 70)).body.code, 'QUOTATION_NOT_APPROVED');
+    repo.job.visit.request.quotations[0].quotation_status = 'APPROVED';
+    repo.job.visit.request.request_status = 'READY_FOR_REPAIR';
 
+    assert.equal((await receipt(1, 70)).status, 200, 'app gửi attachment_id dạng số');
     // Còn thiếu biên lai dòng 2 -> chưa nộp biên bản được.
     const blocked = await call('/3/complete', { method: 'PATCH', body: { work_performed: 'Thay tụ nguồn và rắc co' } });
     assert.equal(blocked.body.code, 'RECEIPT_REQUIRED');
     assert.deepEqual(blocked.body.errors, [{ field: 'quotation_items.2', message: 'Rắc co đồng 6.35' }]);
 
-    assert.equal((await receipt(2, 74)).status, 200);
-    assert.equal((await receipt(1, 70)).status, 200, 'gắn lại đúng ảnh cũ cho đúng dòng vẫn được');
-    assert.equal((await receipt(1, 74)).body.code, 'RECEIPT_ALREADY_USED', 'không lấy biên lai dòng khác');
-    assert.deepEqual(receiptsNow(), ['70', '74']);
+    // App tự gắn lại có thể dùng lại ảnh đã gắn (một hóa đơn cho nhiều linh kiện) -> backend nhận.
+    assert.equal((await receipt(2, '70')).status, 200);
+    assert.equal((await receipt(2, 71)).body.code, 'INVALID_PHOTO', 'ảnh không phải của thợ / lượt đến này');
+    assert.deepEqual(receiptsNow(), ['70', '70']);
     assert.equal((await call('/3/complete', { method: 'PATCH', body: { work_performed: 'Thay tụ nguồn và rắc co' } })).status, 200);
   } finally { server.close(); }
 });
