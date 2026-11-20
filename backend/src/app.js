@@ -2,7 +2,6 @@ import express from "express";
 import cors from "cors";
 import { isAllowedOrigin } from "./modules/auth/refresh-cookie.js";
 import { requestContext } from "./shared/middlewares/request-context.js";
-import { compressJson } from "./shared/middlewares/compress-json.js";
 import { errorHandler, notFound } from "./shared/middlewares/error-handler.js";
 import { createRoutes } from "./routes.js";
 import { AppError } from "./shared/utils/app-error.js";
@@ -48,8 +47,6 @@ export function createApp({
   });
 
   app.use(requestContext);
-  // Nén JSON (br/gzip theo Accept-Encoding); app và trình duyệt tự giải nén.
-  app.use(compressJson());
 
   app.use(
     cors({

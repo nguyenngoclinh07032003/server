@@ -156,17 +156,11 @@ export function createAuthService({ transaction = withTransaction, repository = 
           expiresAt: Date.now() + OTP_TTL_MS,
           attempts: 0,
         });
-        // Gửi email chạy nền (giống quên mật khẩu): SMTP mất 1-3 giây mà kết quả gửi không đổi câu trả lời
-        // (mailer không ném lỗi, chỉ trả sent=false) -> không bắt người dùng chờ; gửi lỗi thì ghi log,
-        // người dùng bấm "Gửi lại mã" (mã mới thay mã cũ).
-        Promise.resolve()
-          .then(() => sendVerificationEmail({ to: status.email, otp, fullName: status.full_name || status.username }))
-          .then((result) => {
-            if (result?.sent === false)
-              log.auth('EMAIL_VERIFICATION_FAILED', userId, result.reason, { level: 'error' });
-          })
-          .catch((error) => log.auth('EMAIL_VERIFICATION_FAILED', userId, error?.name, {
-            level: 'error', meta: { err: error } }));
+        await sendVerificationEmail({
+          to: status.email,
+          otp,
+          fullName: status.full_name || status.username,
+        });
         log.auth('EMAIL_VERIFICATION_SENT', userId);
         return {
           email: status.email,
