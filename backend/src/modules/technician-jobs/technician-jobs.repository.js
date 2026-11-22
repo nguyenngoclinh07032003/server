@@ -53,6 +53,7 @@ export function createTechnicianJobsRepository(context) {
           'service_address_snapshot', 'contact_name_snapshot', 'contact_phone_snapshot',
           'late_minutes', 'late_tier', 'request_type', 'out_of_warranty_at', 'out_of_warranty_reason',
           'service_latitude', 'service_longitude',
+          'customer_tier_code', 'warranty_days', 'warranty_start_date', 'warranty_end_date',
         ],
         include: [
           {

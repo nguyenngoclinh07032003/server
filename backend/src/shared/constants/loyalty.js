@@ -18,6 +18,9 @@ export function tierForPoints(lifetimePoints) {
   return current;
 }
 
+// Tên hạng theo mã (đơn chụp mã hạng lúc đặt: service_request.customer_tier_code). Mã lạ / null -> null.
+export const tierNameOf = (code) => LOYALTY_TIERS.find((tier) => tier.tier_code === code)?.tier_name ?? null;
+
 // Hạng kế tiếp (null nếu đã ở hạng cao nhất).
 export function nextTierForPoints(lifetimePoints) {
   const points = Math.max(0, Number(lifetimePoints) || 0);

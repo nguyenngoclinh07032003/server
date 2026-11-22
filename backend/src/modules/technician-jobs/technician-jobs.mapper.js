@@ -1,5 +1,6 @@
 import { STATUS_DISPLAY_MAP, toProcedure, sortById } from '../customer-requests/customer-requests.mapper.js';
 import { toGeoPoint } from '../../shared/utils/geo.js';
+import { tierNameOf } from '../../shared/constants/loyalty.js';
 
 const safeId = (v) => (v == null ? null : Number.isSafeInteger(Number(v)) ? Number(v) : String(v));
 const iso = (d) => (d ? new Date(d).toISOString() : null);
@@ -82,6 +83,12 @@ export function toTechnicianJob(row) {
       request_type: req.request_type ?? 'STANDARD',
       out_of_warranty: Boolean(req.out_of_warranty_at),
       out_of_warranty_reason: req.out_of_warranty_reason ?? null,
+      // Hạng khách lúc đặt + bảo hành của đơn (app thợ hiện "Khách hạng Vàng · BH 90 ngày").
+      customer_tier_code: req.customer_tier_code ?? null,
+      customer_tier_name: tierNameOf(req.customer_tier_code),
+      warranty_days: req.warranty_days != null ? Number(req.warranty_days) : null,
+      warranty_start_date: req.warranty_start_date ?? null,
+      warranty_end_date: req.warranty_end_date ?? null,
       address_text: isActiveJob ? req.service_address_snapshot : areaOnlyAddress(req.service_address_snapshot),
       // Tọa độ nhà khách (null = địa chỉ chưa có tọa độ hoặc việc đã kết thúc): app dẫn đường, server kiểm tra bán kính check-in.
       service_location: isActiveJob ? toGeoPoint(req.service_latitude, req.service_longitude) : null,

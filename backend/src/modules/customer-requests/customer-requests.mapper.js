@@ -2,6 +2,7 @@
  * MAPPER ZERO-LEAKAGE DTO CHO PHÂN HỆ YÊU CẦU SỬA CHỮA KHÁCH HÀNG (CUSTOMER REQUESTS)
  */
 import { toProcedureTemplateStep } from '../service-catalog/service-catalog.mapper.js';
+import { tierNameOf } from '../../shared/constants/loyalty.js';
 
 export const STATUS_DISPLAY_MAP = {
   RECEIVED: 'Chờ tiếp nhận',
@@ -74,6 +75,8 @@ export function toCustomerRequestSummary(row) {
     preferred_payment_method: row.preferred_payment_method ?? null,
     preferred_technician_code: row.preferred_technician_code ?? null,
     customer_tier_code: row.customer_tier_code ?? null,
+    // Tên hạng lúc đặt (app hiện "Bảo hành 90 ngày · Hạng Vàng").
+    customer_tier_name: tierNameOf(row.customer_tier_code),
     warranty_days: row.warranty_days != null ? Number(row.warranty_days) : null,
     warranty_start_date: row.warranty_start_date ?? null,
     warranty_end_date: row.warranty_end_date ?? null,
