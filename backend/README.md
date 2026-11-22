@@ -42,7 +42,7 @@ Tại root dự án (PostgreSQL và Redis đã chạy sẵn): `npm run dev`. N�
 | PATCH | /services/:id/images/:imageId | service.manage; body is_primary: true và/hoặc sort_order |
 | DELETE | /services/:id/images/:imageId | service.manage; xóa ảnh đại diện thì ảnh kế tiếp làm đại diện |
 | GET | /services/export | service.read hoặc service.manage; file .xlsx toàn bộ dịch vụ (kể cả đã ẩn), ảnh đại diện thu nhỏ + link ảnh |
-| POST | /services/import | service.manage; multipart trường file (.xlsx ≤10 MB, ≤500 dòng); có service_id = sửa, không có = tạo; ảnh dán ở cột new_images được thêm; một dòng lỗi thì không ghi gì |
+| POST | /services/import | service.manage; multipart trường file (.xlsx ≤10 MB, ≤500 dòng); có service_id = sửa, không có = tạo; ảnh dán ở cột new_images được thêm; cột warranty_days (tùy chọn): số ngày bảo hành, ô trống = không bảo hành, file không có cột thì giữ nguyên; một dòng lỗi thì không ghi gì |
 | GET | /api/v1/media/services/..., /api/v1/media/avatars/... | Công khai; file ảnh dịch vụ (image_url) và avatar (avatarUrl/avatar_url) |
 | GET | /service-categories | Công khai; chỉ danh mục đang bật. Kèm token có category.read (mọi nhân viên, chỉ xem) hoặc category.manage: thấy cả danh mục đã ẩn. page, limit, search (tên/mô tả), is_active. Item: category_id, category_name, type_icon, icon, color_icon, is_active, updated_at |
 | GET | /service-categories/:id | Công khai; danh mục đã ẩn trả 404 (trừ người có category.read/category.manage). Kèm category.services (service_id, service_name, base_price, is_active); không có category.read/category.manage thì chỉ dịch vụ đang bật |

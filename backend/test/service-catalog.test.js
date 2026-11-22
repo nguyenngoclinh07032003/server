@@ -552,10 +552,11 @@ async function importFile(origin, buffer, role = 'MANAGER') {
 }
 
 // Tạo file import giống người dùng tự soạn: header là key, ảnh dán vào ô cột new_images.
-async function makeImportBook(rows) {
+// extraKeys: thêm cột (vd warranty_days); mặc định là mẫu cũ chưa có cột bảo hành.
+async function makeImportBook(rows, extraKeys = []) {
   const book = new ExcelJS.Workbook();
   const sheet = book.addWorksheet('services');
-  const keys = ['service_id', 'category_id', 'service_name', 'description', 'base_price', 'is_active', 'new_images'];
+  const keys = ['service_id', 'category_id', 'service_name', 'description', 'base_price', 'is_active', ...extraKeys, 'new_images'];
   sheet.addRow(keys);
   for (const row of rows) {
     const added = sheet.addRow(keys.map((key) => (key === 'new_images' ? null : row[key] ?? null)));
@@ -742,7 +743,9 @@ test('Excel: export kèm ảnh, import tạo/sửa + ảnh cột new_images, l�
     const sheet = book.getWorksheet('services');
     assert.equal(sheet.rowCount, 5);
     assert.equal(sheet.getRow(2).getCell(4).value, 'Vệ sinh điều hòa');
-    assert.match(String(sheet.getRow(2).getCell(9).value), /^http:\/\/127\.0\.0\.1:\d+\/api\/v1\/media\/services\/1\//);
+    assert.equal(sheet.getRow(1).getCell(7).value, 'warranty_days');
+    assert.equal(sheet.getRow(2).getCell(7).value, null, 'dịch vụ không bảo hành: ô trống');
+    assert.match(String(sheet.getRow(2).getCell(10).value), /^http:\/\/127\.0\.0\.1:\d+\/api\/v1\/media\/services\/1\//);
     assert.equal(sheet.getImages().length, 1);
 
     // Import lại đúng file vừa export: ảnh thu nhỏ ở cột image KHÔNG bị nhập thêm.
@@ -764,6 +767,8 @@ test('Excel: export kèm ảnh, import tạo/sửa + ảnh cột new_images, l�
     assert.equal(fake.services.size, servicesBefore);
 
     // Hợp lệ: sửa dịch vụ 1, tạo dịch vụ mới kèm ảnh dán ở cột new_images.
+    // Mẫu cũ không có cột warranty_days: giữ nguyên bảo hành đang có.
+    fake.services.get('1').warranty_days = 60;
     const ok = await importFile(origin, await makeImportBook([
       { service_id: 1, category_id: 1, service_name: 'Vệ sinh điều hòa', base_price: 200000, is_active: 'có' },
       { category_id: 2, service_name: 'Thay dây curoa', description: 'Máy giặt cửa ngang', base_price: 150000, newImage: png },
@@ -771,9 +776,24 @@ test('Excel: export kèm ảnh, import tạo/sửa + ảnh cột new_images, l�
     assert.equal(ok.status, 200);
     assert.deepEqual(ok.body.data, { created: 1, updated: 1, images: 1 });
     assert.equal(fake.services.get('1').base_price, '200000.00');
+    assert.equal(fake.services.get('1').warranty_days, 60, 'không có cột warranty_days -> giữ nguyên');
     const created = [...fake.services.values()].find((s) => s.service_name === 'Thay dây curoa');
     assert.equal(created.category_id, '2');
     assert.deepEqual([...fake.images.values()].filter((i) => i.service_id === created.service_id).map((i) => i.is_primary), [true]);
+
+    // Có cột warranty_days: số (hoặc chữ "90") -> đặt; ô trống -> không bảo hành; sai giá trị -> lỗi kèm số dòng.
+    const withWarranty = await importFile(origin, await makeImportBook([
+      { service_id: 1, category_id: 1, service_name: 'Vệ sinh điều hòa', base_price: 200000 },
+      { category_id: 2, service_name: 'Sửa bo mạch máy giặt', base_price: 300000, warranty_days: '90' },
+    ], ['warranty_days']));
+    assert.equal(withWarranty.status, 200);
+    assert.equal(fake.services.get('1').warranty_days, null, 'ô trống -> không bảo hành');
+    assert.equal([...fake.services.values()].find((s) => s.service_name === 'Sửa bo mạch máy giặt').warranty_days, 90);
+    const badWarranty = await importFile(origin, await makeImportBook([
+      { category_id: 2, service_name: 'Dịch vụ lỗi', base_price: 1000, warranty_days: 0 },
+    ], ['warranty_days']));
+    assert.equal(badWarranty.status, 400);
+    assert.deepEqual(badWarranty.body.errors.map((e) => e.field), ['row 2.warranty_days']);
 
     // Lỗi nghiệp vụ trong transaction (danh mục tắt) báo số dòng; ảnh đã ghi bị dọn.
     const countFiles = () => readdirSync(path.join(uploadDir, 'services'), { recursive: true }).filter((f) => String(f).endsWith('.webp')).length;

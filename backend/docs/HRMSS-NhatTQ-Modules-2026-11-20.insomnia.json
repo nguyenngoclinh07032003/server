@@ -30,7 +30,9 @@
         "from_367": "",
         "from_s30": "",
         "from_s31": "",
-        "receivable_id": ""
+        "receivable_id": "",
+        "warranty_std_id": "",
+        "warranty_claim_id": ""
       }
     },
     {
@@ -2624,6 +2626,471 @@
       "settingEncodeUrl": true,
       "settingRebuildPath": true,
       "metaSortKey": 180
+    },
+    {
+      "_id": "fld_nt_09",
+      "_type": "request_group",
+      "parentId": "wrk_nhattq_modules",
+      "name": "08 - Bảo hành điện tử (chỉ đọc)",
+      "description": "warranty_days của dịch vụ, thẻ bảo hành trong chi tiết đơn, đối soát đơn gốc, lỗi đầu vào. Không ghi dữ liệu. Cần chạy nhóm 00 trước.",
+      "environment": {},
+      "environmentPropertyOrder": null,
+      "metaSortKey": 9000
+    },
+    {
+      "_id": "req_nt_wty_01",
+      "_type": "request",
+      "parentId": "fld_nt_09",
+      "name": "Khách xem danh sách dịch vụ có warranty_days",
+      "method": "GET",
+      "url": "{{ _.base_url }}/customer/services",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 200', () => insomnia.expect(insomnia.response.code).to.eql(200));\ninsomnia.test('Mỗi dịch vụ có warranty_days (số 1–3650 hoặc null)', () => {\n  insomnia.expect(b.data.items).to.be.an('array');\n  for (const s of b.data.items) {\n    insomnia.expect(s).to.have.property('warranty_days');\n    if (s.warranty_days !== null) insomnia.expect(s.warranty_days).to.be.within(1, 3650);\n  }\n});",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 10
+    },
+    {
+      "_id": "req_nt_wty_02",
+      "_type": "request",
+      "parentId": "fld_nt_09",
+      "name": "ADMIN xem bảng dịch vụ có warranty_days",
+      "method": "GET",
+      "url": "{{ _.base_url }}/services?page=1&limit=100",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.token_ADMIN }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 200', () => insomnia.expect(insomnia.response.code).to.eql(200));\ninsomnia.test('Mỗi dịch vụ có warranty_days (số 1–3650 hoặc null)', () => {\n  insomnia.expect(b.data.items).to.be.an('array');\n  for (const s of b.data.items) {\n    insomnia.expect(s).to.have.property('warranty_days');\n    if (s.warranty_days !== null) insomnia.expect(s.warranty_days).to.be.within(1, 3650);\n  }\n});",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 20
+    },
+    {
+      "_id": "req_nt_wty_03",
+      "_type": "request",
+      "parentId": "fld_nt_09",
+      "name": "Sửa dịch vụ: warranty_days = 0 bị chặn (không ghi)",
+      "method": "PATCH",
+      "url": "{{ _.base_url }}/services/999999999",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"warranty_days\": 0\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.token_ADMIN }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 400', () => insomnia.expect(insomnia.response.code).to.eql(400));\ninsomnia.test('Mã VALIDATION_ERROR', () => insomnia.expect(b.code).to.eql('VALIDATION_ERROR'));\ninsomnia.test('Lỗi ở trường warranty_days', () => insomnia.expect(b.errors.map((e) => e.field)).to.include('warranty_days'));",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 30
+    },
+    {
+      "_id": "req_nt_wty_04",
+      "_type": "request",
+      "parentId": "fld_nt_09",
+      "name": "Sửa dịch vụ: warranty_days dạng chuỗi bị chặn (không ghi)",
+      "method": "PATCH",
+      "url": "{{ _.base_url }}/services/999999999",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"warranty_days\": \"60\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.token_ADMIN }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 400', () => insomnia.expect(insomnia.response.code).to.eql(400));\ninsomnia.test('Mã VALIDATION_ERROR', () => insomnia.expect(b.code).to.eql('VALIDATION_ERROR'));",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 40
+    },
+    {
+      "_id": "req_nt_wty_05",
+      "_type": "request",
+      "parentId": "fld_nt_09",
+      "name": "Sửa dịch vụ: warranty_days > 3650 bị chặn (không ghi)",
+      "method": "PATCH",
+      "url": "{{ _.base_url }}/services/999999999",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"warranty_days\": 4000\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.token_ADMIN }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 400', () => insomnia.expect(insomnia.response.code).to.eql(400));\ninsomnia.test('Mã VALIDATION_ERROR', () => insomnia.expect(b.code).to.eql('VALIDATION_ERROR'));",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 50
+    },
+    {
+      "_id": "req_nt_wty_06",
+      "_type": "request",
+      "parentId": "fld_nt_09",
+      "name": "MANAGER tìm 1 đơn thường đã hoàn thành (lưu warranty_std_id)",
+      "method": "GET",
+      "url": "{{ _.base_url }}/office/requests/all?status=COMPLETED&request_type=STANDARD&page=1&limit=1",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.token_MANAGER }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 200', () => insomnia.expect(insomnia.response.code).to.eql(200));\ninsomnia.environment.set('warranty_std_id', b.data.items[0] ? String(b.data.items[0].request_id) : '');",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 60
+    },
+    {
+      "_id": "req_nt_wty_07",
+      "_type": "request",
+      "parentId": "fld_nt_09",
+      "name": "MANAGER xem thẻ bảo hành của đơn thường",
+      "method": "GET",
+      "url": "{{ _.base_url }}/office/requests/{{ _.warranty_std_id }}",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.token_MANAGER }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\nif (!insomnia.environment.get('warranty_std_id')) {\n  insomnia.test('Bỏ qua: chưa có đơn thường đã hoàn thành', () => {});\n} else {\n  insomnia.test('HTTP 200', () => insomnia.expect(insomnia.response.code).to.eql(200));\n  const STATUSES = ['NO_WARRANTY', 'NONE', 'VALID', 'EXPIRING_SOON', 'OUT_OF_WARRANTY'];\n  function checkCard(w, requestCode) {\n    insomnia.expect(w).to.have.all.keys('warranty_code', 'warranty_days', 'starts_at', 'expires_at', 'remaining_days', 'status', 'terms');\n    insomnia.expect(STATUSES).to.include(w.status);\n    if (w.status === 'NO_WARRANTY') {\n      insomnia.expect(w.warranty_code).to.eql(null);\n      insomnia.expect(w.warranty_days).to.eql(null);\n    } else if (requestCode) {\n      insomnia.expect(w.warranty_code).to.eql('BH-' + requestCode);\n    }\n    if (['VALID', 'EXPIRING_SOON', 'OUT_OF_WARRANTY'].includes(w.status)) {\n      insomnia.expect(w.starts_at).to.match(/^\\d{4}-\\d{2}-\\d{2}$/);\n      insomnia.expect(w.expires_at).to.match(/^\\d{4}-\\d{2}-\\d{2}$/);\n      insomnia.expect(w.remaining_days).to.be.a('number');\n      if (w.status === 'OUT_OF_WARRANTY') insomnia.expect(w.remaining_days).to.be.below(0);\n      if (w.status === 'EXPIRING_SOON') insomnia.expect(w.remaining_days).to.be.within(0, 7);\n      if (w.status === 'VALID') insomnia.expect(w.remaining_days).to.be.above(7);\n    } else {\n      insomnia.expect(w.starts_at).to.eql(null);\n      insomnia.expect(w.expires_at).to.eql(null);\n    }\n  }\n  insomnia.test('request.warranty đúng dạng, original_warranty = null', () => {\n    checkCard(b.data.request.warranty, b.data.request.request_code);\n    insomnia.expect(b.data.request.original_warranty).to.eql(null);\n  });\n}",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 70
+    },
+    {
+      "_id": "req_nt_wty_08",
+      "_type": "request",
+      "parentId": "fld_nt_09",
+      "name": "MANAGER tìm 1 đơn bảo hành / khắc phục (lưu warranty_claim_id)",
+      "method": "GET",
+      "url": "{{ _.base_url }}/office/requests/all?request_type=WARRANTY&page=1&limit=1",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.token_MANAGER }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 200', () => insomnia.expect(insomnia.response.code).to.eql(200));\ninsomnia.environment.set('warranty_claim_id', b.data.items[0] ? String(b.data.items[0].request_id) : '');",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 80
+    },
+    {
+      "_id": "req_nt_wty_09",
+      "_type": "request",
+      "parentId": "fld_nt_09",
+      "name": "MANAGER xem đơn bảo hành: có thẻ bảo hành của đơn gốc",
+      "method": "GET",
+      "url": "{{ _.base_url }}/office/requests/{{ _.warranty_claim_id }}",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.token_MANAGER }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\nif (!insomnia.environment.get('warranty_claim_id')) {\n  insomnia.test('Bỏ qua: chưa có đơn bảo hành / khắc phục', () => {});\n} else {\n  insomnia.test('HTTP 200', () => insomnia.expect(insomnia.response.code).to.eql(200));\n  const STATUSES = ['NO_WARRANTY', 'NONE', 'VALID', 'EXPIRING_SOON', 'OUT_OF_WARRANTY'];\n  function checkCard(w, requestCode) {\n    insomnia.expect(w).to.have.all.keys('warranty_code', 'warranty_days', 'starts_at', 'expires_at', 'remaining_days', 'status', 'terms');\n    insomnia.expect(STATUSES).to.include(w.status);\n    if (w.status === 'NO_WARRANTY') {\n      insomnia.expect(w.warranty_code).to.eql(null);\n      insomnia.expect(w.warranty_days).to.eql(null);\n    } else if (requestCode) {\n      insomnia.expect(w.warranty_code).to.eql('BH-' + requestCode);\n    }\n    if (['VALID', 'EXPIRING_SOON', 'OUT_OF_WARRANTY'].includes(w.status)) {\n      insomnia.expect(w.starts_at).to.match(/^\\d{4}-\\d{2}-\\d{2}$/);\n      insomnia.expect(w.expires_at).to.match(/^\\d{4}-\\d{2}-\\d{2}$/);\n      insomnia.expect(w.remaining_days).to.be.a('number');\n      if (w.status === 'OUT_OF_WARRANTY') insomnia.expect(w.remaining_days).to.be.below(0);\n      if (w.status === 'EXPIRING_SOON') insomnia.expect(w.remaining_days).to.be.within(0, 7);\n      if (w.status === 'VALID') insomnia.expect(w.remaining_days).to.be.above(7);\n    } else {\n      insomnia.expect(w.starts_at).to.eql(null);\n      insomnia.expect(w.expires_at).to.eql(null);\n    }\n  }\n  insomnia.test('warranty = null, original_warranty là thẻ của đơn gốc', () => {\n    insomnia.expect(b.data.request.request_type).to.eql('WARRANTY');\n    insomnia.expect(b.data.request.warranty).to.eql(null);\n    checkCard(b.data.request.original_warranty, null);\n  });\n}",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 90
+    },
+    {
+      "_id": "req_nt_wty_10",
+      "_type": "request",
+      "parentId": "fld_nt_09",
+      "name": "Khách xem quyền bảo hành đơn không tồn tại",
+      "method": "GET",
+      "url": "{{ _.base_url }}/customer/requests/999999999/warranty-eligibility",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.token_CUSTOMER }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 404', () => insomnia.expect(insomnia.response.code).to.eql(404));",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 100
+    },
+    {
+      "_id": "req_nt_wty_11",
+      "_type": "request",
+      "parentId": "fld_nt_09",
+      "name": "Từ chối bảo hành thiếu lý do bị chặn (không ghi)",
+      "method": "POST",
+      "url": "{{ _.base_url }}/office/requests/999999999/warranty-decision",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"decision\": \"REJECTED\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.token_MANAGER }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 400', () => insomnia.expect(insomnia.response.code).to.eql(400));\ninsomnia.test('Mã VALIDATION_ERROR', () => insomnia.expect(b.code).to.eql('VALIDATION_ERROR'));",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 110
+    },
+    {
+      "_id": "req_nt_wty_12",
+      "_type": "request",
+      "parentId": "fld_nt_09",
+      "name": "Quyết định bảo hành sai giá trị bị chặn (không ghi)",
+      "method": "POST",
+      "url": "{{ _.base_url }}/office/requests/999999999/warranty-decision",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"decision\": \"MAYBE\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.token_MANAGER }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 400', () => insomnia.expect(insomnia.response.code).to.eql(400));\ninsomnia.test('Mã VALIDATION_ERROR', () => insomnia.expect(b.code).to.eql('VALIDATION_ERROR'));",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 120
+    },
+    {
+      "_id": "req_nt_wty_13",
+      "_type": "request",
+      "parentId": "fld_nt_09",
+      "name": "Duyệt bảo hành đơn không tồn tại (không ghi)",
+      "method": "POST",
+      "url": "{{ _.base_url }}/office/requests/999999999/warranty-decision",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"decision\": \"APPROVED\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.token_MANAGER }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 404', () => insomnia.expect(insomnia.response.code).to.eql(404));\ninsomnia.test('Mã REQUEST_NOT_FOUND', () => insomnia.expect(b.code).to.eql('REQUEST_NOT_FOUND'));",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 130
+    },
+    {
+      "_id": "req_nt_wty_14",
+      "_type": "request",
+      "parentId": "fld_nt_09",
+      "name": "TECHNICIAN quyết định bảo hành bị chặn",
+      "method": "POST",
+      "url": "{{ _.base_url }}/office/requests/999999999/warranty-decision",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"decision\": \"APPROVED\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.token_TECH }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 403', () => insomnia.expect(insomnia.response.code).to.eql(403));\ninsomnia.test('Mã FORBIDDEN', () => insomnia.expect(b.code).to.eql('FORBIDDEN'));",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 140
+    },
+    {
+      "_id": "req_nt_wty_15",
+      "_type": "request",
+      "parentId": "fld_nt_09",
+      "name": "Biên bản nghiệm thu sai kết quả bị chặn (không ghi)",
+      "method": "POST",
+      "url": "{{ _.base_url }}/office/requests/999999999/acceptance-records",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"acceptance_outcome\": \"OK\",\n  \"customer_confirmation_method\": \"PAPER\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.token_MANAGER }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 400', () => insomnia.expect(insomnia.response.code).to.eql(400));\ninsomnia.test('Mã VALIDATION_ERROR', () => insomnia.expect(b.code).to.eql('VALIDATION_ERROR'));",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 150
     }
   ]
 }

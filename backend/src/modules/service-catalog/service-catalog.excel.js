@@ -5,6 +5,7 @@ import { AppError } from '../../shared/utils/app-error.js';
 //   image      : ảnh đại diện thu nhỏ khi export, import BỎ QUA (tránh nhân đôi ảnh khi export rồi import lại).
 //   image_urls : link tất cả ảnh hiện có, chỉ để xem.
 //   new_images : dán ảnh vào ô cột này ở dòng của dịch vụ -> import thêm vào gallery.
+//   warranty_days : số ngày bảo hành; ô trống = không bảo hành. File không có cột này -> import giữ nguyên bảo hành cũ.
 const COLUMNS = [
   { key: 'service_id', width: 12 },
   { key: 'category_id', width: 12 },
@@ -12,6 +13,7 @@ const COLUMNS = [
   { key: 'service_name', width: 32 },
   { key: 'description', width: 40 },
   { key: 'base_price', width: 14 },
+  { key: 'warranty_days', width: 14 },
   { key: 'is_active', width: 10 },
   { key: 'image', width: 18 },
   { key: 'image_urls', width: 50 },
@@ -45,6 +47,9 @@ function toBoolean(value) {
   return value;
 }
 
+// Số ngày bảo hành gõ dạng chữ ("60") -> số; giá trị khác giữ nguyên để Zod báo lỗi.
+const toNumberIfNumeric = (value) => (typeof value === 'string' && /^\s*\d+\s*$/.test(value) ? Number(value) : value);
+
 // ID trong Excel thường là số: đổi sang chuỗi để dùng chung schema ID của API.
 const toIdText = (value) => (typeof value === 'number' ? String(value) : value);
 
@@ -66,6 +71,7 @@ export async function buildServiceWorkbook(services, { thumbnail, imageUrl }) {
       service_name: service.service_name,
       description: service.description ?? '',
       base_price: Number(service.base_price),
+      warranty_days: service.warranty_days ?? null,
       is_active: service.is_active,
       image_urls: service.images.map((image) => imageUrl(image.storage_key)).join('\n'),
     });
@@ -135,7 +141,10 @@ export async function readServiceWorkbook(buffer) {
       base_price: read(row, 'base_price'),
       is_active: toBoolean(read(row, 'is_active')),
     };
-    if (Object.values(values).every((value) => value === undefined) && images.length === 0) continue;
+    if (Object.values(values).every((value) => value === undefined) && images.length === 0
+      && read(row, 'warranty_days') === undefined) continue;
+    // Có cột warranty_days: ô trống = không bảo hành (null); không có cột thì không đụng tới.
+    if (headers.has('warranty_days')) values.warranty_days = toNumberIfNumeric(read(row, 'warranty_days')) ?? null;
     if (rows.length >= MAX_IMPORT_ROWS) {
       throw new AppError(400, 'VALIDATION_ERROR', `Each import can have at most ${MAX_IMPORT_ROWS} rows.`);
     }

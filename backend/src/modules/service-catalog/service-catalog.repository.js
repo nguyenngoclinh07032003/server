@@ -131,7 +131,7 @@ export function createServiceCatalogRepository(context) {
     listAllServices() {
       return Service.findAll({
         ...options,
-        attributes: ['service_id', 'category_id', 'service_name', 'description', 'base_price', 'is_active'],
+        attributes: ['service_id', 'category_id', 'service_name', 'description', 'base_price', 'warranty_days', 'is_active'],
         include: [includeCategory],
         order: [['service_id', 'ASC']],
         raw: true,
