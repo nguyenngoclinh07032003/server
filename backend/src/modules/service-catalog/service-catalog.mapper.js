@@ -59,6 +59,8 @@ export function toPublicService(row) {
     service_name: row.service_name,
     description: row.description ?? null,
     base_price: String(row.base_price),
+    // null = dịch vụ không có bảo hành.
+    warranty_days: row.warranty_days ?? null,
     is_active: row.is_active,
     category_name: row.category.category_name,
     category_description: row.category.description ?? null,
@@ -74,6 +76,7 @@ export function toAdminServiceListItem(row) {
     service_id: toId(row.service_id),
     service_name: row.service_name,
     base_price: String(row.base_price),
+    warranty_days: row.warranty_days ?? null,
     is_active: row.is_active,
     category: {
       category_id: toId(row.category.category_id),
@@ -93,6 +96,7 @@ export function toAdminService(row) {
     service_name: row.service_name,
     description: row.description ?? null,
     base_price: String(row.base_price),
+    warranty_days: row.warranty_days ?? null,
     is_active: row.is_active,
     category: row.category
       ? {

@@ -23,6 +23,8 @@ const basePriceSchema = z
   });
 
 const serviceNameSchema = z.string().trim().min(1).max(200);
+// Số ngày bảo hành của dịch vụ (1–3650); null = dịch vụ không có bảo hành (vệ sinh, bơm ga...).
+const warrantyDaysSchema = z.number().int().min(1).max(3650).nullable();
 // Mô tả rỗng được lưu là NULL.
 export const descriptionSchema = z.string().trim().max(5000).nullable().transform((value) => value || null);
 
@@ -45,6 +47,7 @@ export const createServiceSchema = z
     service_name: serviceNameSchema,
     description: descriptionSchema.optional().default(null),
     base_price: basePriceSchema,
+    warranty_days: warrantyDaysSchema.optional().default(null),
     is_active: z.boolean().default(true),
   })
   .strict();
@@ -56,6 +59,7 @@ export const updateServiceSchema = z
     service_name: serviceNameSchema.optional(),
     description: descriptionSchema.optional(),
     base_price: basePriceSchema.optional(),
+    warranty_days: warrantyDaysSchema.optional(),
     is_active: z.boolean().optional(),
   })
   .strict()

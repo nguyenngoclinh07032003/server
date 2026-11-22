@@ -13,6 +13,7 @@ import { createBookingOps } from '../customer-requests/customer-requests.service
 import { createCustomerRequestsRepository } from '../customer-requests/customer-requests.repository.js';
 import { officeCreateRequestSchema } from '../customer-requests/customer-requests.validator.js';
 import { toCustomerRequestDetail, STATUS_DISPLAY_MAP } from '../customer-requests/customer-requests.mapper.js';
+import { warrantyInfo } from '../customer-requests/warranty-policy.js';
 import { createOfficeRequestsRepository } from './office-requests.repository.js';
 import { createRequestLifecycleOps, STAFF_CANCELLABLE_STATUSES } from './request-lifecycle.js';
 import { officeListQuerySchema, officeCancelSchema, reworkSchema, STATUS_GROUPS } from './office-requests.validator.js';
@@ -89,10 +90,20 @@ export function createOfficeRequestsService({
     },
 
     // GET /office/requests/:id — chi tiết đầy đủ (SĐT không che) cho văn phòng.
+    // warranty: thẻ bảo hành điện tử của đơn thường; đơn bảo hành / khắc phục kèm original_warranty của đơn gốc
+    // để văn phòng đối soát hạn khi duyệt.
     async getRequest(rawId) {
-      const row = await customerRepository().findRequestById(parseId(rawId));
+      const repo = customerRepository();
+      const row = await repo.findRequestById(parseId(rawId));
       if (!row) throw new AppError(404, 'REQUEST_NOT_FOUND', 'Request not found.');
-      return { request: toCustomerRequestDetail(row) };
+      const original = row.original_request_id ? await repo.findRequestById(row.original_request_id) : null;
+      return {
+        request: {
+          ...toCustomerRequestDetail(row),
+          warranty: warrantyInfo(row),
+          original_warranty: original ? warrantyInfo(original) : null,
+        },
+      };
     },
 
     // POST /office/requests — văn phòng đặt hộ khách gọi hotline; cùng luật đặt đơn của app (giá, voucher, tự gán thợ).

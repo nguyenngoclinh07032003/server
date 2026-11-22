@@ -1,7 +1,43 @@
-import { tierForPoints } from '../../shared/constants/loyalty.js';
-
 const VN_OFFSET_MS = 7 * 60 * 60 * 1000;
 const DAY_MS = 86_400_000;
+
+// Thời hạn bảo hành (tài liệu E-Warranty 22/11/2026, nhóm chốt 22/11): số ngày theo dịch vụ; dịch vụ không đặt số ngày
+// (vệ sinh, bơm ga...) thì không có bảo hành. Bắt đầu từ ngày biên bản nghiệm thu PASSED; còn <= 7 ngày là "sắp hết hạn".
+export const EXPIRING_SOON_DAYS = 7;
+
+// Ngày DATE (chuỗi hoặc Date) -> YYYY-MM-DD.
+const ymdOf = (v) => (v instanceof Date ? v.toISOString() : String(v)).slice(0, 10);
+
+// Số ngày bảo hành của đơn = số lớn nhất trong các dịch vụ có bảo hành; không dịch vụ nào có -> null (đơn không bảo hành).
+export function warrantyDaysForServices(services) {
+  const days = services.map((s) => Number(s.warranty_days)).filter((d) => d > 0);
+  return days.length ? Math.max(...days) : null;
+}
+
+// Mã bảo hành điện tử = "BH-" + mã đơn gốc.
+export const warrantyCodeOf = (requestCode) => `BH-${requestCode}`;
+
+// Thẻ bảo hành điện tử của một đơn thường (null nếu không phải đơn thường).
+// status: NO_WARRANTY (dịch vụ trong đơn không có bảo hành) | NONE (có bảo hành, chưa nghiệm thu PASSED)
+//       | VALID | EXPIRING_SOON | OUT_OF_WARRANTY; ngày tính theo giờ Việt Nam.
+export function warrantyInfo(request, now = new Date()) {
+  if (!request || request.request_type !== 'STANDARD') return null;
+  const code = warrantyCodeOf(request.request_code);
+  if (!request.warranty_start_date || !request.warranty_end_date) {
+    const hasWarranty = Number(request.warranty_days) > 0;
+    return { warranty_code: hasWarranty ? code : null, warranty_days: hasWarranty ? Number(request.warranty_days) : null,
+      starts_at: null, expires_at: null, remaining_days: null, status: hasWarranty ? 'NONE' : 'NO_WARRANTY', terms: null };
+  }
+  const startsAt = ymdOf(request.warranty_start_date);
+  const expiresAt = ymdOf(request.warranty_end_date);
+  const days = Number(request.warranty_days ?? diffDaysYmd(startsAt, expiresAt));
+  const remaining = diffDaysYmd(toVnClock(now).ymd, expiresAt);
+  const status = remaining < 0 ? 'OUT_OF_WARRANTY' : remaining <= EXPIRING_SOON_DAYS ? 'EXPIRING_SOON' : 'VALID';
+  return {
+    warranty_code: code, warranty_days: days, starts_at: startsAt, expires_at: expiresAt, remaining_days: remaining, status,
+    terms: `Bảo hành kỹ thuật ${days} ngày cho các hạng mục có bảo hành theo biên bản nghiệm thu.`,
+  };
+}
 
 export const WORKING_SLOTS = Object.freeze([
   { id: '08h00 - 10h00', startHour: 8, endHour: 10 },
@@ -70,7 +106,7 @@ export function warrantySlotsForDate(dateYmd, endYmd, now = new Date()) {
 }
 
 // Tính ngày bắt đầu/hết hạn bảo hành, các ngày/ca hợp lệ và quy tắc biên ngày cuối (18h00 VN).
-export function evaluateWarrantyEligibility(original, { openWarranty = null, customerLifetimePoints = 0, now = new Date() } = {}) {
+export function evaluateWarrantyEligibility(original, { openWarranty = null, now = new Date() } = {}) {
   const base = { request_id: Number(original.request_id) };
   if (original.request_type === 'WARRANTY') {
     return { ...base, eligible: false, reason_code: 'NOT_WARRANTABLE', message: 'This is a warranty request; request warranty on the original request.' };
@@ -90,19 +126,19 @@ export function evaluateWarrantyEligibility(original, { openWarranty = null, cus
   }
 
   const completedAt = [...(original.status_history || [])].reverse().find((h) => DONE_WARRANTY_STATUSES.includes(h.new_status))?.changed_at;
-  const startDate = original.warranty_start_date
-    ? new Date(`${original.warranty_start_date}T00:00:00Z`)
-    : (completedAt ? new Date(completedAt) : null);
-  if (!startDate) {
-    return { ...base, eligible: false, reason_code: 'WARRANTY_NOT_STARTED', message: 'The warranty start date of this request is unknown.' };
+  // Bảo hành chỉ có khi đơn có dịch vụ được bảo hành và văn phòng đã lập biên bản nghiệm thu PASSED.
+  if (!original.warranty_start_date || !original.warranty_end_date) {
+    if (!(Number(original.warranty_days) > 0)) {
+      return { ...base, eligible: false, reason_code: 'NO_WARRANTY', message: 'The services of this request do not include a warranty.' };
+    }
+    return { ...base, eligible: false, reason_code: 'WARRANTY_NOT_STARTED', message: 'Warranty starts once the acceptance record is passed.' };
   }
 
-  const days = Number(original.warranty_days ?? tierForPoints(customerLifetimePoints ?? 0).warranty_days);
-  const startYmd = original.warranty_start_date || toVnClock(startDate).ymd;
-  const endYmd = original.warranty_end_date || addDaysYmd(startYmd, days);
-  const untilUtc = original.warranty_end_date
-    ? new Date(`${original.warranty_end_date}T23:59:59+07:00`)
-    : new Date(startDate.getTime() + days * 86400000);
+  const startYmd = ymdOf(original.warranty_start_date);
+  const endYmd = ymdOf(original.warranty_end_date);
+  const startDate = new Date(`${startYmd}T00:00:00+07:00`);
+  const days = Number(original.warranty_days ?? diffDaysYmd(startYmd, endYmd));
+  const untilUtc = new Date(`${endYmd}T23:59:59+07:00`);
   const vn = toVnClock(now);
 
   if (vn.ymd > endYmd) {

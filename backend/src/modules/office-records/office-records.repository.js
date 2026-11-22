@@ -11,8 +11,14 @@ export function createOfficeRecordsRepository(context) {
     async findRequest(requestId, { forUpdate = false } = {}) {
       return Request.findOne({
         ...options, where: { request_id: requestId }, raw: true,
-        attributes: ['request_id', 'request_code', 'request_status'], ...lock(forUpdate),
+        attributes: ['request_id', 'request_code', 'request_status', 'request_type', 'warranty_days', 'warranty_start_date'],
+        ...lock(forUpdate),
       });
+    },
+
+    // Ghi ngày bắt đầu / hết hạn bảo hành khi có biên bản nghiệm thu PASSED đầu tiên.
+    async updateRequest(requestId, fields) {
+      await Request.update(fields, { ...options, where: { request_id: requestId } });
     },
 
     async listAcceptances(requestId) {

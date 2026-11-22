@@ -73,6 +73,9 @@ function makeWarrantyRepo({ endYmd, startYmd, status = 'COMPLETED', type = 'STAN
     async findOpenWarrantyOf() {
       return openWarranty;
     },
+    async countWarrantyClaims() {
+      return 0;
+    },
     async insertServiceRequest({ request, items, visit, history }) {
       const id = String(rows.length + 1);
       rows.push({

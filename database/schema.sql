@@ -2478,6 +2478,21 @@ COMMIT;
 
 
 -- ==============================================================================
+-- PHẦN 29: 20261122_service_warranty_days (bảo hành điện tử)
+--   service.warranty_days : số ngày bảo hành của dịch vụ; NULL = không bảo hành (vệ sinh, bơm ga...).
+--   Đơn chụp số ngày lớn nhất của các dịch vụ có bảo hành lúc đặt (service_request.warranty_days; NULL = đơn không bảo hành);
+--   ngày bắt đầu / hết hạn ghi khi văn phòng lập biên bản nghiệm thu PASSED.
+--   Chỉ thêm cột; chạy lại an toàn (IF NOT EXISTS).
+-- ==============================================================================
+BEGIN;
+
+ALTER TABLE hrmss.service ADD COLUMN IF NOT EXISTS warranty_days INTEGER;
+ALTER TABLE hrmss.service DROP CONSTRAINT IF EXISTS chk_service_warranty_days;
+ALTER TABLE hrmss.service ADD CONSTRAINT chk_service_warranty_days CHECK (warranty_days IS NULL OR (warranty_days BETWEEN 1 AND 3650));
+
+COMMIT;
+
+-- ==============================================================================
 -- KIỂM TRA SAU KHI CHẠY (mong đợi 54 bảng)
 -- ==============================================================================
 SELECT count(*) AS so_bang FROM information_schema.tables WHERE table_schema = 'hrmss' AND table_type = 'BASE TABLE';

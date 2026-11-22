@@ -449,11 +449,12 @@ test('Thanh toán tiền mặt: khách chỉ BÁO đã trả (chờ xác nhận)
   } finally { server.close(); }
 });
 
-test('Hoàn thành đơn: bảo hành theo số ngày chụp lúc đặt, cộng điểm 1 lần; chưa có công thức vẫn hoàn thành', async () => {
+test('Hoàn thành đơn: không tự ghi bảo hành (chờ biên bản PASSED), cộng điểm 1 lần; chưa có công thức vẫn hoàn thành', async () => {
   const repo = fakeRepo();
   const ops = createBillingOps(repo, { formulas: fakeFormulas, inspectionFee: 0 });
   const done = await ops.onCompleted(5, 40, new Date('2026-11-09T15:00:00Z'));
-  assert.deepEqual(done, { warranty_start_date: '2026-11-09', warranty_end_date: '2027-01-08', points_awarded: 30, points_pending_formula: false });
+  assert.deepEqual(done, { warranty_start_date: null, warranty_end_date: null, points_awarded: 30, points_pending_formula: false });
+  assert.equal(repo.state.requests[0].warranty_start_date ?? null, null, 'không ghi ngày bảo hành');
   assert.equal(repo.state.points.length, 1);
   assert.equal(repo.state.points[0].reason_type, 'ORDER_COMPLETED');
   assert.equal((await ops.onCompleted(5, 40)).points_awarded, 0, 'không cộng lần 2');
@@ -463,7 +464,9 @@ test('Hoàn thành đơn: bảo hành theo số ngày chụp lúc đặt, cộng
   const pending = await createBillingOps(repo2, { formulas: pendingFormulas }).onCompleted(5, 40, new Date('2026-11-09T00:00:00Z'));
   assert.equal(pending.points_awarded, null);
   assert.equal(pending.points_pending_formula, true);
-  assert.equal(pending.warranty_end_date, '2027-01-08', 'bảo hành vẫn ghi');
+  // Đã có biên bản PASSED: trả lại đúng ngày bảo hành trong đơn.
+  Object.assign(repo2.state.requests[0], { warranty_start_date: '2026-11-09', warranty_end_date: '2027-01-08' });
+  assert.equal((await createBillingOps(repo2, { formulas: pendingFormulas }).onCompleted(5, 40)).warranty_end_date, '2027-01-08');
   assert.equal(repo2.state.points.length, 0);
 });
 
@@ -589,12 +592,10 @@ test('Sửa xong -> khách kiểm tra máy và thanh toán: chưa trả PENDING_
   assert.deepEqual(await ops.outstanding(5), { amount_due: 300000, paid: 100000, remaining: 200000 });
   await repo.insertPayment({ request_id: 5, amount: 200000, payment_status: 'CONFIRMED' });
   assert.equal(await ops.settleAfterWork(5, null), 'READY_FOR_ACCEPTANCE');
-  // Trả đủ = app hiển thị "Hoàn thành": cộng điểm hoàn thành 1 lần + ghi ngày bảo hành ngay.
+  // Trả đủ = app hiển thị "Hoàn thành": cộng điểm hoàn thành 1 lần; bảo hành chờ biên bản nghiệm thu PASSED.
   assert.deepEqual(repo.state.points.map((p) => [p.reason_type, p.points_delta]), [['ORDER_COMPLETED', 30]]);
-  assert.ok(req.warranty_start_date && req.warranty_end_date, 'đã ghi ngày bảo hành');
-  const startedAt = req.warranty_start_date;
+  assert.equal(req.warranty_start_date ?? null, null, 'chưa ghi ngày bảo hành');
   assert.equal((await ops.onCompleted(5, 3)).points_awarded, 0, 'văn phòng nghiệm thu sau không cộng lần 2');
-  assert.equal(req.warranty_start_date, startedAt, 'giữ ngày bảo hành đã ghi');
   assert.deepEqual(repo.state.history.map((h) => [h.from, h.to, h.changedBy]),
     [['PENDING_PAYMENT', 'PARTIALLY_PAID_RECEIVABLE', 40], ['PARTIALLY_PAID_RECEIVABLE', 'READY_FOR_ACCEPTANCE', null]]);
   // Đơn chưa sửa xong (trả trước khi đang sửa) / đã hoàn thành: không đổi trạng thái.

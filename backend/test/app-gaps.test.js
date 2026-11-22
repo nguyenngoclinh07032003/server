@@ -36,10 +36,13 @@ const noTx = async (work) => work({});
 // ---------------- #2 Bảo hành ----------------
 function warrantyRepo() {
   const completedAt = new Date(Date.now() - 10 * DAY);
+  // Ngày VN (YYYY-MM-DD); bảo hành ghi lúc có biên bản nghiệm thu PASSED.
+  const vnDay = (d) => new Date(d.getTime() + 7 * 3600_000).toISOString().slice(0, 10);
   const base = (over) => ({
     request_id: '1', request_code: 'REQ-1', customer_id: '1', request_type: 'STANDARD', request_status: 'COMPLETED',
     service_address_snapshot: '1 Đường Mẫu', contact_name_snapshot: 'Khách Mẫu', contact_phone_snapshot: '0900000000',
-    site_condition: 'chung-cu', warranty_days: 60, warranty_start_date: null, warranty_end_date: null,
+    site_condition: 'chung-cu', warranty_days: 60,
+    warranty_start_date: vnDay(completedAt), warranty_end_date: vnDay(new Date(completedAt.getTime() + 60 * DAY)),
     items: [{ service_id: '5', service_name_snapshot: 'Vệ sinh điều hòa', selected_price: '200000.00', quantity: 2 }],
     status_history: [{ new_status: 'RECEIVED', changed_at: new Date(completedAt - DAY) }, { new_status: 'COMPLETED', changed_at: completedAt }],
     visits: [], quotations: [], ...over,
@@ -47,7 +50,9 @@ function warrantyRepo() {
   const requests = new Map([
     ['1', base()],
     ['2', base({ request_id: '2', request_code: 'REQ-2', request_status: 'IN_PROGRESS' })],
-    ['3', base({ request_id: '3', request_code: 'REQ-3', status_history: [{ new_status: 'COMPLETED', changed_at: new Date(Date.now() - 61 * DAY) }] })],
+    ['3', base({ request_id: '3', request_code: 'REQ-3', warranty_start_date: vnDay(new Date(Date.now() - 61 * DAY)), warranty_end_date: vnDay(new Date(Date.now() - DAY)) })],
+    ['5', base({ request_id: '5', request_code: 'REQ-5', warranty_days: null, warranty_start_date: null, warranty_end_date: null })],
+    ['6', base({ request_id: '6', request_code: 'REQ-6', warranty_start_date: null, warranty_end_date: null })],
     ['4', base({ request_id: '4', request_code: 'REQ-4', customer_id: '2' })],
   ]);
   const inserted = [];
@@ -57,6 +62,9 @@ function warrantyRepo() {
     async findRequestById(id, { customerId } = {}) {
       const r = requests.get(String(id));
       return r && (!customerId || r.customer_id === String(customerId)) ? structuredClone(r) : null;
+    },
+    async countWarrantyClaims(originalId) {
+      return [...requests.values()].filter((r) => r.original_request_id === String(originalId) && r.request_code.startsWith('BH-')).length;
     },
     async findOpenWarrantyOf(originalId) {
       return [...requests.values()].find((r) => r.request_type === 'WARRANTY' && r.original_request_id === String(originalId)
@@ -79,6 +87,8 @@ test('Bảo hành: tạo đơn WARRANTY 0đ trỏ đơn gốc; chặn đơn chư
   try {
     assert.equal((await warranty(2)).body.code, 'WARRANTY_NOT_STARTED');
     assert.equal((await warranty(3)).body.code, 'WARRANTY_EXPIRED');
+    assert.equal((await warranty(5)).body.code, 'NO_WARRANTY', 'dịch vụ không có bảo hành');
+    assert.equal((await warranty(6)).body.code, 'WARRANTY_NOT_STARTED', 'chưa có biên bản nghiệm thu PASSED');
     assert.equal((await warranty(4)).status, 404, 'đơn của khách khác');
     assert.equal((await warranty(1, { note: 'x'.repeat(1001) })).status, 400);
     assert.equal((await warranty(1, { price: 0 })).status, 400, 'không nhận trường lạ');
@@ -87,14 +97,19 @@ test('Bảo hành: tạo đơn WARRANTY 0đ trỏ đơn gốc; chặn đơn chư
     assert.equal(ok.status, 201);
     const { request, items } = repo.inserted[0];
     assert.deepEqual([request.request_type, String(request.original_request_id), request.request_status], ['WARRANTY', '1', 'WARRANTY_PENDING']);
+    assert.equal(request.request_code, 'BH-REQ-1', 'mã bảo hành = BH- + mã đơn gốc');
     assert.equal(request.service_address_snapshot, '1 Đường Mẫu');
     assert.ok(!request.problem_description.includes('<script>'));
     assert.deepEqual(items.map((i) => [i.selected_price, i.quantity]), [[0, 2]]);
     const until = new Date(ok.body.data.warranty_until).getTime();
-    assert.ok(Math.abs(until - (Date.now() + 50 * DAY)) < 60000, 'hạn = ngày hoàn thành + 60 ngày');
+    assert.ok(Math.abs(until - (Date.now() + 50 * DAY)) < 1.5 * DAY, 'hạn = ngày hết hạn ghi trong đơn (cuối ngày VN)');
 
     const again = await warranty(1);
     assert.equal(again.body.code, 'WARRANTY_ALREADY_OPEN');
+    // Lần bảo hành trước đã xong -> lần sau đánh số -2.
+    repo.requests.get('100').request_status = 'COMPLETED';
+    assert.equal((await warranty(1)).status, 201);
+    assert.equal(repo.inserted[1].request.request_code, 'BH-REQ-1-2');
     assert.equal((await warranty(100)).body.code, 'NOT_WARRANTABLE', 'không bảo hành đơn bảo hành');
     assert.equal((await warranty(1, {}, T.TECH)).status, 403);
   } finally { server.close(); }

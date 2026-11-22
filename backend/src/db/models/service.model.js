@@ -11,6 +11,7 @@ const ServiceModel = createReadModel({
     'description',
     'base_price',
     'is_active',
+    'warranty_days',
     'created_at',
     'updated_at',
   ],

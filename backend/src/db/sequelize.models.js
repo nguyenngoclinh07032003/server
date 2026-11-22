@@ -137,6 +137,8 @@ export function getModels(database = sequelize) {
     description: DataTypes.TEXT,
     base_price: DataTypes.DECIMAL(15, 2),
     is_active: DataTypes.BOOLEAN,
+    // Số ngày bảo hành của dịch vụ; NULL = dịch vụ không có bảo hành (schema.sql phần 29).
+    warranty_days: DataTypes.INTEGER,
     ...times,
   });
   // Ảnh dịch vụ (migration 20261115_service_image.sql); file nằm trong UPLOAD_DIR trên VPS.

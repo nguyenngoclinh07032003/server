@@ -16,7 +16,8 @@ export function createOfficeReviewsRepository(context) {
     async findRequest(requestId, { forUpdate = false } = {}) {
       return Request.findOne({
         ...options, where: { request_id: requestId }, raw: true,
-        attributes: ['request_id', 'request_code', 'customer_id', 'request_type', 'request_status', 'original_request_id'],
+        attributes: ['request_id', 'request_code', 'customer_id', 'request_type', 'request_status', 'original_request_id',
+          'warranty_days', 'warranty_start_date', 'warranty_end_date'],
         ...(forUpdate ? { lock: true } : {}),
       });
     },

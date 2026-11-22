@@ -189,7 +189,7 @@ test('Admin services: danh sách có phân trang, tìm kiếm, lọc và respons
     const item = page2.body.data.items[1];
     // Dòng danh sách không có mô tả/created_at; các trường đó chỉ có ở API chi tiết.
     assert.deepEqual(item, {
-      service_id: 1, service_name: 'Vệ sinh điều hòa', base_price: '180000.00', is_active: true,
+      service_id: 1, service_name: 'Vệ sinh điều hòa', base_price: '180000.00', warranty_days: null, is_active: true,
       category: { category_id: 1, category_name: 'Điện lạnh', is_active: true },
       updated_at: '2026-11-03T01:02:03.123Z',
     });
@@ -466,7 +466,7 @@ test('Public services: xem chi tiết chỉ với dịch vụ đang bật thuộ
       assert.equal(detail.body.code, 'SERVICE_DETAIL_RETRIEVED');
       assert.deepEqual(detail.body.data.service, {
         service_id: 1, category_id: 1, service_name: 'Vệ sinh điều hòa', description: 'Vệ sinh dàn lạnh',
-        base_price: '180000.00', is_active: true, category_name: 'Điện lạnh', category_description: null, category_type_icon: 'may-lanh',
+        base_price: '180000.00', warranty_days: null, is_active: true, category_name: 'Điện lạnh', category_description: null, category_type_icon: 'may-lanh',
         category_icon: 'air-vent', category_color_icon: '#1e88e5',
         images: [], booking_count: 12, rating: { average: 4.5, count: 8 },
       });

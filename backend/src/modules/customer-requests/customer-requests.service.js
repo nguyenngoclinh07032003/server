@@ -14,6 +14,8 @@ import { toGeoPoint } from '../../shared/utils/geo.js';
 import { defaultDispatch } from '../dispatch/dispatch.service.js';
 import {
   evaluateWarrantyEligibility,
+  warrantyDaysForServices,
+  warrantyCodeOf,
   warrantySlotsForDate,
   parseSlotRangeUtc,
   WORKING_SLOT_IDS,
@@ -62,7 +64,8 @@ const prepareAddress = (data) => {
 // Dòng dịch vụ lúc đặt (dùng cho đặt đơn và xem trước tiền):
 //  - gộp dòng trùng dịch vụ (app cũ gửi lặp lại theo số lượng) -> 1 dòng có quantity,
 //    vì service_request_service có UNIQUE (request_id, service_id);
-//  - kiểm tra dịch vụ còn bán & chụp tên, giá hiện tại.
+//  - kiểm tra dịch vụ còn bán & chụp tên, giá hiện tại;
+//  - số ngày bảo hành của đơn = số lớn nhất của các dịch vụ có bảo hành (không có -> null, đơn không bảo hành).
 async function snapshotBookingLines(repo, items) {
   const merged = new Map();
   for (const it of items) {
@@ -87,7 +90,8 @@ async function snapshotBookingLines(repo, items) {
     throw new AppError(400, 'INVALID_SERVICE', 'One or more services do not exist or are currently unavailable.');
   }
   const serviceMap = new Map(activeServices.map((s) => [String(s.service_id), s]));
-  return lines.map((l) => {
+  const warrantyDays = warrantyDaysForServices(activeServices);
+  const snapshot = lines.map((l) => {
     const s = serviceMap.get(l.service_id);
     return {
       service_id: l.service_id,
@@ -97,6 +101,7 @@ async function snapshotBookingLines(repo, items) {
       notes: l.notes ? sanitizeRichText(l.notes) : null,
     };
   });
+  return { lines: snapshot, warrantyDays };
 }
 
 // Mã voucher đã áp: mã trong ví hoặc mã công khai; không có voucher -> null.
@@ -130,11 +135,11 @@ export function createBookingOps({
   dispatch = defaultDispatch,
 } = {}) {
   async function priceBooking(client, repo, items, voucherCode, customerId) {
-    const lines = await snapshotBookingLines(repo, items);
+    const { lines, warrantyDays } = await snapshotBookingLines(repo, items);
     const pricing = await billing(client).bookingPricing(
       lines.map((l) => ({ price: Number(l.selected_price), qty: l.quantity })), voucherCode, customerId,
     );
-    return { lines, pricing };
+    return { lines, pricing, warrantyDays };
   }
 
   // customer: hồ sơ khách đã có; actorId: người tạo đơn (khách hoặc nhân viên); source: APP | HOTLINE.
@@ -165,7 +170,7 @@ export function createBookingOps({
     }
 
     // 2-3. Dòng dịch vụ + tiền lúc đặt + voucher.
-    const { lines: snapshotItems, pricing } = await priceBooking(client, repo, data.items, data.voucher_code, customer.customer_id);
+    const { lines: snapshotItems, pricing, warrantyDays } = await priceBooking(client, repo, data.items, data.voucher_code, customer.customer_id);
 
     // 3b. Chặn đặt trùng: đơn y hệt (dịch vụ + giờ hẹn + địa chỉ) vừa tạo trong 2 phút, chưa bắt đầu (kể cả đã tự gán thợ).
     if (typeof repo.findRecentPendingRequests === 'function') {
@@ -180,7 +185,7 @@ export function createBookingOps({
       }
     }
 
-    // 4. Chụp hạng thành viên lúc đặt: số ngày bảo hành & % giảm vật tư theo hạng.
+    // 4. Chụp hạng thành viên lúc đặt: % giảm vật tư theo hạng (số ngày bảo hành theo dịch vụ, xem snapshotBookingLines).
     const tier = tierForPoints(customer.lifetime_points ?? 0);
 
     // DB (chk_request_booking): một nguồn voucher - voucher_id cho mã công khai, customer_voucher_id cho mã trong ví.
@@ -215,7 +220,7 @@ export function createBookingOps({
         preferred_payment_method: data.preferred_payment_method ?? null,
         preferred_technician_code: data.preferred_technician_code || null,
         customer_tier_code: tier?.tier_code ?? null,
-        warranty_days: tier?.warranty_days ?? null,
+        warranty_days: warrantyDays,
         tier_part_discount_percent: tier?.part_discount_percent ?? 0,
         request_status: 'RECEIVED',
         ...(pricing.amounts ?? {}),
@@ -297,7 +302,7 @@ export function createCustomerRequestsService({
         return transaction(async (client) => {
           const repo = repository(client);
           const customer = await repo.findOrCreateCustomer(userId);
-          const { lines, pricing } = await priceBooking(client, repo, data.items, data.voucher_code, customer.customer_id);
+          const { lines, pricing, warrantyDays } = await priceBooking(client, repo, data.items, data.voucher_code, customer.customer_id);
           const tier = tierForPoints(customer.lifetime_points ?? 0);
           const amounts = pricing.amounts ?? {};
           return {
@@ -316,9 +321,11 @@ export function createCustomerRequestsService({
             voucher_discount_amount: amounts.voucher_discount_amount ?? 0,
             estimated_total: amounts.estimated_total ?? 0,
             pricing_pending: pricing.pricing_pending,
+            // Số ngày bảo hành theo dịch vụ (null = đơn không có bảo hành); tier.warranty_days giữ cùng giá trị cho app cũ.
+            warranty_days: warrantyDays,
             tier: {
               tier_code: tier.tier_code,
-              warranty_days: tier.warranty_days,
+              warranty_days: warrantyDays,
               part_discount_percent: tier.part_discount_percent ?? 0,
             },
           };
@@ -337,7 +344,6 @@ export function createCustomerRequestsService({
         const open = await repo.findOpenWarrantyOf(original.request_id);
         const result = evaluateWarrantyEligibility(original, {
           openWarranty: open,
-          customerLifetimePoints: customer.lifetime_points ?? 0,
         });
         const { untilUtc: _until, ...publicEligibility } = result;
         return publicEligibility;
@@ -359,8 +365,7 @@ export function createCustomerRequestsService({
           const now = new Date();
           const eligibility = evaluateWarrantyEligibility(original, {
             openWarranty: open,
-            customerLifetimePoints: customer.lifetime_points ?? 0,
-            now,
+              now,
           });
           if (!eligibility.eligible) {
             if (eligibility.reason_code === 'WARRANTY_ALREADY_OPEN') {
@@ -397,7 +402,11 @@ export function createCustomerRequestsService({
             ({ scheduled_start: scheduledStart, scheduled_end: scheduledEnd } = parseSlotRangeUtc(data.scheduled_date, data.time_slot));
           }
 
-          const requestCode = `BH-${Date.now().toString().slice(-6)}${Math.floor(1000 + Math.random() * 9000)}`;
+          // Mã bảo hành = "BH-" + mã đơn gốc; bảo hành lần 2 trở đi thêm "-2", "-3"... (request_code là UNIQUE).
+          // Đơn gốc đã bị khóa ở trên nên hai yêu cầu cùng lúc không lấy trùng số.
+          const previousClaims = await repo.countWarrantyClaims(original.request_id);
+          const requestCode = previousClaims > 0
+            ? `${warrantyCodeOf(original.request_code)}-${previousClaims + 1}` : warrantyCodeOf(original.request_code);
           const rawDescription = data.issue_description ?? data.note ?? null;
           const sanitizedDesc = rawDescription ? sanitizeRichText(rawDescription) : null;
           const contactPhone = data.contact_phone ? sanitizeRichText(data.contact_phone) : original.contact_phone_snapshot;

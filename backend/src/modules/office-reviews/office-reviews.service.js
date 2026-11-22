@@ -8,6 +8,7 @@ import { createBillingOps, AWAITING_PAYMENT_STATUSES } from '../billing/billing.
 import { createBillingRepository } from '../billing/billing.repository.js';
 import { createOfficeReviewsRepository } from './office-reviews.repository.js';
 import { defaultDispatch } from '../dispatch/dispatch.service.js';
+import { warrantyInfo } from '../customer-requests/warranty-policy.js';
 import { parseOrThrow as sharedParse } from '../../shared/utils/validation.js';
 
 const log = logger.child('OfficeReviews');
@@ -84,7 +85,7 @@ export function createOfficeReviewsService({
     },
 
     // POST /office/requests/:id/acceptance — văn phòng duyệt biên bản (app: officeApproveCompletion):
-    // chỉ khi khách đã thanh toán đủ; ghi repair_result_review, đơn COMPLETED, bắt đầu bảo hành, cộng điểm, báo khách và thợ.
+    // chỉ khi khách đã thanh toán đủ; ghi repair_result_review, đơn COMPLETED, cộng điểm, báo khách và thợ.
     async decideAcceptance(staffId, rawId, input) {
       const data = parse(acceptanceSchema, input, 'Invalid acceptance decision.');
       const result = await transaction(async (client) => {
@@ -138,6 +139,10 @@ export function createOfficeReviewsService({
           throw new AppError(409, 'NOT_WARRANTY_PENDING', 'The request is not awaiting warranty review.');
         }
         const reason = clean(data.note);
+        // Đơn gốc đã hết hạn bảo hành mà văn phòng vẫn duyệt: duyệt ngoại lệ, ghi vào nhật ký thao tác.
+        const original = data.decision === 'APPROVED' && request.original_request_id
+          ? await repo.findRequest(request.original_request_id) : null;
+        const outOfWarranty = warrantyInfo(original)?.status === 'OUT_OF_WARRANTY';
         if (data.decision === 'APPROVED') {
           await repo.changeStatus({ requestId: request.request_id, from: 'WARRANTY_PENDING', to: 'RECEIVED', changedBy: staffId,
             reason: 'Văn phòng duyệt hồ sơ bảo hành' + (reason ? `: ${reason}` : '') });
@@ -155,9 +160,15 @@ export function createOfficeReviewsService({
             body: reason,
           });
         }
-        return { request_id: Number(request.request_id), request_status: data.decision === 'APPROVED' ? 'RECEIVED' : 'CANCELLED_BY_STAFF' };
+        return {
+          request_id: Number(request.request_id), request_status: data.decision === 'APPROVED' ? 'RECEIVED' : 'CANCELLED_BY_STAFF',
+          ...(outOfWarranty ? { warning: 'APPROVED_OUT_OF_WARRANTY' } : {}),
+        };
       });
-      log.operation('UPDATE', 'service_request', { action: `warranty_${data.decision.toLowerCase()}`, serviceRequestId: result.request_id });
+      log.operation('UPDATE', 'service_request', {
+        action: result.warning ? 'warranty_approved_out_of_warranty' : `warranty_${data.decision.toLowerCase()}`,
+        serviceRequestId: result.request_id,
+      });
       return result;
     },
 

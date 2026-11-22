@@ -68,7 +68,6 @@ const SETTLE_REASONS = {
 
 const parse = (schema, input, message) => sharedParse(schema, input ?? {}, message, 'body');
 const money = (v) => Number(v ?? 0);
-const todayUtc = (now) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
 const isoDate = (d) => d.toISOString().slice(0, 10);
 
 // Nghiệp vụ hóa đơn dùng chung trong transaction của module khác (hoàn thành đơn, hủy đơn...).
@@ -138,7 +137,7 @@ export function createBillingOps(repo, { formulas = defaultFormulas, inspectionF
       }
       if (next !== request.request_status) {
         await repo.changeStatus({ requestId, from: request.request_status, to: next, changedBy: byUserId, reason: SETTLE_REASONS[next] });
-        // App coi READY_FOR_ACCEPTANCE (sửa xong + trả đủ) là "Hoàn thành": cộng điểm + bắt đầu bảo hành ngay.
+        // App coi READY_FOR_ACCEPTANCE (sửa xong + trả đủ) là "Hoàn thành": cộng điểm ngay (bảo hành bắt đầu từ biên bản nghiệm thu PASSED).
         // onCompleted idempotent (không cộng điểm 2 lần, giữ ngày bảo hành đã ghi) nên văn phòng nghiệm thu sau vẫn an toàn.
         if (next === 'READY_FOR_ACCEPTANCE' && typeof repo.hasPointTransaction === 'function') {
           await ops.onCompleted(requestId, byUserId);
@@ -147,21 +146,16 @@ export function createBillingOps(repo, { formulas = defaultFormulas, inspectionF
       return next;
     },
 
-    // Đơn vừa được văn phòng nghiệm thu (app: officeApproveCompletion): ghi ngày bảo hành theo số ngày chụp lúc đặt, cộng điểm hoàn thành.
+    // Đơn vừa được văn phòng nghiệm thu (app: officeApproveCompletion): trả lại ngày bảo hành nếu đã có, cộng điểm hoàn thành.
     // Chưa có công thức điểm -> vẫn hoàn thành đơn, chỉ bỏ qua cộng điểm (points_awarded = null).
     async onCompleted(requestId, byUserId, now = new Date()) {
       const request = await repo.findRequest(requestId, { forUpdate: true });
       const out = { warranty_start_date: null, warranty_end_date: null, points_awarded: 0, points_pending_formula: false };
       const type = effectiveRequestType(request);
-      if (type === 'STANDARD' && request.warranty_days && request.warranty_start_date) {
+      // Ngày bảo hành ghi khi văn phòng lập biên bản nghiệm thu PASSED (office-records); ở đây chỉ trả lại nếu đã có.
+      if (type === 'STANDARD' && request.warranty_start_date) {
         out.warranty_start_date = isoDate(new Date(request.warranty_start_date));
         out.warranty_end_date = request.warranty_end_date ? isoDate(new Date(request.warranty_end_date)) : null;
-      } else if (type === 'STANDARD' && request.warranty_days) {
-        const start = todayUtc(now);
-        const end = new Date(start.getTime() + Number(request.warranty_days) * 86_400_000);
-        out.warranty_start_date = isoDate(start);
-        out.warranty_end_date = isoDate(end);
-        await repo.updateRequest(requestId, { warranty_start_date: out.warranty_start_date, warranty_end_date: out.warranty_end_date });
       }
       if (await repo.hasPointTransaction(requestId, 'ORDER_COMPLETED')) return out;
       try {

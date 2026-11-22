@@ -975,7 +975,7 @@ export function createTechnicianJobsService({
     },
 
     // Báo hoàn thành (theo app: completeJob): visit WORK_COMPLETED, kết thúc phân công, đơn COMPLETED ngay
-    // (app không có bước văn phòng duyệt), bắt đầu bảo hành, cộng điểm hoàn thành; cash_collected -> ghi tiền mặt.
+    // (app không có bước văn phòng duyệt), cộng điểm hoàn thành (bảo hành bắt đầu từ biên bản nghiệm thu PASSED); cash_collected -> ghi tiền mặt.
     async completeJob(technicianId, rawId, input) {
       const data = parseOrThrow(completeVisitSchema, input, 'Invalid completion data.');
       const result = await transaction(async (client) => {
@@ -1022,7 +1022,7 @@ export function createTechnicianJobsService({
         const code = job.visit.request.request_code;
         await notifier(client).requestCustomer(job.visit.request_id, status === 'READY_FOR_ACCEPTANCE' ? {
           type: 'JOB_SUBMITTED', icon: '🎉', title: `Đơn ${code} đã hoàn thành`,
-          body: 'Kỹ thuật viên đã nộp biên bản và bạn đã thanh toán đủ. Điểm tích lũy đã được cộng và bảo hành bắt đầu tính từ hôm nay.',
+          body: 'Kỹ thuật viên đã nộp biên bản và bạn đã thanh toán đủ. Điểm tích lũy đã được cộng; bảo hành bắt đầu khi văn phòng lập biên bản nghiệm thu.',
         } : {
           type: 'PAYMENT_DUE', icon: '💳', title: `Thợ đã sửa xong đơn ${code}`,
           body: 'Bạn kiểm tra thiết bị hoạt động bình thường rồi thanh toán trên ứng dụng hoặc trả tiền mặt cho thợ.',

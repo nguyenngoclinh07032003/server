@@ -27,7 +27,7 @@ function createFakeRepository() {
   const services = new Map([
     ['1', { service_id: '1', category_id: '1', service_name: 'Vệ sinh điều hòa', base_price: '180000.00', is_active: true }],
     ['2', { service_id: '2', category_id: '1', service_name: 'Nạp gas điều hòa', base_price: '280000.00', is_active: false }], // Tạm ngừng
-    ['3', { service_id: '3', category_id: '2', service_name: 'Sửa tủ lạnh', base_price: '350000.00', is_active: true }],
+    ['3', { service_id: '3', category_id: '2', service_name: 'Sửa tủ lạnh', base_price: '350000.00', is_active: true, warranty_days: 90 }],
   ]);
 
   const requests = new Map();
@@ -338,15 +338,15 @@ test('Customer requests: Gộp dòng trùng dịch vụ thành số lượng, l�
     assert.equal('device_id' in data, false);
     assert.equal(data.preferred_payment_method, 'VNPAY');
     assert.equal(data.preferred_technician_code, 'TECH-01');
-    // Khách 0 điểm -> hạng member, bảo hành 60 ngày.
+    // Khách 0 điểm -> hạng member; bảo hành theo dịch vụ: vệ sinh (không bảo hành) + sửa tủ lạnh 90 ngày -> 90.
     assert.equal(data.customer_tier_code, 'member');
-    assert.equal(data.warranty_days, 60);
+    assert.equal(data.warranty_days, 90);
   } finally {
     server.close();
   }
 });
 
-test('Customer requests: Hạng thành viên theo điểm trọn đời quyết định số ngày bảo hành', async () => {
+test('Customer requests: số ngày bảo hành theo dịch vụ, không theo hạng; dịch vụ không có bảo hành -> null', async () => {
   const { fakeRepo, service } = setup();
   fakeRepo.customers.get('10').lifetime_points = 650;
   const { server, request } = await startServer(service);
@@ -354,7 +354,7 @@ test('Customer requests: Hạng thành viên theo điểm trọn đời quyết 
     const res = await request('', { method: 'POST', body: { service_address_id: '101', items: [{ service_id: '1' }] } });
     assert.equal(res.status, 201);
     assert.equal(res.body.data.request.customer_tier_code, 'gold');
-    assert.equal(res.body.data.request.warranty_days, 90);
+    assert.equal(res.body.data.request.warranty_days, null, 'vệ sinh điều hòa không có bảo hành');
   } finally {
     server.close();
   }

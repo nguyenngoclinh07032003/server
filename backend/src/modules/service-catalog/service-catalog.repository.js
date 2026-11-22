@@ -2,7 +2,7 @@ import { Op, Transaction, fn, col, literal, where } from 'sequelize';
 import { ormContext } from '../../db/orm-context.js';
 import { likePattern } from '../../shared/utils/sql-like.js';
 
-const serviceFields = ['category_id', 'service_name', 'description', 'base_price', 'is_active'];
+const serviceFields = ['category_id', 'service_name', 'description', 'base_price', 'is_active', 'warranty_days'];
 
 // Truy vấn bảng service/service_category bằng Sequelize; không xóa cứng, chỉ đổi is_active.
 export function createServiceCatalogRepository(context) {
@@ -58,7 +58,7 @@ export function createServiceCatalogRepository(context) {
       }
       const result = await Service.findAndCountAll({
         ...options,
-        attributes: ['service_id', 'service_name', 'base_price', 'is_active', 'updated_at'],
+        attributes: ['service_id', 'service_name', 'base_price', 'is_active', 'warranty_days', 'updated_at'],
         where: filter,
         include: [includeCategory],
         order: [['service_id', 'DESC']],

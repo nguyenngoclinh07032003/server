@@ -5,6 +5,7 @@ import { sanitizeRichText } from '../../shared/utils/security.js';
 import { toId, toIsoTimestamp } from '../../shared/utils/format.js';
 import { parseOrThrow } from '../../shared/utils/validation.js';
 import { createOfficeRecordsRepository } from './office-records.repository.js';
+import { toVnClock, addDaysYmd } from '../customer-requests/warranty-policy.js';
 import {
   requestParamsSchema, acceptanceParamsSchema, invoiceParamsSchema,
   createAcceptanceSchema, updateAcceptanceSchema, createInvoiceSchema, updateInvoiceSchema,
@@ -46,7 +47,8 @@ const toInvoice = (r) => ({
 });
 
 // Biên bản nghiệm thu (SUC-089→091) và hóa đơn chứng từ (SUC-092→093) do văn phòng ghi cho đơn đã sửa xong.
-// Chỉ là hồ sơ chứng từ: không đổi trạng thái đơn, không tính tiền (đóng đơn vẫn qua POST /office/requests/:id/acceptance).
+// Không đổi trạng thái đơn, không tính tiền (đóng đơn vẫn qua POST /office/requests/:id/acceptance).
+// Riêng biên bản PASSED đầu tiên của đơn thường: bắt đầu bảo hành (tài liệu E-Warranty 22/11/2026).
 export function createOfficeRecordsService({
   transaction = withTransaction,
   repository = createOfficeRecordsRepository,
@@ -55,6 +57,21 @@ export function createOfficeRecordsService({
     const request = await repo.findRequest(requestId, opts);
     if (!request) throw new AppError(404, 'REQUEST_NOT_FOUND', 'Request not found.');
     return request;
+  }
+
+  // Ngày bắt đầu = ngày nghiệm thu (giờ VN); hết hạn = bắt đầu + số ngày chụp lúc đặt. Đã có thì giữ nguyên;
+  // đơn không có dịch vụ được bảo hành (warranty_days NULL) thì không bắt đầu gì.
+  async function startWarranty(repo, request, record) {
+    const days = Number(request.warranty_days);
+    if (record.acceptance_outcome !== 'PASSED' || request.request_type !== 'STANDARD' || request.warranty_start_date || !(days > 0)) return null;
+    const start = toVnClock(new Date(record.acceptance_date ?? Date.now())).ymd;
+    const warranty = { warranty_start_date: start, warranty_end_date: addDaysYmd(start, days) };
+    await repo.updateRequest(request.request_id, warranty);
+    return warranty;
+  }
+
+  function logWarranty(requestId, warranty) {
+    if (warranty) log.operation('UPDATE', 'service_request', { action: 'warranty_started', serviceRequestId: toId(requestId) });
   }
 
   async function finishedRequest(repo, requestId) {
@@ -84,35 +101,41 @@ export function createOfficeRecordsService({
     async createAcceptance(staffId, rawId, input) {
       const { id } = parseOrThrow(requestParamsSchema, { id: String(rawId ?? '') }, 'Invalid request ID.', 'id');
       const data = parseOrThrow(createAcceptanceSchema, input ?? {}, 'Invalid acceptance record.', 'body');
-      const record = await transaction(async (client) => {
+      const { record, warranty } = await transaction(async (client) => {
         const repo = repository(client);
-        await finishedRequest(repo, id);
-        return repo.insertAcceptance({
+        const request = await finishedRequest(repo, id);
+        const inserted = await repo.insertAcceptance({
           request_id: id, recorded_by: staffId,
           acceptance_outcome: data.acceptance_outcome,
           customer_confirmation_method: data.customer_confirmation_method,
           ...(data.acceptance_date ? { acceptance_date: new Date(data.acceptance_date) } : {}),
           notes: clean(data.notes),
         });
+        return { record: inserted, warranty: await startWarranty(repo, request, inserted) };
       });
       log.operation('CREATE', 'acceptance_record', { acceptanceId: toId(record.acceptance_id), serviceRequestId: toId(id) });
-      return { acceptance_record: toAcceptance(record) };
+      logWarranty(id, warranty);
+      return { acceptance_record: toAcceptance(record), warranty_started: warranty };
     },
 
     // PATCH /office/requests/:id/acceptance-records/:recordId
     async updateAcceptance(rawId, rawRecordId, input) {
       const { id, recordId } = parseOrThrow(acceptanceParamsSchema, { id: String(rawId ?? ''), recordId: String(rawRecordId ?? '') }, 'Invalid ID.', 'id');
       const data = parseOrThrow(updateAcceptanceSchema, input ?? {}, 'Invalid acceptance record.', 'body');
-      const record = await transaction(async (client) => {
+      const { record, warranty } = await transaction(async (client) => {
         const repo = repository(client);
+        const request = await requestOr404(repo, id, { forUpdate: true });
         const found = await repo.findAcceptance(recordId, id, { forUpdate: true });
         if (!found) throw new AppError(404, 'ACCEPTANCE_RECORD_NOT_FOUND', 'Acceptance record not found for this request.');
         const fields = pickDefined(data);
         if (fields.acceptance_date) fields.acceptance_date = new Date(fields.acceptance_date);
-        return repo.updateAcceptance(found.acceptance_id, fields);
+        const updated = await repo.updateAcceptance(found.acceptance_id, fields);
+        // Sửa FAILED -> PASSED cũng bắt đầu bảo hành (nếu đơn chưa có).
+        return { record: updated, warranty: await startWarranty(repo, request, updated) };
       });
       log.operation('UPDATE', 'acceptance_record', { acceptanceId: toId(record.acceptance_id), serviceRequestId: toId(id) });
-      return { acceptance_record: toAcceptance(record) };
+      logWarranty(id, warranty);
+      return { acceptance_record: toAcceptance(record), warranty_started: warranty };
     },
 
     // GET /office/requests/:id/invoices

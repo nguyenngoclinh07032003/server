@@ -193,7 +193,7 @@ export function createCustomerRequestsRepository(context) {
     findActiveServicesByIds(serviceIds) {
       return Service.findAll({
         ...options,
-        attributes: ['service_id', 'service_name', 'base_price', 'is_active'],
+        attributes: ['service_id', 'service_name', 'base_price', 'is_active', 'warranty_days'],
         where: {
           service_id: { [Op.in]: serviceIds },
           is_active: true,
@@ -374,6 +374,14 @@ export function createCustomerRequestsRepository(context) {
     findRequestDiagnoses,
 
     // Đơn bảo hành còn đang xử lý của một đơn gốc (chặn gửi trùng).
+    // Số đơn bảo hành (mã BH-...) đã tạo cho đơn gốc, kể cả đã xong / đã hủy — để đánh số mã bảo hành lần sau.
+    countWarrantyClaims(originalRequestId) {
+      return ServiceRequest.count({
+        ...options,
+        where: { original_request_id: originalRequestId, request_type: 'WARRANTY', request_code: { [Op.like]: 'BH-%' } },
+      });
+    },
+
     findOpenWarrantyOf(originalRequestId) {
       return ServiceRequest.findOne({
         ...options,
