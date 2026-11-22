@@ -28,7 +28,7 @@ export function createServiceCatalogRepository(context) {
     listPublicServices() {
       return Service.findAll({
         ...options,
-        attributes: ['service_id', 'category_id', 'service_name', 'base_price'],
+        attributes: ['service_id', 'category_id', 'service_name', 'base_price', 'warranty_days'],
         where: { is_active: true },
         include: [{ ...includeActiveCategory, attributes: ['category_name', 'type_icon', 'icon', 'color_icon'] }],
         order: [['category_id', 'ASC'], ['service_id', 'ASC']],

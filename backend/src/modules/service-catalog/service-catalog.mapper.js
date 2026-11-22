@@ -48,6 +48,8 @@ export function toPublicServiceListItem(row) {
     category_color_icon: row.category.color_icon ?? null,
     service_name: row.service_name,
     base_price: String(row.base_price),
+    // null = dịch vụ không có bảo hành.
+    warranty_days: row.warranty_days ?? null,
   };
 }
 

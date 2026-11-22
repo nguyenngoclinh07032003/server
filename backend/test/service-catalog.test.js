@@ -438,7 +438,7 @@ test('Public services: Guest/Customer chỉ thấy dịch vụ đang bật thu�
       assert.deepEqual(body.data.items[0], {
         service_id: 1, category_id: 1, category_name: 'Điện lạnh', category_type_icon: 'may-lanh', category_icon: 'air-vent',
         category_color_icon: '#1e88e5', service_name: 'Vệ sinh điều hòa',
-        base_price: '180000.00',
+        base_price: '180000.00', warranty_days: null,
       });
     }
     // Tắt danh mục: dịch vụ bị ẩn khỏi API công khai nhưng is_active của dịch vụ giữ nguyên.
