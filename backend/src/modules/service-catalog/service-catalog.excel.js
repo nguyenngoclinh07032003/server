@@ -141,10 +141,10 @@ export async function readServiceWorkbook(buffer) {
       base_price: read(row, 'base_price'),
       is_active: toBoolean(read(row, 'is_active')),
     };
-    if (Object.values(values).every((value) => value === undefined) && images.length === 0
-      && read(row, 'warranty_days') === undefined) continue;
+    const warrantyRaw = read(row, 'warranty_days');
+    if (Object.values(values).every((value) => value === undefined) && images.length === 0 && warrantyRaw === undefined) continue;
     // Có cột warranty_days: ô trống = không bảo hành (null); không có cột thì không đụng tới.
-    if (headers.has('warranty_days')) values.warranty_days = toNumberIfNumeric(read(row, 'warranty_days')) ?? null;
+    if (headers.has('warranty_days')) values.warranty_days = toNumberIfNumeric(warrantyRaw) ?? null;
     if (rows.length >= MAX_IMPORT_ROWS) {
       throw new AppError(400, 'VALIDATION_ERROR', `Each import can have at most ${MAX_IMPORT_ROWS} rows.`);
     }

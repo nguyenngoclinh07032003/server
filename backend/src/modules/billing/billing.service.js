@@ -10,7 +10,7 @@ import { realtimeHub } from '../../shared/realtime/realtime-hub.js';
 import { toId } from '../../shared/utils/format.js';
 import { createBillingRepository } from './billing.repository.js';
 import { createPayosClient } from './payos-client.js';
-import { defaultDueDate } from '../receivables/receivables.policy.js';
+import { addDaysYmd, vnYmd } from '../../shared/utils/vn-date.js';
 import { parseOrThrow as sharedParse } from '../../shared/utils/validation.js';
 
 const log = logger.child('Billing');
@@ -60,6 +60,10 @@ const PAYABLE_STATUSES = new Set(['READY_FOR_REPAIR', 'PENDING_REVIEW', 'READY_F
 // Sửa xong -> khách kiểm tra máy rồi thanh toán -> văn phòng nghiệm thu.
 // Các trạng thái "đã sửa xong, chờ tiền" (PENDING_REVIEW: đơn cũ trước khi có bước thanh toán).
 export const AWAITING_PAYMENT_STATUSES = Object.freeze(['PENDING_PAYMENT', 'PARTIALLY_PAID_RECEIVABLE', 'PENDING_REVIEW']);
+// Công nợ (nhóm chốt 22/11/2026): đơn bắt đầu còn nợ thì hạn trả mặc định = ngày VN + số ngày này;
+// văn phòng sửa được khi ghi nhắc nợ (module receivables).
+export const RECEIVABLE_DUE_DAYS = 7;
+export const defaultDueDate = (now = new Date()) => addDaysYmd(vnYmd(now), RECEIVABLE_DUE_DAYS);
 const SETTLE_REASONS = {
   READY_FOR_ACCEPTANCE: 'Khách đã thanh toán đủ, chờ văn phòng nghiệm thu',
   PARTIALLY_PAID_RECEIVABLE: 'Khách đã thanh toán một phần, còn thiếu',

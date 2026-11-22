@@ -1,12 +1,32 @@
+import { addDaysYmd, diffDaysYmd, vnYmd, ymdOf } from '../../shared/utils/vn-date.js';
+
+export { addDaysYmd, diffDaysYmd };
+
 const VN_OFFSET_MS = 7 * 60 * 60 * 1000;
-const DAY_MS = 86_400_000;
 
 // Thời hạn bảo hành (tài liệu E-Warranty 22/11/2026, nhóm chốt 22/11): số ngày theo dịch vụ; dịch vụ không đặt số ngày
 // (vệ sinh, bơm ga...) thì không có bảo hành. Bắt đầu từ ngày biên bản nghiệm thu PASSED; còn <= 7 ngày là "sắp hết hạn".
 export const EXPIRING_SOON_DAYS = 7;
 
-// Ngày DATE (chuỗi hoặc Date) -> YYYY-MM-DD.
-const ymdOf = (v) => (v instanceof Date ? v.toISOString() : String(v)).slice(0, 10);
+// Khoảng bảo hành của một đơn — một nguồn cho thẻ bảo hành (warrantyInfo) và quyền gửi bảo hành (evaluateWarrantyEligibility).
+// state: NO_WARRANTY (không dịch vụ nào có bảo hành) | NOT_STARTED (chưa có biên bản PASSED) | STARTED (có ngày bắt đầu / hết hạn).
+function warrantyWindow(request) {
+  if (!request.warranty_start_date || !request.warranty_end_date) {
+    const days = Number(request.warranty_days) > 0 ? Number(request.warranty_days) : null;
+    return { state: days ? 'NOT_STARTED' : 'NO_WARRANTY', days };
+  }
+  const startYmd = ymdOf(request.warranty_start_date);
+  const endYmd = ymdOf(request.warranty_end_date);
+  return { state: 'STARTED', startYmd, endYmd, days: Number(request.warranty_days ?? diffDaysYmd(startYmd, endYmd)) };
+}
+
+// Ngày bảo hành khi biên bản nghiệm thu PASSED: bắt đầu = ngày nghiệm thu (giờ VN), hết hạn = bắt đầu + số ngày.
+// Đơn không có dịch vụ được bảo hành (days rỗng / <= 0) -> null.
+export function warrantyPeriodFrom(acceptedAt, days) {
+  if (!(Number(days) > 0)) return null;
+  const start = vnYmd(acceptedAt);
+  return { warranty_start_date: start, warranty_end_date: addDaysYmd(start, Number(days)) };
+}
 
 // Số ngày bảo hành của đơn = số lớn nhất trong các dịch vụ có bảo hành; không dịch vụ nào có -> null (đơn không bảo hành).
 export function warrantyDaysForServices(services) {
@@ -23,15 +43,13 @@ export const warrantyCodeOf = (requestCode) => `BH-${requestCode}`;
 export function warrantyInfo(request, now = new Date()) {
   if (!request || request.request_type !== 'STANDARD') return null;
   const code = warrantyCodeOf(request.request_code);
-  if (!request.warranty_start_date || !request.warranty_end_date) {
-    const hasWarranty = Number(request.warranty_days) > 0;
-    return { warranty_code: hasWarranty ? code : null, warranty_days: hasWarranty ? Number(request.warranty_days) : null,
-      starts_at: null, expires_at: null, remaining_days: null, status: hasWarranty ? 'NONE' : 'NO_WARRANTY', terms: null };
+  const window = warrantyWindow(request);
+  if (window.state !== 'STARTED') {
+    return { warranty_code: window.days ? code : null, warranty_days: window.days, starts_at: null, expires_at: null,
+      remaining_days: null, status: window.days ? 'NONE' : 'NO_WARRANTY', terms: null };
   }
-  const startsAt = ymdOf(request.warranty_start_date);
-  const expiresAt = ymdOf(request.warranty_end_date);
-  const days = Number(request.warranty_days ?? diffDaysYmd(startsAt, expiresAt));
-  const remaining = diffDaysYmd(toVnClock(now).ymd, expiresAt);
+  const { startYmd: startsAt, endYmd: expiresAt, days } = window;
+  const remaining = diffDaysYmd(vnYmd(now), expiresAt);
   const status = remaining < 0 ? 'OUT_OF_WARRANTY' : remaining <= EXPIRING_SOON_DAYS ? 'EXPIRING_SOON' : 'VALID';
   return {
     warranty_code: code, warranty_days: days, starts_at: startsAt, expires_at: expiresAt, remaining_days: remaining, status,
@@ -61,18 +79,6 @@ export function toVnClock(date = new Date()) {
   const ymd = vn.toISOString().slice(0, 10);
   const minutes = vn.getUTCHours() * 60 + vn.getUTCMinutes();
   return { ymd, minutes, hour: vn.getUTCHours() + vn.getUTCMinutes() / 60 };
-}
-
-export function addDaysYmd(ymd, days) {
-  const d = new Date(`${ymd}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + days);
-  return d.toISOString().slice(0, 10);
-}
-
-export function diffDaysYmd(fromYmd, toYmd) {
-  const a = new Date(`${fromYmd}T00:00:00Z`).getTime();
-  const b = new Date(`${toYmd}T00:00:00Z`).getTime();
-  return Math.round((b - a) / DAY_MS);
 }
 
 // Chuyển (YYYY-MM-DD, '16h00 - 18h00') theo giờ VN sang Date UTC để lưu service_request & repair_visit.
@@ -127,17 +133,16 @@ export function evaluateWarrantyEligibility(original, { openWarranty = null, now
 
   const completedAt = [...(original.status_history || [])].reverse().find((h) => DONE_WARRANTY_STATUSES.includes(h.new_status))?.changed_at;
   // Bảo hành chỉ có khi đơn có dịch vụ được bảo hành và văn phòng đã lập biên bản nghiệm thu PASSED.
-  if (!original.warranty_start_date || !original.warranty_end_date) {
-    if (!(Number(original.warranty_days) > 0)) {
-      return { ...base, eligible: false, reason_code: 'NO_WARRANTY', message: 'The services of this request do not include a warranty.' };
-    }
+  const window = warrantyWindow(original);
+  if (window.state === 'NO_WARRANTY') {
+    return { ...base, eligible: false, reason_code: 'NO_WARRANTY', message: 'The services of this request do not include a warranty.' };
+  }
+  if (window.state === 'NOT_STARTED') {
     return { ...base, eligible: false, reason_code: 'WARRANTY_NOT_STARTED', message: 'Warranty starts once the acceptance record is passed.' };
   }
 
-  const startYmd = ymdOf(original.warranty_start_date);
-  const endYmd = ymdOf(original.warranty_end_date);
+  const { startYmd, endYmd, days } = window;
   const startDate = new Date(`${startYmd}T00:00:00+07:00`);
-  const days = Number(original.warranty_days ?? diffDaysYmd(startYmd, endYmd));
   const untilUtc = new Date(`${endYmd}T23:59:59+07:00`);
   const vn = toVnClock(now);
 

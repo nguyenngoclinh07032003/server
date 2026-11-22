@@ -8,13 +8,11 @@ import { createBillingOps, AWAITING_PAYMENT_STATUSES } from '../billing/billing.
 import { createBillingRepository } from '../billing/billing.repository.js';
 import { createReceivablesRepository } from './receivables.repository.js';
 import { listReceivablesSchema, followUpSchema, receivableIdSchema } from './receivables.validator.js';
-import { vnToday } from './receivables.policy.js';
+import { diffDaysYmd, vnYmd, ymdOf } from '../../shared/utils/vn-date.js';
 
 const log = logger.child('Receivables');
 
 const clean = (v) => (v ? sanitizeRichText(v) : null);
-const dayOf = (v) => (v ? String(v instanceof Date ? v.toISOString() : v).slice(0, 10) : null);
-const daysBetween = (from, to) => Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000);
 
 // Công nợ phải thu (SUC-099→103): đơn đã sửa xong còn thiếu tiền, hạn trả, nhật ký nhắc nợ.
 // Số tiền còn nợ lấy từ billing.outstanding (công thức tiền AIAS mức 1, không tính lại ở đây).
@@ -22,26 +20,27 @@ export function createReceivablesService({
   transaction = withTransaction,
   repository = createReceivablesRepository,
   billing = (client) => createBillingOps(createBillingRepository(client)),
-  today = vnToday,
+  today = () => vnYmd(),
 } = {}) {
   // Quá hạn khi còn nợ và hạn trả đã qua (theo ngày Việt Nam). Chưa có hạn -> không quá hạn.
   function dueState(dueDate, remaining) {
-    const due = dayOf(dueDate);
-    const late = due && remaining > 0 ? daysBetween(due, today()) : 0;
-    return { payment_due_date: due, is_overdue: late > 0, overdue_days: late > 0 ? late : 0 };
+    const due = ymdOf(dueDate);
+    const late = due && remaining > 0 ? Math.max(0, diffDaysYmd(due, today())) : 0;
+    return { payment_due_date: due, is_overdue: late > 0, overdue_days: late };
   }
 
-  function toItem(row, amounts, lastFollowUp) {
+  // due: kết quả dueState đã tính (danh sách truyền vào để không tính lại).
+  function toItem(row, amounts, lastFollowUp, due = dueState(row.payment_due_date, amounts.remaining)) {
     return {
       request_id: toId(row.request_id), request_code: row.request_code, request_type: row.request_type,
       request_status: row.request_status,
       customer_id: toId(row.customer_id), customer_user_id: toId(row.customer?.user_id),
       customer_name: row.customer?.customer_name ?? row.contact_name_snapshot, contact_phone: row.contact_phone_snapshot,
       amount_due: amounts.amount_due, paid_amount: amounts.paid, remaining_amount: amounts.remaining,
-      ...dueState(row.payment_due_date, amounts.remaining),
+      ...due,
       last_follow_up: lastFollowUp ? {
         follow_up_at: lastFollowUp.follow_up_at, collection_outcome: lastFollowUp.collection_outcome,
-        promised_payment_date: dayOf(lastFollowUp.promised_payment_date),
+        promised_payment_date: ymdOf(lastFollowUp.promised_payment_date),
       } : null,
       updated_at: row.updated_at,
     };
@@ -55,7 +54,7 @@ export function createReceivablesService({
       follow_up_id: toId(r.follow_up_id), follow_up_at: r.follow_up_at,
       recorded_by: toId(r.recorded_by), recorded_by_name: names.get(String(r.recorded_by)) ?? null,
       collection_outcome: r.collection_outcome, payment_commitment: r.payment_commitment,
-      promised_payment_date: dayOf(r.promised_payment_date), notes: r.notes,
+      promised_payment_date: ymdOf(r.promised_payment_date), notes: r.notes,
     }));
   }
 
@@ -84,10 +83,13 @@ export function createReceivablesService({
         || String(a.due.payment_due_date ?? '9999').localeCompare(String(b.due.payment_due_date ?? '9999'))
         || Number(a.row.request_id) - Number(b.row.request_id));
       const page = filtered.slice((q.page - 1) * q.limit, q.page * q.limit);
-      const latest = new Map((await repo.latestFollowUps(page.map((o) => o.row.request_id)))
-        .map((f) => [String(f.request_id), f]));
+      // Nhắc nợ đã sắp mới nhất trước: giữ dòng đầu tiên của mỗi đơn.
+      const latest = new Map();
+      for (const f of await repo.latestFollowUps(page.map((o) => o.row.request_id))) {
+        if (!latest.has(String(f.request_id))) latest.set(String(f.request_id), f);
+      }
       return {
-        items: page.map((o) => toItem(o.row, o.amounts, latest.get(String(o.row.request_id)))),
+        items: page.map((o) => toItem(o.row, o.amounts, latest.get(String(o.row.request_id)), o.due)),
         summary: { overdue_count: owing.filter((o) => o.due.is_overdue).length },
         pagination: { page: q.page, limit: q.limit, total: filtered.length },
       };
@@ -97,9 +99,11 @@ export function createReceivablesService({
     async get(rawId) {
       const repo = repository();
       const request = await findOrThrow(repo, rawId);
-      const amounts = await billing().outstanding(request.request_id);
+      const [amounts, followUps] = await Promise.all([
+        billing().outstanding(request.request_id), loadFollowUps(repo, request.request_id),
+      ]);
       const { last_follow_up: _unused, ...item } = toItem(request, amounts, null);
-      return { ...item, follow_ups: await loadFollowUps(repo, request.request_id) };
+      return { ...item, follow_ups: followUps };
     },
 
     // POST /office/receivables/:id/follow-ups — ghi một lần nhắc nợ; kèm payment_due_date thì đổi hạn trả.
@@ -120,13 +124,11 @@ export function createReceivablesService({
         return {
           follow_up_id: toId(created.follow_up_id), request_id: toId(request.request_id),
           ...dueState(data.payment_due_date ?? request.payment_due_date, remaining),
-          dueChanged: Boolean(data.payment_due_date),
         };
       });
-      const { dueChanged, ...out } = result;
-      log.operation('CREATE', 'receivable_follow_up', { followUpId: out.follow_up_id, serviceRequestId: out.request_id });
-      if (dueChanged) log.operation('UPDATE', 'service_request', { action: 'payment_due_date', serviceRequestId: out.request_id });
-      return out;
+      log.operation('CREATE', 'receivable_follow_up', { followUpId: result.follow_up_id, serviceRequestId: result.request_id });
+      if (data.payment_due_date) log.operation('UPDATE', 'service_request', { action: 'payment_due_date', serviceRequestId: result.request_id });
+      return result;
     },
   };
 }

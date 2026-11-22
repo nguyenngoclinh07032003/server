@@ -5,7 +5,8 @@ import { sanitizeRichText } from '../../shared/utils/security.js';
 import { toId, toIsoTimestamp } from '../../shared/utils/format.js';
 import { parseOrThrow } from '../../shared/utils/validation.js';
 import { createOfficeRecordsRepository } from './office-records.repository.js';
-import { toVnClock, addDaysYmd } from '../customer-requests/warranty-policy.js';
+import { warrantyPeriodFrom } from '../customer-requests/warranty-policy.js';
+import { vnYmd } from '../../shared/utils/vn-date.js';
 import {
   requestParamsSchema, acceptanceParamsSchema, invoiceParamsSchema,
   createAcceptanceSchema, updateAcceptanceSchema, createInvoiceSchema, updateInvoiceSchema,
@@ -59,14 +60,12 @@ export function createOfficeRecordsService({
     return request;
   }
 
-  // Ngày bắt đầu = ngày nghiệm thu (giờ VN); hết hạn = bắt đầu + số ngày chụp lúc đặt. Đã có thì giữ nguyên;
+  // Biên bản PASSED đầu tiên của đơn thường: ghi ngày bảo hành (warrantyPeriodFrom). Đã có thì giữ nguyên;
   // đơn không có dịch vụ được bảo hành (warranty_days NULL) thì không bắt đầu gì.
   async function startWarranty(repo, request, record) {
-    const days = Number(request.warranty_days);
-    if (record.acceptance_outcome !== 'PASSED' || request.request_type !== 'STANDARD' || request.warranty_start_date || !(days > 0)) return null;
-    const start = toVnClock(new Date(record.acceptance_date ?? Date.now())).ymd;
-    const warranty = { warranty_start_date: start, warranty_end_date: addDaysYmd(start, days) };
-    await repo.updateRequest(request.request_id, warranty);
+    if (record.acceptance_outcome !== 'PASSED' || request.request_type !== 'STANDARD' || request.warranty_start_date) return null;
+    const warranty = warrantyPeriodFrom(new Date(record.acceptance_date ?? Date.now()), request.warranty_days);
+    if (warranty) await repo.updateRequest(request.request_id, warranty);
     return warranty;
   }
 
@@ -75,9 +74,10 @@ export function createOfficeRecordsService({
   async function assertAcceptanceDate(repo, requestId, acceptanceDate) {
     if (!acceptanceDate) return;
     const finishedAt = await repo.finishedAt(requestId, FINISHED_STATUSES);
-    if (finishedAt && toVnClock(acceptanceDate).ymd < toVnClock(new Date(finishedAt)).ymd) {
+    const finishedYmd = finishedAt ? vnYmd(new Date(finishedAt)) : null;
+    if (finishedYmd && vnYmd(acceptanceDate) < finishedYmd) {
       throw new AppError(400, 'VALIDATION_ERROR', 'Invalid acceptance record.', [{
-        field: 'acceptance_date', message: `Acceptance date cannot be before the repair was finished (${toVnClock(new Date(finishedAt)).ymd}).`,
+        field: 'acceptance_date', message: `Acceptance date cannot be before the repair was finished (${finishedYmd}).`,
       }]);
     }
   }

@@ -6,7 +6,8 @@ import { once } from 'node:events';
 import express from 'express';
 import { createReceivablesRoutes } from '../src/modules/receivables/receivables.routes.js';
 import { createReceivablesService } from '../src/modules/receivables/receivables.service.js';
-import { defaultDueDate, vnToday, RECEIVABLE_POLICY } from '../src/modules/receivables/receivables.policy.js';
+import { defaultDueDate, RECEIVABLE_DUE_DAYS } from '../src/modules/billing/billing.service.js';
+import { vnYmd } from '../src/shared/utils/vn-date.js';
 import { errorHandler } from '../src/shared/middlewares/error-handler.js';
 import { AppError } from '../src/shared/utils/app-error.js';
 
@@ -178,7 +179,7 @@ test('Ghi nhắc nợ: lưu nhật ký, sửa hạn trả kèm theo; đơn hết
 test('Hạn trả mặc định = ngày Việt Nam + DUE_DAYS', () => {
   // 20:00 UTC ngày 21/11 = 03:00 ngày 22/11 giờ Việt Nam.
   const now = new Date('2026-11-21T20:00:00Z');
-  assert.equal(vnToday(now), '2026-11-22');
-  const expected = new Date(Date.UTC(2026, 10, 22 + RECEIVABLE_POLICY.DUE_DAYS)).toISOString().slice(0, 10);
+  assert.equal(vnYmd(now), '2026-11-22');
+  const expected = new Date(Date.UTC(2026, 10, 22 + RECEIVABLE_DUE_DAYS)).toISOString().slice(0, 10);
   assert.equal(defaultDueDate(now), expected);
 });

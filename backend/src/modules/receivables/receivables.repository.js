@@ -36,18 +36,14 @@ export function createReceivablesRepository(context) {
       });
     },
 
-    // Lần nhắc nợ mới nhất của từng đơn (một truy vấn cho cả trang).
+    // Nhắc nợ của các đơn trong trang (một truy vấn), mới nhất trước; service lấy dòng đầu mỗi đơn.
     async latestFollowUps(requestIds) {
       if (!requestIds.length) return [];
-      const rows = await FollowUp.findAll({
+      return FollowUp.findAll({
         ...options, where: { request_id: { [Op.in]: requestIds } }, raw: true,
         attributes: ['request_id', 'follow_up_at', 'collection_outcome', 'promised_payment_date'],
         order: [['follow_up_at', 'DESC'], ['follow_up_id', 'DESC']],
       });
-      // Đã sắp mới nhất trước: giữ dòng đầu tiên của mỗi đơn.
-      const latest = new Map();
-      for (const r of rows) if (!latest.has(String(r.request_id))) latest.set(String(r.request_id), r);
-      return [...latest.values()];
     },
 
     listFollowUps(requestId) {

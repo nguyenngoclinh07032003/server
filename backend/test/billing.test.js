@@ -14,7 +14,7 @@ const pendingFormulas = Object.fromEntries(['orderGoods', 'comboDiscount', 'vouc
 import { noopNotifier } from '../src/modules/notifications/notifications.notifier.js';
 import { AppError } from '../src/shared/utils/app-error.js';
 import { signPayosData } from '../src/modules/billing/payos-client.js';
-import { defaultDueDate } from '../src/modules/receivables/receivables.policy.js';
+import { defaultDueDate } from '../src/modules/billing/billing.service.js';
 
 const CHECKSUM = 'test-payos-checksum-0123456789abcdef';
 

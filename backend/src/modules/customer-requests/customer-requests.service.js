@@ -400,8 +400,7 @@ export function createCustomerRequestsService({
           // Mã bảo hành = "BH-" + mã đơn gốc; bảo hành lần 2 trở đi thêm "-2", "-3"... (request_code là UNIQUE).
           // Đơn gốc đã bị khóa ở trên nên hai yêu cầu cùng lúc không lấy trùng số.
           const previousClaims = await repo.countWarrantyClaims(original.request_id);
-          const requestCode = previousClaims > 0
-            ? `${warrantyCodeOf(original.request_code)}-${previousClaims + 1}` : warrantyCodeOf(original.request_code);
+          const requestCode = warrantyCodeOf(original.request_code) + (previousClaims > 0 ? `-${previousClaims + 1}` : '');
           const rawDescription = data.issue_description ?? data.note ?? null;
           const sanitizedDesc = rawDescription ? sanitizeRichText(rawDescription) : null;
           const contactPhone = data.contact_phone ? sanitizeRichText(data.contact_phone) : original.contact_phone_snapshot;
