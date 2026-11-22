@@ -55,9 +55,9 @@ export function createNotifier(repository = createNotificationsRepository, hub =
       async role(roleId, n, { except } = {}) {
         await send(withoutUser(await repo.activeUserIdsByRole(roleId), except), null, n);
       },
-      // Mọi tài khoản ACTIVE có một mã quyền.
-      async permission(permissionCode, n, { except } = {}) {
-        await send(withoutUser(await repo.activeUserIdsWithPermission(permissionCode), except), null, n);
+      // Mọi tài khoản ACTIVE có một mã quyền; requestId (tùy chọn) gắn thông báo vào đơn để bấm mở được đơn.
+      async permission(permissionCode, n, { except, requestId = null } = {}) {
+        await send(withoutUser(await repo.activeUserIdsWithPermission(permissionCode), except), requestId, n);
       },
     };
   };

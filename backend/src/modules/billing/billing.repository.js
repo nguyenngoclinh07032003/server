@@ -1,5 +1,9 @@
-import { Op } from 'sequelize';
+import { Op, QueryTypes } from 'sequelize';
 import { ormContext } from '../../db/orm-context.js';
+
+// Tài khoản "Hệ thống" (seed.sql) đứng tên các thao tác tự động, vd. nghiệm thu khi khách trả đủ qua payOS.
+// Bị khóa (LOCKED) và mật khẩu không hợp lệ nên không đăng nhập được.
+export const SYSTEM_USERNAME = 'system';
 
 const REQUEST_BILL_COLUMNS = [
   'request_id', 'request_code', 'customer_id', 'request_type', 'request_status', 'preferred_payment_method',
@@ -18,7 +22,9 @@ export function createBillingRepository(context) {
     payment: Payment, online_payment_transaction: OnlineTxn, loyalty_point_transaction: PointTxn,
     customer_voucher: CustomerVoucher, voucher: Voucher,
     technician_assignment: Assignment, repair_visit: Visit, request_status_history: History,
+    user_account: UserAccount, acceptance_record: Acceptance, repair_result_review: ResultReview,
   } = models;
+  const select = (sql, replacements) => Request.sequelize.query(sql, { ...options, replacements, type: QueryTypes.SELECT });
 
   return {
     async findRequest(requestId, { forUpdate = false } = {}) {
@@ -169,6 +175,101 @@ export function createBillingRepository(context) {
 
     async updateWalletVoucher(customerVoucherId, fields) {
       await CustomerVoucher.update(fields, { ...options, where: { customer_voucher_id: customerVoucherId } });
+    },
+
+    // ---- Nghiệm thu tự động payOS / đối soát tiền mặt (tài liệu nghiệm thu theo phương thức thanh toán 22/11/2026) ----
+
+    // Giao dịch (transaction) của repo: để nghiệp vụ gửi thông báo / realtime sau khi commit đúng giao dịch này.
+    context,
+
+    async findSystemUserId() {
+      const row = await UserAccount.findOne({ ...options, where: { username: SYSTEM_USERNAME }, attributes: ['user_id'], raw: true });
+      return row?.user_id ?? null;
+    },
+
+    listAcceptances(requestId) {
+      return Acceptance.findAll({
+        ...options, where: { request_id: requestId }, raw: true, order: [['acceptance_id', 'ASC']],
+        attributes: ['acceptance_id', 'acceptance_outcome', 'customer_confirmation_method', 'acceptance_date'],
+      });
+    },
+
+    async insertAcceptance(fields) {
+      const row = await Acceptance.create(fields, { ...options });
+      return row.get({ plain: true });
+    },
+
+    // Lượt đến mới nhất của đơn (gắn kết quả duyệt như văn phòng nghiệm thu tay).
+    latestVisit(requestId) {
+      return Visit.findOne({
+        ...options, where: { request_id: requestId }, attributes: ['visit_id'], order: [['visit_number', 'DESC']], raw: true,
+      });
+    },
+
+    async insertResultReview(fields) {
+      await ResultReview.create(fields, { ...options });
+    },
+
+    // Thợ làm lượt đến (phân công đang làm / đã xong, không tính phân công đã hủy).
+    async technicianOfVisit(visitId) {
+      const row = await Assignment.findOne({
+        ...options, where: { visit_id: visitId, assignment_status: { [Op.in]: ['ACTIVE', 'ENDED'] } },
+        attributes: ['technician_id'], order: [['assignment_id', 'DESC']], raw: true,
+      });
+      return row?.technician_id ?? null;
+    },
+
+    // Khoản đã xác nhận của các đơn kèm vai trò người nhận và đợt bàn giao gần nhất chứa khoản đó
+    // (tiền mặt thợ nhận phải nộp về văn phòng; cùng điều kiện với module cash-handovers).
+    confirmedPaymentsWithHandover(requestIds) {
+      if (!requestIds.length) return Promise.resolve([]);
+      return select(`
+        SELECT p.request_id, p.payment_id, p.amount, p.payment_method, p.payment_channel, p.transaction_reference,
+               r.role_code AS receiver_role, hh.handover_id, hh.handover_status
+          FROM hrmss.payment p
+          LEFT JOIN hrmss.user_account u ON u.user_id = p.received_by
+          LEFT JOIN hrmss.role r ON r.role_id = u.role_id
+          LEFT JOIN LATERAL (
+            SELECT h.handover_id, h.handover_status
+              FROM hrmss.collection_handover_item i
+              JOIN hrmss.collection_handover h ON h.handover_id = i.handover_id
+             WHERE i.payment_id = p.payment_id
+             ORDER BY h.handover_id DESC LIMIT 1) hh ON TRUE
+         WHERE p.request_id IN (:ids) AND p.payment_status = 'CONFIRMED'
+         ORDER BY p.payment_id`, { ids: requestIds });
+    },
+
+    // Đơn có biên bản nghiệm thu tự động payOS (để web gắn nhãn "Tự động hoàn thành").
+    async autoAcceptedRequestIds(requestIds) {
+      if (!requestIds.length) return new Set();
+      const rows = await Acceptance.findAll({
+        ...options, attributes: ['request_id'], raw: true,
+        where: { request_id: { [Op.in]: requestIds }, customer_confirmation_method: 'PAYOS_AUTO' },
+      });
+      return new Set(rows.map((r) => String(r.request_id)));
+    },
+
+    // Link payOS của một đơn (mới nhất trước) kèm trạng thái khoản thanh toán của link.
+    payosLinksOfRequest(requestId, limit = 5) {
+      return select(`
+        SELECT t.payment_id, t.provider_payload, p.payment_status, p.request_id
+          FROM hrmss.online_payment_transaction t
+          JOIN hrmss.payment p ON p.payment_id = t.payment_id
+         WHERE p.request_id = :requestId AND t.provider = 'PAYOS'
+         ORDER BY t.online_transaction_id DESC LIMIT :limit`, { requestId, limit });
+    },
+
+    // Link payOS còn chờ tiền, tạo trong khoảng [createdAfter, createdBefore] (quét định kỳ khi webhook trễ / mất).
+    // created_at lưu giờ UTC; replacements của Sequelize định dạng Date theo giờ MÁY -> tự đổi sang chuỗi UTC.
+    pendingPayosLinks({ createdAfter, createdBefore, limit }) {
+      const utc = (d) => new Date(d).toISOString().replace('T', ' ').replace('Z', '');
+      return select(`
+        SELECT t.payment_id, t.provider_payload, p.request_id
+          FROM hrmss.online_payment_transaction t
+          JOIN hrmss.payment p ON p.payment_id = t.payment_id
+         WHERE t.provider = 'PAYOS' AND p.payment_status = 'PENDING'
+           AND t.created_at >= :createdAfter AND t.created_at <= :createdBefore
+         ORDER BY t.online_transaction_id ASC LIMIT :limit`, { createdAfter: utc(createdAfter), createdBefore: utc(createdBefore), limit });
     },
   };
 }

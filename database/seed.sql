@@ -567,4 +567,13 @@ JOIN hrmss.permission r ON r.permission_code = x.read_code
 JOIN hrmss.permission o ON o.permission_code = x.manage_code
 WHERE m.menu_key = x.menu_key AND m.permission_id = o.permission_id;
 
+-- 10. Tài khoản "Hệ thống" đứng tên thao tác tự động (biên bản nghiệm thu tự động khi khách trả đủ qua payOS).
+--    LOCKED + mật khẩu không hợp lệ -> không đăng nhập được. Có rồi thì bỏ qua (schema.sql PHẦN 30 cũng tạo trên DB cũ).
+INSERT INTO hrmss.user_account (role_id, username, email, password_hash, account_status)
+SELECT role_id, 'system', 'system@hrmss.local', '!', 'LOCKED' FROM hrmss.role WHERE role_code = 'OFFICE_STAFF'
+ON CONFLICT DO NOTHING;
+INSERT INTO hrmss.user_information (user_id, full_name)
+SELECT user_id, 'Hệ thống (tự động)' FROM hrmss.user_account WHERE username = 'system'
+ON CONFLICT DO NOTHING;
+
 COMMIT;
