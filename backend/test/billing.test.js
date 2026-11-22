@@ -14,6 +14,7 @@ const pendingFormulas = Object.fromEntries(['orderGoods', 'comboDiscount', 'vouc
 import { noopNotifier } from '../src/modules/notifications/notifications.notifier.js';
 import { AppError } from '../src/shared/utils/app-error.js';
 import { signPayosData } from '../src/modules/billing/payos-client.js';
+import { defaultDueDate } from '../src/modules/receivables/receivables.policy.js';
 
 const CHECKSUM = 'test-payos-checksum-0123456789abcdef';
 
@@ -580,8 +581,11 @@ test('Sửa xong -> khách kiểm tra máy và thanh toán: chưa trả PENDING_
   req.request_status = 'PENDING_PAYMENT';
   assert.equal(await ops.settleAfterWork(5, 40), 'PENDING_PAYMENT', 'chưa trả gì: giữ nguyên');
   assert.equal(repo.state.history.length, 0);
+  assert.equal(req.payment_due_date, defaultDueDate(), 'bắt đầu còn nợ: ghi hạn trả mặc định');
+  req.payment_due_date = '2026-12-31';
   await repo.insertPayment({ request_id: 5, amount: 100000, payment_status: 'CONFIRMED' });
   assert.equal(await ops.settleAfterWork(5, 40), 'PARTIALLY_PAID_RECEIVABLE');
+  assert.equal(req.payment_due_date, '2026-12-31', 'không ghi đè hạn văn phòng đã sửa');
   assert.deepEqual(await ops.outstanding(5), { amount_due: 300000, paid: 100000, remaining: 200000 });
   await repo.insertPayment({ request_id: 5, amount: 200000, payment_status: 'CONFIRMED' });
   assert.equal(await ops.settleAfterWork(5, null), 'READY_FOR_ACCEPTANCE');

@@ -61,6 +61,8 @@ import { createSalaryConfigRoutes } from "./modules/salaries/salary-config.route
 import { createSalaryConfigService } from "./modules/salaries/salary-config.service.js";
 import { createFollowUpVisitRoutes } from "./modules/follow-up-visits/follow-up-visits.routes.js";
 import { createFollowUpVisitsService } from "./modules/follow-up-visits/follow-up-visits.service.js";
+import { createReceivablesRoutes } from "./modules/receivables/receivables.routes.js";
+import { createReceivablesService } from "./modules/receivables/receivables.service.js";
 import { authenticate } from "./shared/middlewares/authenticate.js";
 import { requireAnyPermission, requirePermission } from "./shared/middlewares/authorize.js";
 import { PERMISSIONS } from "./shared/constants/permissions.js";
@@ -95,6 +97,7 @@ export function createRoutes(
   periodsViolationsService = createPeriodsViolationsService(),
   systemSettingsService = createSystemSettingsService(),
   salaryConfigService = createSalaryConfigService(),
+  receivablesService = createReceivablesService(),
 ) {
   const router = Router();
   const serviceCatalogController = createServiceCatalogController(serviceCatalogService);
@@ -160,6 +163,8 @@ export function createRoutes(
   // Bàn giao tiền mặt thợ thu: thợ nộp (/technician/handovers), văn phòng xác nhận / từ chối (/office/handovers).
   router.use("/technician/handovers", createTechnicianHandoverRoutes(cashHandoversService, sessionService));
   router.use("/office/handovers", createOfficeHandoverRoutes(cashHandoversService, sessionService));
+  // Công nợ phải thu: danh sách đơn còn nợ, hạn trả, nhật ký nhắc nợ.
+  router.use("/office/receivables", createReceivablesRoutes(receivablesService, sessionService));
   // Ca làm việc + lịch theo ngày: văn phòng (/office/shifts), thợ (/technician/schedule).
   router.use("/office/shifts", createOfficeShiftRoutes(technicianShiftsService, sessionService));
   router.use("/technician/schedule", createTechnicianScheduleRoutes(technicianShiftsService, sessionService));

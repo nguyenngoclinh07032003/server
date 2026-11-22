@@ -23,6 +23,7 @@ export const PAGE_PERMISSIONS = Object.freeze({
   '/admin/menus': P.MENU_MANAGE,                 // GET /menu/admin
   '/admin/reports': P.REPORT_READ,               // GET /reports/*
   '/admin/schedule': [P.REQUEST_READ_ALL, P.REQUEST_MANAGE],          // Lịch ca thợ: GET /office/shifts/schedule
+  '/admin/receivables': [P.REQUEST_READ_ALL, P.REQUEST_MANAGE],       // Công nợ: GET /office/receivables
   // Chấm công + lương (11/2026). Mảng: nhân viên thấy phần của mình, quản lý thấy toàn công ty.
   '/attendance': [P.ATTENDANCE_CLOCK_OWN, P.ATTENDANCE_READ_ALL],     // GET /attendance/me | /attendance
   '/attendance/shifts': P.ATTENDANCE_CONFIG_MANAGE,                   // POST/PATCH/DELETE /shifts

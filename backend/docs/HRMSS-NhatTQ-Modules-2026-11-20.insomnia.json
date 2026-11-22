@@ -29,7 +29,8 @@
         "from_366": "",
         "from_367": "",
         "from_s30": "",
-        "from_s31": ""
+        "from_s31": "",
+        "receivable_id": ""
       }
     },
     {
@@ -2067,6 +2068,562 @@
       "settingEncodeUrl": true,
       "settingRebuildPath": true,
       "metaSortKey": 680
+    },
+    {
+      "_id": "fld_nt_07",
+      "_type": "request_group",
+      "parentId": "wrk_nhattq_modules",
+      "name": "06 - Công nợ phải thu (chỉ đọc)",
+      "description": "GET /office/receivables, chi tiết, kiểm tra quyền và lỗi đầu vào. Không ghi dữ liệu.",
+      "environment": {},
+      "environmentPropertyOrder": null,
+      "metaSortKey": 7000
+    },
+    {
+      "_id": "req_nt_rcv_01",
+      "_type": "request",
+      "parentId": "fld_nt_07",
+      "name": "MANAGER xem danh sách công nợ (lưu receivable_id)",
+      "method": "GET",
+      "url": "{{ _.base_url }}/office/receivables",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.token_MANAGER }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 200', () => insomnia.expect(insomnia.response.code).to.eql(200));\ninsomnia.test('Mã RECEIVABLES_RETRIEVED', () => insomnia.expect(b.code).to.eql('RECEIVABLES_RETRIEVED'));\nconst itemKeys = ['request_id', 'request_code', 'request_status', 'customer_name', 'amount_due', 'paid_amount',\n  'remaining_amount', 'payment_due_date', 'is_overdue', 'overdue_days'];\ninsomnia.test('Dạng danh sách công nợ', () => {\n  insomnia.expect(b.data.items).to.be.an('array');\n  insomnia.expect(b.data.summary.overdue_count).to.be.a('number');\n  insomnia.expect(b.data.pagination).to.have.all.keys('page', 'limit', 'total');\n  for (const i of b.data.items) {\n    insomnia.expect(i).to.include.all.keys(...itemKeys, 'last_follow_up');\n    insomnia.expect(i.remaining_amount).to.be.above(0);\n  }\n});\ninsomnia.environment.set('receivable_id', b.data.items[0] ? String(b.data.items[0].request_id) : '');",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 10
+    },
+    {
+      "_id": "req_nt_rcv_02",
+      "_type": "request",
+      "parentId": "fld_nt_07",
+      "name": "MANAGER lọc công nợ quá hạn",
+      "method": "GET",
+      "url": "{{ _.base_url }}/office/receivables?overdue=true",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.token_MANAGER }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 200', () => insomnia.expect(insomnia.response.code).to.eql(200));\nconst itemKeys = ['request_id', 'request_code', 'request_status', 'customer_name', 'amount_due', 'paid_amount',\n  'remaining_amount', 'payment_due_date', 'is_overdue', 'overdue_days'];\ninsomnia.test('Dạng danh sách công nợ', () => {\n  insomnia.expect(b.data.items).to.be.an('array');\n  insomnia.expect(b.data.summary.overdue_count).to.be.a('number');\n  insomnia.expect(b.data.pagination).to.have.all.keys('page', 'limit', 'total');\n  for (const i of b.data.items) {\n    insomnia.expect(i).to.include.all.keys(...itemKeys, 'last_follow_up');\n    insomnia.expect(i.remaining_amount).to.be.above(0);\n  }\n});\ninsomnia.test('Chỉ đơn quá hạn', () => b.data.items.forEach((i) => insomnia.expect(i.is_overdue).to.eql(true)));",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 20
+    },
+    {
+      "_id": "req_nt_rcv_03",
+      "_type": "request",
+      "parentId": "fld_nt_07",
+      "name": "MANAGER lọc công nợ trả một phần",
+      "method": "GET",
+      "url": "{{ _.base_url }}/office/receivables?status=PARTIALLY_PAID_RECEIVABLE",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.token_MANAGER }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 200', () => insomnia.expect(insomnia.response.code).to.eql(200));\nconst itemKeys = ['request_id', 'request_code', 'request_status', 'customer_name', 'amount_due', 'paid_amount',\n  'remaining_amount', 'payment_due_date', 'is_overdue', 'overdue_days'];\ninsomnia.test('Dạng danh sách công nợ', () => {\n  insomnia.expect(b.data.items).to.be.an('array');\n  insomnia.expect(b.data.summary.overdue_count).to.be.a('number');\n  insomnia.expect(b.data.pagination).to.have.all.keys('page', 'limit', 'total');\n  for (const i of b.data.items) {\n    insomnia.expect(i).to.include.all.keys(...itemKeys, 'last_follow_up');\n    insomnia.expect(i.remaining_amount).to.be.above(0);\n  }\n});\ninsomnia.test('Đúng trạng thái', () => b.data.items.forEach((i) => insomnia.expect(i.request_status).to.eql('PARTIALLY_PAID_RECEIVABLE')));",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 30
+    },
+    {
+      "_id": "req_nt_rcv_04",
+      "_type": "request",
+      "parentId": "fld_nt_07",
+      "name": "MANAGER tìm công nợ theo từ khóa (join bảng khách)",
+      "method": "GET",
+      "url": "{{ _.base_url }}/office/receivables?search=a&page=1&limit=5",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.token_MANAGER }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 200', () => insomnia.expect(insomnia.response.code).to.eql(200));\nconst itemKeys = ['request_id', 'request_code', 'request_status', 'customer_name', 'amount_due', 'paid_amount',\n  'remaining_amount', 'payment_due_date', 'is_overdue', 'overdue_days'];\ninsomnia.test('Dạng danh sách công nợ', () => {\n  insomnia.expect(b.data.items).to.be.an('array');\n  insomnia.expect(b.data.summary.overdue_count).to.be.a('number');\n  insomnia.expect(b.data.pagination).to.have.all.keys('page', 'limit', 'total');\n  for (const i of b.data.items) {\n    insomnia.expect(i).to.include.all.keys(...itemKeys, 'last_follow_up');\n    insomnia.expect(i.remaining_amount).to.be.above(0);\n  }\n});\ninsomnia.test('limit = 5', () => insomnia.expect(b.data.items.length).to.be.at.most(5));",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 40
+    },
+    {
+      "_id": "req_nt_rcv_05",
+      "_type": "request",
+      "parentId": "fld_nt_07",
+      "name": "Tham số lạ bị chặn",
+      "method": "GET",
+      "url": "{{ _.base_url }}/office/receivables?foo=1",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.token_MANAGER }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 400', () => insomnia.expect(insomnia.response.code).to.eql(400));\ninsomnia.test('Mã VALIDATION_ERROR', () => insomnia.expect(b.code).to.eql('VALIDATION_ERROR'));",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 50
+    },
+    {
+      "_id": "req_nt_rcv_06",
+      "_type": "request",
+      "parentId": "fld_nt_07",
+      "name": "Trạng thái không phải công nợ bị chặn",
+      "method": "GET",
+      "url": "{{ _.base_url }}/office/receivables?status=COMPLETED",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.token_MANAGER }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 400', () => insomnia.expect(insomnia.response.code).to.eql(400));\ninsomnia.test('Mã VALIDATION_ERROR', () => insomnia.expect(b.code).to.eql('VALIDATION_ERROR'));",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 60
+    },
+    {
+      "_id": "req_nt_rcv_07",
+      "_type": "request",
+      "parentId": "fld_nt_07",
+      "name": "TECHNICIAN xem công nợ bị chặn",
+      "method": "GET",
+      "url": "{{ _.base_url }}/office/receivables",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.token_TECH }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 403', () => insomnia.expect(insomnia.response.code).to.eql(403));\ninsomnia.test('Mã FORBIDDEN', () => insomnia.expect(b.code).to.eql('FORBIDDEN'));",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 70
+    },
+    {
+      "_id": "req_nt_rcv_08",
+      "_type": "request",
+      "parentId": "fld_nt_07",
+      "name": "CUSTOMER xem công nợ bị chặn",
+      "method": "GET",
+      "url": "{{ _.base_url }}/office/receivables",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.token_CUSTOMER }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 403', () => insomnia.expect(insomnia.response.code).to.eql(403));\ninsomnia.test('Mã FORBIDDEN', () => insomnia.expect(b.code).to.eql('FORBIDDEN'));",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 80
+    },
+    {
+      "_id": "req_nt_rcv_09",
+      "_type": "request",
+      "parentId": "fld_nt_07",
+      "name": "Chưa đăng nhập xem công nợ",
+      "method": "GET",
+      "url": "{{ _.base_url }}/office/receivables",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 401', () => insomnia.expect(insomnia.response.code).to.eql(401));",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 90
+    },
+    {
+      "_id": "req_nt_rcv_10",
+      "_type": "request",
+      "parentId": "fld_nt_07",
+      "name": "MANAGER xem chi tiết công nợ (cần receivable_id)",
+      "method": "GET",
+      "url": "{{ _.base_url }}/office/receivables/{{ _.receivable_id }}",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.token_MANAGER }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\nif (!insomnia.environment.get('receivable_id')) {\n  insomnia.test('Bỏ qua: hiện không có đơn nào còn nợ', () => {});\n} else {\n  insomnia.test('HTTP 200', () => insomnia.expect(insomnia.response.code).to.eql(200));\n  insomnia.test('Mã RECEIVABLE_RETRIEVED', () => insomnia.expect(b.code).to.eql('RECEIVABLE_RETRIEVED'));\n  const itemKeys = ['request_id', 'request_code', 'request_status', 'customer_name', 'amount_due', 'paid_amount',\n    'remaining_amount', 'payment_due_date', 'is_overdue', 'overdue_days'];\n  insomnia.test('Có số tiền và lịch sử nhắc nợ', () => {\n    insomnia.expect(b.data).to.include.all.keys(...itemKeys, 'follow_ups');\n    insomnia.expect(b.data).to.not.have.property('last_follow_up');\n    insomnia.expect(b.data.follow_ups).to.be.an('array');\n  });\n}",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 100
+    },
+    {
+      "_id": "req_nt_rcv_11",
+      "_type": "request",
+      "parentId": "fld_nt_07",
+      "name": "Chi tiết công nợ không tồn tại",
+      "method": "GET",
+      "url": "{{ _.base_url }}/office/receivables/999999999",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.token_MANAGER }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 404', () => insomnia.expect(insomnia.response.code).to.eql(404));\ninsomnia.test('Mã REQUEST_NOT_FOUND', () => insomnia.expect(b.code).to.eql('REQUEST_NOT_FOUND'));",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 110
+    },
+    {
+      "_id": "req_nt_rcv_12",
+      "_type": "request",
+      "parentId": "fld_nt_07",
+      "name": "ID công nợ sai định dạng",
+      "method": "GET",
+      "url": "{{ _.base_url }}/office/receivables/abc",
+      "body": {},
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.token_MANAGER }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 400', () => insomnia.expect(insomnia.response.code).to.eql(400));\ninsomnia.test('Mã VALIDATION_ERROR', () => insomnia.expect(b.code).to.eql('VALIDATION_ERROR'));",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 120
+    },
+    {
+      "_id": "req_nt_rcv_13",
+      "_type": "request",
+      "parentId": "fld_nt_07",
+      "name": "Nhắc nợ thiếu collection_outcome (không ghi)",
+      "method": "POST",
+      "url": "{{ _.base_url }}/office/receivables/999999999/follow-ups",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"notes\": \"thiếu kết quả liên hệ\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.token_MANAGER }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 400', () => insomnia.expect(insomnia.response.code).to.eql(400));\ninsomnia.test('Mã VALIDATION_ERROR', () => insomnia.expect(b.code).to.eql('VALIDATION_ERROR'));",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 130
+    },
+    {
+      "_id": "req_nt_rcv_14",
+      "_type": "request",
+      "parentId": "fld_nt_07",
+      "name": "Nhắc nợ gửi recorded_by bị chặn (không ghi)",
+      "method": "POST",
+      "url": "{{ _.base_url }}/office/receivables/999999999/follow-ups",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"collection_outcome\": \"Test\",\n  \"recorded_by\": 1\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.token_MANAGER }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 400', () => insomnia.expect(insomnia.response.code).to.eql(400));\ninsomnia.test('Mã VALIDATION_ERROR', () => insomnia.expect(b.code).to.eql('VALIDATION_ERROR'));",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 140
+    },
+    {
+      "_id": "req_nt_rcv_15",
+      "_type": "request",
+      "parentId": "fld_nt_07",
+      "name": "Nhắc nợ ngày sai (không ghi)",
+      "method": "POST",
+      "url": "{{ _.base_url }}/office/receivables/999999999/follow-ups",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"collection_outcome\": \"Test\",\n  \"payment_due_date\": \"2026-02-30\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.token_MANAGER }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 400', () => insomnia.expect(insomnia.response.code).to.eql(400));\ninsomnia.test('Mã VALIDATION_ERROR', () => insomnia.expect(b.code).to.eql('VALIDATION_ERROR'));",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 150
+    },
+    {
+      "_id": "req_nt_rcv_16",
+      "_type": "request",
+      "parentId": "fld_nt_07",
+      "name": "Nhắc nợ đơn không tồn tại (không ghi)",
+      "method": "POST",
+      "url": "{{ _.base_url }}/office/receivables/999999999/follow-ups",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"collection_outcome\": \"Test\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.token_MANAGER }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 404', () => insomnia.expect(insomnia.response.code).to.eql(404));\ninsomnia.test('Mã REQUEST_NOT_FOUND', () => insomnia.expect(b.code).to.eql('REQUEST_NOT_FOUND'));",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 160
+    },
+    {
+      "_id": "req_nt_rcv_17",
+      "_type": "request",
+      "parentId": "fld_nt_07",
+      "name": "TECHNICIAN ghi nhắc nợ bị chặn",
+      "method": "POST",
+      "url": "{{ _.base_url }}/office/receivables/999999999/follow-ups",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"collection_outcome\": \"Test\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.token_TECH }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 403', () => insomnia.expect(insomnia.response.code).to.eql(403));\ninsomnia.test('Mã FORBIDDEN', () => insomnia.expect(b.code).to.eql('FORBIDDEN'));",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 170
+    },
+    {
+      "_id": "fld_nt_08",
+      "_type": "request_group",
+      "parentId": "wrk_nhattq_modules",
+      "name": "07 - Công nợ: GHI DỮ LIỆU (chỉ chạy trên DB test)",
+      "description": "Ghi 1 dòng receivable_follow_up vào đơn receivable_id. Không đổi hạn trả. Đừng chạy trên DB thật nếu không muốn có dòng test.",
+      "environment": {},
+      "environmentPropertyOrder": null,
+      "metaSortKey": 8000
+    },
+    {
+      "_id": "req_nt_rcv_18",
+      "_type": "request",
+      "parentId": "fld_nt_08",
+      "name": "MANAGER ghi nhắc nợ (GHI DỮ LIỆU)",
+      "method": "POST",
+      "url": "{{ _.base_url }}/office/receivables/{{ _.receivable_id }}/follow-ups",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"collection_outcome\": \"[TEST Insomnia] Gọi kiểm tra API công nợ\",\n  \"notes\": \"Dòng test, có thể bỏ qua\"\n}"
+      },
+      "parameters": [],
+      "headers": [
+        {
+          "name": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "name": "Authorization",
+          "value": "Bearer {{ _.token_MANAGER }}"
+        }
+      ],
+      "authentication": {},
+      "preRequestScript": "",
+      "afterResponseScript": "const b = insomnia.response.json() || {};\ninsomnia.test('Envelope thống nhất', () => {\n  insomnia.expect(b.success).to.be.a('boolean');\n  insomnia.expect(b.code).to.be.a('string');\n  insomnia.expect(b.message).to.be.a('string');\n  insomnia.expect(b).to.have.property('data');\n  insomnia.expect(b.success).to.eql(insomnia.response.code >= 200 && insomnia.response.code < 300);\n  if (!b.success) { insomnia.expect(b.data).to.eql(null); insomnia.expect(b.errors).to.be.an('array'); }\n});\ninsomnia.test('HTTP 201', () => insomnia.expect(insomnia.response.code).to.eql(201));\ninsomnia.test('Mã RECEIVABLE_FOLLOW_UP_RECORDED', () => insomnia.expect(b.code).to.eql('RECEIVABLE_FOLLOW_UP_RECORDED'));\ninsomnia.test('Trả hạn trả và cờ quá hạn', () => {\n  insomnia.expect(b.data).to.have.all.keys('follow_up_id', 'request_id', 'payment_due_date', 'is_overdue', 'overdue_days');\n  insomnia.expect(String(b.data.request_id)).to.eql(insomnia.environment.get('receivable_id'));\n});",
+      "settingStoreCookies": false,
+      "settingSendCookies": false,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "metaSortKey": 180
     }
   ]
 }

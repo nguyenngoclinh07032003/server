@@ -10,6 +10,7 @@ import { realtimeHub } from '../../shared/realtime/realtime-hub.js';
 import { toId } from '../../shared/utils/format.js';
 import { createBillingRepository } from './billing.repository.js';
 import { createPayosClient } from './payos-client.js';
+import { defaultDueDate } from '../receivables/receivables.policy.js';
 import { parseOrThrow as sharedParse } from '../../shared/utils/validation.js';
 
 const log = logger.child('Billing');
@@ -131,6 +132,10 @@ export function createBillingOps(repo, { formulas = defaultFormulas, inspectionF
       if (!request || !AWAITING_PAYMENT_STATUSES.includes(request.request_status)) return request?.request_status ?? null;
       const { paid, remaining } = await ops.outstanding(request);
       const next = remaining <= 0 ? 'READY_FOR_ACCEPTANCE' : paid > 0 ? 'PARTIALLY_PAID_RECEIVABLE' : 'PENDING_PAYMENT';
+      // Bắt đầu còn nợ: ghi hạn trả mặc định một lần (không ghi đè hạn văn phòng đã sửa).
+      if (remaining > 0 && !request.payment_due_date) {
+        await repo.updateRequest(requestId, { payment_due_date: defaultDueDate() });
+      }
       if (next !== request.request_status) {
         await repo.changeStatus({ requestId, from: request.request_status, to: next, changedBy: byUserId, reason: SETTLE_REASONS[next] });
         // App coi READY_FOR_ACCEPTANCE (sửa xong + trả đủ) là "Hoàn thành": cộng điểm + bắt đầu bảo hành ngay.
