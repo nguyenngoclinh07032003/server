@@ -71,12 +71,13 @@ export function createReceivablesService({
     async list(query) {
       const q = parseOrThrow(listReceivablesSchema, query ?? {}, 'Invalid parameters.', 'query');
       const repo = repository();
-      const ops = billing();
       const rows = await repo.listRequests({ statuses: q.status ? [q.status] : AWAITING_PAYMENT_STATUSES, search: q.search });
+      // Số tiền của cả danh sách tính một lượt (3 truy vấn), không truy vấn riêng từng đơn.
+      const amountsBy = await billing().outstandingMany(rows.map((r) => r.request_id));
       const owing = [];
       for (const row of rows) {
-        const amounts = await ops.outstanding(row.request_id);
-        if (amounts.remaining > 0) owing.push({ row, amounts, due: dueState(row.payment_due_date, amounts.remaining) });
+        const amounts = amountsBy.get(String(row.request_id));
+        if (amounts?.remaining > 0) owing.push({ row, amounts, due: dueState(row.payment_due_date, amounts.remaining) });
       }
       const filtered = q.overdue ? owing.filter((o) => o.due.is_overdue === (q.overdue === 'true')) : owing;
       filtered.sort((a, b) => (b.due.overdue_days - a.due.overdue_days)

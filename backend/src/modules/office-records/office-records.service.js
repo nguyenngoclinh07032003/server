@@ -70,6 +70,18 @@ export function createOfficeRecordsService({
     return warranty;
   }
 
+  // Ngày nghiệm thu không được trước ngày đơn được sửa xong (so theo ngày giờ VN): nhập lùi quá xa sẽ làm bảo hành
+  // bắt đầu sai, có thể hết hạn ngay. Đơn cũ không có lịch sử trạng thái thì bỏ qua.
+  async function assertAcceptanceDate(repo, requestId, acceptanceDate) {
+    if (!acceptanceDate) return;
+    const finishedAt = await repo.finishedAt(requestId, FINISHED_STATUSES);
+    if (finishedAt && toVnClock(acceptanceDate).ymd < toVnClock(new Date(finishedAt)).ymd) {
+      throw new AppError(400, 'VALIDATION_ERROR', 'Invalid acceptance record.', [{
+        field: 'acceptance_date', message: `Acceptance date cannot be before the repair was finished (${toVnClock(new Date(finishedAt)).ymd}).`,
+      }]);
+    }
+  }
+
   function logWarranty(requestId, warranty) {
     if (warranty) log.operation('UPDATE', 'service_request', { action: 'warranty_started', serviceRequestId: toId(requestId) });
   }
@@ -104,6 +116,7 @@ export function createOfficeRecordsService({
       const { record, warranty } = await transaction(async (client) => {
         const repo = repository(client);
         const request = await finishedRequest(repo, id);
+        await assertAcceptanceDate(repo, id, data.acceptance_date ? new Date(data.acceptance_date) : null);
         const inserted = await repo.insertAcceptance({
           request_id: id, recorded_by: staffId,
           acceptance_outcome: data.acceptance_outcome,
@@ -129,6 +142,11 @@ export function createOfficeRecordsService({
         if (!found) throw new AppError(404, 'ACCEPTANCE_RECORD_NOT_FOUND', 'Acceptance record not found for this request.');
         const fields = pickDefined(data);
         if (fields.acceptance_date) fields.acceptance_date = new Date(fields.acceptance_date);
+        // Kiểm tra ngày sẽ dùng: ngày mới gửi lên, hoặc ngày đang lưu khi biên bản vừa đổi sang PASSED
+        // (lúc đó startWarranty lấy ngày này làm ngày bắt đầu bảo hành).
+        const becomesPassed = fields.acceptance_outcome === 'PASSED' && found.acceptance_outcome !== 'PASSED';
+        await assertAcceptanceDate(repo, id, fields.acceptance_date
+          ?? (becomesPassed && found.acceptance_date ? new Date(found.acceptance_date) : null));
         const updated = await repo.updateAcceptance(found.acceptance_id, fields);
         // Sửa FAILED -> PASSED cũng bắt đầu bảo hành (nếu đơn chưa có).
         return { record: updated, warranty: await startWarranty(repo, request, updated) };

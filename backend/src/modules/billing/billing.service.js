@@ -70,22 +70,30 @@ const parse = (schema, input, message) => sharedParse(schema, input ?? {}, messa
 const money = (v) => Number(v ?? 0);
 const isoDate = (d) => d.toISOString().slice(0, 10);
 
+// Lõi số còn nợ, dùng chung cho outstanding (một đơn) và outstandingMany (danh sách công nợ) — chỉ một đường tính.
+// Tiền đã trả = tổng các khoản CONFIRMED; còn nợ = phải trả - đã trả (không âm).
+const confirmedPaid = (payments) => payments.filter((p) => p.payment_status === 'CONFIRMED').reduce((s, p) => s + money(p.amount), 0);
+const owed = (amountDue, paid) => ({ amount_due: amountDue, paid, remaining: Math.max(0, amountDue - paid) });
+
 // Nghiệp vụ hóa đơn dùng chung trong transaction của module khác (hoàn thành đơn, hủy đơn...).
 export function createBillingOps(repo, { formulas = defaultFormulas, inspectionFee = env.INSPECTION_FEE_VND } = {}) {
+  // Hóa đơn từ báo giá đã duyệt; feeOwed = đơn hủy phải trả phí kiểm tra.
+  const billWith = (request, quotations, feeOwed) => buildBill(formulas, { request, quotations, inspectionFee: feeOwed ? inspectionFee : 0 });
+
   const ops = {
     // Đơn hủy chỉ mất phí kiểm tra khi khách từ chối báo giá lúc thợ đã đến kiểm tra.
     // Khách tự hủy (chỉ được khi còn > 1 giờ tới giờ hẹn) hoặc từ chối báo giá trước khi thợ đi -> 0đ.
     async bill(request) {
       const quotations = await repo.listApprovedQuotations(request.request_id);
       const feeOwed = isCancelled(request) && await repo.hasRejectedOnSiteQuotation(request.request_id);
-      return buildBill(formulas, { request, quotations, inspectionFee: feeOwed ? inspectionFee : 0 });
+      return billWith(request, quotations, feeOwed);
     },
 
     // Tổng đã thanh toán (CONFIRMED), khoản chuyển khoản đang chờ (pending) và khoản tiền mặt khách BÁO đã trả
     // nhưng chưa có thợ / văn phòng xác nhận (cashClaim — chưa tính vào tiền đã trả).
     async paymentState(requestId) {
       const payments = await repo.listPayments(requestId);
-      const paid = payments.filter((p) => p.payment_status === 'CONFIRMED').reduce((s, p) => s + money(p.amount), 0);
+      const paid = confirmedPaid(payments);
       const pending = payments.find((p) => p.payment_status === 'PENDING' && p.payment_method !== 'CASH') ?? null;
       const cashClaim = payments.find((p) => p.payment_status === 'PENDING' && p.payment_method === 'CASH') ?? null;
       return { payments, paid, pending, cashClaim };
@@ -120,7 +128,36 @@ export function createBillingOps(repo, { formulas = defaultFormulas, inspectionF
       const request = typeof requestOrId === 'object' ? requestOrId : await repo.findRequest(requestOrId);
       const bill = await ops.bill(request);
       const { paid } = await ops.paymentState(request.request_id);
-      return { amount_due: bill.amount_due, paid, remaining: Math.max(0, bill.amount_due - paid) };
+      return owed(bill.amount_due, paid);
+    },
+
+    // Như outstanding cho nhiều đơn cùng lúc (danh sách công nợ): 3 truy vấn cho cả trang thay vì 2–3 truy vấn mỗi đơn.
+    // Cùng lõi billWith / confirmedPaid / owed với outstanding, chỉ khác cách đọc dữ liệu. Đơn đã hủy (cần xét phí
+    // kiểm tra) đi đường outstanding từng đơn. Trả Map request_id (chuỗi) -> { amount_due, paid, remaining }.
+    async outstandingMany(requestIds) {
+      const ids = [...new Set(requestIds.map(String))];
+      const [requests, quotations, payments] = await Promise.all([
+        repo.findRequests(ids), repo.listApprovedQuotationsFor(ids), repo.listConfirmedPaymentsFor(ids),
+      ]);
+      const group = (rows) => {
+        const map = new Map();
+        for (const r of rows) {
+          const key = String(r.request_id);
+          if (!map.has(key)) map.set(key, []);
+          map.get(key).push(r);
+        }
+        return map;
+      };
+      const quotesBy = group(quotations);
+      const paymentsBy = group(payments);
+      const result = new Map();
+      for (const request of requests) {
+        const key = String(request.request_id);
+        if (isCancelled(request)) { result.set(key, await ops.outstanding(request)); continue; }
+        const bill = billWith(request, quotesBy.get(key) ?? [], false);
+        result.set(key, owed(bill.amount_due, confirmedPaid(paymentsBy.get(key) ?? [])));
+      }
+      return result;
     },
 
     // Đơn đã sửa xong: chốt trạng thái theo tiền đã trả. Gọi sau khi thợ hoàn thành và sau mỗi khoản thanh toán.
@@ -138,7 +175,7 @@ export function createBillingOps(repo, { formulas = defaultFormulas, inspectionF
       if (next !== request.request_status) {
         await repo.changeStatus({ requestId, from: request.request_status, to: next, changedBy: byUserId, reason: SETTLE_REASONS[next] });
         // App coi READY_FOR_ACCEPTANCE (sửa xong + trả đủ) là "Hoàn thành": cộng điểm ngay (bảo hành bắt đầu từ biên bản nghiệm thu PASSED).
-        // onCompleted idempotent (không cộng điểm 2 lần, giữ ngày bảo hành đã ghi) nên văn phòng nghiệm thu sau vẫn an toàn.
+        // onCompleted idempotent (không cộng điểm 2 lần) nên văn phòng nghiệm thu sau vẫn an toàn.
         if (next === 'READY_FOR_ACCEPTANCE' && typeof repo.hasPointTransaction === 'function') {
           await ops.onCompleted(requestId, byUserId);
         }
@@ -148,7 +185,7 @@ export function createBillingOps(repo, { formulas = defaultFormulas, inspectionF
 
     // Đơn vừa được văn phòng nghiệm thu (app: officeApproveCompletion): trả lại ngày bảo hành nếu đã có, cộng điểm hoàn thành.
     // Chưa có công thức điểm -> vẫn hoàn thành đơn, chỉ bỏ qua cộng điểm (points_awarded = null).
-    async onCompleted(requestId, byUserId, now = new Date()) {
+    async onCompleted(requestId, byUserId) {
       const request = await repo.findRequest(requestId, { forUpdate: true });
       const out = { warranty_start_date: null, warranty_end_date: null, points_awarded: 0, points_pending_formula: false };
       const type = effectiveRequestType(request);

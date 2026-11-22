@@ -91,6 +91,9 @@ function fakeRepo() {
     },
     async findCustomerByUser(uid) { return state.customers.find((c) => String(c.user_id) === String(uid)) ?? null; },
     async listApprovedQuotations() { return []; },
+    async findRequests(ids) { return state.requests.filter((r) => ids.includes(String(r.request_id))); },
+    async listApprovedQuotationsFor() { return []; },
+    async listConfirmedPaymentsFor(ids) { return state.payments.filter((p) => ids.includes(String(p.request_id)) && p.payment_status === 'CONFIRMED'); },
     async updateRequest(id, f) { Object.assign(state.requests.find((r) => String(r.request_id) === String(id)), f); },
     async changeStatus({ requestId, from, to, changedBy, reason }) {
       state.requests.find((r) => String(r.request_id) === String(requestId)).request_status = to;
@@ -452,7 +455,7 @@ test('Thanh toán tiền mặt: khách chỉ BÁO đã trả (chờ xác nhận)
 test('Hoàn thành đơn: không tự ghi bảo hành (chờ biên bản PASSED), cộng điểm 1 lần; chưa có công thức vẫn hoàn thành', async () => {
   const repo = fakeRepo();
   const ops = createBillingOps(repo, { formulas: fakeFormulas, inspectionFee: 0 });
-  const done = await ops.onCompleted(5, 40, new Date('2026-11-09T15:00:00Z'));
+  const done = await ops.onCompleted(5, 40);
   assert.deepEqual(done, { warranty_start_date: null, warranty_end_date: null, points_awarded: 30, points_pending_formula: false });
   assert.equal(repo.state.requests[0].warranty_start_date ?? null, null, 'không ghi ngày bảo hành');
   assert.equal(repo.state.points.length, 1);
@@ -461,7 +464,7 @@ test('Hoàn thành đơn: không tự ghi bảo hành (chờ biên bản PASSED)
   assert.equal(repo.state.points.length, 1);
 
   const repo2 = fakeRepo();
-  const pending = await createBillingOps(repo2, { formulas: pendingFormulas }).onCompleted(5, 40, new Date('2026-11-09T00:00:00Z'));
+  const pending = await createBillingOps(repo2, { formulas: pendingFormulas }).onCompleted(5, 40);
   assert.equal(pending.points_awarded, null);
   assert.equal(pending.points_pending_formula, true);
   // Đã có biên bản PASSED: trả lại đúng ngày bảo hành trong đơn.
@@ -590,6 +593,10 @@ test('Sửa xong -> khách kiểm tra máy và thanh toán: chưa trả PENDING_
   assert.equal(await ops.settleAfterWork(5, 40), 'PARTIALLY_PAID_RECEIVABLE');
   assert.equal(req.payment_due_date, '2026-12-31', 'không ghi đè hạn văn phòng đã sửa');
   assert.deepEqual(await ops.outstanding(5), { amount_due: 300000, paid: 100000, remaining: 200000 });
+  // Bản gom nhiều đơn (danh sách công nợ) cho đúng cùng số tiền với từng đơn.
+  const many = await ops.outstandingMany([5, 7]);
+  assert.deepEqual(many.get('5'), await ops.outstanding(5));
+  assert.deepEqual(many.get('7'), await ops.outstanding(7));
   await repo.insertPayment({ request_id: 5, amount: 200000, payment_status: 'CONFIRMED' });
   assert.equal(await ops.settleAfterWork(5, null), 'READY_FOR_ACCEPTANCE');
   // Trả đủ = app hiển thị "Hoàn thành": cộng điểm hoàn thành 1 lần; bảo hành chờ biên bản nghiệm thu PASSED.

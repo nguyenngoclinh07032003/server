@@ -373,7 +373,6 @@ export function createCustomerRequestsRepository(context) {
 
     findRequestDiagnoses,
 
-    // Đơn bảo hành còn đang xử lý của một đơn gốc (chặn gửi trùng).
     // Số đơn bảo hành (mã BH-...) đã tạo cho đơn gốc, kể cả đã xong / đã hủy — để đánh số mã bảo hành lần sau.
     countWarrantyClaims(originalRequestId) {
       return ServiceRequest.count({
@@ -382,6 +381,7 @@ export function createCustomerRequestsRepository(context) {
       });
     },
 
+    // Đơn bảo hành còn đang xử lý của một đơn gốc (chặn gửi trùng).
     findOpenWarrantyOf(originalRequestId) {
       return ServiceRequest.findOne({
         ...options,

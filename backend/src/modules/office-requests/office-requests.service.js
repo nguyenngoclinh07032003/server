@@ -93,10 +93,9 @@ export function createOfficeRequestsService({
     // warranty: thẻ bảo hành điện tử của đơn thường; đơn bảo hành / khắc phục kèm original_warranty của đơn gốc
     // để văn phòng đối soát hạn khi duyệt.
     async getRequest(rawId) {
-      const repo = customerRepository();
-      const row = await repo.findRequestById(parseId(rawId));
+      const row = await customerRepository().findRequestById(parseId(rawId));
       if (!row) throw new AppError(404, 'REQUEST_NOT_FOUND', 'Request not found.');
-      const original = row.original_request_id ? await repo.findRequestById(row.original_request_id) : null;
+      const original = row.original_request_id ? await repository().findWarrantyFields(row.original_request_id) : null;
       return {
         request: {
           ...toCustomerRequestDetail(row),

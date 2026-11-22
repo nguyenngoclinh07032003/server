@@ -6,6 +6,28 @@ import { warrantyDaysForServices, warrantyInfo, warrantyCodeOf } from '../src/mo
 import { createOfficeRecordsService } from '../src/modules/office-records/office-records.service.js';
 import { createOfficeReviewsService } from '../src/modules/office-reviews/office-reviews.service.js';
 import { noopNotifier } from '../src/modules/notifications/notifications.notifier.js';
+import { createOfficeRequestsService } from '../src/modules/office-requests/office-requests.service.js';
+
+test('Chi tiết đơn văn phòng: đơn bảo hành kèm original_warranty, chỉ đọc gọn cột bảo hành của đơn gốc', async () => {
+  const detail = (over) => ({ request_id: 2, request_code: 'BH-REQ-1', request_type: 'WARRANTY', request_status: 'WARRANTY_PENDING',
+    original_request_id: 1, items: [], visits: [], quotations: [], status_history: [], ...over });
+  const lightCalls = [];
+  const service = createOfficeRequestsService({
+    customerRepository: () => ({ async findRequestById(id) { return String(id) === '2' ? detail() : null; } }),
+    repository: () => ({
+      async findWarrantyFields(id) {
+        lightCalls.push(String(id));
+        return { request_id: 1, request_code: 'REQ-1', request_type: 'STANDARD', warranty_days: 60,
+          warranty_start_date: '2026-11-01', warranty_end_date: '2026-12-31' };
+      },
+    }),
+  });
+  const { request } = await service.getRequest('2');
+  assert.equal(request.warranty, null, 'đơn bảo hành không có thẻ riêng');
+  assert.equal(request.original_warranty.warranty_code, 'BH-REQ-1');
+  assert.equal(request.original_warranty.expires_at, '2026-12-31');
+  assert.deepEqual(lightCalls, ['1']);
+});
 
 test('Số ngày bảo hành của đơn = lớn nhất trong các dịch vụ có bảo hành; không dịch vụ nào có -> null', () => {
   assert.equal(warrantyDaysForServices([{ warranty_days: null }, { warranty_days: 90 }, { warranty_days: 30 }]), 90);
@@ -37,6 +59,8 @@ function recordsRepo(request) {
   return {
     state,
     async findRequest() { return { ...state.request }; },
+    // Thợ sửa xong lúc 10:00 ngày 21/11 giờ VN.
+    async finishedAt() { return new Date('2026-11-21T03:00:00Z'); },
     async updateRequest(id, fields) { state.updates.push(fields); Object.assign(state.request, fields); },
     async insertAcceptance(f) { const r = { acceptance_id: state.records.length + 1, ...f }; state.records.push(r); return r; },
     async findAcceptance(id) { return state.records.find((r) => String(r.acceptance_id) === String(id)) ?? null; },
@@ -62,6 +86,29 @@ test('Biên bản nghiệm thu PASSED đầu tiên bắt đầu bảo hành (ng�
   const again = await service.createAcceptance(3, 5, { ...passed, acceptance_date: '2026-11-21T23:00:00Z' });
   assert.equal(again.warranty_started, null);
   assert.equal(repo.state.updates.length, 1, 'không ghi đè ngày bảo hành đã có');
+});
+
+test('Ngày nghiệm thu trước ngày sửa xong bị chặn (so theo ngày VN); cùng ngày thì được', async () => {
+  const repo = recordsRepo(finished);
+  const service = createOfficeRecordsService({ transaction: (w) => w({}), repository: () => repo });
+  await assert.rejects(() => service.createAcceptance(3, 5, { ...passed, acceptance_date: '2026-11-20T10:00:00Z' }),
+    (e) => e.code === 'VALIDATION_ERROR' && e.details[0].field === 'acceptance_date');
+  assert.equal(repo.state.records.length, 0, 'không ghi biên bản');
+  // 00:30 ngày 21/11 giờ VN: cùng ngày sửa xong (sớm hơn giờ sửa xong) vẫn nhận.
+  const sameDay = await service.createAcceptance(3, 5, { ...passed, acceptance_date: '2026-11-20T17:30:00Z' });
+  assert.equal(sameDay.warranty_started.warranty_start_date, '2026-11-21');
+  await assert.rejects(() => service.updateAcceptance(5, 1, { acceptance_date: '2026-10-01T03:00:00Z' }),
+    (e) => e.code === 'VALIDATION_ERROR');
+
+  // Biên bản FAILED cũ (tạo trước khi có luật này) mang ngày 01/10: đổi sang PASSED cũng bị chặn.
+  const legacy = recordsRepo(finished);
+  legacy.state.records.push({ acceptance_id: 9, request_id: 5, acceptance_outcome: 'FAILED', acceptance_date: new Date('2026-10-01T03:00:00Z') });
+  const legacyService = createOfficeRecordsService({ transaction: (w) => w({}), repository: () => legacy });
+  await assert.rejects(() => legacyService.updateAcceptance(5, 9, { acceptance_outcome: 'PASSED' }),
+    (e) => e.code === 'VALIDATION_ERROR' && e.details[0].field === 'acceptance_date');
+  assert.equal(legacy.state.updates.length, 0, 'không kích hoạt bảo hành');
+  // Chỉ sửa ghi chú (không đổi kết quả) thì không kiểm tra lại ngày cũ.
+  assert.ok(await legacyService.updateAcceptance(5, 9, { notes: 'Bổ sung ghi chú' }));
 });
 
 test('Sửa biên bản FAILED -> PASSED cũng bắt đầu bảo hành; đơn không có dịch vụ được bảo hành thì không bắt đầu', async () => {

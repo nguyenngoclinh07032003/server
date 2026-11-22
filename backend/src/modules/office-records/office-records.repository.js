@@ -4,7 +4,9 @@ import { ormContext } from '../../db/orm-context.js';
 // Biên bản nghiệm thu và hóa đơn chứng từ của đơn (bảng acceptance_record, invoice_record). Chỉ SQL qua ORM.
 export function createOfficeRecordsRepository(context) {
   const { models, options } = ormContext(context);
-  const { service_request: Request, acceptance_record: Acceptance, invoice_record: Invoice } = models;
+  const {
+    service_request: Request, acceptance_record: Acceptance, invoice_record: Invoice, request_status_history: History,
+  } = models;
   const lock = (forUpdate) => (forUpdate ? { lock: true } : {});
 
   return {
@@ -14,6 +16,15 @@ export function createOfficeRecordsRepository(context) {
         attributes: ['request_id', 'request_code', 'request_status', 'request_type', 'warranty_days', 'warranty_start_date'],
         ...lock(forUpdate),
       });
+    },
+
+    // Lần đầu đơn vào một trong các trạng thái "đã sửa xong" (theo lịch sử trạng thái); không có -> null.
+    async finishedAt(requestId, statuses) {
+      const row = await History.findOne({
+        ...options, where: { request_id: requestId, new_status: { [Op.in]: statuses } },
+        attributes: ['changed_at'], order: [['changed_at', 'ASC']], raw: true,
+      });
+      return row?.changed_at ?? null;
     },
 
     // Ghi ngày bắt đầu / hết hạn bảo hành khi có biên bản nghiệm thu PASSED đầu tiên.

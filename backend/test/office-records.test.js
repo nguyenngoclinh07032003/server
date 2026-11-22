@@ -32,6 +32,7 @@ function fakeRepo() {
   return {
     state,
     async findRequest(id) { return byId(state.requests, 'request_id', id); },
+    async finishedAt() { return null; },
     async listAcceptances(rid) { return state.acceptances.filter((a) => String(a.request_id) === String(rid)); },
     async findAcceptance(aid, rid) { const a = byId(state.acceptances, 'acceptance_id', aid); return a && String(a.request_id) === String(rid) ? a : null; },
     async insertAcceptance(f) {

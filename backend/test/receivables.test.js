@@ -61,11 +61,14 @@ function fakeRepo() {
   };
 }
 
+const amountsOf = (id) => {
+  const [amount_due, paid] = AMOUNTS[id] ?? [0, 0];
+  return { amount_due, paid, remaining: Math.max(0, amount_due - paid) };
+};
+const batchCalls = [];
 const fakeBilling = () => ({
-  async outstanding(id) {
-    const [amount_due, paid] = AMOUNTS[id] ?? [0, 0];
-    return { amount_due, paid, remaining: Math.max(0, amount_due - paid) };
-  },
+  async outstanding(id) { return amountsOf(id); },
+  async outstandingMany(ids) { batchCalls.push(ids.length); return new Map(ids.map((id) => [String(id), amountsOf(id)])); },
 });
 
 async function start(repo) {
@@ -92,6 +95,7 @@ test('Danh sách công nợ: chỉ đơn còn nợ, quá hạn lên đầu, có 
   try {
     const res = await call('STAFF', 'GET', '/');
     assert.equal(res.status, 200);
+    assert.equal(batchCalls.at(-1), 4, 'số tiền cả danh sách tính một lượt');
     const { items, summary, pagination } = res.body.data;
     assert.deepEqual(items.map((i) => i.request_id), [1, 2, 4], 'đơn đã trả đủ / COMPLETED không có trong danh sách');
     assert.deepEqual(pagination, { page: 1, limit: 20, total: 3 });
@@ -120,13 +124,14 @@ test('Lọc công nợ: quá hạn / chưa quá hạn, trạng thái, tìm kiế
   } finally { server.close(); }
 });
 
-test('Quyền: văn phòng (request.read.all hoặc request.manage) mới xem / ghi được công nợ', async () => {
+test('Quyền: xem cần request.read.all hoặc request.manage; ghi nhắc nợ cần request.manage', async () => {
   const { server, call } = await start(fakeRepo());
   try {
     assert.equal((await call(null, 'GET', '/')).status, 401);
     assert.equal((await call('TECH', 'GET', '/')).status, 403);
     assert.equal((await call('TECH', 'POST', '/1/follow-ups', { collection_outcome: 'x' })).status, 403);
     assert.equal((await call('MANAGER', 'GET', '/')).status, 200);
+    assert.equal((await call('STAFF', 'POST', '/1/follow-ups', { collection_outcome: 'x' })).status, 403, 'chỉ có quyền xem: không ghi nhắc nợ');
   } finally { server.close(); }
 });
 
@@ -148,25 +153,25 @@ test('Ghi nhắc nợ: lưu nhật ký, sửa hạn trả kèm theo; đơn hết
   const repo = fakeRepo();
   const { server, call } = await start(repo);
   try {
-    const res = await call('STAFF', 'POST', '/1/follow-ups', {
+    const res = await call('MANAGER', 'POST', '/1/follow-ups', {
       collection_outcome: 'Khách hẹn trả cuối tuần', promised_payment_date: '2026-11-29', payment_due_date: '2026-11-30',
     });
     assert.equal(res.status, 201);
     assert.equal(res.body.code, 'RECEIVABLE_FOLLOW_UP_RECORDED');
     assert.deepEqual(res.body.data, { follow_up_id: 2, request_id: 1, payment_due_date: '2026-11-30', is_overdue: false, overdue_days: 0 });
     assert.equal(repo.state.requests[0].payment_due_date, '2026-11-30');
-    assert.equal(repo.state.followUps[0].recorded_by, 3, 'người ghi lấy từ token');
+    assert.equal(repo.state.followUps[0].recorded_by, 2, 'người ghi lấy từ token');
     assert.equal(repo.state.followUps[0].promised_payment_date, '2026-11-29');
 
     // Không gửi hạn mới -> giữ hạn cũ.
-    const keep = await call('STAFF', 'POST', '/2/follow-ups', { collection_outcome: 'Không nghe máy' });
+    const keep = await call('MANAGER', 'POST', '/2/follow-ups', { collection_outcome: 'Không nghe máy' });
     assert.equal(keep.body.data.payment_due_date, '2026-11-25');
 
-    assert.equal((await call('STAFF', 'POST', '/3/follow-ups', { collection_outcome: 'x' })).body.code, 'NOT_RECEIVABLE');
-    assert.equal((await call('STAFF', 'POST', '/5/follow-ups', { collection_outcome: 'x' })).status, 409);
-    assert.equal((await call('STAFF', 'POST', '/1/follow-ups', {})).status, 400);
-    assert.equal((await call('STAFF', 'POST', '/1/follow-ups', { collection_outcome: 'x', payment_due_date: '2026-02-30' })).status, 400);
-    assert.equal((await call('STAFF', 'POST', '/1/follow-ups', { collection_outcome: 'x', recorded_by: 9 })).status, 400);
+    assert.equal((await call('MANAGER', 'POST', '/3/follow-ups', { collection_outcome: 'x' })).body.code, 'NOT_RECEIVABLE');
+    assert.equal((await call('MANAGER', 'POST', '/5/follow-ups', { collection_outcome: 'x' })).status, 409);
+    assert.equal((await call('MANAGER', 'POST', '/1/follow-ups', {})).status, 400);
+    assert.equal((await call('MANAGER', 'POST', '/1/follow-ups', { collection_outcome: 'x', payment_due_date: '2026-02-30' })).status, 400);
+    assert.equal((await call('MANAGER', 'POST', '/1/follow-ups', { collection_outcome: 'x', recorded_by: 9 })).status, 400);
   } finally { server.close(); }
 });
 

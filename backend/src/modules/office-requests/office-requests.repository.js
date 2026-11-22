@@ -79,6 +79,14 @@ export function createOfficeRequestsRepository(context) {
       });
     },
 
+    // Chỉ các cột dựng thẻ bảo hành của đơn gốc (chi tiết đơn bảo hành / khắc phục), không đọc cả đơn.
+    findWarrantyFields(requestId) {
+      return Request.findOne({
+        ...options, where: { request_id: requestId }, raw: true,
+        attributes: ['request_id', 'request_code', 'request_type', 'warranty_days', 'warranty_start_date', 'warranty_end_date'],
+      });
+    },
+
     // Lúc đơn chuyển COMPLETED gần nhất (tính hạn khắc phục 3 ngày).
     async completedAt(requestId) {
       const row = await History.findOne({ ...options, where: { request_id: requestId, new_status: 'COMPLETED' },

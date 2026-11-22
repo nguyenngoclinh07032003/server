@@ -342,9 +342,7 @@ export function createCustomerRequestsService({
         const original = await repo.findRequestById(originalId, { customerId: customer.customer_id });
         if (!original) throw new AppError(404, 'REQUEST_NOT_FOUND', 'Repair request not found.');
         const open = await repo.findOpenWarrantyOf(original.request_id);
-        const result = evaluateWarrantyEligibility(original, {
-          openWarranty: open,
-        });
+        const result = evaluateWarrantyEligibility(original, { openWarranty: open });
         const { untilUtc: _until, ...publicEligibility } = result;
         return publicEligibility;
       },
@@ -363,10 +361,7 @@ export function createCustomerRequestsService({
 
           const open = await repo.findOpenWarrantyOf(original.request_id);
           const now = new Date();
-          const eligibility = evaluateWarrantyEligibility(original, {
-            openWarranty: open,
-              now,
-          });
+          const eligibility = evaluateWarrantyEligibility(original, { openWarranty: open, now });
           if (!eligibility.eligible) {
             if (eligibility.reason_code === 'WARRANTY_ALREADY_OPEN') {
               throw new AppError(409, 'WARRANTY_ALREADY_OPEN', eligibility.message,

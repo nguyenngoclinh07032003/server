@@ -44,8 +44,10 @@ export function createReceivablesRepository(context) {
         attributes: ['request_id', 'follow_up_at', 'collection_outcome', 'promised_payment_date'],
         order: [['follow_up_at', 'DESC'], ['follow_up_id', 'DESC']],
       });
-      const seen = new Set();
-      return rows.filter((r) => !seen.has(String(r.request_id)) && seen.add(String(r.request_id)));
+      // Đã sắp mới nhất trước: giữ dòng đầu tiên của mỗi đơn.
+      const latest = new Map();
+      for (const r of rows) if (!latest.has(String(r.request_id))) latest.set(String(r.request_id), r);
+      return [...latest.values()];
     },
 
     listFollowUps(requestId) {

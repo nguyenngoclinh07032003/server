@@ -1,3 +1,4 @@
+import { Op } from 'sequelize';
 import { ormContext } from '../../db/orm-context.js';
 
 const REQUEST_BILL_COLUMNS = [
@@ -43,6 +44,33 @@ export function createBillingRepository(context) {
     async findCustomerUserId(customerId) {
       const row = await Customer.findOne({ ...options, where: { customer_id: customerId }, attributes: ['user_id'], raw: true });
       return row?.user_id ?? null;
+    },
+
+    // --- Bản gom nhiều đơn (danh sách công nợ): mỗi loại một truy vấn cho cả trang, cùng cột với bản một đơn.
+    async findRequests(requestIds) {
+      if (!requestIds.length) return [];
+      return Request.findAll({ ...options, where: { request_id: { [Op.in]: requestIds } }, attributes: REQUEST_BILL_COLUMNS, raw: true });
+    },
+
+    async listApprovedQuotationsFor(requestIds) {
+      if (!requestIds.length) return [];
+      const rows = await Quotation.findAll({
+        ...options,
+        where: { request_id: { [Op.in]: requestIds }, quotation_status: 'APPROVED' },
+        attributes: ['quotation_id', 'request_id', 'quotation_code', 'quotation_type', 'quotation_status', 'total_amount'],
+        include: [{ model: QuotationItem, as: 'items', required: false,
+          attributes: ['item_type', 'description_snapshot', 'quantity', 'unit_price', 'is_external_purchase'] }],
+        order: [['quotation_id', 'ASC']],
+      });
+      return rows.map((r) => r.get({ plain: true }));
+    },
+
+    async listConfirmedPaymentsFor(requestIds) {
+      if (!requestIds.length) return [];
+      return Payment.findAll({
+        ...options, where: { request_id: { [Op.in]: requestIds }, payment_status: 'CONFIRMED' },
+        attributes: ['request_id', 'amount', 'payment_status'], raw: true,
+      });
     },
 
     // Báo giá đã duyệt kèm dòng (để ghép hóa đơn).
