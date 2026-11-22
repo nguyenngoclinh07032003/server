@@ -70,15 +70,20 @@ test('Đơn mở: thợ có chuyên môn chỉ thấy / nhận đơn mà MỌI d
   } finally { server.close(); }
 });
 
-test('Hủy đơn: còn ≤ 1 giờ tới giờ hẹn hoặc đã qua giờ hẹn thì không tự hủy được', async () => {
+test('Hủy đơn: đơn đã có thợ còn ≤ 1 giờ tới giờ hẹn / đã qua giờ hẹn thì không tự hủy được; đơn chưa có thợ hủy tự do (như app 17e42ab)', async () => {
   const at = (ms) => new Date(Date.now() + ms);
-  const reqs = { 1: at(30 * 60000), 2: at(-10 * 60000), 3: at(3 * 3600000), 4: null };
+  // [giờ hẹn, trạng thái]: 1-4 đã có thợ (ASSIGNED); 5-6 chưa có thợ (RECEIVED) sát giờ / đã qua giờ.
+  const reqs = {
+    1: [at(30 * 60000), 'ASSIGNED'], 2: [at(-10 * 60000), 'ASSIGNED'], 3: [at(3 * 3600000), 'ASSIGNED'], 4: [null, 'ASSIGNED'],
+    5: [at(10 * 60000), 'RECEIVED'], 6: [at(-30 * 60000), 'RECEIVED'],
+  };
   const cancelled = [];
   const repo = {
     async findOrCreateCustomer() { return { customer_id: '1' }; },
     async findRequestById(id) {
       if (!(id in reqs)) return null;
-      return { request_id: String(id), request_code: `R${id}`, customer_id: '1', request_status: 'RECEIVED', preferred_time: reqs[id], items: [], visits: [], status_history: [], quotations: [] };
+      const [preferred, status] = reqs[id];
+      return { request_id: String(id), request_code: `R${id}`, customer_id: '1', request_status: status, preferred_time: preferred, items: [], visits: [], status_history: [], quotations: [] };
     },
     async cancelRequest({ requestId }) { cancelled.push(String(requestId)); },
   };
@@ -92,7 +97,9 @@ test('Hủy đơn: còn ≤ 1 giờ tới giờ hẹn hoặc đã qua giờ hẹ
     assert.equal((await cancel(2)).body.code, 'CANCEL_TOO_LATE');
     assert.equal((await cancel(3)).status, 200);
     assert.equal((await cancel(4)).status, 200, 'chưa chọn giờ hẹn thì hủy được');
-    assert.deepEqual(cancelled, ['3', '4']);
+    assert.equal((await cancel(5)).status, 200, 'chưa có thợ: còn 10 phút vẫn hủy được');
+    assert.equal((await cancel(6)).status, 200, 'chưa có thợ: đã qua giờ hẹn (quá hạn tiếp nhận) vẫn hủy được');
+    assert.deepEqual(cancelled, ['3', '4', '5', '6']);
   } finally { server.close(); }
 });
 

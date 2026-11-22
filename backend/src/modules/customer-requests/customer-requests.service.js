@@ -576,9 +576,9 @@ export function createCustomerRequestsService({
             );
           }
 
-          // Như app (techPolicy.getCancellationWindowStatus): còn ≤ 1 giờ tới giờ hẹn (hoặc đã qua giờ hẹn)
-          // thì khách không tự hủy được, phải gọi hotline.
-          if (request.preferred_time) {
+          // Như app (techPolicy.getCancellationWindowStatus, app 17e42ab): đơn CHƯA có thợ (RECEIVED) khách hủy tự do,
+          // kể cả sát giờ / đã qua giờ hẹn. Đơn đã có thợ: còn ≤ 1 giờ tới giờ hẹn (hoặc đã qua) thì phải gọi hotline.
+          if (request.preferred_time && request.request_status !== 'RECEIVED') {
             const msLeft = new Date(request.preferred_time).getTime() - Date.now();
             if (msLeft <= CANCEL_CUTOFF_MS) {
               const minsLeft = Math.max(0, Math.floor(msLeft / 60000));

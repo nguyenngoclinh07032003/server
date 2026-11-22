@@ -10,6 +10,7 @@ import { realtimeHub } from '../../shared/realtime/realtime-hub.js';
 import { toId } from '../../shared/utils/format.js';
 import { createBillingRepository } from './billing.repository.js';
 import { createPayosClient } from './payos-client.js';
+import { bankNameOf } from './bank-names.js';
 import { addDaysYmd, vnYmd } from '../../shared/utils/vn-date.js';
 import { warrantyOnAcceptance } from '../customer-requests/warranty-policy.js';
 import { parseOrThrow as sharedParse } from '../../shared/utils/validation.js';
@@ -621,7 +622,7 @@ export function createBillingService({
         const amount = money(payment.amount);
         return {
           payment_id: Number(payment.payment_id), amount, provider: 'PAYOS',
-          bank_bin: p.bin, account_no: p.accountNumber, account_name: p.accountName || null,
+          bank_bin: p.bin, bank_name: bankNameOf(p.bin), account_no: p.accountNumber, account_name: p.accountName || null,
           // Nội dung chuyển khoản do payOS cấp: khách phải giữ nguyên để payOS nhận biết giao dịch.
           transfer_content: p.description,
           // Ảnh QR chuẩn VietQR (napas247) do img.vietqr.io sinh từ tài khoản + nội dung payOS cấp.

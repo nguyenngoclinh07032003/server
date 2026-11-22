@@ -186,6 +186,7 @@ test('VietQR + payOS: link thanh toán payOS, khách không tự xác nhận chu
     assert.equal(qr.status, 201);
     const d = qr.body.data;
     assert.deepEqual([d.provider, d.amount, d.transfer_content, d.bank_bin, d.account_no], ['PAYOS', 300000, 'HR1', '970422', 'V3CAS0123456789']);
+    assert.equal(d.bank_name, 'MB Bank', 'app hiện tên ngân hàng ở màn QR (BIN 970422)');
     // App chỉ nhận ảnh từ img.vietqr.io: dựng từ đúng tài khoản + nội dung payOS cấp.
     assert.match(d.qr_image_url, /^https:\/\/img\.vietqr\.io\/image\/970422-V3CAS0123456789-compact2\.png\?amount=300000&addInfo=HR1/);
     assert.deepEqual([d.checkout_url, d.qr_code, d.expires_at], ['https://pay.payos.vn/web/pl-1', '000201-1-300000', null]);
