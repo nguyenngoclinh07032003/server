@@ -16,6 +16,8 @@ import { toCustomerRequestDetail, STATUS_DISPLAY_MAP } from '../customer-request
 import { warrantyInfo } from '../customer-requests/warranty-policy.js';
 import { createOfficeRequestsRepository } from './office-requests.repository.js';
 import { createRequestLifecycleOps, STAFF_CANCELLABLE_STATUSES } from './request-lifecycle.js';
+import { createBillingOps } from '../billing/billing.service.js';
+import { createBillingRepository } from '../billing/billing.repository.js';
 import { officeListQuerySchema, officeCancelSchema, reworkSchema, STATUS_GROUPS } from './office-requests.validator.js';
 
 const log = logger.child('OfficeRequests');
@@ -40,6 +42,10 @@ export function createOfficeRequestsService({
   transaction = withTransaction,
   repository = createOfficeRequestsRepository,
   customerRepository = createCustomerRequestsRepository,
+  // Tóm tắt thanh toán cho nhãn danh sách (billing.paymentSummaries). Không truyền: dùng DB thật khi repository cũng là
+  // repository thật; test dùng repository giả thì bỏ qua (payment_summary = null).
+  paymentSummaries = repository === createOfficeRequestsRepository
+    ? (ids) => createBillingOps(createBillingRepository()).paymentSummaries(ids) : null,
   booking = createBookingOps(),
   lifecycle = (client) => createRequestLifecycleOps(client),
   dispatch = defaultDispatch,
@@ -76,6 +82,15 @@ export function createOfficeRequestsService({
       });
       // Thợ đang làm / đã làm mỗi đơn (null = chưa phân công hoặc mọi phân công đã bị hủy).
       const technicians = await repo.latestTechnicians(rows.map((r) => r.request_id));
+      // Nhãn thanh toán (payOS / tiền mặt / hỗn hợp, thợ đã nộp tiền chưa, tự động nghiệm thu). Lỗi -> không chặn danh sách.
+      let payments = new Map();
+      if (paymentSummaries && rows.length) {
+        try {
+          payments = await paymentSummaries(rows.map((r) => r.request_id));
+        } catch (error) {
+          log.warn('Payment summaries unavailable for office list', { err: error });
+        }
+      }
       return {
         items: rows.map((r) => {
           const t = technicians.get(String(r.request_id));
@@ -83,6 +98,7 @@ export function createOfficeRequestsService({
             ...toListItem(r),
             technician: t ? { technician_id: toId(t.technician_id), full_name: t.full_name, employee_code: t.employee_code,
               assignment_status: t.assignment_status } : null,
+            payment_summary: payments.get(String(r.request_id)) ?? null,
           };
         }),
         pagination: { page: q.page, limit: q.limit, total: count, totalPages: Math.ceil(count / q.limit) || 1 },

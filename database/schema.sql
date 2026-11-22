@@ -2492,6 +2492,44 @@ ALTER TABLE hrmss.service ADD CONSTRAINT chk_service_warranty_days CHECK (warran
 
 COMMIT;
 
+
+-- ==============================================================================
+-- PHẦN 30: 20261122_payos_auto_acceptance (nghiệm thu tự động khi khách trả đủ qua payOS)
+--   acceptance_record.customer_confirmation_method thêm 'PAYOS_AUTO': biên bản PASSED do hệ thống lập khi mọi khoản đã trả
+--   của đơn đều do payOS xác nhận (billing.autoAcceptIfPaidOnline). Người lập = tài khoản "system" (LOCKED, mật khẩu
+--   không hợp lệ -> không đăng nhập được). DB mới: role chưa có lúc chạy file này -> tài khoản được tạo ở seed.sql.
+--   Chỉ nới ràng buộc + thêm dữ liệu một lần; tự đủ (không cần hàm pg_temp), chạy lại an toàn.
+-- ==============================================================================
+BEGIN;
+
+DO $$
+DECLARE c record;
+BEGIN
+  FOR c IN
+    SELECT conname FROM pg_constraint
+    WHERE conrelid = 'hrmss.acceptance_record'::regclass AND contype = 'c'
+      AND conname <> 'chk_acceptance_confirmation_method'
+      AND pg_get_constraintdef(oid) ILIKE '%customer_confirmation_method%'
+  LOOP
+    EXECUTE format('ALTER TABLE hrmss.acceptance_record DROP CONSTRAINT %I', c.conname);
+  END LOOP;
+END $$;
+ALTER TABLE hrmss.acceptance_record DROP CONSTRAINT IF EXISTS chk_acceptance_confirmation_method;
+ALTER TABLE hrmss.acceptance_record ADD CONSTRAINT chk_acceptance_confirmation_method CHECK (
+  customer_confirmation_method IN ('APP_SIGNATURE', 'OTP', 'PAPER', 'PAYOS_AUTO'));
+
+INSERT INTO hrmss.user_account (role_id, username, email, password_hash, account_status)
+SELECT role_id, 'system', 'system@hrmss.local', '!', 'LOCKED' FROM hrmss.role WHERE role_code = 'OFFICE_STAFF'
+ON CONFLICT DO NOTHING;
+INSERT INTO hrmss.user_information (user_id, full_name)
+SELECT user_id, 'Hệ thống (tự động)' FROM hrmss.user_account WHERE username = 'system'
+ON CONFLICT DO NOTHING;
+
+-- Quét link payOS còn chờ tiền theo thời điểm tạo (scheduler).
+CREATE INDEX IF NOT EXISTS ix_online_txn_payos_created ON hrmss.online_payment_transaction (created_at) WHERE provider = 'PAYOS';
+
+COMMIT;
+
 -- ==============================================================================
 -- KIỂM TRA SAU KHI CHẠY (mong đợi 54 bảng)
 -- ==============================================================================

@@ -1018,9 +1018,11 @@ export function createTechnicianJobsService({
         const ops = billing(client);
         const cash = data.cash_collected ? await ops.recordCashByTechnician(job.visit.request_id, technicianId) : null;
         // Thu đủ tiền mặt / đơn 0đ -> chờ nghiệm thu ngay; còn thiếu -> chờ khách thanh toán.
+        // Khách đã trả trước đủ qua payOS -> settleAfterWork tự động nghiệm thu, trả COMPLETED và đã tự báo khách
+        // ("đơn đã hoàn tất" + bảo hành) -> không gửi thêm thông báo ở đây.
         const status = await ops.settleAfterWork(job.visit.request_id, technicianId);
         const code = job.visit.request.request_code;
-        await notifier(client).requestCustomer(job.visit.request_id, status === 'READY_FOR_ACCEPTANCE' ? {
+        if (status !== 'COMPLETED') await notifier(client).requestCustomer(job.visit.request_id, status === 'READY_FOR_ACCEPTANCE' ? {
           type: 'JOB_SUBMITTED', icon: '🎉', title: `Đơn ${code} đã hoàn thành`,
           body: 'Kỹ thuật viên đã nộp biên bản và bạn đã thanh toán đủ. Điểm tích lũy đã được cộng; bảo hành bắt đầu khi văn phòng lập biên bản nghiệm thu.',
         } : {

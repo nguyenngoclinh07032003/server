@@ -20,14 +20,6 @@ function warrantyWindow(request) {
   return { state: 'STARTED', startYmd, endYmd, days: Number(request.warranty_days ?? diffDaysYmd(startYmd, endYmd)) };
 }
 
-// Ngày bảo hành khi biên bản nghiệm thu PASSED: bắt đầu = ngày nghiệm thu (giờ VN), hết hạn = bắt đầu + số ngày.
-// Đơn không có dịch vụ được bảo hành (days rỗng / <= 0) -> null.
-export function warrantyPeriodFrom(acceptedAt, days) {
-  if (!(Number(days) > 0)) return null;
-  const start = vnYmd(acceptedAt);
-  return { warranty_start_date: start, warranty_end_date: addDaysYmd(start, Number(days)) };
-}
-
 // Số ngày bảo hành của đơn = số lớn nhất trong các dịch vụ có bảo hành; không dịch vụ nào có -> null (đơn không bảo hành).
 export function warrantyDaysForServices(services) {
   const days = services.map((s) => Number(s.warranty_days)).filter((d) => d > 0);
@@ -36,6 +28,17 @@ export function warrantyDaysForServices(services) {
 
 // Mã bảo hành điện tử = "BH-" + mã đơn gốc.
 export const warrantyCodeOf = (requestCode) => `BH-${requestCode}`;
+
+// Ngày bảo hành khi đơn được nghiệm thu đạt (PASSED). Dùng chung cho văn phòng lập biên bản (office-records) và
+// nghiệm thu tự động khi khách trả đủ qua payOS (billing) để hai đường tính giống hệt nhau.
+// Chỉ đơn thường có dịch vụ được bảo hành (warranty_days > 0) và chưa bắt đầu bảo hành; còn lại trả null.
+// Bắt đầu = ngày nghiệm thu theo giờ VN; hết hạn = bắt đầu + số ngày chụp lúc đặt.
+export function warrantyOnAcceptance(request, { outcome, acceptedAt = new Date() } = {}) {
+  const days = Number(request?.warranty_days);
+  if (outcome !== 'PASSED' || request?.request_type !== 'STANDARD' || request?.warranty_start_date || !(days > 0)) return null;
+  const start = vnYmd(new Date(acceptedAt));
+  return { warranty_start_date: start, warranty_end_date: addDaysYmd(start, days) };
+}
 
 // Thẻ bảo hành điện tử của một đơn thường (null nếu không phải đơn thường).
 // status: NO_WARRANTY (dịch vụ trong đơn không có bảo hành) | NONE (có bảo hành, chưa nghiệm thu PASSED)

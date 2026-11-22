@@ -5,6 +5,7 @@ import { createOfficeRequestsRepository } from '../office-requests/office-reques
 import { createRequestLifecycleOps } from '../office-requests/request-lifecycle.js';
 import { createSchedulerRepository } from './scheduler.repository.js';
 import { SCHEDULER_POLICY } from './scheduler.policy.js';
+import { createBillingService } from '../billing/billing.service.js';
 
 const log = logger.child('Scheduler');
 
@@ -17,7 +18,10 @@ export function createSchedulerService({
   lifecycle = (client) => createRequestLifecycleOps(client),
   notifier = defaultNotifier,
   policy = SCHEDULER_POLICY,
+  // Dịch vụ thanh toán (quét link payOS còn chờ); tạo khi cần lần đầu. Test truyền bản giả.
+  payments = null,
 } = {}) {
+  let billing = payments;
   const office = async (client, n, requestId) => {
     await notifier(client).users(await repository(client).officeStaffIds(), n, requestId);
   };
@@ -51,6 +55,12 @@ export function createSchedulerService({
   }
 
   const jobs = {
+    // Link payOS còn chờ tiền mà webhook chưa tới (trễ / mất): hỏi lại payOS, ghi nhận giao dịch và tự động nghiệm thu
+    // nếu đủ điều kiện (billing.reconcilePendingPayos). payOS chưa cấu hình -> 0.
+    async reconcilePayos() {
+      billing ??= createBillingService();
+      return billing.reconcilePendingPayos();
+    },
     // Quá giờ hẹn vẫn chưa có thợ -> tự hủy, trả voucher, báo khách và văn phòng.
     async cancelOverdueUnassigned() {
       const rows = await repository().overdueUnassigned(policy.batchSize);

@@ -711,3 +711,237 @@ test('Đổi 2 chiều VietQR <-> Tiền mặt khi QR chưa trả: hủy giao d�
     server.close();
   }
 });
+
+// ---------------- Nghiệm thu tự động khi trả đủ qua payOS (tài liệu 22/11/2026) ----------------
+
+// Repo giả có thêm các bước nghiệm thu tự động: tài khoản Hệ thống (id 1), biên bản, duyệt kết quả, bàn giao tiền mặt.
+function autoRepo({ systemUserId = 1 } = {}) {
+  const repo = fakeRepo();
+  const { state } = repo;
+  Object.assign(state, { acceptances: [], reviews: [], handovers: new Map(), systemUserId });
+  const roleOf = (uid) => ({ 40: 'TECHNICIAN', 3: 'OFFICE_STAFF' })[uid] ?? null;
+  Object.assign(repo, {
+    context: {},
+    async findSystemUserId() { return state.systemUserId; },
+    async listAcceptances(rid) { return state.acceptances.filter((a) => String(a.request_id) === String(rid)); },
+    async insertAcceptance(f) { const a = { acceptance_id: state.acceptances.length + 1, ...f }; state.acceptances.push(a); return a; },
+    async latestVisit() { return { visit_id: 900 }; },
+    async insertResultReview(f) { state.reviews.push(f); },
+    async technicianOfVisit() { return 40; },
+    async confirmedPaymentsWithHandover(ids) {
+      return state.payments.filter((p) => ids.includes(String(p.request_id)) && p.payment_status === 'CONFIRMED')
+        .map((p) => ({ ...p, receiver_role: roleOf(p.received_by), ...(state.handovers.get(p.payment_id) ?? {}) }));
+    },
+    async autoAcceptedRequestIds(ids) {
+      return new Set(state.acceptances.filter((a) => a.customer_confirmation_method === 'PAYOS_AUTO'
+        && ids.includes(String(a.request_id))).map((a) => String(a.request_id)));
+    },
+    async payosLinksOfRequest(rid) {
+      return state.online.filter((t) => t.provider === 'PAYOS').map((t) => ({ ...t,
+        payment_status: state.payments.find((p) => p.payment_id === t.payment_id)?.payment_status }))
+        .filter((t) => String(state.payments.find((p) => p.payment_id === t.payment_id)?.request_id) === String(rid));
+    },
+    async pendingPayosLinks() {
+      return state.online.filter((t) => t.provider === 'PAYOS'
+        && state.payments.find((p) => p.payment_id === t.payment_id)?.payment_status === 'PENDING');
+    },
+  });
+  return repo;
+}
+
+// Ghi lại thông báo / realtime để kiểm tra ai được báo.
+function recorder() {
+  const sent = [];
+  const emitted = [];
+  const notifier = () => ({
+    ...noopNotifier(),
+    async requestCustomer(id, n) { sent.push(['customer', String(id), n.type, n.body]); },
+    async users(ids, n, requestId) { sent.push(['users', ids.map(String).join(','), n.type, String(requestId)]); },
+    async permission(code, n, opts = {}) { sent.push(['permission', code, n.type, String(opts.requestId)]); },
+  });
+  const realtime = {
+    toRequest() {}, toUser() {},
+    toOffice(event, payload) { emitted.push([event, payload]); },
+  };
+  return { sent, emitted, notifier, realtime };
+}
+
+const todayVn = () => new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);
+const plusDays = (ymd, n) => { const d = new Date(`${ymd}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+
+test('Nghiệm thu tự động: thợ đã xong + payOS báo đủ tiền -> biên bản PASSED (Hệ thống, PAYOS_AUTO), bảo hành, COMPLETED, báo khách/thợ/văn phòng', async () => {
+  const repo = autoRepo();
+  const req = repo.state.requests[0];
+  Object.assign(req, { request_status: 'PENDING_PAYMENT', preferred_payment_method: 'BANK_TRANSFER' });
+  const rec = recorder();
+  const { server, call, webhook } = await start(repo, { notifier: rec.notifier, realtime: rec.realtime });
+  try {
+    assert.equal((await call('C1', 'POST', '/5/payments/vietqr')).status, 201);
+    assert.equal((await webhook(tx('N1'))).body.result, 'CONFIRMED');
+
+    assert.equal(req.request_status, 'COMPLETED');
+    assert.deepEqual(repo.state.acceptances.map((a) => [a.acceptance_outcome, a.customer_confirmation_method, a.recorded_by]),
+      [['PASSED', 'PAYOS_AUTO', 1]]);
+    // Bảo hành 60 ngày bắt đầu từ ngày nghiệm thu (giờ VN), cùng quy tắc với văn phòng lập biên bản.
+    assert.deepEqual([req.warranty_start_date, req.warranty_end_date], [todayVn(), plusDays(todayVn(), 60)]);
+    assert.deepEqual(repo.state.reviews.map((r) => [r.visit_id, r.review_outcome, r.reviewed_by]), [[900, 'APPROVED', 1]]);
+    assert.deepEqual(repo.state.history.slice(-2).map((h) => [h.from, h.to, h.changedBy]),
+      [['PENDING_PAYMENT', 'READY_FOR_ACCEPTANCE', null], ['READY_FOR_ACCEPTANCE', 'COMPLETED', 1]]);
+    assert.equal(repo.state.points.filter((p) => p.reason_type === 'ORDER_COMPLETED').length, 1, 'cộng điểm đúng 1 lần');
+
+    const types = rec.sent.map((s) => s.slice(0, 3).join(':'));
+    assert.ok(types.includes('customer:5:REQUEST_COMPLETED'));
+    assert.ok(rec.sent.find((s) => s[2] === 'REQUEST_COMPLETED')[3].includes(`đến hết ${plusDays(todayVn(), 60).split('-').reverse().join('/')}`));
+    assert.ok(types.includes('users:40:ACCEPTANCE_APPROVED'));
+    // Thông báo văn phòng gắn đơn 5 -> notifier thật phát request:updated { request_id: 5, type: 'ORDER_AUTO_COMPLETED' }.
+    assert.deepEqual(rec.sent.find((s) => s[0] === 'permission'), ['permission', 'request.manage', 'ORDER_AUTO_COMPLETED', '5']);
+    assert.deepEqual(rec.emitted, [], 'không phát sự kiện realtime riêng ngoài thông báo / đổi trạng thái');
+
+    // Webhook gửi lại: không ghi tiền / biên bản lần 2.
+    assert.equal((await webhook(tx('N1'))).body.result, 'DUPLICATE');
+    assert.equal(repo.state.acceptances.length, 1);
+  } finally { server.close(); }
+});
+
+test('Nghiệm thu tự động: trả trước khi thợ xong -> giữ trạng thái; thợ nộp biên bản mới tự hoàn thành', async () => {
+  const repo = autoRepo();
+  const req = repo.state.requests[0];
+  Object.assign(req, { request_status: 'READY_FOR_REPAIR', preferred_payment_method: 'BANK_TRANSFER' });
+  const { server, call, webhook } = await start(repo);
+  try {
+    assert.equal((await call('C1', 'POST', '/5/payments/vietqr')).status, 201);
+    assert.equal((await webhook(tx('N2'))).body.result, 'CONFIRMED');
+    assert.equal(req.request_status, 'READY_FOR_REPAIR', 'thợ chưa xong: chỉ ghi nhận tiền');
+    assert.equal(repo.state.acceptances.length, 0);
+  } finally { server.close(); }
+  // Thợ nộp biên bản: đơn sang chờ thanh toán rồi settleAfterWork thấy đã đủ tiền payOS -> COMPLETED.
+  req.request_status = 'PENDING_PAYMENT';
+  const ops = createBillingOps(repo, { formulas: fakeFormulas, notify: noopNotifier });
+  assert.equal(await ops.settleAfterWork(5, 40), 'COMPLETED');
+  assert.equal(req.request_status, 'COMPLETED');
+  assert.equal(repo.state.acceptances[0].customer_confirmation_method, 'PAYOS_AUTO');
+});
+
+test('Không tự nghiệm thu: có tiền mặt (hỗn hợp), văn phòng xác nhận chuyển khoản tay, biên bản FAILED, thiếu tài khoản Hệ thống, đơn 0đ', async () => {
+  const opsOf = (repo) => createBillingOps(repo, { formulas: fakeFormulas, notify: noopNotifier });
+  const payos = (amount, ref) => ({ request_id: 5, amount, payment_method: 'BANK_TRANSFER', payment_channel: 'ONLINE',
+    payment_status: 'CONFIRMED', transaction_reference: ref });
+  const cases = [
+    ['hỗn hợp tiền mặt + payOS', (r) => {
+      r.state.payments.push({ payment_id: 81, request_id: 5, amount: 100000, payment_method: 'CASH', payment_channel: 'DIRECT',
+        payment_status: 'CONFIRMED', received_by: 40 });
+      r.state.payments.push({ payment_id: 82, ...payos(200000, 'PAYOS-M1') });
+    }],
+    ['văn phòng xác nhận chuyển khoản tay (không có mã payOS)', (r) => { r.state.payments.push({ payment_id: 83, ...payos(300000, null) }); }],
+    ['đã có biên bản FAILED', (r) => {
+      r.state.payments.push({ payment_id: 84, ...payos(300000, 'PAYOS-F1') });
+      r.state.acceptances.push({ acceptance_id: 9, request_id: 5, acceptance_outcome: 'FAILED' });
+    }],
+    ['thiếu tài khoản Hệ thống', (r) => {
+      r.state.payments.push({ payment_id: 85, ...payos(300000, 'PAYOS-S1') });
+      r.state.systemUserId = null;
+    }],
+  ];
+  for (const [why, setup] of cases) {
+    const repo = autoRepo();
+    repo.state.requests[0].request_status = 'PENDING_PAYMENT';
+    setup(repo);
+    assert.equal(await opsOf(repo).settleAfterWork(5, 40), 'READY_FOR_ACCEPTANCE', why);
+    assert.equal(repo.state.requests[0].request_status, 'READY_FOR_ACCEPTANCE', why);
+    assert.equal(repo.state.acceptances.filter((a) => a.customer_confirmation_method === 'PAYOS_AUTO').length, 0, why);
+    assert.equal(repo.state.requests[0].warranty_start_date ?? null, null, why);
+  }
+  // Đơn bảo hành 0đ: không có khoản payOS nào -> văn phòng nghiệm thu tay.
+  const repo = autoRepo();
+  repo.state.requests[2].request_status = 'PENDING_PAYMENT';
+  assert.equal(await opsOf(repo).settleAfterWork(7, 40), 'READY_FOR_ACCEPTANCE');
+});
+
+test('Tóm tắt thanh toán cho web văn phòng: kênh trả, tình trạng nộp tiền mặt của thợ, đã tự nghiệm thu', async () => {
+  const repo = autoRepo();
+  repo.state.requests.push({ ...repo.state.requests[0], request_id: 8, request_code: 'REQ-8' },
+    { ...repo.state.requests[0], request_id: 9, request_code: 'REQ-9' });
+  const pay = (id, rid, amount, method, extra = {}) => repo.state.payments.push({ payment_id: id, request_id: rid, amount,
+    payment_method: method, payment_channel: method === 'CASH' ? 'DIRECT' : 'ONLINE', payment_status: 'CONFIRMED', ...extra });
+  pay(1, 5, 300000, 'BANK_TRANSFER', { transaction_reference: 'PAYOS-A' });
+  repo.state.acceptances.push({ acceptance_id: 1, request_id: 5, acceptance_outcome: 'PASSED', customer_confirmation_method: 'PAYOS_AUTO' });
+  pay(2, 8, 100000, 'CASH', { received_by: 40 });
+  pay(3, 8, 200000, 'BANK_TRANSFER', { transaction_reference: 'PAYOS-B' });
+  repo.state.handovers.set(2, { handover_id: 77, handover_status: 'SUBMITTED' });
+  pay(4, 9, 300000, 'CASH', { received_by: 3 });
+  const ops = createBillingOps(repo, { formulas: fakeFormulas });
+  const s = await ops.paymentSummaries([5, 8, 9, 6]);
+  assert.deepEqual(s.get('5'), { channel: 'PAYOS', paid_amount: 300000, remaining_amount: 0, paid_in_full: true,
+    cash_handover_status: null, cash_held_by_technician: 0, handover_ids: [], auto_accepted: true });
+  assert.deepEqual(s.get('8'), { channel: 'MIXED', paid_amount: 300000, remaining_amount: 0, paid_in_full: true,
+    cash_handover_status: 'SUBMITTED', cash_held_by_technician: 100000, handover_ids: [77], auto_accepted: false });
+  assert.equal(s.get('9').channel, 'CASH');
+  assert.equal(s.get('9').cash_handover_status, null, 'văn phòng tự thu tiền mặt: không cần thợ nộp');
+  assert.equal(s.get('6').channel, null, 'chưa trả gì');
+  // Thợ chưa nộp / đợt bàn giao bị từ chối.
+  repo.state.handovers.delete(2);
+  assert.equal((await ops.paymentSummaries([8])).get('8').cash_handover_status, 'NOT_SUBMITTED');
+  repo.state.handovers.set(2, { handover_id: 78, handover_status: 'REJECTED' });
+  assert.equal((await ops.paymentSummaries([8])).get('8').cash_handover_status, 'REJECTED');
+  repo.state.handovers.set(2, { handover_id: 79, handover_status: 'CONFIRMED' });
+  const confirmed = (await ops.paymentSummaries([8])).get('8');
+  assert.deepEqual([confirmed.cash_handover_status, confirmed.cash_held_by_technician], ['CONFIRMED', 0]);
+});
+
+test('Tra soát payOS (webhook mất): văn phòng bấm kiểm tra -> ghi nhận giao dịch + tự nghiệm thu; bấm lại không ghi trùng; quét định kỳ', async () => {
+  const repo = autoRepo();
+  const req = repo.state.requests[0];
+  Object.assign(req, { request_status: 'PENDING_PAYMENT', preferred_payment_method: 'BANK_TRANSFER' });
+  const payos = fakePayos();
+  let paid = false;
+  payos.getPaymentLink = async (id) => ({ id, orderCode: 1, amount: 300000, status: paid ? 'PAID' : 'PENDING',
+    transactions: paid ? [{ reference: 'N7', amount: 300000, description: 'HR1', transactionDateTime: '2026-11-22 09:00:00',
+      counterAccountBankName: 'MB Bank' }] : [] });
+  const { server, call } = await start(repo, { payos });
+  try {
+    assert.equal((await call('C1', 'POST', '/5/payments/vietqr')).status, 201);
+    const none = await call('S1', 'POST', '/office/requests/5/payments/check-payos');
+    assert.equal(none.status, 200);
+    assert.deepEqual([none.body.data.checked_links, none.body.data.credited_transactions, none.body.data.links[0].link_status], [1, 0, 'PENDING']);
+    assert.equal(req.request_status, 'PENDING_PAYMENT');
+
+    paid = true;
+    const hit = await call('S1', 'POST', '/office/requests/5/payments/check-payos');
+    assert.equal(hit.status, 200);
+    assert.equal(hit.body.data.credited_transactions, 1);
+    assert.deepEqual(hit.body.data.links[0].results, ['CONFIRMED']);
+    assert.equal(req.request_status, 'COMPLETED', 'đủ tiền payOS -> tự động nghiệm thu như webhook');
+    assert.equal(hit.body.data.bill.payment_summary.auto_accepted, true);
+    assert.equal(hit.body.data.bill.payment_summary.channel, 'PAYOS');
+
+    const again = await call('S1', 'POST', '/office/requests/5/payments/check-payos');
+    assert.deepEqual(again.body.data.links[0].results, ['DUPLICATE']);
+    assert.equal(repo.state.payments.filter((p) => p.payment_status === 'CONFIRMED').length, 1);
+
+    assert.equal((await call('C1', 'POST', '/office/requests/5/payments/check-payos')).status, 403, 'khách không gọi được');
+    assert.equal((await call('S1', 'POST', '/office/requests/99/payments/check-payos')).status, 404);
+  } finally { server.close(); }
+
+  const off = await start(autoRepo(), { payos: { configured: false } });
+  try {
+    assert.equal((await off.call('S1', 'POST', '/office/requests/5/payments/check-payos')).status, 503);
+  } finally { off.server.close(); }
+
+  // Quét định kỳ: link còn chờ -> hỏi payOS; cùng link không hỏi lại trong 5 phút.
+  const repo2 = autoRepo();
+  Object.assign(repo2.state.requests[0], { request_status: 'PENDING_PAYMENT', preferred_payment_method: 'BANK_TRANSFER' });
+  const payos2 = fakePayos();
+  let asked = 0;
+  payos2.getPaymentLink = async (id) => { asked += 1; return { id, status: 'PAID', transactions: [
+    { reference: 'N8', amount: 300000, description: 'HR1', transactionDateTime: '2026-11-22 09:05:00' }] }; };
+  const svc = createBillingService({ transaction: (w) => w({}), repository: () => repo2, notifier: noopNotifier,
+    realtime: { toOffice() {}, toRequest() {}, toUser() {} }, formulas: fakeFormulas, payos: payos2, payosChecksumKey: CHECKSUM,
+    payosOptions: { returnUrl: 'https://hrmss.test/ok', cancelUrl: 'https://hrmss.test/cancel', linkTtlMinutes: 0, descriptionPrefix: 'HR' } });
+  await svc.createVietQr(10, 5);
+  const at = new Date();
+  assert.equal(await svc.reconcilePendingPayos({ at }), 1);
+  assert.equal(repo2.state.requests[0].request_status, 'COMPLETED');
+  assert.equal(await svc.reconcilePendingPayos({ at: new Date(at.getTime() + 60e3) }), 0);
+  assert.equal(asked, 1, 'link đã xử lý xong không còn chờ -> không hỏi lại');
+  assert.equal(await createBillingService({ payos: { configured: false } }).reconcilePendingPayos(), 0, 'chưa cấu hình payOS -> bỏ qua');
+});

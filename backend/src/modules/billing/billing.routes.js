@@ -25,6 +25,9 @@ export function createOfficePaymentRoutes(service, sessionService) {
     success(res, { code: 'BILL_RETRIEVED', message: 'Bill retrieved.', data: await service.getOfficeBill(req.params.id) })));
   router.post('/:id/payments/confirm', requireAnyPermission(...OFFICE_WORK_PERMISSIONS), asyncHandler(async (req, res) =>
     success(res, { code: 'PAYMENT_CONFIRMED', message: 'Payment recorded.', data: await service.officeConfirmPayment(req.auth.account.user_id, req.params.id, req.body) })));
+  // Tra soát payOS (webhook trễ / mất): hỏi payOS, ghi nhận giao dịch chưa có, đủ tiền thì tự động nghiệm thu.
+  router.post('/:id/payments/check-payos', requireAnyPermission(...OFFICE_WORK_PERMISSIONS), asyncHandler(async (req, res) =>
+    success(res, { code: 'PAYOS_CHECKED', message: 'payOS transactions checked.', data: await service.officeCheckPayos(req.auth.account.user_id, req.params.id) })));
   return router;
 }
 

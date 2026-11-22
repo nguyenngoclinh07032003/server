@@ -36,6 +36,7 @@ function fixture() {
       async users(ids, n, requestId) { state.sent.push([ids.join(','), n.type, String(requestId)]); },
       async requestCustomer(id, n) { state.sent.push(['customer', n.type, String(id)]); },
     }),
+    payments: { async reconcilePendingPayos() { state.payosRuns = (state.payosRuns ?? 0) + 1; return 0; } },
   });
   return { state, service };
 }
@@ -43,7 +44,8 @@ function fixture() {
 test('Scheduler: một lượt chạy đủ tác vụ, mỗi cảnh báo chỉ gửi một lần, hệ thống hủy đơn với changed_by = null', async () => {
   const { state, service } = fixture();
   const first = await service.runOnce();
-  assert.deepEqual(first, { cancelOverdueUnassigned: 1, alertUnassigned: 0, expireQuotes: 1, remindQuotes: 1, alertLateDepartures: 1, notifyExpiringWarranties: 0 });
+  assert.deepEqual(first, { reconcilePayos: 0, cancelOverdueUnassigned: 1, alertUnassigned: 0, expireQuotes: 1, remindQuotes: 1, alertLateDepartures: 1, notifyExpiringWarranties: 0 });
+  assert.equal(state.payosRuns, 1, 'mỗi lượt quét lại link payOS còn chờ một lần');
 
   // Quá giờ hẹn chưa có thợ -> hủy, người thực hiện là hệ thống (by = null); đơn vừa hủy thì không báo "chưa có thợ" nữa.
   assert.deepEqual(state.cancelled[0], [1, null, 'Hệ thống tự hủy: quá giờ hẹn nhưng chưa có thợ nhận']);
@@ -57,7 +59,7 @@ test('Scheduler: một lượt chạy đủ tác vụ, mỗi cảnh báo chỉ g
   const sentBefore = state.sent.length;
   state.sentQuotes.delete(9);
   const second = await service.runOnce();
-  assert.deepEqual(second, { cancelOverdueUnassigned: 0, alertUnassigned: 0, expireQuotes: 0, remindQuotes: 0, alertLateDepartures: 0, notifyExpiringWarranties: 0 });
+  assert.deepEqual(second, { reconcilePayos: 0, cancelOverdueUnassigned: 0, alertUnassigned: 0, expireQuotes: 0, remindQuotes: 0, alertLateDepartures: 0, notifyExpiringWarranties: 0 });
   assert.equal(state.sent.length, sentBefore);
 });
 
@@ -78,6 +80,7 @@ test('Scheduler: đơn chưa có thợ đang chờ -> báo văn phòng; lỗi �
       officeStaffIds: async () => [3],
     }),
     notifier: () => ({ async users() {} }),
+    payments: { async reconcilePendingPayos() { return 0; } },
   });
   const result = await broken.runOnce();
   assert.equal(result.cancelOverdueUnassigned, 'error');

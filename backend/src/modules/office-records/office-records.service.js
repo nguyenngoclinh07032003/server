@@ -5,7 +5,7 @@ import { sanitizeRichText } from '../../shared/utils/security.js';
 import { toId, toIsoTimestamp } from '../../shared/utils/format.js';
 import { parseOrThrow } from '../../shared/utils/validation.js';
 import { createOfficeRecordsRepository } from './office-records.repository.js';
-import { warrantyPeriodFrom } from '../customer-requests/warranty-policy.js';
+import { warrantyOnAcceptance } from '../customer-requests/warranty-policy.js';
 import { vnYmd } from '../../shared/utils/vn-date.js';
 import {
   requestParamsSchema, acceptanceParamsSchema, invoiceParamsSchema,
@@ -60,12 +60,15 @@ export function createOfficeRecordsService({
     return request;
   }
 
-  // Biên bản PASSED đầu tiên của đơn thường: ghi ngày bảo hành (warrantyPeriodFrom). Đã có thì giữ nguyên;
+  // Biên bản PASSED đầu tiên của đơn thường: ghi ngày bảo hành. Đã có thì giữ nguyên;
   // đơn không có dịch vụ được bảo hành (warranty_days NULL) thì không bắt đầu gì.
+  // Quy tắc ngày nằm ở warrantyOnAcceptance (dùng chung với nghiệm thu tự động payOS).
   async function startWarranty(repo, request, record) {
-    if (record.acceptance_outcome !== 'PASSED' || request.request_type !== 'STANDARD' || request.warranty_start_date) return null;
-    const warranty = warrantyPeriodFrom(new Date(record.acceptance_date ?? Date.now()), request.warranty_days);
-    if (warranty) await repo.updateRequest(request.request_id, warranty);
+    const warranty = warrantyOnAcceptance(request, {
+      outcome: record.acceptance_outcome, acceptedAt: record.acceptance_date ?? Date.now(),
+    });
+    if (!warranty) return null;
+    await repo.updateRequest(request.request_id, warranty);
     return warranty;
   }
 
