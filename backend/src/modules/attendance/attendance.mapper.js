@@ -1,10 +1,14 @@
+// toId, toIsoTimestamp: ép BIGINT sang số an toàn và chuẩn hóa mốc thời gian ISO UTC.
 import { toId, toIsoTimestamp } from '../../shared/utils/format.js';
+// Các hàm quy tắc thời gian ca: ca qua nửa đêm, phân loại ngày thường/Chủ nhật, thời lượng phút và định dạng HH:mm.
 import { crossesMidnight, dayType, durationMinutes, hhmm } from './attendance.policy.js';
 
 // Dạng dữ liệu trả FE: docs/PROMPT_FE_CHAM_CONG_LUONG_V2.md mục 5 (camelCase như VietHaShop).
+// optId / num: ép ID và số tùy chọn (giữ nguyên null nếu cột DB trống).
 const optId = (value) => (value == null ? null : toId(value));
 const num = (value) => (value == null ? null : Number(value));
 
+// toUser: chuẩn hóa thông tin nhân sự (id, họ tên, mã nhân viên, vai trò, chức vụ) hiển thị trên bảng công.
 export const toUser = (u) => ({
   id: toId(u.user_id),
   fullName: u.full_name ?? u.username ?? null,
@@ -13,6 +17,7 @@ export const toUser = (u) => ({
   positionName: u.position_name ?? null,
 });
 
+// toShift: chuẩn hóa 1 ca văn phòng (work_shift) kèm thời lượng phút, cờ qua nửa đêm và số lượt đã chấm.
 export const toShift = (s) => {
   const start = s.start_hhmm ?? hhmm(s.start_time);
   const end = s.end_hhmm ?? hhmm(s.end_time);
@@ -30,6 +35,7 @@ export const toShift = (s) => {
   };
 };
 
+// toCheckIn: trích thông tin tọa độ GPS và cảnh báo ngoài văn phòng (chỉ có khi nhân viên tự check-in).
 export const toCheckIn = (e) => (e.source === 'self' && e.check_in_latitude != null ? {
   latitude: num(e.check_in_latitude),
   longitude: num(e.check_in_longitude),
@@ -39,6 +45,7 @@ export const toCheckIn = (e) => (e.source === 'self' && e.check_in_latitude != n
   note: e.employee_note ?? null,
 } : null);
 
+// toEntry: chuẩn hóa 1 lượt chấm công (attendance_entry) gồm nguồn chấm, trạng thái duyệt và GPS checkIn.
 export const toEntry = (e) => ({
   entryId: toId(e.entry_id),
   type: e.entry_type,

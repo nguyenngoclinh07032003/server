@@ -1,7 +1,10 @@
+// z (Zod): kiểm tra hợp lệ toàn bộ tham số cho danh mục ca, chấm công GPS, kỳ công và vi phạm.
 import { z } from 'zod';
+// ATTENDANCE_POLICY: các ngưỡng giới hạn (số ca tối đa/ngày, khoảng ngày tra cứu tối đa).
 import { ATTENDANCE_POLICY } from './attendance.policy.js';
 
 // Hợp đồng FE: docs/PROMPT_FE_CHAM_CONG_LUONG_V2.md mục 5 (tên trường camelCase như VietHaShop).
+// Các schema nền dùng chung: idText (URL), id (JSON), day (YYYY-MM-DD), clock (HH:mm 24h), text (cắt trắng), money (>=0, tối đa 2 chữ số thập phân).
 const idText = z.string().regex(/^[1-9]\d{0,18}$/, 'ID must be a valid positive integer.');
 const id = z.union([z.number().int().positive().max(Number.MAX_SAFE_INTEGER), idText]).transform(String);
 const day = z.string().date('Date must be in YYYY-MM-DD format.');
@@ -10,6 +13,7 @@ const text = (min, max) => z.string().trim().min(min).max(max);
 const money = z.number().min(0).max(9_999_999_999.99)
   .refine((v) => Math.round(v * 100) === v * 100, 'At most 2 decimal places.');
 
+// idParams / entryParams: kiểm tra tham số :id và :entryId trên URL.
 export const idParams = z.object({ id: idText });
 export const entryParams = z.object({ id: idText, entryId: idText });
 

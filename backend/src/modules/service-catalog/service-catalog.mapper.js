@@ -1,3 +1,4 @@
+// toId, toIsoTimestamp: ép BIGINT sang số an toàn và chuẩn hóa thời gian ISO UTC; toMediaUrl: đổi storage_key sang URL /api/v1/media/...
 import { toId, toIsoTimestamp } from '../../shared/utils/format.js';
 import { toMediaUrl } from '../../shared/utils/media-url.js';
 

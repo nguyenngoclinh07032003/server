@@ -14,6 +14,7 @@ import {
   violationCreateSchema, violationsQuerySchema, violationUpdateSchema,
 } from './attendance.validator.js';
 
+// log: logger con 'AttendanceConfig'; clean: lọc XSS; isUnique: bắt mã lỗi PostgreSQL 23505; parseId: kiểm tra ID dương.
 const log = logger.child('AttendanceConfig');
 const clean = (value) => (value ? sanitizeRichText(value) : null);
 const isUnique = (error) => error?.parent?.code === '23505' || error?.original?.code === '23505';
@@ -31,9 +32,11 @@ export function createPeriodsViolationsService({
   accountScope = createAccountScope(),
   notifier = defaultNotifier,
 } = {}) {
+  // assertScope: đảm bảo người ghi/sửa/xóa vi phạm có vai trò cao hơn nhân sự bị tác động.
   const assertScope = (actor, roleCode) =>
     accountScope.assertCanManage(actor, [roleCode], 'You can only manage violations of staff below your role.');
 
+  // assertNoOverlap: kiểm tra khoảng [start, end] không giao ngày với bất kỳ kỳ công nào khác (trừ exceptId khi sửa).
   async function assertNoOverlap(repo, start, end, exceptId = null) {
     const clash = await repo.overlappingPeriod(start, end, exceptId);
     if (clash) throw new AppError(409, 'PERIOD_OVERLAP', `The dates overlap period ${clash.pay_month}/${clash.pay_year}.`,

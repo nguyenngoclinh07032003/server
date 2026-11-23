@@ -1,8 +1,10 @@
+// QueryTypes: chỉ định kiểu SELECT cho SQL thuần; ormContext: lấy database instance và options transaction.
 import { QueryTypes } from 'sequelize';
 import { ormContext } from '../../db/orm-context.js';
 
 // Thời gian trong DB là UTC không múi giờ -> so với now() AT TIME ZONE 'UTC'.
 const NOW = "(now() AT TIME ZONE 'UTC')";
+// CLOCKING: 3 vai trò nhân sự áp dụng chấm công (không gồm ADMIN và CUSTOMER).
 const CLOCKING = "('MANAGER', 'OFFICE_STAFF', 'TECHNICIAN')";
 
 /**
@@ -10,6 +12,7 @@ const CLOCKING = "('MANAGER', 'OFFICE_STAFF', 'TECHNICIAN')";
  * giờ MÁY (máy +07:00 -> ghi lệch 7 tiếng vào cột TIMESTAMP WITHOUT TIME ZONE vốn lưu UTC).
  */
 const utc = (value) => (value instanceof Date ? value.toISOString().replace('T', ' ').replace('Z', '') : value);
+// utcParams: quét mọi tham số truyền vào SQL và chuyển đối tượng Date sang chuỗi UTC chuẩn.
 const utcParams = (params = {}) => Object.fromEntries(Object.entries(params).map(([key, value]) => [key, utc(value)]));
 
 // Cột được phép ghi theo bảng (chặn mass assignment: chỉ các khóa này vào SQL).
@@ -24,9 +27,11 @@ const COLUMNS = {
     'max_errors_for_allowance', 'count_sunday_in_bonus', 'note', 'created_by', 'updated_by']),
   employee_violation: new Set(['user_id', 'violation_date', 'fine_amount', 'description', 'recorded_by']),
 };
+// ID_COLUMN: tên cột khóa chính tương ứng của từng bảng trong nhóm chấm công.
 const ID_COLUMN = { work_shift: 'shift_id', attendance_day: 'attendance_id', attendance_entry: 'entry_id',
   attendance_period: 'period_id', employee_violation: 'violation_id' };
 
+// pick: lọc fields chỉ giữ các cột nằm trong whitelist COLUMNS[table] và khác undefined.
 function pick(table, fields) {
   const entries = Object.entries(fields).filter(([key, value]) => COLUMNS[table].has(key) && value !== undefined);
   return { keys: entries.map(([key]) => key), values: Object.fromEntries(entries) };

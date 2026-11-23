@@ -1,5 +1,7 @@
+// z (Zod): kiểm tra hợp lệ dữ liệu tạo/sửa ca làm việc và truy vấn lịch theo ngày của thợ.
 import { z } from 'zod';
 
+// Các schema cơ bản tái sử dụng: id (URL), bodyId (JSON), isoDateTime (ISO 8601), day (YYYY-MM-DD), reason (3..500 ký tự).
 const id = z.string().regex(/^[1-9]\d{0,18}$/, 'ID must be a valid positive integer.');
 const bodyId = z.union([z.number().int().positive().max(Number.MAX_SAFE_INTEGER), id]).transform(String);
 const isoDateTime = z.string().datetime({ offset: true }).or(z.string().datetime());

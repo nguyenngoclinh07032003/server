@@ -1,11 +1,14 @@
+// withTransaction: chạy thao tác ghi ACID; AppError/logger/parseOrThrow: xử lý lỗi, log và validate Zod.
 import { withTransaction } from '../../db/transaction.js';
 import { AppError } from '../../shared/utils/app-error.js';
 import { logger } from '../../shared/utils/logger.js';
 import { parseOrThrow } from '../../shared/utils/validation.js';
+// createAttendanceRepository: tầng SQL cho bảng work_shift; toShift: mapper DTO ca làm việc.
 import { createAttendanceRepository } from './attendance.repository.js';
 import { toShift } from './attendance.mapper.js';
 import { idParams, shiftCreateSchema, shiftUpdateSchema } from './attendance.validator.js';
 
+// log: logger con 'WorkShifts'; notFound: lỗi 404; isUnique (23505 = trùng mã ca); isFkBlocked (23503 = ca đang có lượt chấm).
 const log = logger.child('WorkShifts');
 const notFound = () => new AppError(404, 'SHIFT_NOT_FOUND', 'Shift not found.');
 const isUnique = (error) => error?.parent?.code === '23505' || error?.original?.code === '23505';
@@ -16,6 +19,7 @@ const isFkBlocked = (error) => error?.parent?.code === '23503' || error?.origina
  * chỉ tắt. Sửa giờ ca chỉ áp dụng cho lượt chấm sau: lượt cũ đã chụp mã / tên / giờ lúc chấm.
  */
 export function createWorkShiftsService({ transaction = withTransaction, repository = createAttendanceRepository } = {}) {
+  // parseId: kiểm tra shiftId trên URL phải là số nguyên dương hợp lệ.
   const parseId = (raw) => parseOrThrow(idParams, { id: String(raw ?? '') }, 'Invalid shift ID.', 'id').id;
 
   return {

@@ -1,15 +1,21 @@
+// Op, Transaction, fn, col, literal, where: tiện ích truy vấn SQL và khóa dòng của Sequelize.
 import { Op, Transaction, fn, col, literal, where } from 'sequelize';
+// ormContext: chuẩn hóa ngữ cảnh Sequelize (models, transaction options, database instance).
 import { ormContext } from '../../db/orm-context.js';
+// likePattern: escape ký tự đặc biệt trước khi dùng ILIKE tìm kiếm.
 import { likePattern } from '../../shared/utils/sql-like.js';
 
+// serviceFields: danh sách trắng các cột của bảng hrmss.service được phép INSERT/UPDATE.
 const serviceFields = ['category_id', 'service_name', 'description', 'base_price', 'is_active', 'warranty_days'];
 
 // Truy vấn bảng service/service_category bằng Sequelize; không xóa cứng, chỉ đổi is_active.
 export function createServiceCatalogRepository(context) {
   const { models, options, database } = ormContext(context);
+  // 4 model chính: bảng dịch vụ, danh mục, ảnh gallery và các bước quy trình mẫu.
   const {
     service: Service, service_category: Category, service_image: Image, service_procedure_step: ProcedureTemplate,
   } = models;
+  // includeCategory: cấu hình JOIN bảng service_category cho API quản trị (lấy cả danh mục ẩn).
   const includeCategory = {
     model: Category, as: 'category', attributes: ['category_id', 'category_name', 'is_active'], required: true,
   };
@@ -19,6 +25,7 @@ export function createServiceCatalogRepository(context) {
     if (!options.transaction) throw new TypeError('Transaction required for row lock');
     return { lock: { level: Transaction.LOCK.NO_KEY_UPDATE, of } };
   };
+  // includeActiveCategory: cấu hình JOIN chỉ lấy danh mục đang bật (is_active = true) cho API công khai của app khách.
   const includeActiveCategory = {
     model: Category, as: 'category', attributes: ['category_name', 'description', 'type_icon', 'icon', 'color_icon'],
     where: { is_active: true }, required: true,

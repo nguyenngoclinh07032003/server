@@ -1,3 +1,4 @@
+// pino-pretty: thư viện in log JSON của pino thành dòng chữ có màu, dễ đọc khi lập trình (môi trường dev).
 import pretty from 'pino-pretty';
 
 /**
@@ -13,6 +14,8 @@ import pretty from 'pino-pretty';
  * ghi JSON thô, không có pretty stream.
  */
 
+// Các chuỗi '\x1b[...m' là mã màu ANSI: ký tự điều khiển mà terminal hiểu là "đổi màu / in đậm".
+// RESET: trả mọi màu và kiểu chữ về mặc định.
 const RESET = '\x1b[0m';
 
 /**
@@ -20,8 +23,11 @@ const RESET = '\x1b[0m';
  * nên đóng đoạn in đậm bằng nó sẽ làm phần còn lại của dòng mất màu. `\x1b[22m` chỉ tắt
  * đậm/mờ, màu bên dưới vẫn giữ.
  */
+// BOLD_ON: bật chữ đậm.
 const BOLD_ON = '\x1b[1m';
+// DIM_ON: bật chữ mờ.
 const DIM_ON = '\x1b[2m';
+// WEIGHT_OFF: tắt đậm/mờ nhưng giữ nguyên màu chữ.
 const WEIGHT_OFF = '\x1b[22m';
 
 /**
@@ -33,10 +39,15 @@ const WEIGHT_OFF = '\x1b[22m';
  * trọng hơn loại sự kiện, một màu nổi bật tốt hơn hai màu tranh nhau.
  */
 const LEVEL_COLOR = {
+  // fatal: chữ trắng trên nền đỏ (lỗi nghiêm trọng làm dừng server).
   fatal: '\x1b[97m\x1b[41m',
+  // error: chữ đỏ.
   error: '\x1b[31m',
+  // warn: chữ vàng.
   warn: '\x1b[33m',
+  // info: không tô màu (màu mặc định của terminal).
   info: '',
+  // debug / trace: chữ xám để lùi ra sau.
   debug: '\x1b[90m',
   trace: '\x1b[90m',
 };
@@ -48,6 +59,7 @@ const SEVERE_LEVELS = new Set(['warn', 'error', 'fatal']);
  * Level dạng số của pino. Tham số thứ ba pino-pretty truyền vào messageFormat là chuỗi
  * "levelLabel" (TÊN KEY, không phải level), nên nguồn đáng tin duy nhất là `log.level`.
  */
+// Bảng đổi số level của pino sang tên: 10 = trace ... 60 = fatal.
 const LEVEL_NAME = { 10: 'trace', 20: 'debug', 30: 'info', 40: 'warn', 50: 'error', 60: 'fatal' };
 
 /**
@@ -65,6 +77,7 @@ const LEVEL_NAME = { 10: 'trace', 20: 'debug', 30: 'info', 40: 'warn', 50: 'erro
  * chưa đăng ký không bao giờ được tô màu (xem paintTag).
  */
 const TAG_COLOR = {
+  // Mỗi dòng: tên tag -> mã màu ANSI (ý nghĩa từng màu xem chú thích ngay phía trên).
   AUTH: '\x1b[95m',
   OPERATION: '\x1b[32m',
   TRANSACTION: '\x1b[36m',
@@ -78,21 +91,32 @@ const TAG_COLOR = {
 
 /** Màu động từ HTTP trên dòng truy cập. */
 const METHOD_COLOR = {
+  // GET (đọc dữ liệu): cyan.
   GET: '\x1b[36m',
+  // POST (tạo mới): xanh lá.
   POST: '\x1b[32m',
+  // PUT / PATCH (sửa): vàng.
   PUT: '\x1b[33m',
   PATCH: '\x1b[33m',
+  // DELETE (xóa): đỏ.
   DELETE: '\x1b[31m',
 };
 
+// statusColor: màu mã trạng thái HTTP — 5xx đỏ, 4xx vàng, còn lại (2xx/3xx) xanh lá.
 const statusColor = (code) => (code >= 500 ? '\x1b[31m' : code >= 400 ? '\x1b[33m' : '\x1b[32m');
+// pad: thêm khoảng trắng bên phải cho đủ độ rộng `width`, giúp các cột thẳng hàng.
 const pad = (value, width) => String(value).padEnd(width);
 
 /** Độ rộng cột. Đổi một chỗ ở đây là mọi dòng vẫn thẳng hàng. */
+// Cột level (INFO, ERROR...): 5 ký tự.
 const LEVEL_WIDTH = 5;
+// Cột tên module (vd. SessionService): 16 ký tự.
 const CONTEXT_WIDTH = 16;
+// Cột phương thức HTTP (GET, POST...): 6 ký tự.
 const METHOD_WIDTH = 6;
+// Cột đường dẫn URL: 34 ký tự.
 const URL_WIDTH = 34;
+// Cột thời gian xử lý (vd. 161.9ms): 9 ký tự.
 const DURATION_WIDTH = 9;
 
 /**
@@ -101,11 +125,14 @@ const DURATION_WIDTH = 9;
  * Dữ liệu phụ nằm gọn dưới một key `meta`: dòng pretty sạch, JSON production vẫn đủ.
  */
 const CONSUMED_FIELDS = [
+  // Danh sách tên trường; .join(',') bên dưới ghép thành chuỗi "pid,hostname,..." vì pino-pretty nhận ignore dạng chuỗi.
   'pid', 'hostname', 'name', 'context', 'requestId', 'userId',
   'method', 'url', 'statusCode', 'durationMs', 'tag', 'meta',
 ].join(',');
 
+// asString: giá trị là chuỗi thì giữ, không thì trả chuỗi rỗng (tránh lỗi khi gọi .length, .slice).
 const asString = (value) => (typeof value === 'string' ? value : '');
+// asNumber: giá trị là số thì giữ, không thì undefined.
 const asNumber = (value) => (typeof value === 'number' ? value : undefined);
 
 /**
@@ -114,6 +141,7 @@ const asNumber = (value) => (typeof value === 'number' ? value : undefined);
  * màu dòng, phần sau đoạn đó thành trắng mặc định.
  */
 const paint = (text, color, back) =>
+  // Không có màu -> trả nguyên text; có màu -> tô màu text rồi bật lại màu dòng (hoặc RESET nếu dòng không màu).
   color.length > 0 ? `${color}${text}${back.length > 0 ? back : RESET}` : text;
 
 /**
@@ -122,10 +150,15 @@ const paint = (text, color, back) =>
  * đoạn SQL) không được nhầm là sự kiện có tag.
  */
 function paintTag(message, tag, tagColor, back) {
+  // Dòng log không có tag, hoặc message không bắt đầu bằng "[" -> giữ nguyên.
   if (tag.length === 0 || !message.startsWith('[')) return message;
+  // end: vị trí dấu "]" đóng tag.
   const end = message.indexOf(']');
+  // Không có "]" -> không phải dạng [TAG], giữ nguyên.
   if (end === -1) return message;
+  // head: phần "[TAG]" được in đậm và tô màu của tag.
   const head = paint(`${BOLD_ON}${message.slice(0, end + 1)}${WEIGHT_OFF}`, tagColor, back);
+  // Ghép phần tag đã tô màu với phần còn lại của message.
   return `${head}${message.slice(end + 1)}`;
 }
 

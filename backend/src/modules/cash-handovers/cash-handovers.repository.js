@@ -1,3 +1,4 @@
+// Op: toán tử lọc Sequelize (Op.in, Op.notIn); ormContext: lấy models và transaction options hiện tại.
 import { Op } from 'sequelize';
 import { ormContext } from '../../db/orm-context.js';
 
@@ -7,15 +8,18 @@ const ACTIVE_HANDOVER_STATUSES = Object.freeze(['SUBMITTED', 'CONFIRMED']);
 // Bàn giao tiền mặt thợ thu về văn phòng (collection_handover, collection_handover_item). Chỉ SQL qua ORM.
 export function createCashHandoversRepository(context) {
   const { models, options, database } = ormContext(context);
+  // Các model tham gia: khoản thanh toán, đơn hàng, đợt bàn giao, dòng chi tiết bàn giao và thông tin thợ.
   const {
     payment: Payment, service_request: Request, collection_handover: Handover, collection_handover_item: Item,
     user_account: UserAccount, user_information: UserInformation,
   } = models;
 
+  // inActiveHandover: truy vấn con SQL lấy các payment_id đã thuộc đợt bàn giao đang chờ duyệt hoặc đã duyệt.
   const inActiveHandover = database.literal(`(SELECT i.payment_id FROM hrmss.collection_handover_item i
     JOIN hrmss.collection_handover h ON h.handover_id = i.handover_id
     WHERE h.handover_status IN ('SUBMITTED', 'CONFIRMED'))`);
 
+  // detailInclude: cấu hình JOIN thông tin thợ + danh sách khoản tiền mặt + mã đơn hàng của 1 đợt bàn giao.
   const detailInclude = [
     {
       model: UserAccount, as: 'technician', required: false, attributes: ['user_id', 'username'],

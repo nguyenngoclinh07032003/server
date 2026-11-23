@@ -1,8 +1,11 @@
+// z (Zod): kiểm tra hợp lệ dữ liệu danh mục dịch vụ; userIdSchema & descriptionSchema dùng chung từ module khác.
 import { z } from 'zod';
 import { userIdSchema } from '../users/user-query.validator.js';
 import { descriptionSchema } from '../service-catalog/service-catalog.validator.js';
+// isLucideIconName: kiểm tra tên icon có tồn tại trong bộ Lucide Icons của Frontend không.
 import { isLucideIconName } from '../../shared/utils/lucide-icon.js';
 
+// categoryNameSchema: tên danh mục 1..200 ký tự, tự cắt khoảng trắng hai đầu.
 const categoryNameSchema = z.string().trim().min(1).max(200);
 
 // type_icon: mã icon riêng của app mobile (vd "may-lanh"); không nhận URL/HTML.

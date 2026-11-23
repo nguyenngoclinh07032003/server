@@ -1,14 +1,17 @@
+// Op, Transaction: toán tử truy vấn và mức khóa dòng UPDATE của Sequelize; ormContext: lấy models và transaction options.
 import { Op, Transaction } from 'sequelize';
 import { ormContext } from '../../db/orm-context.js';
 
 // Ca làm việc của thợ (technician_shift) và việc đã hẹn theo ngày. Chỉ SQL qua ORM.
 export function createTechnicianShiftsRepository(context) {
   const { models, options } = ormContext(context);
+  // Các model liên quan: ca thợ, tài khoản/hồ sơ/vai trò thợ, phân công, lượt sửa và đơn hàng.
   const {
     technician_shift: Shift, user_account: UserAccount, user_information: UserInformation, role: Role,
     technician_assignment: Assignment, repair_visit: Visit, service_request: Request,
   } = models;
 
+  // technicianInclude: cấu hình JOIN lấy mã nhân viên và họ tên thợ kèm theo mỗi ca/việc.
   const technicianInclude = {
     model: UserAccount, as: 'technician', required: false, attributes: ['user_id', 'username', 'employee_code'],
     include: [{ model: UserInformation, as: 'profile', required: false, attributes: ['full_name'] }],

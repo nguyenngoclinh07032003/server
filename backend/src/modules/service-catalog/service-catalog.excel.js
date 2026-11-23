@@ -1,4 +1,6 @@
+// ExcelJS: thư viện tạo và đọc file .xlsx (export/import danh mục dịch vụ kèm ảnh nhúng).
 import ExcelJS from 'exceljs';
+// AppError: ném lỗi 400/415 khi file Excel sai định dạng, thiếu cột hoặc quá giới hạn dòng.
 import { AppError } from '../../shared/utils/app-error.js';
 
 // Cột của file Excel dịch vụ; dòng 1 là tên cột (key), import tìm cột theo tên nên đổi thứ tự cột không sao.

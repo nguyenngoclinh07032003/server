@@ -19,6 +19,7 @@ import {
   recordSchema, rejectSchema, shiftOptionsQuerySchema,
 } from './attendance.validator.js';
 
+// log: logger con 'Attendance'; clean: lọc XSS ghi chú; isUnique: nhận biết lỗi trùng khóa PostgreSQL 23505.
 const log = logger.child('Attendance');
 const clean = (value) => (value ? sanitizeRichText(value) : null);
 const isUnique = (error) => error?.parent?.code === '23505' || error?.original?.code === '23505';
@@ -29,6 +30,7 @@ export function officeFromEnv(config = env) {
   return { latitude: Number(config.OFFICE_LATITUDE), longitude: Number(config.OFFICE_LONGITUDE), radiusM: config.OFFICE_RADIUS_M };
 }
 
+// Các hàm tạo nhanh AppError nghiệp vụ chấm công: trùng ca, ngày đã khóa lương, ngày nghỉ, ca không khả dụng.
 const duplicate = () => new AppError(409, 'ATTENDANCE_SHIFT_DUPLICATE', 'This shift has already been recorded for that day.');
 const locked = () => new AppError(422, 'ATTENDANCE_LOCKED', 'This day is locked because payroll has been closed.');
 const dayOff = () => new AppError(409, 'ATTENDANCE_DAY_OFF', 'This day is marked as a day off.');
@@ -155,14 +157,18 @@ export function createAttendanceService({
 
     // POST /attendance/check-in — tự vào ca hôm nay, kèm GPS.
     async checkIn(actor, input) {
+      // Kiểm tra tọa độ GPS, shiftId/technicianShiftId và ghi chú theo checkInSchema.
       const data = parseOrThrow(checkInSchema, input ?? {}, 'Invalid check-in data.');
       const at = now();
+      // day: ngày làm việc hiện tại theo giờ Việt Nam (YYYY-MM-DD).
       const day = vnDate(at);
       try {
         const result = await transaction(async (client) => {
           const repo = repository(client);
+          // Khóa dòng user để tránh nhấn vào ca 2 lần song song gây trùng.
           const user = await repo.lockUser(actor.userId);
           assertClocking(user, { self: true });
+          // Phân loại nhân viên văn phòng (chọn ca trong work_shift) vs thợ (chọn ca điều phối technician_shift).
           const officeKind = isOffice(user.role_code);
           let shift;
           if (officeKind) {
@@ -173,10 +179,12 @@ export function createAttendanceService({
             shift = await usableTechnicianShift(repo, data.technicianShiftId, user.user_id, day);
             if (await repo.technicianShiftRecorded(shift.technicianShiftId)) throw duplicate();
           }
+          // Đảm bảo có bản ghi attendance_day của ngày hôm nay, chưa bị khóa lương / đánh dấu nghỉ / vượt số ca tối đa.
           const dayRow = await openDay(repo, user.user_id, day, 1);
           if (shift.shiftId && (await repo.recordedOn(user.user_id, day)).some((r) => String(r.shift_id) === String(shift.shiftId)))
             throw duplicate();
 
+          // Nhân viên văn phòng: kiểm tra khoảng cách GPS tới văn phòng (officeGeofence); ngoài vùng thì bắt buộc gửi note và gắn cờ outside.
           let distanceM = null;
           let outside = false;
           if (officeKind) {
@@ -190,6 +198,7 @@ export function createAttendanceService({
             }
           }
 
+          // Ghi bản ghi attendance_entry ở trạng thái pending (chờ quản lý duyệt).
           const entryId = await repo.insertEntry({
             attendance_id: dayRow.attendance_id,
             entry_type: officeKind ? 'CATALOG' : 'TECHNICIAN_SHIFT',

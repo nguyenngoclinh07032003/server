@@ -12,18 +12,22 @@ import {
 import { notifier as defaultNotifier } from '../notifications/notifications.notifier.js';
 import { workNotices } from '../notifications/work-notices.js';
 
+// log: logger con gắn nhãn 'TechnicianShifts'.
 const log = logger.child('TechnicianShifts');
 
+// DAY_MS: 1 ngày tính theo ms; VN_OFFSET_MS: độ lệch múi giờ Việt Nam (+7 giờ).
 const DAY_MS = 86_400_000;
 const VN_OFFSET_MS = 7 * 3600_000;
+// clean: lọc XSS cho lý do nghỉ/hủy ca; vnToday: đổi Date sang chuỗi ngày YYYY-MM-DD theo giờ VN.
 const clean = (v) => (v ? sanitizeRichText(v) : null);
 const vnToday = (now) => new Date(now.getTime() + VN_OFFSET_MS).toISOString().slice(0, 10);
-// [00:00 ngày from, 00:00 ngày sau to) theo giờ VN, dạng UTC.
+// [00:00 ngày from, 00:00 ngày sau to) theo giờ VN, dạng UTC — dùng làm khoảng lọc truy vấn DB.
 const vnRange = (from, to = from) => ({
   start: new Date(`${from}T00:00:00+07:00`),
   end: new Date(new Date(`${to}T00:00:00+07:00`).getTime() + DAY_MS),
 });
 
+// toTechnician / toShift / toJob: các hàm mapper chuẩn hóa DTO thợ, ca làm việc và việc đã hẹn trả ra API.
 const toTechnician = (t, fallbackId) => (t
   ? { technician_id: toId(t.user_id), full_name: t.profile?.full_name ?? t.username, employee_code: t.employee_code ?? null }
   : { technician_id: toId(fallbackId), full_name: null, employee_code: null });
@@ -49,6 +53,7 @@ const toJob = (a) => ({
   scheduled_end: toIsoTimestamp(a.visit.scheduled_end),
 });
 
+// timeIssue & checkTimes: đảm bảo giờ kết thúc > giờ bắt đầu và thời lượng ca không vượt quá MAX_SHIFT_HOURS.
 const timeIssue = (message) => new AppError(400, 'VALIDATION_ERROR', 'Invalid shift.', [{ field: 'ends_at', message }]);
 function checkTimes(start, end) {
   if (end <= start) throw timeIssue('ends_at must be after starts_at.');
@@ -63,12 +68,14 @@ export function createTechnicianShiftsService({
   now = () => new Date(),
   notifier = defaultNotifier,
 } = {}) {
+  // lockTechnician: khóa dòng tài khoản thợ (FOR UPDATE) để tránh xếp 2 ca chồng nhau song song.
   async function lockTechnician(repo, technicianId) {
     const tech = await repo.lockTechnician(technicianId);
     if (!tech) throw new AppError(404, 'TECHNICIAN_NOT_FOUND', 'Technician not found.');
     return tech;
   }
 
+  // assertNoOverlap: kiểm tra thợ chưa có ca khác giao nhau trong khoảng [start, end) (trừ exceptShiftId khi sửa).
   async function assertNoOverlap(repo, technicianId, start, end, exceptShiftId = null) {
     const clash = await repo.findOverlap(technicianId, start, end, exceptShiftId);
     if (clash) {

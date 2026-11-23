@@ -1,14 +1,20 @@
+// Op, Transaction, fn, col, literal, where: các hàm tiện ích tạo điều kiện SQL và khóa dòng của Sequelize.
 import { Op, Transaction, fn, col, literal, where } from 'sequelize';
+// ormContext: lấy models Sequelize và options transaction hiện hành.
 import { ormContext } from '../../db/orm-context.js';
+// likePattern: escape ký tự đặc biệt (% và _) trước khi dùng ILIKE tìm kiếm.
 import { likePattern } from '../../shared/utils/sql-like.js';
 
+// categoryFields: danh sách trắng các cột được phép INSERT/UPDATE trong bảng hrmss.service_category.
 const categoryFields = ['category_name', 'description', 'type_icon', 'icon', 'color_icon', 'is_active'];
 
 // Truy vấn bảng service_category bằng Sequelize; không xóa cứng, chỉ đổi is_active.
 export function createServiceCategoryRepository(context) {
   const { models, options } = ormContext(context);
+  // Category: bảng hrmss.service_category; Service: bảng hrmss.service (dùng khi lấy danh sách dịch vụ thuộc danh mục).
   const { service_category: Category, service: Service } = models;
   return {
+    // listCategories: lọc theo is_active và từ khóa search (ILIKE trên tên hoặc mô tả), phân trang theo category_id giảm dần.
     async listCategories({ page, limit, search, is_active }) {
       const filter = {};
       if (is_active !== undefined) filter.is_active = is_active;
@@ -50,7 +56,7 @@ export function createServiceCategoryRepository(context) {
       });
     },
 
-    // So sánh tên không phân biệt hoa thường và bỏ khoảng trắng hai đầu.
+    // So sánh tên không phân biệt hoa thường và bỏ khoảng trắng hai đầu; excludeCategoryId bỏ qua chính nó khi cập nhật.
     async existsCategoryName(categoryName, excludeCategoryId = null) {
       const count = await Category.count({
         ...options,
@@ -62,6 +68,7 @@ export function createServiceCategoryRepository(context) {
       return count > 0;
     },
 
+    // insertCategory: chèn bản ghi danh mục mới chỉ lấy các cột trong categoryFields, trả về category_id dạng chuỗi.
     async insertCategory(input) {
       const created = await Category.create(
         Object.fromEntries(categoryFields.map((column) => [column, input[column]])),
@@ -72,6 +79,7 @@ export function createServiceCategoryRepository(context) {
 
     // Bảng service_category không có trigger updated_at nên tự đặt thời điểm UTC giống default của DB.
     async updateCategory(categoryId, input) {
+      // Chỉ lấy các trường thật sự được truyền (khác undefined) để hỗ trợ PATCH một phần.
       const fields = categoryFields.filter((column) => input[column] !== undefined);
       if (fields.length === 0) return;
       await Category.update(

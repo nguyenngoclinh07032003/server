@@ -169,6 +169,7 @@ export function createServiceCatalogService({
     }
   }
 
+  // detailExtras: chạy song song đọc gallery ảnh và thống kê số lượt đặt + điểm sao để ghép vào chi tiết dịch vụ.
   async function detailExtras(serviceId) {
     const services = repository();
     const [images, stats] = await Promise.all([services.listImages(serviceId), services.getServiceStats(serviceId)]);
@@ -177,12 +178,14 @@ export function createServiceCatalogService({
 
   return {
       // Guest/Customer xem trước khi đặt lịch; tắt danh mục là ẩn toàn bộ dịch vụ của nó.
+      // listPublicServices: đọc toàn bộ dịch vụ đang bật thuộc danh mục đang bật rồi map sang DTO gọn cho app.
       async listPublicServices() {
         const rows = await repository().listPublicServices();
         return { items: rows.map(toPublicServiceListItem) };
       },
 
       // Dịch vụ bị tắt hoặc thuộc danh mục bị tắt trả 404 như không tồn tại.
+      // getPublicServiceDetail: kiểm tra id -> đọc dịch vụ đang bật -> ghép thêm gallery ảnh và đánh giá (detailExtras).
       async getPublicServiceDetail(serviceId) {
         const id = parseServiceId(serviceId);
         const row = await repository().findPublicServiceById(id);
@@ -191,6 +194,7 @@ export function createServiceCatalogService({
       },
 
       // Quy trình thực hiện mẫu của dịch vụ công khai; dịch vụ chưa có quy trình -> steps rỗng.
+      // getPublicProcedure: xác nhận dịch vụ đang bật rồi đọc bảng service_procedure_step theo step_no tăng dần.
       async getPublicProcedure(serviceId) {
         const id = parseServiceId(serviceId);
         const services = repository();
@@ -199,6 +203,7 @@ export function createServiceCatalogService({
         return { service_id: toId(id), steps: steps.map(toProcedureTemplateStep) };
       },
 
+      // listServices: bản quản trị có phân trang, tìm kiếm và lọc theo category_id / is_active.
       async listServices(query = {}) {
         const filters = parseOrThrow(serviceListQuerySchema, query, 'Invalid data.', 'query');
         const result = await repository().listServices(filters);
@@ -214,6 +219,7 @@ export function createServiceCatalogService({
         };
       },
 
+      // getServiceDetail: bản chi tiết cho quản trị (xem được cả dịch vụ đang ẩn).
       async getServiceDetail(serviceId) {
         const id = parseServiceId(serviceId);
         const row = await repository().findServiceById(id);
