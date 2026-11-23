@@ -1,4 +1,5 @@
 import { withTransaction } from '../../db/transaction.js';
+import { createBaseService } from '../../shared/base.service.js';
 import { AppError } from '../../shared/utils/app-error.js';
 import { logger } from '../../shared/utils/logger.js';
 import { sanitizeRichText } from '../../shared/utils/security.js';
@@ -10,7 +11,7 @@ import { workNotices } from '../notifications/work-notices.js';
 import { PERMISSIONS } from '../../shared/constants/permissions.js';
 import { createCashHandoversRepository, ACTIVE_HANDOVER_STATUSES } from './cash-handovers.repository.js';
 import {
-  handoverParamsSchema, submitHandoverSchema, confirmHandoverSchema, rejectHandoverSchema,
+  submitHandoverSchema, confirmHandoverSchema, rejectHandoverSchema,
   technicianListQuerySchema, officeListQuerySchema,
 } from './cash-handovers.validator.js';
 
@@ -62,12 +63,12 @@ export function createCashHandoversService({
   notifier = defaultNotifier,
   realtime = realtimeHub,
 } = {}) {
+  const base = createBaseService({ transaction, repository });
   // Khóa đợt bàn giao và bắt buộc đang SUBMITTED (404 nếu không có, 409 nếu đã xử lý).
   // Lưu ý: phải gọi trong transaction để khóa dòng có tác dụng.
   async function lockSubmitted(repo, rawId) {
-    const { id } = parseOrThrow(handoverParamsSchema, { id: String(rawId ?? '') }, 'Invalid handover ID.', 'id');
-    const handover = await repo.findHandover(id, { forUpdate: true });
-    if (!handover) throw new AppError(404, 'HANDOVER_NOT_FOUND', 'Handover not found.');
+    const { id } = base.parseIds({ id: rawId }, 'Invalid handover ID.');
+    const handover = base.orNotFound(await repo.findHandover(id, { forUpdate: true }), 'HANDOVER_NOT_FOUND', 'Handover not found.');
     if (handover.handover_status !== 'SUBMITTED') {
       throw new AppError(409, 'HANDOVER_NOT_PENDING', 'This handover has already been processed.');
     }
@@ -77,14 +78,14 @@ export function createCashHandoversService({
   return {
     // GET /technician/handovers/pending — tiền mặt thợ đang giữ, chưa bàn giao.
     async listPendingCash(technicianId) {
-      const items = (await repository().listUnhandedCash(technicianId)).map(toCashItem);
+      const items = (await base.repository().listUnhandedCash(technicianId)).map(toCashItem);
       return { items, total_amount: sumAmounts(items) };
     },
 
     // GET /technician/handovers — các đợt bàn giao của chính thợ.
     async listMine(technicianId, query) {
       const q = parseOrThrow(technicianListQuerySchema, query ?? {}, 'Invalid parameters.', 'query');
-      const { rows, count } = await repository().listHandovers({ technicianId, status: q.status, limit: q.limit, offset: (q.page - 1) * q.limit });
+      const { rows, count } = await base.repository().listHandovers({ technicianId, status: q.status, limit: q.limit, offset: (q.page - 1) * q.limit });
       return { items: rows.map(toHandover), pagination: { page: q.page, limit: q.limit, total: count } };
     },
 
@@ -92,8 +93,7 @@ export function createCashHandoversService({
     async submit(technicianId, input) {
       const data = parseOrThrow(submitHandoverSchema, input ?? {}, 'Invalid handover.', 'body');
       const ids = data.payment_ids;
-      const handover = await transaction(async (client) => {
-        const repo = repository(client);
+      const handover = await base.inTransaction(async (repo, client) => {
         const payments = await repo.lockPayments(ids);
         const own = (p) => p.payment_method === 'CASH' && p.payment_status === 'CONFIRMED' && String(p.received_by) === String(technicianId);
         const invalid = ids.filter((pid) => !payments.some((p) => String(p.payment_id) === pid && own(p)));
@@ -123,7 +123,7 @@ export function createCashHandoversService({
     // GET /office/handovers — văn phòng xem các đợt bàn giao (mặc định mọi trạng thái, mới nhất trước).
     async listForOffice(query) {
       const q = parseOrThrow(officeListQuerySchema, query ?? {}, 'Invalid parameters.', 'query');
-      const { rows, count } = await repository().listHandovers({
+      const { rows, count } = await base.repository().listHandovers({
         technicianId: q.technician_id, status: q.status, limit: q.limit, offset: (q.page - 1) * q.limit,
       });
       return { items: rows.map(toHandover), pagination: { page: q.page, limit: q.limit, total: count } };
@@ -131,17 +131,15 @@ export function createCashHandoversService({
 
     // GET /office/handovers/:id — chi tiết một đợt bàn giao.
     async getForOffice(rawId) {
-      const { id } = parseOrThrow(handoverParamsSchema, { id: String(rawId ?? '') }, 'Invalid handover ID.', 'id');
-      const handover = await repository().findHandoverDetail(id);
-      if (!handover) throw new AppError(404, 'HANDOVER_NOT_FOUND', 'Handover not found.');
+      const { id } = base.parseIds({ id: rawId }, 'Invalid handover ID.');
+      const handover = base.orNotFound(await base.repository().findHandoverDetail(id), 'HANDOVER_NOT_FOUND', 'Handover not found.');
       return { handover: toHandover(handover) };
     },
 
     // POST /office/handovers/:id/confirm — văn phòng đã nhận đủ tiền.
     async confirm(staffId, rawId, input) {
       const data = parseOrThrow(confirmHandoverSchema, input ?? {}, 'Invalid confirmation.', 'body');
-      const handover = await transaction(async (client) => {
-        const repo = repository(client);
+      const handover = await base.inTransaction(async (repo, client) => {
         const found = await lockSubmitted(repo, rawId);
         await repo.updateHandover(found.handover_id, {
           handover_status: 'CONFIRMED', confirmed_by: staffId, confirmed_at: new Date(),
@@ -162,8 +160,7 @@ export function createCashHandoversService({
     // POST /office/handovers/:id/reject — thiếu / sai tiền: thợ nộp lại các khoản này trong đợt mới.
     async reject(staffId, rawId, input) {
       const data = parseOrThrow(rejectHandoverSchema, input ?? {}, 'Invalid rejection.', 'body');
-      const handover = await transaction(async (client) => {
-        const repo = repository(client);
+      const handover = await base.inTransaction(async (repo, client) => {
         const found = await lockSubmitted(repo, rawId);
         const reason = clean(data.reason);
         await repo.updateHandover(found.handover_id, {

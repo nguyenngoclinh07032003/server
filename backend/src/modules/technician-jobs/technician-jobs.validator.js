@@ -1,10 +1,11 @@
 import { z } from 'zod';
+import { idParam } from '../../shared/utils/validation.js';
 import { historyFilterFields, checkDateRange } from '../../shared/utils/history-filter.js';
 
 // Id nhận số nguyên dương hoặc chuỗi số, luôn chuyển về chuỗi.
 const idSchema = z.union([
   z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
-  z.string().regex(/^[1-9]\d{0,18}$/, 'ID must be a valid positive integer.'),
+  idParam,
 // Cuối cùng đổi về chuỗi để mọi nơi dùng chung một kiểu và không mất độ chính xác của số lớn.
 ]).transform(String);
 

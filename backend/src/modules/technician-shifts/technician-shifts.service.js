@@ -1,4 +1,5 @@
 import { withTransaction } from '../../db/transaction.js';
+import { createBaseService } from '../../shared/base.service.js';
 import { AppError } from '../../shared/utils/app-error.js';
 import { logger } from '../../shared/utils/logger.js';
 import { sanitizeRichText } from '../../shared/utils/security.js';
@@ -6,7 +7,7 @@ import { toId, toIsoTimestamp } from '../../shared/utils/format.js';
 import { parseOrThrow } from '../../shared/utils/validation.js';
 import { createTechnicianShiftsRepository } from './technician-shifts.repository.js';
 import {
-  MAX_SHIFT_HOURS, shiftParamsSchema, createShiftSchema, updateShiftSchema, shiftListQuerySchema,
+  MAX_SHIFT_HOURS, createShiftSchema, updateShiftSchema, shiftListQuerySchema,
   officeScheduleQuerySchema, technicianScheduleQuerySchema,
 } from './technician-shifts.validator.js';
 import { notifier as defaultNotifier } from '../notifications/notifications.notifier.js';
@@ -72,12 +73,10 @@ export function createTechnicianShiftsService({
   now = () => new Date(),
   notifier = defaultNotifier,
 } = {}) {
+  const base = createBaseService({ transaction, repository });
   // Khóa tài khoản thợ để tạo / sửa ca tuần tự; không phải thợ hoặc không có -> 404.
-  async function lockTechnician(repo, technicianId) {
-    const tech = await repo.lockTechnician(technicianId);
-    if (!tech) throw new AppError(404, 'TECHNICIAN_NOT_FOUND', 'Technician not found.');
-    return tech;
-  }
+  const lockTechnician = async (repo, technicianId) =>
+    base.orNotFound(await repo.lockTechnician(technicianId), 'TECHNICIAN_NOT_FOUND', 'Technician not found.');
 
   // Báo 409 SHIFT_OVERLAP nếu thợ đã có ca chưa hủy chồng giờ (trừ ca đang sửa).
   async function assertNoOverlap(repo, technicianId, start, end, exceptShiftId = null) {
@@ -106,7 +105,7 @@ export function createTechnicianShiftsService({
     async listShifts(query) {
       const q = parseOrThrow(shiftListQuerySchema, query ?? {}, 'Invalid parameters.', 'query');
       const { start, end } = vnRange(q.from, q.to);
-      const rows = await repository().listShifts({
+      const rows = await base.repository().listShifts({
         start, end, technicianIds: q.technician_id ? [q.technician_id] : null, includeCancelled: q.include_cancelled === 'true',
       });
       return { from: q.from, to: q.to, items: rows.map(toShift) };
@@ -118,8 +117,7 @@ export function createTechnicianShiftsService({
       const start = new Date(data.starts_at);
       const end = new Date(data.ends_at);
       checkTimes(start, end);
-      const result = await transaction(async (client) => {
-        const repo = repository(client);
+      const result = await base.inTransaction(async (repo, client) => {
         const tech = await lockTechnician(repo, data.technician_id);
         if (tech.account_status !== 'ACTIVE') throw new AppError(409, 'TECHNICIAN_INACTIVE', 'The technician account is not active.');
         await assertNoOverlap(repo, data.technician_id, start, end);
@@ -137,12 +135,10 @@ export function createTechnicianShiftsService({
 
     // PATCH /office/shifts/:id — đổi giờ / trạng thái; hủy ca = shift_status CANCELLED. Ca đã hủy không sửa được.
     async updateShift(actorId, rawId, input) {
-      const { id } = parseOrThrow(shiftParamsSchema, { id: String(rawId ?? '') }, 'Invalid shift ID.', 'id');
+      const { id } = base.parseIds({ id: rawId }, 'Invalid shift ID.');
       const data = parseOrThrow(updateShiftSchema, input ?? {}, 'Invalid shift.');
-      const result = await transaction(async (client) => {
-        const repo = repository(client);
-        const found = await repo.findShift(id);
-        if (!found) throw new AppError(404, 'SHIFT_NOT_FOUND', 'Shift not found.');
+      const result = await base.inTransaction(async (repo, client) => {
+        const found = base.orNotFound(await repo.findShift(id), 'SHIFT_NOT_FOUND', 'Shift not found.');
         await lockTechnician(repo, found.technician_id);
         const shift = await repo.findShift(id, { forUpdate: true });
         if (shift.shift_status === 'CANCELLED') throw new AppError(409, 'SHIFT_CANCELLED', 'A cancelled shift cannot be changed.');
@@ -172,7 +168,7 @@ export function createTechnicianShiftsService({
       const date = q.date ?? vnToday(now());
       const { start, end } = vnRange(date);
       const technicianIds = q.technician_id ? [q.technician_id] : null;
-      const repo = repository();
+      const repo = base.repository();
       const [shifts, jobs] = await Promise.all([repo.listShifts({ start, end, technicianIds }), repo.listJobs({ start, end, technicianIds })]);
       return { date, technicians: groupByTechnician(shifts, jobs) };
     },
@@ -182,7 +178,7 @@ export function createTechnicianShiftsService({
       const q = parseOrThrow(technicianScheduleQuerySchema, query ?? {}, 'Invalid parameters.', 'query');
       const date = q.date ?? vnToday(now());
       const { start, end } = vnRange(date);
-      const repo = repository();
+      const repo = base.repository();
       const ids = [String(technicianId)];
       const [shifts, jobs] = await Promise.all([repo.listShifts({ start, end, technicianIds: ids }), repo.listJobs({ start, end, technicianIds: ids })]);
       return { date, shifts: shifts.map(toShift), jobs: jobs.map(toJob) };

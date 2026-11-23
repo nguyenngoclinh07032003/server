@@ -1,5 +1,6 @@
 import { Op } from 'sequelize';
 import { ormContext } from '../../db/orm-context.js';
+import { createBaseRepository } from '../../db/base.repository.js';
 
 // Khoản tiền đang nằm trong đợt bàn giao còn hiệu lực (chờ xác nhận / đã xác nhận) thì không nộp lại được.
 const ACTIVE_HANDOVER_STATUSES = Object.freeze(['SUBMITTED', 'CONFIRMED']);
@@ -11,6 +12,8 @@ export function createCashHandoversRepository(context) {
     payment: Payment, service_request: Request, collection_handover: Handover, collection_handover_item: Item,
     user_account: UserAccount, user_information: UserInformation,
   } = models;
+  const handovers = createBaseRepository(context, { model: 'collection_handover', idColumn: 'handover_id',
+    writable: ['technician_id', 'confirmed_by', 'submitted_at', 'confirmed_at', 'handover_status', 'notes'] });
 
   // Subquery: payment_id đã nằm trong đợt SUBMITTED/CONFIRMED (dùng cho NOT IN).
   const inActiveHandover = database.literal(`(SELECT i.payment_id FROM hrmss.collection_handover_item i
@@ -74,21 +77,18 @@ export function createCashHandoversRepository(context) {
     // Tạo đợt bàn giao rồi thêm các dòng item cho từng khoản tiền.
     // Lưu ý: hai lệnh ghi liên tiếp, phải gọi trong transaction.
     async insertHandover(fields, paymentIds) {
-      const row = await Handover.create(fields, { ...options });
-      const handover = row.get({ plain: true });
+      const handover = await handovers.insert(fields);
       await Item.bulkCreate(paymentIds.map((paymentId) => ({ handover_id: handover.handover_id, payment_id: paymentId })), { ...options });
       return handover;
     },
 
     // Lấy một đợt bàn giao (không kèm chi tiết); forUpdate = khóa dòng. Không có -> null.
-    async findHandover(handoverId, { forUpdate = false } = {}) {
-      return Handover.findOne({ ...options, where: { handover_id: handoverId }, raw: true, ...(forUpdate ? { lock: true } : {}) });
+    findHandover(handoverId, { forUpdate = false } = {}) {
+      return handovers.findById(handoverId, { forUpdate });
     },
 
     // Cập nhật trạng thái / ghi chú của đợt bàn giao.
-    async updateHandover(handoverId, fields) {
-      await Handover.update(fields, { ...options, where: { handover_id: handoverId } });
-    },
+    updateHandover: handovers.update,
 
     // Đợt bàn giao kèm thợ và các khoản tiền (mã đơn); không có -> null.
     async findHandoverDetail(handoverId) {

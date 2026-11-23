@@ -1,11 +1,5 @@
 import { z } from 'zod';
 
-// Id trên URL: chuỗi số nguyên dương (BIGINT).
-const id = z.string().regex(/^[1-9]\d{0,18}$/, 'ID must be a valid positive integer.');
-export const requestParamsSchema = z.object({ id });
-export const acceptanceParamsSchema = z.object({ id, recordId: id });
-export const invoiceParamsSchema = z.object({ id, invoiceId: id });
-
 const notes = z.string().trim().max(1000, 'Notes must be at most 1000 characters.');
 const isoDateTime = z.string().datetime({ offset: true }).or(z.string().datetime());
 // Ngày YYYY-MM-DD có thật (không nhận 2026-02-30).

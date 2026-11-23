@@ -1,0 +1,64 @@
+// Base repository (db/base.repository.js) và base service (shared/base.service.js): không cần DB.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createBaseRepository } from '../src/db/base.repository.js';
+import { createBaseService } from '../src/shared/base.service.js';
+
+// Model giả ghi lại tham số Sequelize nhận được.
+function fakeContext(calls, { transaction = { id: 'tx' } } = {}) {
+  const Model = {
+    async findOne(o) { calls.push(['findOne', o]); return { item_id: o.where.item_id, name: 'A' }; },
+    async create(fields, o) { calls.push(['create', fields, o]); return { get: () => ({ item_id: 9, ...fields }) }; },
+    async update(fields, o) { calls.push(['update', fields, o]); return [1]; },
+  };
+  return { models: { item: Model }, options: { transaction } };
+}
+
+test('Base repository: chỉ ghi cột cho phép, tìm theo khóa + phạm vi, khóa dòng chỉ trong transaction', async () => {
+  const calls = [];
+  const repo = createBaseRepository(fakeContext(calls), { model: 'item', idColumn: 'item_id', writable: ['name', 'note'] });
+
+  const created = await repo.insert({ name: 'A', note: undefined, role_id: 1, item_id: 5 });
+  assert.deepEqual(calls[0][1], { name: 'A' }, 'bỏ cột lạ, khóa chính và undefined');
+  assert.equal(created.item_id, 9);
+
+  await repo.findById(3, { where: { request_id: 7 }, forUpdate: true });
+  assert.deepEqual(calls[1][1].where, { request_id: 7, item_id: 3 });
+  assert.equal(calls[1][1].lock, true);
+  assert.equal(calls[1][1].raw, true);
+
+  const updated = await repo.update(3, { name: 'B', password_hash: 'x', note: null });
+  assert.deepEqual(calls[2][1], { name: 'B', note: null }, 'null vẫn ghi NULL');
+  assert.deepEqual(calls[2][2].where, { item_id: 3 });
+  assert.equal(updated.item_id, 3, 'đọc lại sau khi sửa');
+
+  const noTx = [];
+  await createBaseRepository(fakeContext(noTx, { transaction: null }), { model: 'item', idColumn: 'item_id', writable: ['name'] })
+    .findById(1, { forUpdate: true });
+  assert.equal(noTx[0][1].lock, undefined, 'ngoài transaction không khóa');
+
+  assert.throws(() => createBaseRepository(fakeContext([]), { model: 'missing', idColumn: 'x', writable: ['a'] }), TypeError);
+  assert.throws(() => createBaseRepository(fakeContext([]), { model: 'item', idColumn: 'item_id', writable: [] }), TypeError);
+});
+
+test('Base service: đọc id trên URL, chạy transaction với repo của transaction, báo 404', async () => {
+  const made = [];
+  const base = createBaseService({
+    transaction: (work) => work('client-1'),
+    repository: (client) => { made.push(client ?? null); return { client }; },
+  });
+
+  assert.deepEqual(base.parseIds({ id: 12, recordId: '7' }, 'Invalid ID.'), { id: '12', recordId: '7' });
+  assert.throws(() => base.parseIds({ id: 'abc' }, 'Invalid request ID.'), (err) =>
+    err.status === 400 && err.code === 'VALIDATION_ERROR' && err.message === 'Invalid request ID.');
+  assert.throws(() => base.parseIds({ id: '1', recordId: undefined }, 'Invalid ID.'), { code: 'VALIDATION_ERROR' });
+
+  const out = await base.inTransaction(async (repo, client) => [repo.client, client]);
+  assert.deepEqual(out, ['client-1', 'client-1']);
+  assert.equal(base.repository().client, undefined, 'repo đọc ngoài transaction');
+  assert.deepEqual(made, ['client-1', null]);
+
+  assert.equal(base.orNotFound({ a: 1 }, 'X_NOT_FOUND', 'X').a, 1);
+  assert.throws(() => base.orNotFound(null, 'X_NOT_FOUND', 'X not found.'), (err) =>
+    err.status === 404 && err.code === 'X_NOT_FOUND');
+});

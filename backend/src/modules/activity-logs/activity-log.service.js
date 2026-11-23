@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { logger } from '../../shared/utils/logger.js';
-import { parseOrThrow } from '../../shared/utils/validation.js';
+import { parseOrThrow, idParam } from '../../shared/utils/validation.js';
 import { toId } from '../../shared/utils/format.js';
 import { ActivitySink } from '../../shared/logger/activity-sink.js';
 import { createActivityLogRepository } from './activity-log.repository.js';
@@ -21,7 +21,7 @@ const listSchema = z.object({
   type: z.enum(['OPERATION', 'AUTH']).optional(),
   action: z.string().trim().toUpperCase().regex(/^[A-Z_]{1,40}$/, 'Invalid action.').optional(),
   entity: z.string().trim().regex(/^[a-z_]{1,60}$/, 'Invalid entity.').optional(),
-  actor_id: z.string().regex(/^[1-9]\d{0,18}$/, 'ID must be a valid positive integer.').optional(),
+  actor_id: idParam.optional(),
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(50),
 }).strict();

@@ -1,7 +1,8 @@
 import { z } from 'zod';
+import { idParam } from '../../shared/utils/validation.js';
 
 // Hợp đồng FE: frontend/src/pages/salaries (PROMPT_FE_CHAM_CONG_LUONG_V2.md mục 5.6), tên trường camelCase.
-const idText = z.string().regex(/^[1-9]\d{0,18}$/, 'ID must be a valid positive integer.');
+const idText = idParam;
 // ID trong body / query: nhận số hoặc chuỗi số, luôn chuyển về chuỗi.
 const id = z.union([z.number().int().positive().max(Number.MAX_SAFE_INTEGER), idText]).transform(String);
 const day = z.string().date('Date must be in YYYY-MM-DD format.');

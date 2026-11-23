@@ -1,11 +1,17 @@
 import { QueryTypes } from 'sequelize';
 import { ormContext } from '../../db/orm-context.js';
+import { createBaseRepository } from '../../db/base.repository.js';
+
+const WRITABLE = ['request_id', 'quotation_item_id', 'material_id', 'serial_number', 'external_warranty_code', 'warranty_days',
+  'warranty_start_date', 'warranty_end_date', 'warranty_status', 'replaces_id', 'status_reason', 'status_changed_by',
+  'status_changed_at', 'updated_at'];
 
 // Bảo hành linh kiện (bảng material_warranty, schema PHẦN 33). Dùng chung cho báo giá (tạo PENDING),
 // nghiệm thu (kích hoạt) và văn phòng (đổi mới / hủy); luôn chạy trên transaction được truyền vào.
 export function createMaterialWarrantyRepository(context) {
   const { models, database, options } = ormContext(context);
   const { material_warranty: MaterialWarranty } = models;
+  const base = createBaseRepository(context, { model: 'material_warranty', idColumn: 'material_warranty_id', writable: WRITABLE });
 
   return {
     // Thêm các dòng bảo hành PENDING (lúc thợ lưu báo giá). rows rỗng thì bỏ qua.
@@ -32,23 +38,16 @@ export function createMaterialWarrantyRepository(context) {
     },
 
     // Dòng bảo hành theo id, phải thuộc đúng đơn; null nếu không khớp. forUpdate = khóa dòng.
-    async findById(warrantyId, requestId, { forUpdate = false } = {}) {
-      return MaterialWarranty.findOne({
-        ...options, where: { material_warranty_id: warrantyId, request_id: requestId }, raw: true,
-        ...(forUpdate ? { lock: true } : {}),
-      });
+    findById(warrantyId, requestId, { forUpdate = false } = {}) {
+      return base.findById(warrantyId, { where: { request_id: requestId }, forUpdate });
     },
 
     // Cập nhật dòng bảo hành rồi đọc lại.
-    async update(warrantyId, fields) {
-      await MaterialWarranty.update({ ...fields, updated_at: new Date() }, { ...options, where: { material_warranty_id: warrantyId } });
-      return MaterialWarranty.findOne({ ...options, where: { material_warranty_id: warrantyId }, raw: true });
+    update(warrantyId, fields) {
+      return base.update(warrantyId, { ...fields, updated_at: new Date() });
     },
 
     // Tạo dòng bảo hành (linh kiện thay mới), trả object thường.
-    async insert(fields) {
-      const row = await MaterialWarranty.create(fields, { ...options });
-      return row.get({ plain: true });
-    },
+    insert: base.insert,
   };
 }

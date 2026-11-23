@@ -1,11 +1,12 @@
 import { withTransaction } from '../../db/transaction.js';
+import { createBaseService } from '../../shared/base.service.js';
 import { AppError } from '../../shared/utils/app-error.js';
 import { logger } from '../../shared/utils/logger.js';
 import { toId } from '../../shared/utils/format.js';
 import { parseOrThrow } from '../../shared/utils/validation.js';
 import { createMaterialWarrantyRepository } from './material-warranties.repository.js';
 import { replacementWindow, toMaterialWarranty } from './material-warranties.policy.js';
-import { replaceSchema, voidSchema, warrantyParamsSchema } from './material-warranties.validator.js';
+import { replaceSchema, voidSchema } from './material-warranties.validator.js';
 
 const log = logger.child('MaterialWarranty');
 
@@ -14,16 +15,14 @@ export function createMaterialWarrantiesService({
   transaction = withTransaction,
   repository = createMaterialWarrantyRepository,
 } = {}) {
+  const base = createBaseService({ transaction, repository });
   // Đọc id đơn + id dòng bảo hành trên URL.
-  const parseParams = (rawId, rawWarrantyId) => parseOrThrow(warrantyParamsSchema,
-    { id: String(rawId ?? ''), warrantyId: String(rawWarrantyId ?? '') }, 'Invalid ID.', 'id');
+  const parseParams = (rawId, rawWarrantyId) => base.parseIds({ id: rawId, warrantyId: rawWarrantyId }, 'Invalid ID.');
 
   // Khóa dòng bảo hành của đúng đơn, không có thì 404.
-  async function lockedOr404(repo, warrantyId, requestId) {
-    const row = await repo.findById(warrantyId, requestId, { forUpdate: true });
-    if (!row) throw new AppError(404, 'MATERIAL_WARRANTY_NOT_FOUND', 'Material warranty not found for this request.');
-    return row;
-  }
+  const lockedOr404 = async (repo, warrantyId, requestId) => base.orNotFound(
+    await repo.findById(warrantyId, requestId, { forUpdate: true }),
+    'MATERIAL_WARRANTY_NOT_FOUND', 'Material warranty not found for this request.');
 
   return {
     // POST /office/requests/:id/material-warranties/:warrantyId/replace — đổi linh kiện mới trong hạn bảo hành.
@@ -31,8 +30,7 @@ export function createMaterialWarrantiesService({
     async replace(staffId, rawId, rawWarrantyId, input) {
       const { id, warrantyId } = parseParams(rawId, rawWarrantyId);
       const data = parseOrThrow(replaceSchema, input ?? {}, 'Invalid replacement.', 'body');
-      const { old, created } = await transaction(async (client) => {
-        const repo = repository(client);
+      const { old, created } = await base.inTransaction(async (repo) => {
         const current = await lockedOr404(repo, warrantyId, id);
         const window = replacementWindow(current);
         if (!window) {
@@ -62,8 +60,7 @@ export function createMaterialWarrantiesService({
     async void(staffId, rawId, rawWarrantyId, input) {
       const { id, warrantyId } = parseParams(rawId, rawWarrantyId);
       const data = parseOrThrow(voidSchema, input ?? {}, 'Invalid void request.', 'body');
-      const row = await transaction(async (client) => {
-        const repo = repository(client);
+      const row = await base.inTransaction(async (repo) => {
         const current = await lockedOr404(repo, warrantyId, id);
         if (!['PENDING', 'ACTIVE'].includes(current.warranty_status)) {
           throw new AppError(409, 'MATERIAL_WARRANTY_CLOSED', 'This part warranty is already replaced or void.');

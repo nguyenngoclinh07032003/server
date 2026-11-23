@@ -1,5 +1,6 @@
 import { Transaction } from 'sequelize';
 import { ormContext } from '../../db/orm-context.js';
+import { createBaseRepository } from '../../db/base.repository.js';
 
 // Lượt tái khám: đóng lượt đến hiện tại, tạo lượt mới + phân công, đổi giờ / đổi thợ. Chỉ SQL qua ORM.
 export function createFollowUpVisitsRepository(context) {
@@ -7,6 +8,12 @@ export function createFollowUpVisitsRepository(context) {
   const {
     service_request: Request, repair_visit: Visit, technician_assignment: Assignment, schedule_change_history: ScheduleChange,
   } = models;
+  // Cột được ghi = đúng các trường service truyền khi xếp / đổi lịch tái khám.
+  const visits = createBaseRepository(context, { model: 'repair_visit', idColumn: 'visit_id',
+    writable: ['request_id', 'visit_number', 'visit_status', 'scheduled_start', 'scheduled_end', 'remaining_work'] });
+  const assignments = createBaseRepository(context, { model: 'technician_assignment', idColumn: 'assignment_id',
+    writable: ['visit_id', 'technician_id', 'assigned_by', 'assigned_at', 'assignment_source', 'assignment_status', 'notes',
+      'completed_at', 'ended_at', 'end_reason'] });
 
   return {
     // Lấy thông tin cơ bản của đơn; forUpdate = true thì khóa dòng (chỉ có tác dụng khi đang trong transaction).
@@ -44,26 +51,16 @@ export function createFollowUpVisitsRepository(context) {
     },
 
     // Cập nhật các cột truyền vào của một phân công.
-    async updateAssignment(assignmentId, fields) {
-      await Assignment.update(fields, { ...options, where: { assignment_id: assignmentId } });
-    },
+    updateAssignment: assignments.update,
 
     // Tạo phân công mới, trả về object thường (có assignment_id).
-    async insertAssignment(fields) {
-      const created = await Assignment.create(fields, { ...options });
-      return created.get({ plain: true });
-    },
+    insertAssignment: assignments.insert,
 
     // Cập nhật các cột truyền vào của một lượt đến.
-    async updateVisit(visitId, fields) {
-      await Visit.update(fields, { ...options, where: { visit_id: visitId } });
-    },
+    updateVisit: visits.update,
 
     // Tạo lượt đến mới, trả về object thường (có visit_id).
-    async insertVisit(fields) {
-      const created = await Visit.create(fields, { ...options });
-      return created.get({ plain: true });
-    },
+    insertVisit: visits.insert,
 
     // Cập nhật các cột truyền vào của đơn.
     async updateRequest(requestId, fields) {

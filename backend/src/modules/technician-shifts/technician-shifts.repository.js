@@ -1,5 +1,6 @@
 import { Op, Transaction } from 'sequelize';
 import { ormContext } from '../../db/orm-context.js';
+import { createBaseRepository } from '../../db/base.repository.js';
 
 // Ca làm việc của thợ (technician_shift) và việc đã hẹn theo ngày. Chỉ SQL qua ORM.
 export function createTechnicianShiftsRepository(context) {
@@ -13,6 +14,8 @@ export function createTechnicianShiftsRepository(context) {
     model: UserAccount, as: 'technician', required: false, attributes: ['user_id', 'username', 'employee_code'],
     include: [{ model: UserInformation, as: 'profile', required: false, attributes: ['full_name'] }],
   };
+  const shifts = createBaseRepository(context, { model: 'technician_shift', idColumn: 'shift_id',
+    writable: ['technician_id', 'starts_at', 'ends_at', 'shift_status', 'status_reason', 'created_by', 'updated_by', 'updated_at'] });
   // Khoảng [start, end) giao nhau với ca.
   const overlaps = (start, end) => ({ starts_at: { [Op.lt]: end }, ends_at: { [Op.gt]: start } });
 
@@ -28,9 +31,8 @@ export function createTechnicianShiftsRepository(context) {
     },
 
     // Lấy một ca (dòng thô); forUpdate khóa dòng khi đang trong transaction. Không có -> null.
-    async findShift(shiftId, { forUpdate = false } = {}) {
-      return Shift.findOne({ ...options, where: { shift_id: shiftId }, raw: true,
-        ...(forUpdate && options.transaction ? { lock: { level: Transaction.LOCK.UPDATE, of: Shift } } : {}) });
+    findShift(shiftId, { forUpdate = false } = {}) {
+      return shifts.findById(shiftId, { forUpdate });
     },
 
     // Ca chưa hủy của thợ giao với [start, end), trừ ca đang sửa.
@@ -45,14 +47,11 @@ export function createTechnicianShiftsRepository(context) {
     },
 
     // Thêm một ca, trả về object thường.
-    async insertShift(fields) {
-      const created = await Shift.create(fields, { ...options });
-      return created.get({ plain: true });
-    },
+    insertShift: shifts.insert,
 
     // Cập nhật ca, tự đặt updated_at = bây giờ.
-    async updateShift(shiftId, fields) {
-      await Shift.update({ ...fields, updated_at: new Date() }, { ...options, where: { shift_id: shiftId } });
+    updateShift(shiftId, fields) {
+      return shifts.update(shiftId, { ...fields, updated_at: new Date() });
     },
 
     // Lấy một ca kèm thông tin thợ (để trả cho FE); không có -> null.

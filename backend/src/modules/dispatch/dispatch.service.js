@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { logger } from '../../shared/utils/logger.js';
 import { AppError } from '../../shared/utils/app-error.js';
-import { parseOrThrow } from '../../shared/utils/validation.js';
+import { parseOrThrow, idParam } from '../../shared/utils/validation.js';
 import { toId } from '../../shared/utils/format.js';
 import { withTransaction } from '../../db/transaction.js';
 import { TECH_POLICY } from '../technician-jobs/technician-jobs.policy.js';
@@ -15,7 +15,7 @@ import { isAutoAssignEnabled } from '../system-settings/system-settings.service.
 
 const log = logger.child('Dispatch');
 
-const idSchema = z.object({ id: z.string().regex(/^[1-9]\d{0,18}$/, 'ID must be a valid positive integer.') });
+const idSchema = z.object({ id: idParam });
 const idValue = z.union([z.number().int().positive(), z.string().regex(/^[1-9]\d{0,18}$/)]).transform(String);
 const assignSchema = z.object({ technician_id: idValue }).strict();
 // Thêm thợ phụ: category_ids bỏ trống = mọi danh mục thợ phủ được mà đội chưa có ai phụ trách.
@@ -24,7 +24,7 @@ const supportSchema = z.object({
   category_ids: z.array(idValue).min(1, 'Select at least 1 category.').max(20).optional(),
 }).strict();
 const supportParamsSchema = z.object({
-  id: z.string().regex(/^[1-9]\d{0,18}$/, 'ID must be a valid positive integer.'),
+  id: idParam,
   technicianId: z.string().regex(/^[1-9]\d{0,18}$/, 'Technician ID must be a valid positive integer.'),
 });
 

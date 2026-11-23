@@ -1,4 +1,5 @@
 import { withTransaction } from '../../db/transaction.js';
+import { createBaseService } from '../../shared/base.service.js';
 import { AppError } from '../../shared/utils/app-error.js';
 import { logger } from '../../shared/utils/logger.js';
 import { sanitizeRichText } from '../../shared/utils/security.js';
@@ -10,7 +11,7 @@ import { defaultDispatch } from '../dispatch/dispatch.service.js';
 import { INELIGIBLE } from '../dispatch/dispatch.policy.js';
 import { createFollowUpVisitsRepository } from './follow-up-visits.repository.js';
 import { defaultWorkingDays, noopWorkingDays } from '../holidays/holidays.service.js';
-import { MAX_WINDOW_MS, requestIdSchema, scheduleFollowUpSchema, rescheduleFollowUpSchema } from './follow-up-visits.validator.js';
+import { MAX_WINDOW_MS, scheduleFollowUpSchema, rescheduleFollowUpSchema } from './follow-up-visits.validator.js';
 
 const log = logger.child('FollowUpVisits');
 
@@ -56,12 +57,12 @@ export function createFollowUpVisitsService({
   // Chặn xếp lịch tái khám Chủ nhật / ngày lễ (văn phòng được vượt bằng allow_non_working_day); repository giả -> không chặn.
   workingDays = repository === createFollowUpVisitsRepository ? defaultWorkingDays : noopWorkingDays,
 } = {}) {
+  const base = createBaseService({ transaction, repository });
   // Kiểm tra id, khóa dòng đơn (FOR UPDATE) và chặn nếu đơn không ở trạng thái đang sửa.
   // Lưu ý: chỉ khóa được khi repo đang chạy trong transaction.
   async function lockRequest(repo, rawId) {
-    const { id } = parseOrThrow(requestIdSchema, { id: String(rawId ?? '') }, 'Invalid request ID.', 'id');
-    const request = await repo.findRequest(id, { forUpdate: true });
-    if (!request) throw new AppError(404, 'REQUEST_NOT_FOUND', 'Request not found.');
+    const { id } = base.parseIds({ id: rawId }, 'Invalid request ID.');
+    const request = base.orNotFound(await repo.findRequest(id, { forUpdate: true }), 'REQUEST_NOT_FOUND', 'Request not found.');
     if (request.request_status === 'DIAGNOSED_PENDING_QUOTATION') {
       throw new AppError(409, 'QUOTATION_PENDING', 'The customer has not decided on the additional quotation yet.');
     }
@@ -87,9 +88,8 @@ export function createFollowUpVisitsService({
       const end = new Date(data.scheduled_end);
       const at = now();
       checkWindow(start, end, at);
-      const result = await transaction(async (client) => {
+      const result = await base.inTransaction(async (repo, client) => {
         await workingDays(client).assertBookable(start, { allowOverride: data.allow_non_working_day === true, field: 'scheduled_start' });
-        const repo = repository(client);
         const request = await lockRequest(repo, rawId);
         const visit = await repo.latestVisit(request.request_id);
         if (!visit || visit.visit_status !== 'IN_PROGRESS' || !visit.follow_up_reason) {
@@ -162,8 +162,7 @@ export function createFollowUpVisitsService({
     async rescheduleFollowUp(staffId, rawId, input) {
       const data = parseOrThrow(rescheduleFollowUpSchema, input ?? {}, 'Invalid follow-up schedule.');
       const at = now();
-      const result = await transaction(async (client) => {
-        const repo = repository(client);
+      const result = await base.inTransaction(async (repo, client) => {
         const request = await lockRequest(repo, rawId);
         const visit = await repo.latestVisit(request.request_id);
         if (!visit || Number(visit.visit_number) < 2 || visit.visit_status !== 'SCHEDULED') {

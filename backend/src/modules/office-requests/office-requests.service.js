@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { withTransaction } from '../../db/transaction.js';
 import { AppError } from '../../shared/utils/app-error.js';
 import { logger } from '../../shared/utils/logger.js';
-import { parseOrThrow } from '../../shared/utils/validation.js';
+import { parseOrThrow, idParam } from '../../shared/utils/validation.js';
 import { sanitizeRichText } from '../../shared/utils/security.js';
 import { toId } from '../../shared/utils/format.js';
 import { phoneVariants } from '../../shared/utils/phone.js';
@@ -25,7 +25,7 @@ const log = logger.child('OfficeRequests');
 
 // Khách phản hồi lỗi trong 3 ngày sau khi đơn hoàn thành -> văn phòng tạo đơn khắc phục (miễn phí), cử lại thợ cũ.
 export const REWORK_WINDOW_DAYS = 3;
-const idSchema = z.object({ id: z.string().regex(/^[1-9]\d{0,18}$/, 'ID must be a valid positive integer.') });
+const idSchema = z.object({ id: idParam });
 // Kiểm tra id đơn trên URL, trả về chuỗi id; sai thì ném 400.
 const parseId = (raw) => parseOrThrow(idSchema, { id: String(raw ?? '') }, 'Invalid request ID.', 'params').id;
 // Chuyển một dòng đơn thành phần tử danh sách cho web văn phòng (kèm nhãn trạng thái tiếng Việt).

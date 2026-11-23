@@ -1,9 +1,10 @@
 import { z } from 'zod';
+import { idParam } from '../../shared/utils/validation.js';
 import { ATTENDANCE_POLICY } from './attendance.policy.js';
 
 // Hợp đồng FE: docs/PROMPT_FE_CHAM_CONG_LUONG_V2.md mục 5 (tên trường camelCase như VietHaShop).
 // Các schema nền dùng chung: idText (URL), id (JSON), day (YYYY-MM-DD), clock (HH:mm 24h), text (cắt trắng), money (>=0, tối đa 2 chữ số thập phân).
-const idText = z.string().regex(/^[1-9]\d{0,18}$/, 'ID must be a valid positive integer.');
+const idText = idParam;
 // ID trong body: nhận số hoặc chuỗi số, luôn chuyển về chuỗi.
 const id = z.union([z.number().int().positive().max(Number.MAX_SAFE_INTEGER), idText]).transform(String);
 const day = z.string().date('Date must be in YYYY-MM-DD format.');

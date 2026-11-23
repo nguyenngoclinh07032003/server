@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { idParam } from '../../shared/utils/validation.js';
 import { historyFilterFields, checkDateRange } from '../../shared/utils/history-filter.js';
 
 // Ánh xạ 1-1 mã slug dịch vụ trên App Mobile sang service_id chuẩn trong bảng hrmss.service (1..28)
@@ -37,7 +38,7 @@ export const MOBILE_SERVICE_SLUG_MAP = {
 // ID BIGINT dương (số hoặc chuỗi), luôn chuyển về chuỗi.
 const positiveBigIntSchema = z.union([
   z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
-  z.string().regex(/^[1-9]\d{0,18}$/, 'ID must be a valid positive integer.'),
+  idParam,
 ]).transform((v) => String(v));
 
 // service_id dạng số hoặc slug của app (đổi qua MOBILE_SERVICE_SLUG_MAP), kết quả là chuỗi ID.

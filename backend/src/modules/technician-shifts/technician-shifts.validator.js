@@ -1,7 +1,8 @@
 import { z } from 'zod';
+import { idParam } from '../../shared/utils/validation.js';
 
 // Các schema cơ bản tái sử dụng: id (URL), bodyId (JSON), isoDateTime (ISO 8601), day (YYYY-MM-DD), reason (3..500 ký tự).
-const id = z.string().regex(/^[1-9]\d{0,18}$/, 'ID must be a valid positive integer.');
+const id = idParam;
 // ID trong body: nhận số hoặc chuỗi số, luôn chuyển về chuỗi.
 const bodyId = z.union([z.number().int().positive().max(Number.MAX_SAFE_INTEGER), id]).transform(String);
 // Thời điểm ISO; không ghi offset thì phải có đuôi Z (UTC).
@@ -19,8 +20,6 @@ const status = z.enum(['AVAILABLE', 'UNAVAILABLE', 'CANCELLED']);
 // Ràng buộc DB: ca không AVAILABLE phải có lý do.
 const needsReason = (d) => !d.shift_status || d.shift_status === 'AVAILABLE' || Boolean(d.status_reason);
 const reasonIssue = { message: 'A reason is required when the shift is not AVAILABLE.', path: ['status_reason'] };
-
-export const shiftParamsSchema = z.object({ id });
 
 // POST /office/shifts — không tạo thẳng ca CANCELLED.
 export const createShiftSchema = z.object({

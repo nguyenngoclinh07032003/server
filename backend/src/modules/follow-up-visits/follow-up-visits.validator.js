@@ -9,9 +9,6 @@ const bodyId = z.union([z.number().int().positive().max(Number.MAX_SAFE_INTEGER)
 // Khung giờ tái khám tối đa 12 giờ (như khung giờ hẹn của đơn).
 export const MAX_WINDOW_MS = 12 * 3600 * 1000;
 
-// Id đơn trên URL.
-export const requestIdSchema = z.object({ id: z.string().regex(/^[1-9]\d{0,18}$/, 'ID must be a valid positive integer.') });
-
 // Xếp lịch lượt tái khám (SUC-076, 078): bỏ trống technician_id = giao lại thợ đã làm lượt trước.
 export const scheduleFollowUpSchema = z.object({
   scheduled_start: isoDateTime,

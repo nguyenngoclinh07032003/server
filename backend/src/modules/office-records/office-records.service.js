@@ -1,4 +1,5 @@
 import { withTransaction } from '../../db/transaction.js';
+import { createBaseService } from '../../shared/base.service.js';
 import { AppError } from '../../shared/utils/app-error.js';
 import { logger } from '../../shared/utils/logger.js';
 import { sanitizeRichText } from '../../shared/utils/security.js';
@@ -8,7 +9,6 @@ import { createOfficeRecordsRepository } from './office-records.repository.js';
 import { warrantyOnAcceptance } from '../customer-requests/warranty-policy.js';
 import { vnYmd } from '../../shared/utils/vn-date.js';
 import {
-  requestParamsSchema, acceptanceParamsSchema, invoiceParamsSchema,
   createAcceptanceSchema, updateAcceptanceSchema, createInvoiceSchema, updateInvoiceSchema,
 } from './office-records.validator.js';
 
@@ -57,11 +57,10 @@ export function createOfficeRecordsService({
   transaction = withTransaction,
   repository = createOfficeRecordsRepository,
 } = {}) {
+  const base = createBaseService({ transaction, repository });
   // Lấy đơn, không có thì ném 404. opts.forUpdate = true để khóa dòng đơn.
   async function requestOr404(repo, requestId, opts) {
-    const request = await repo.findRequest(requestId, opts);
-    if (!request) throw new AppError(404, 'REQUEST_NOT_FOUND', 'Request not found.');
-    return request;
+    return base.orNotFound(await repo.findRequest(requestId, opts), 'REQUEST_NOT_FOUND', 'Request not found.');
   }
 
   // Biên bản PASSED đầu tiên của đơn thường: ghi ngày bảo hành. Đã có thì giữ nguyên;
@@ -117,8 +116,8 @@ export function createOfficeRecordsService({
   return {
     // GET /office/requests/:id/acceptance-records — danh sách biên bản nghiệm thu của đơn (cũ trước).
     async listAcceptances(rawId) {
-      const { id } = parseOrThrow(requestParamsSchema, { id: String(rawId ?? '') }, 'Invalid request ID.', 'id');
-      const repo = repository();
+      const { id } = base.parseIds({ id: rawId }, 'Invalid request ID.');
+      const repo = base.repository();
       await requestOr404(repo, id);
       return { items: (await repo.listAcceptances(id)).map(toAcceptance) };
     },
@@ -127,10 +126,9 @@ export function createOfficeRecordsService({
     // Lưu ý: warranty_started = null khi không bắt đầu bảo hành (FAILED, đã có bảo hành, không phải đơn thường, dịch vụ không có bảo hành);
     // material_warranties_started = số linh kiện vừa kích hoạt bảo hành (0 nếu không có).
     async createAcceptance(staffId, rawId, input) {
-      const { id } = parseOrThrow(requestParamsSchema, { id: String(rawId ?? '') }, 'Invalid request ID.', 'id');
+      const { id } = base.parseIds({ id: rawId }, 'Invalid request ID.');
       const data = parseOrThrow(createAcceptanceSchema, input ?? {}, 'Invalid acceptance record.', 'body');
-      const { record, started } = await transaction(async (client) => {
-        const repo = repository(client);
+      const { record, started } = await base.inTransaction(async (repo) => {
         const request = await finishedRequest(repo, id);
         await assertAcceptanceDate(repo, id, data.acceptance_date ? new Date(data.acceptance_date) : null);
         const inserted = await repo.insertAcceptance({
@@ -151,13 +149,12 @@ export function createOfficeRecordsService({
     // Lưu ý: không kiểm tra lại trạng thái đơn như khi tạo; bảo hành đã bắt đầu thì giữ nguyên
     // (đổi ngày nghiệm thu hay đổi PASSED -> FAILED đều không sửa ngày bảo hành).
     async updateAcceptance(rawId, rawRecordId, input) {
-      const { id, recordId } = parseOrThrow(acceptanceParamsSchema, { id: String(rawId ?? ''), recordId: String(rawRecordId ?? '') }, 'Invalid ID.', 'id');
+      const { id, recordId } = base.parseIds({ id: rawId, recordId: rawRecordId }, 'Invalid ID.');
       const data = parseOrThrow(updateAcceptanceSchema, input ?? {}, 'Invalid acceptance record.', 'body');
-      const { record, started } = await transaction(async (client) => {
-        const repo = repository(client);
+      const { record, started } = await base.inTransaction(async (repo) => {
         const request = await requestOr404(repo, id, { forUpdate: true });
-        const found = await repo.findAcceptance(recordId, id, { forUpdate: true });
-        if (!found) throw new AppError(404, 'ACCEPTANCE_RECORD_NOT_FOUND', 'Acceptance record not found for this request.');
+        const found = base.orNotFound(await repo.findAcceptance(recordId, id, { forUpdate: true }),
+          'ACCEPTANCE_RECORD_NOT_FOUND', 'Acceptance record not found for this request.');
         const fields = pickDefined(data);
         if (fields.acceptance_date) fields.acceptance_date = new Date(fields.acceptance_date);
         // Kiểm tra ngày sẽ dùng: ngày mới gửi lên, hoặc ngày đang lưu khi biên bản vừa đổi sang PASSED
@@ -176,18 +173,17 @@ export function createOfficeRecordsService({
 
     // GET /office/requests/:id/invoices — danh sách hóa đơn chứng từ của đơn (cũ trước).
     async listInvoices(rawId) {
-      const { id } = parseOrThrow(requestParamsSchema, { id: String(rawId ?? '') }, 'Invalid request ID.', 'id');
-      const repo = repository();
+      const { id } = base.parseIds({ id: rawId }, 'Invalid request ID.');
+      const repo = base.repository();
       await requestOr404(repo, id);
       return { items: (await repo.listInvoices(id)).map(toInvoice) };
     },
 
     // POST /office/requests/:id/invoices — số tiền lấy từ chứng từ văn phòng nhập, server không tự tính.
     async createInvoice(staffId, rawId, input) {
-      const { id } = parseOrThrow(requestParamsSchema, { id: String(rawId ?? '') }, 'Invalid request ID.', 'id');
+      const { id } = base.parseIds({ id: rawId }, 'Invalid request ID.');
       const data = parseOrThrow(createInvoiceSchema, input ?? {}, 'Invalid invoice.', 'body');
-      const invoice = await transaction(async (client) => {
-        const repo = repository(client);
+      const invoice = await base.inTransaction(async (repo) => {
         await finishedRequest(repo, id);
         await assertReferenceFree(repo, data.invoice_reference);
         return repo.insertInvoice({
@@ -205,12 +201,11 @@ export function createOfficeRecordsService({
     // PATCH /office/requests/:id/invoices/:invoiceId — sửa thông tin / đổi trạng thái (ISSUED, PAID, CANCELLED).
     // Hóa đơn đã hủy không sửa được nữa (xuất hóa đơn mới thay thế).
     async updateInvoice(rawId, rawInvoiceId, input) {
-      const { id, invoiceId } = parseOrThrow(invoiceParamsSchema, { id: String(rawId ?? ''), invoiceId: String(rawInvoiceId ?? '') }, 'Invalid ID.', 'id');
+      const { id, invoiceId } = base.parseIds({ id: rawId, invoiceId: rawInvoiceId }, 'Invalid ID.');
       const data = parseOrThrow(updateInvoiceSchema, input ?? {}, 'Invalid invoice.', 'body');
-      const invoice = await transaction(async (client) => {
-        const repo = repository(client);
-        const found = await repo.findInvoice(invoiceId, id, { forUpdate: true });
-        if (!found) throw new AppError(404, 'INVOICE_NOT_FOUND', 'Invoice not found for this request.');
+      const invoice = await base.inTransaction(async (repo) => {
+        const found = base.orNotFound(await repo.findInvoice(invoiceId, id, { forUpdate: true }),
+          'INVOICE_NOT_FOUND', 'Invoice not found for this request.');
         if (found.invoice_status === 'CANCELLED') {
           throw new AppError(409, 'INVOICE_CANCELLED', 'A cancelled invoice cannot be changed; issue a new invoice instead.');
         }

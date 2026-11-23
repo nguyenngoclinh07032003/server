@@ -1,14 +1,12 @@
 import { z } from 'zod';
+import { idParam } from '../../shared/utils/validation.js';
 
 // id: chuỗi số nguyên dương cho URL params; bodyId: nhận số hoặc chuỗi trong JSON rồi chuẩn hóa sang chuỗi; note: ghi chú <= 1000 ký tự.
-const id = z.string().regex(/^[1-9]\d{0,18}$/, 'ID must be a valid positive integer.');
+const id = idParam;
 // ID trong body: nhận số hoặc chuỗi số, luôn chuyển về chuỗi.
 const bodyId = z.union([z.number().int().positive(), z.string().regex(/^[1-9]\d{0,18}$/)])
   .transform(String);
 const note = z.string().trim().max(1000, 'Note must be at most 1000 characters.');
-
-// handoverParamsSchema: kiểm tra :id đợt bàn giao trên URL.
-export const handoverParamsSchema = z.object({ id });
 
 // Thợ nộp tiền mặt đã thu: chọn các khoản (payment_id) trong danh sách "chưa bàn giao" (1..100 khoản, không trùng lặp).
 export const submitHandoverSchema = z.object({

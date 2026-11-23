@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { idParam } from '../../shared/utils/validation.js';
 import { STATUS_GROUPS } from '../office-requests/office-requests.validator.js';
 
 // Kỳ báo cáo tối đa (ngày) để truy vấn tổng hợp không quét quá nhiều dữ liệu.
@@ -35,7 +36,7 @@ export const CLOSED_STATUSES = Object.freeze([...STATUS_GROUPS.COMPLETED, ...STA
 export const jobsQuerySchema = z.object({
   view: z.enum(JOB_VIEWS).default('OPEN'),
   status: z.enum(OPEN_STATUSES).optional(),
-  technician_id: z.string().regex(/^[1-9]\d{0,18}$/, 'ID must be a valid positive integer.').optional(),
+  technician_id: idParam.optional(),
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(20),
 }).strict();
