@@ -1,4 +1,3 @@
-// toId, toIsoTimestamp: chuẩn hóa BIGINT và mốc thời gian ISO UTC trả ra JSON.
 import { toId, toIsoTimestamp } from '../../shared/utils/format.js';
 
 // Một dòng bảng quản trị danh mục: mô tả và created_at chỉ có ở API chi tiết.
