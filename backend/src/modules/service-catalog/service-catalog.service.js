@@ -33,6 +33,7 @@ const log = logger.child('ServiceCatalog');
 // Số ảnh tối đa trong gallery của một dịch vụ.
 const MAX_IMAGES_PER_SERVICE = 10;
 
+// Kiểm tra ID dịch vụ trên URL, sai -> 400.
 function parseServiceId(serviceId) {
   const parsed = serviceIdParamSchema.safeParse({ id: serviceId });
   if (!parsed.success) throw new AppError(400, 'VALIDATION_ERROR', 'Invalid service ID.');
@@ -56,6 +57,7 @@ export function createServiceCatalogService({
     return category;
   }
 
+  // Tên dịch vụ không được trùng trong cùng danh mục (409 SERVICE_NAME_CONFLICT).
   async function ensureUniqueName(services, categoryId, serviceName, excludeServiceId) {
     if (await services.existsServiceName(categoryId, serviceName, excludeServiceId))
       throw new AppError(409, 'SERVICE_NAME_CONFLICT', 'A service with this name already exists in this category.');
@@ -72,6 +74,7 @@ export function createServiceCatalogService({
     }
   }
 
+  // Khóa dòng dịch vụ (cần transaction); không có -> 404.
   async function lockService(services, id) {
     const current = await services.findServiceById(id, { forUpdate: true });
     if (!current) throw serviceNotFound();
@@ -85,6 +88,7 @@ export function createServiceCatalogService({
     return services.insertService(data);
   }
 
+  // Sửa dịch vụ: danh mục phải đang bật khi chuyển danh mục hoặc bật lại dịch vụ; kiểm tra trùng tên khi đổi tên / danh mục.
   async function updateInTransaction(services, id, data) {
     const current = await lockService(services, id);
     const categoryId = data.category_id ?? String(current.category_id);
@@ -116,6 +120,7 @@ export function createServiceCatalogService({
     return added;
   }
 
+  // Xóa file ảnh trên storage; lỗi chỉ ghi log cảnh báo, không ném ra.
   async function cleanupFiles(images) {
     await Promise.all(images.map((image) => storage.remove(image.storage_key).catch((error) => {
       log.warn('Failed to delete image file', { storageKey: image.storage_key, error: error.message });
@@ -169,7 +174,7 @@ export function createServiceCatalogService({
     }
   }
 
-  // detailExtras: chạy song song đọc gallery ảnh và thống kê số lượt đặt + điểm sao để ghép vào chi tiết dịch vụ.
+  // Gallery + số lượt đặt + đánh giá cho màn chi tiết.
   async function detailExtras(serviceId) {
     const services = repository();
     const [images, stats] = await Promise.all([services.listImages(serviceId), services.getServiceStats(serviceId)]);
@@ -178,14 +183,12 @@ export function createServiceCatalogService({
 
   return {
       // Guest/Customer xem trước khi đặt lịch; tắt danh mục là ẩn toàn bộ dịch vụ của nó.
-      // listPublicServices: đọc toàn bộ dịch vụ đang bật thuộc danh mục đang bật rồi map sang DTO gọn cho app.
       async listPublicServices() {
         const rows = await repository().listPublicServices();
         return { items: rows.map(toPublicServiceListItem) };
       },
 
       // Dịch vụ bị tắt hoặc thuộc danh mục bị tắt trả 404 như không tồn tại.
-      // getPublicServiceDetail: kiểm tra id -> đọc dịch vụ đang bật -> ghép thêm gallery ảnh và đánh giá (detailExtras).
       async getPublicServiceDetail(serviceId) {
         const id = parseServiceId(serviceId);
         const row = await repository().findPublicServiceById(id);
@@ -194,7 +197,6 @@ export function createServiceCatalogService({
       },
 
       // Quy trình thực hiện mẫu của dịch vụ công khai; dịch vụ chưa có quy trình -> steps rỗng.
-      // getPublicProcedure: xác nhận dịch vụ đang bật rồi đọc bảng service_procedure_step theo step_no tăng dần.
       async getPublicProcedure(serviceId) {
         const id = parseServiceId(serviceId);
         const services = repository();
@@ -203,7 +205,7 @@ export function createServiceCatalogService({
         return { service_id: toId(id), steps: steps.map(toProcedureTemplateStep) };
       },
 
-      // listServices: bản quản trị có phân trang, tìm kiếm và lọc theo category_id / is_active.
+      // Danh sách quản trị (kể cả dịch vụ đã ẩn), có phân trang.
       async listServices(query = {}) {
         const filters = parseOrThrow(serviceListQuerySchema, query, 'Invalid data.', 'query');
         const result = await repository().listServices(filters);
@@ -219,7 +221,7 @@ export function createServiceCatalogService({
         };
       },
 
-      // getServiceDetail: bản chi tiết cho quản trị (xem được cả dịch vụ đang ẩn).
+      // Chi tiết quản trị (xem được cả dịch vụ đã ẩn).
       async getServiceDetail(serviceId) {
         const id = parseServiceId(serviceId);
         const row = await repository().findServiceById(id);
@@ -252,6 +254,7 @@ export function createServiceCatalogService({
         return result;
       },
 
+      // Bật / tắt dịch vụ; bật lại thì danh mục phải đang bật (409 CATEGORY_INACTIVE).
       async updateServiceStatus(serviceId, input) {
         const id = parseServiceId(serviceId);
         const { is_active } = parseOrThrow(serviceStatusSchema, input, 'Invalid status.', 'body');
@@ -292,6 +295,7 @@ export function createServiceCatalogService({
         }
       },
 
+      // Đặt ảnh đại diện (bỏ đại diện cũ trước) và/hoặc đổi thứ tự; trả lại cả gallery.
       async updateServiceImage(serviceId, imageId, input) {
         const ids = parseOrThrow(serviceImageParamSchema, { id: serviceId, imageId }, 'Invalid ID.', 'id');
         const data = parseOrThrow(updateServiceImageSchema, input, 'Invalid image data.', 'body');

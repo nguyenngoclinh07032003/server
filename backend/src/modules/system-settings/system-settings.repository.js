@@ -8,6 +8,7 @@ export function createSystemSettingsRepository(context) {
   const { options, database } = ormContext(context);
 
   return {
+    // Đọc một khóa cấu hình; null nếu chưa có dòng.
     async get(key) {
       const rows = await database.query(
         'SELECT setting_key, setting_value, updated_by, updated_at FROM hrmss.system_setting WHERE setting_key = :key',

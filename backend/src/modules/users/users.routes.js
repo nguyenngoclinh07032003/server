@@ -20,6 +20,7 @@ export function createUsersRoutes(
   router.use(authenticate(sessionService));
   // Tạo/sửa tài khoản nhận JSON, hoặc multipart "data" (JSON) + 1 ảnh ở "avatar".
   const withAvatar = optionalMultipartJson({ field: 'avatar', maxFiles: 1, maxBytes: env.UPLOAD_MAX_BYTES });
+  // Hồ sơ của chính mình: chỉ cần đăng nhập, không cần quyền riêng.
   router.get('/me', controller.me);
   router.patch('/me', withAvatar, controller.updateMe);
 
@@ -31,8 +32,8 @@ export function createUsersRoutes(
   router.get('/', canRead, controller.list);
   router.get('/:id', canRead, controller.detail);
 
-  // Tầng 3: thao tác ghi. Phạm vi MANAGER (chỉ OFFICE_STAFF/TECHNICIAN/CUSTOMER) và bảo vệ ADMIN cuối
-  // vẫn do service kiểm tra lại trong transaction.
+  // Tầng 3: thao tác ghi. Phạm vi quản lý (chỉ role nằm dưới mình, xem roles/account-scope.js) và bảo vệ
+  // ADMIN cuối vẫn do service kiểm tra lại trong transaction.
   const canManagePositions = requirePermission(PERMISSIONS.POSITION_MANAGE);
   const canManage = requirePermission(PERMISSIONS.USER_MANAGE);
   router.post('/positions', canManagePositions, controller.createPosition);

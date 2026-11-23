@@ -1,4 +1,3 @@
-// Op: các toán tử của Sequelize; ở đây dùng Op.iLike (tìm "chứa chuỗi" không phân biệt hoa thường của PostgreSQL).
 import { Op } from 'sequelize';
 
 // Mẫu ILIKE "chứa chuỗi": thoát ký tự đại diện % _ \ do người dùng gõ để chúng được hiểu là chữ thường.

@@ -23,14 +23,18 @@ const log = logger.child('Users');
 // Avatar cắt vuông 512x512, lưu UPLOAD_DIR/avatars/<user_id>/<uuid>.webp, key ghi vào ava_storage_reference.
 const AVATAR_SIZE = 512;
 
+// ID nhận chuỗi số hoặc số nguyên dương, chuẩn hóa về chuỗi.
 const id = z.union([userIdSchema, z.number().int().positive().safe()]).transform(String);
+// Chuỗi tùy chọn, cho phép null, tối đa max ký tự.
 const optionalText = max => z.string().trim().max(max).nullable().optional();
 // FE gửi lại nguyên URL xem ảnh (/api/v1/media/...) thì bỏ qua; đổi avatar bằng file ở trường "avatar".
 const ignoreMediaUrl = value => isMediaUrl(value) ? undefined : value;
+// PATCH /users/me: người dùng chỉ tự sửa SĐT, avatar, địa chỉ, ngày sinh.
 const ownProfileSchema = z.object({ profile: z.object({
   phone: optionalText(30), avatarUrl: z.preprocess(ignoreMediaUrl, storageReferenceSchema.nullable().optional()),
   address: optionalText(500), dateOfBirth: z.string().date().nullable().optional(),
 }).strict().optional() }).strict();
+// POST /users: tạo tài khoản nhân sự (strict, từ chối trường lạ).
 const createSchema = z.object({
   // Đăng nhập tìm theo username HOẶC email: username chứa @ có thể trùng email người khác -> chặn như auth.validator.js.
   username: z.string().trim().toLowerCase().min(1).max(100)
@@ -50,6 +54,7 @@ const createSchema = z.object({
 // FE gửi chuỗi rỗng khi xóa trường ngày/chức vụ; coi như null. Bỏ qua trường lạ để FE gửi cả object vẫn dùng được.
 const blankToNull = schema => z.preprocess(value => value === '' ? null : value, schema);
 const optionalDate = blankToNull(z.string().date().nullable().optional());
+// PATCH /users/:id: không strict, trường lạ bị bỏ qua thay vì 400.
 const updateSchema = z.object({
   email: z.string().trim().toLowerCase().email().max(254).optional(),
   fullName: optionalText(200), employeeCode: optionalText(50), department: optionalText(100),
@@ -64,6 +69,7 @@ const updateSchema = z.object({
 // NUMERIC(14,2) >= 0; nhận số hoặc chuỗi số như trước.
 const salary = blankToNull(z.union([z.number(), z.string().trim().regex(/^\d+(\.\d{1,2})?$/).transform(Number)])
   .pipe(z.number().min(0).max(999999999999.99)).nullable().optional());
+// Tạo/sửa chức vụ (sửa dùng .partial()).
 const positionSchema = z.object({ name: z.string().trim().min(1).max(150),
   description: optionalText(5000), defaultSalary: salary,
   // Role mà chức vụ thuộc về; null/'' = không gắn role (gán cho role nào cũng được).
@@ -71,15 +77,18 @@ const positionSchema = z.object({ name: z.string().trim().min(1).max(150),
 // Lọc chức vụ dùng được cho một role: ?role=TECHNICIAN hoặc ?roleId=2. Không truyền = tất cả.
 const positionQuerySchema = z.object({ role: z.string().trim().toUpperCase().max(50).optional(),
   roleId: userIdSchema.optional() });
+// Query GET /users: page/limit/sort để dạng chuỗi, service tự đổi và rơi về mặc định khi sai.
 const listQuerySchema = z.object({ page: z.string().optional(), limit: z.string().optional(),
   isActive: z.string().optional(), roleId: z.union([z.literal('all'), userIdSchema]).optional(),
   employmentStatus: z.enum(['all', 'active', 'terminated', 'on_leave']).or(z.literal('')).optional(),
   search: z.string().max(254).optional(), sortBy: z.string().optional(), order: z.string().optional(),
   // staff = tài khoản nội bộ (trang Quản lý nhân viên), customer = khách hàng; bỏ trống/all = tất cả như cũ.
   type: z.enum(['all', 'staff', 'customer']).optional() });
+// Đổi trạng thái: isActive (khóa/mở tài khoản) và/hoặc employmentStatus (tình trạng làm việc), ít nhất một trường.
 const statusSchema = z.object({ isActive: z.boolean().optional(),
   employmentStatus: z.enum(['active', 'terminated', 'on_leave']).optional(),
 }).strict().refine(value => Object.keys(value).length > 0);
+// Parse input bằng Zod; sai thì ném 400 VALIDATION_ERROR kèm danh sách field lỗi.
 function parse(schema, input) {
   const result = schema.safeParse(input);
   if (!result.success) throw new AppError(400, 'VALIDATION_ERROR', 'Invalid data.',
@@ -111,11 +120,13 @@ export function createUsersService({ models = getModels(), database = sequelize,
       return work(transaction, actor);
     });
   }
+  // Tài khoản bị thao tác, khóa dòng FOR UPDATE trong transaction; không có thì 404.
   async function target(userId, transaction) {
     const user = await repository.findAccountForUpdate(parse(id, userId), transaction);
     if (!user) throw new AppError(404, 'ACCOUNT_NOT_FOUND', 'User not found.');
     return user;
   }
+  // Chức vụ theo id (kể cả đã ẩn); không có thì 404.
   async function findPosition(positionId, transaction) {
     const position = await repository.findPositionById(parse(id, positionId), transaction);
     if (!position) throw new AppError(404, 'POSITION_NOT_FOUND', 'Position not found.');
@@ -194,19 +205,24 @@ export function createUsersService({ models = getModels(), database = sequelize,
     if (roleCode !== 'TECHNICIAN') throw new AppError(400, 'NOT_TECHNICIAN', 'Specialties can only be set for technician accounts.');
     assertPermission(actor, PERMISSIONS.SPECIALTY_MANAGE);
   }
+  // Thay toàn bộ chuyên môn của thợ (bỏ id trùng) trong transaction đang chạy.
   const saveSpecialties = (actor, technicianId, categoryIds, transaction) => syncSpecialties(
     specialtyRepository(transaction), String(technicianId), [...new Set(categoryIds)], String(actor.account.user_id));
   // Gọi SAU khi transaction đã commit.
   const logSpecialties = (technicianId, categoryIds) => {
     if (categoryIds) log.operation('UPDATE', 'technician_specialty', { technicianId, categoryIds: [...new Set(categoryIds)] });
   };
+  // Bảo vệ ADMIN cuối (AIAS Level 1, không tự sửa): nếu thao tác làm mất một ADMIN đang ACTIVE
+  // mà chỉ còn ≤ 1 ADMIN ACTIVE thì 409. Lưu ý: chỉ đúng khi đã giữ khóa role ADMIN (adminTransaction).
   async function protectLastAdmin(user, removingAdmin, transaction) {
     if (!removingAdmin || user.role?.role_code !== 'ADMIN' || user.account_status !== 'ACTIVE') return;
     const count = await repository.countActiveAdmins(transaction);
     if (count <= 1) throw new AppError(409, 'LAST_ADMIN_PROTECTED', 'The last ADMIN cannot be deactivated.');
   }
   return {
+    // Hồ sơ đầy đủ của chính mình (không che CCCD/ngân hàng).
     getMe: userId => read(parse(id, userId)),
+    // Tự sửa hồ sơ của mình (SĐT, địa chỉ, ngày sinh, avatar); tài khoản không ACTIVE thì 401.
     // avatar: file ảnh gửi kèm (multipart); có file thì bỏ qua profile.avatarUrl.
     async updateMe(userId, input, avatar) {
       const { profile = {} } = parse(ownProfileSchema, input);
@@ -230,6 +246,7 @@ export function createUsersService({ models = getModels(), database = sequelize,
         return read(user.user_id, transaction);
       }));
     },
+    // Danh sách vai trò cho bộ lọc FE.
     async listRoles() {
       return (await repository.listRoles()).map(formatRole);
     },
@@ -269,6 +286,7 @@ export function createUsersService({ models = getModels(), database = sequelize,
       return { code: `NV${String(maxNum + 1).padStart(3, '0')}` };
     },
     // Kiểm tra kiểu dữ liệu query danh sách; giá trị page/limit/sort sai vẫn dùng mặc định như trước.
+    // Lưu ý: limit bị ép vào khoảng 10–100 (gửi limit=5 vẫn nhận 10 dòng).
     async listUsers(input) {
       const query = parse(listQuerySchema, input);
       const page = Math.max(1, parseInt(query.page, 10) || 1);
@@ -292,11 +310,12 @@ export function createUsersService({ models = getModels(), database = sequelize,
         message: 'Staff list retrieved successfully.', data: { items, meta: meta() } };
     },
     // Trả null khi không có người dùng; controller giữ phản hồi 404 cũ.
+    // CCCD/ngân hàng bị che theo viewerRole (xem formatUser).
     async getUser(userId, viewerRole) {
       const user = await repository.findUserById(parse(id, userId));
       return user ? formatUser(user, viewerRole) : null;
     },
-    // ADMIN sửa thông tin nhân sự; account và profile cập nhật trong cùng transaction.
+    // Người có user.manage sửa thông tin nhân sự (trong phạm vi role của mình); account và profile cập nhật trong cùng transaction.
     // avatar: file ảnh mới (thay ảnh cũ); profile.avatarUrl = null để xóa avatar.
     async update(actorId, userId, input, avatar) {
       const data = parse(updateSchema, input);
@@ -343,6 +362,7 @@ export function createUsersService({ models = getModels(), database = sequelize,
       logSpecialties(result.id, data.categoryIds);
       return result;
     },
+    // Tạo chức vụ (có thể gắn role nội bộ, không được là CUSTOMER).
     async createPosition(actorId, input) {
       const data = parse(positionSchema, input);
       return adminTransaction(actorId, PERMISSIONS.POSITION_MANAGE, async transaction => {
@@ -353,6 +373,7 @@ export function createUsersService({ models = getModels(), database = sequelize,
         return (await repository.findPositionById(created.position_id, transaction)) ?? created;
       });
     },
+    // Sửa chức vụ; đổi role của chức vụ thì chặn 409 nếu đang có người role khác giữ chức vụ này.
     async updatePosition(actorId, positionId, input) {
       const data = parse(positionSchema.partial(), input);
       return adminTransaction(actorId, PERMISSIONS.POSITION_MANAGE, async transaction => {
@@ -384,6 +405,8 @@ export function createUsersService({ models = getModels(), database = sequelize,
         await repository.updateRecord(position, { is_active: false }, transaction);
       });
     },
+    // Tạo tài khoản nhân sự + hồ sơ (+ chuyên môn nếu là thợ) trong một transaction.
+    // Không gửi roleIds thì mặc định role TECHNICIAN; không gửi department thì mặc định 'Kỹ thuật'.
     // avatar: file ảnh gửi kèm (multipart), lưu sau khi có user_id, trong cùng transaction tạo tài khoản.
     async create(actorId, input, avatar) {
       const data = parse(createSchema, input);
@@ -413,6 +436,8 @@ export function createUsersService({ models = getModels(), database = sequelize,
       if (data.categoryIds?.length) logSpecialties(result.id, data.categoryIds);
       return result;
     },
+    // Khóa (LOCKED) / mở (ACTIVE) tài khoản và/hoặc đổi tình trạng làm việc.
+    // Lưu ý: khóa thì thu hồi mọi phiên ngay (Redis lỗi -> rollback); không tự khóa mình, không khóa ADMIN cuối.
     async updateStatus(actorId, userId, input) {
       const data = parse(statusSchema, input);
       return adminTransaction(actorId, PERMISSIONS.USER_MANAGE, async (transaction, actor) => {
@@ -433,6 +458,7 @@ export function createUsersService({ models = getModels(), database = sequelize,
         return read(user.user_id, transaction, actor.roleCode);
       });
     },
+    // Quản trị đặt mật khẩu mới cho người khác, thu hồi mọi phiên của họ và gửi thông báo (trừ khi tự đặt cho mình).
     async resetPassword(actorId, userId, input) {
       const { password } = parse(z.object({ password: z.string().min(8).max(64) }).strict(), input);
       const passwordHash = await hashPassword(password);
@@ -451,6 +477,7 @@ export function createUsersService({ models = getModels(), database = sequelize,
      * Không gửi mà chức vụ hiện tại thuộc role khác -> bỏ chức vụ (positionCleared: true) để FE bắt chọn lại,
      * thay vì để một thợ mang chức vụ "Kế toán" và bị tính lương sai.
      */
+    // Lưu ý: role thật sự đổi thì thu hồi mọi phiên của người đó (đăng nhập lại để nhận quyền mới).
     async assignRole(actorId, userId, input) {
       const { roleId, positionId } = parse(z.object({ roleId: id,
         positionId: blankToNull(id.nullable().optional()) }).strict(), input);

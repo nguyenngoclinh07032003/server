@@ -1,4 +1,3 @@
-// Op: toán tử lọc Sequelize (Op.in, Op.notIn); ormContext: lấy models và transaction options hiện tại.
 import { Op } from 'sequelize';
 import { ormContext } from '../../db/orm-context.js';
 
@@ -8,18 +7,16 @@ const ACTIVE_HANDOVER_STATUSES = Object.freeze(['SUBMITTED', 'CONFIRMED']);
 // Bàn giao tiền mặt thợ thu về văn phòng (collection_handover, collection_handover_item). Chỉ SQL qua ORM.
 export function createCashHandoversRepository(context) {
   const { models, options, database } = ormContext(context);
-  // Các model tham gia: khoản thanh toán, đơn hàng, đợt bàn giao, dòng chi tiết bàn giao và thông tin thợ.
   const {
     payment: Payment, service_request: Request, collection_handover: Handover, collection_handover_item: Item,
     user_account: UserAccount, user_information: UserInformation,
   } = models;
 
-  // inActiveHandover: truy vấn con SQL lấy các payment_id đã thuộc đợt bàn giao đang chờ duyệt hoặc đã duyệt.
+  // Subquery: payment_id đã nằm trong đợt SUBMITTED/CONFIRMED (dùng cho NOT IN).
   const inActiveHandover = database.literal(`(SELECT i.payment_id FROM hrmss.collection_handover_item i
     JOIN hrmss.collection_handover h ON h.handover_id = i.handover_id
     WHERE h.handover_status IN ('SUBMITTED', 'CONFIRMED'))`);
 
-  // detailInclude: cấu hình JOIN thông tin thợ + danh sách khoản tiền mặt + mã đơn hàng của 1 đợt bàn giao.
   const detailInclude = [
     {
       model: UserAccount, as: 'technician', required: false, attributes: ['user_id', 'username'],
@@ -74,6 +71,8 @@ export function createCashHandoversRepository(context) {
       }
     },
 
+    // Tạo đợt bàn giao rồi thêm các dòng item cho từng khoản tiền.
+    // Lưu ý: hai lệnh ghi liên tiếp, phải gọi trong transaction.
     async insertHandover(fields, paymentIds) {
       const row = await Handover.create(fields, { ...options });
       const handover = row.get({ plain: true });
@@ -81,19 +80,23 @@ export function createCashHandoversRepository(context) {
       return handover;
     },
 
+    // Lấy một đợt bàn giao (không kèm chi tiết); forUpdate = khóa dòng. Không có -> null.
     async findHandover(handoverId, { forUpdate = false } = {}) {
       return Handover.findOne({ ...options, where: { handover_id: handoverId }, raw: true, ...(forUpdate ? { lock: true } : {}) });
     },
 
+    // Cập nhật trạng thái / ghi chú của đợt bàn giao.
     async updateHandover(handoverId, fields) {
       await Handover.update(fields, { ...options, where: { handover_id: handoverId } });
     },
 
+    // Đợt bàn giao kèm thợ và các khoản tiền (mã đơn); không có -> null.
     async findHandoverDetail(handoverId) {
       const row = await Handover.findOne({ ...options, where: { handover_id: handoverId }, include: detailInclude });
       return row ? row.get({ plain: true }) : null;
     },
 
+    // Danh sách đợt bàn giao có phân trang, lọc theo thợ / trạng thái, mới nhất trước.
     async listHandovers({ technicianId, status, limit, offset }) {
       const where = {};
       if (technicianId) where.technician_id = technicianId;

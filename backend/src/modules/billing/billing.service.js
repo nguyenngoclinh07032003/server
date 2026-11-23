@@ -1,34 +1,18 @@
-// z (Zod): thư viện khai báo khuôn dữ liệu và kiểm tra dữ liệu đầu vào (sai khuôn -> 400).
 import { z } from 'zod';
-// env: biến môi trường (phí kiểm tra INSPECTION_FEE_VND, các khóa / URL của payOS...).
 import { env } from '../../config/env.js';
-// withTransaction: mở giao dịch DB (transaction): chạy xong thì COMMIT, lỗi giữa chừng thì ROLLBACK toàn bộ.
 import { withTransaction } from '../../db/transaction.js';
-// AppError: lỗi có mã HTTP + mã lỗi rõ ràng (vd. 409 ALREADY_PAID) để trả về app.
 import { AppError } from '../../shared/utils/app-error.js';
-// logger: ghi log có cấu trúc của backend.
 import { logger } from '../../shared/utils/logger.js';
-// Bộ công thức tính tiền / điểm (defaultFormulas) + hàm nhận biết lỗi "công thức chưa cài đặt".
 import { formulas as defaultFormulas, isFormulaNotImplemented } from '../../shared/pricing/formulas.js';
-// buildBill: ghép hóa đơn; bookingAmounts: tiền lúc đặt; effectiveRequestType: loại đơn để tính tiền; isCancelled: đơn đã hủy chưa.
 import { buildBill, bookingAmounts, effectiveRequestType, isCancelled } from '../../shared/pricing/bill.js';
-// notifier: ghi thông báo trong app (cùng transaction) và phát realtime sau khi commit.
 import { notifier as defaultNotifier } from '../notifications/notifications.notifier.js';
-// realtimeHub: phát sự kiện realtime (Socket.IO) để app / web tự tải lại dữ liệu.
 import { realtimeHub } from '../../shared/realtime/realtime-hub.js';
-// toId: đổi id sang số (nếu an toàn) để trả JSON gọn.
 import { toId } from '../../shared/utils/format.js';
-// Tầng repository của billing (mọi truy vấn DB nằm ở đó, service không viết SQL).
 import { createBillingRepository } from './billing.repository.js';
-// Client gọi API payOS (tạo / hỏi / hủy link thanh toán).
 import { createPayosClient } from './payos-client.js';
-// Tra tên ngân hàng từ mã BIN để app hiện ở màn QR.
 import { bankNameOf } from './bank-names.js';
-// Hàm ngày theo giờ Việt Nam: vnYmd = ngày hiện tại dạng YYYY-MM-DD, addDaysYmd = cộng thêm n ngày.
 import { addDaysYmd, vnYmd } from '../../shared/utils/vn-date.js';
-// Tính ngày bắt đầu / hết bảo hành khi nghiệm thu đạt (dùng chung với văn phòng lập biên bản).
 import { warrantyOnAcceptance } from '../customer-requests/warranty-policy.js';
-// Hàm kiểm tra dữ liệu bằng schema Zod, sai thì ném lỗi 400 VALIDATION_ERROR (đổi tên thành sharedParse).
 import { parseOrThrow as sharedParse } from '../../shared/utils/validation.js';
 
 // Logger con gắn nhãn "Billing" để lọc log của phần hóa đơn / thanh toán.
@@ -41,35 +25,24 @@ const idSchema = z.object({ id: z.coerce.number().int().positive() });
 const methodSchema = z.object({ method: z.enum(['CASH', 'BANK_TRANSFER']) }).strict();
 // Văn phòng xác nhận tay.
 const officeConfirmSchema = z.object({
-  // method: văn phòng ghi nhận tiền mặt hay chuyển khoản.
   method: z.enum(['CASH', 'BANK_TRANSFER']),
-  // note: ghi chú tùy chọn, tự cắt khoảng trắng, tối đa 500 ký tự.
   note: z.string().trim().max(500, 'Note must be at most 500 characters.').optional().nullable(),
 }).strict();
 // Payload webhook payOS (payos.vn/docs/du-lieu-tra-ve/webhook). Chữ ký đã kiểm ở route; giữ các trường khác (passthrough).
 const payosWebhookSchema = z.object({
-  // Phần ngoài: code ("00" = thành công), desc (mô tả), success (true / false); nullish = được phép thiếu.
   code: z.string().max(10).nullish(),
   desc: z.string().max(500).nullish(),
   success: z.boolean().nullish(),
-  // data: chi tiết giao dịch ngân hàng (chính là phần được ký).
   data: z.object({
-    // orderCode: mã đơn payOS = payment_id của hệ thống mình (số nguyên dương).
     orderCode: z.coerce.number().int().positive(),
-    // amount: số tiền thực nhận (không âm).
     amount: z.coerce.number().nonnegative(),
-    // description: nội dung chuyển khoản; reference: mã giao dịch ngân hàng (dùng để chống ghi trùng).
     description: z.string().max(500).nullish(),
     reference: z.string().max(100).nullish(),
-    // transactionDateTime: thời điểm giao dịch; paymentLinkId: mã link payOS (đối chiếu đúng link mình đã tạo).
     transactionDateTime: z.string().max(40).nullish(),
     paymentLinkId: z.string().max(100).nullish(),
-    // code: mã kết quả của riêng giao dịch; counterAccountBankName: ngân hàng của người chuyển (ghi vào ghi chú).
     code: z.string().max(10).nullish(),
     counterAccountBankName: z.string().max(200).nullish(),
-    // passthrough: giữ các trường khác payOS gửi thêm, không báo lỗi.
   }).passthrough(),
-  // signature: chữ ký HMAC của data (đã kiểm ở payments.routes.js).
   signature: z.string().max(200).nullish(),
 }).passthrough();
 
@@ -79,14 +52,9 @@ const payosWebhookSchema = z.object({
  * (vd. "MBVCB.123456.HR12.CT tu ...") nhưng nội dung đã cấp phải đứng riêng, đủ ký tự (HR12 khác HR123).
  */
 export function sameTransferContent(received, expected) {
-  // norm: chuẩn hóa chuỗi: bỏ dấu tiếng Việt (tách dấu bằng NFD rồi xóa), viết hoa,
-  // mọi cụm ký tự không phải chữ / số đổi thành 1 khoảng trắng, bỏ khoảng trắng hai đầu.
   const norm = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase()
     .replace(/[^A-Z0-9]+/g, ' ').trim();
-  // want: nội dung đã cấp cho link, sau khi chuẩn hóa.
   const want = norm(expected);
-  // Đúng khi want khác rỗng và nằm thành một "từ" riêng trong nội dung nhận được
-  // (thêm khoảng trắng hai đầu để "HR12" không khớp nhầm với "HR123").
   return Boolean(want) && ` ${norm(received)} `.includes(` ${want} `);
 }
 
@@ -104,13 +72,12 @@ export const RECEIVABLE_DUE_DAYS = 7;
 export const defaultDueDate = (now = new Date()) => addDaysYmd(vnYmd(now), RECEIVABLE_DUE_DAYS);
 // Lý do ghi vào lịch sử đơn khi settleAfterWork đổi trạng thái theo số tiền đã trả.
 const SETTLE_REASONS = {
-  // Mỗi dòng: trạng thái mới -> câu lý do tiếng Việt hiện ở dòng thời gian của đơn.
   READY_FOR_ACCEPTANCE: 'Khách đã thanh toán đủ, chờ văn phòng nghiệm thu',
   PARTIALLY_PAID_RECEIVABLE: 'Khách đã thanh toán một phần, còn thiếu',
   PENDING_PAYMENT: 'Chờ khách kiểm tra thiết bị và thanh toán',
 };
 
-// parse: kiểm tra body bằng schema; input rỗng thì coi là {}; lỗi trỏ vào trường "body".
+// Parse body bằng Zod (input rỗng -> {}); lỗi -> 400.
 const parse = (schema, input, message) => sharedParse(schema, input ?? {}, message, 'body');
 // money: đổi giá trị tiền (DB trả kiểu numeric dạng chuỗi) thành số; null / undefined -> 0.
 const money = (v) => Number(v ?? 0);
@@ -134,16 +101,13 @@ const paymentKind = (p) => (p.payment_method === 'CASH' ? 'CASH'
 // Tình trạng nộp tiền mặt thợ thu (đợt bàn giao gần nhất của từng khoản); khoản "xấu" nhất quyết định cả đơn.
 // Thứ hạng: số càng nhỏ càng "xấu" (REJECTED = bị từ chối là tệ nhất, CONFIRMED = văn phòng đã nhận là tốt nhất).
 const HANDOVER_RANK = { REJECTED: 0, NOT_SUBMITTED: 1, SUBMITTED: 2, CONFIRMED: 3 };
-// techCash: các khoản tiền mặt do thợ thu; trả về trạng thái nộp tiền "xấu" nhất trong số đó.
+// Không có khoản tiền mặt nào của thợ -> null.
 function handoverStatusOf(techCash) {
-  // Thợ không thu khoản tiền mặt nào -> null (không có gì phải nộp).
   if (!techCash.length) return null;
-  // Khoản chưa nằm trong đợt bàn giao nào = NOT_SUBMITTED; reduce giữ lại trạng thái có hạng thấp nhất,
-  // bắt đầu so từ CONFIRMED (tốt nhất).
   return techCash.map((p) => p.handover_status ?? 'NOT_SUBMITTED')
     .reduce((worst, s) => (HANDOVER_RANK[s] < HANDOVER_RANK[worst] ? s : worst), 'CONFIRMED');
 }
-// vnDate: '2026-11-23' -> '23/11/2026' để ghi vào thông báo cho khách; rỗng -> ''.
+// 'YYYY-MM-DD' -> 'DD/MM/YYYY' cho nội dung thông báo; rỗng -> ''.
 const vnDate = (ymd) => (ymd ? String(ymd).slice(0, 10).split('-').reverse().join('/') : '');
 
 // Kết quả xử lý giao dịch payOS có ghi tiền vào đơn (để đếm khi tra soát / quét định kỳ).
@@ -151,7 +115,6 @@ const PAYOS_CREDITED = new Set(['CONFIRMED', 'OVERPAID', 'PARTIAL', 'ALREADY_PAI
 // Quét định kỳ link payOS còn chờ (webhook trễ / mất): link tạo cách đây 2 phút - 24 giờ, mỗi link hỏi lại
 // tối đa 1 lần / 5 phút, mỗi lượt tối đa 10 link (giữ số lần gọi API payOS thấp).
 export const PAYOS_RECONCILE = Object.freeze({
-  // batch = 10 link / lượt; minAgeMs = 2 phút; maxAgeMs = 24 giờ; recheckMs = 5 phút (đơn vị mili giây).
   batch: 10, minAgeMs: 2 * 60 * 1000, maxAgeMs: 24 * 60 * 60 * 1000, recheckMs: 5 * 60 * 1000,
 });
 
@@ -185,25 +148,19 @@ export function createBillingOps(repo, {
     // Ghi nhận tiền mặt ĐÃ NHẬN (thợ hoặc văn phòng xác nhận): có khoản khách báo đang chờ thì xác nhận khoản đó
     // (đúng số còn thiếu hiện tại), không thì ghi khoản mới. Không ghi 2 khoản cho cùng 1 lần trả.
     async collectCash(requestId, receiverId, note, now = new Date()) {
-      // Khóa dòng service_request (FOR UPDATE) tránh 2 người xác nhận thu tiền mặt cùng lúc.
       const request = await repo.findRequest(requestId, { forUpdate: true });
-      // Tính tổng hóa đơn hiện tại và tổng tiền đã CONFIRMED + khoản khách báo (cashClaim).
       const bill = await ops.bill(request);
       const { paid, cashClaim } = await ops.paymentState(requestId);
-      // remaining: số tiền còn thiếu cần thu.
       const remaining = bill.amount_due - paid;
       if (remaining <= 0) {
-        // Đơn đã đủ tiền từ trước -> hủy khoản khách báo đang chờ (nếu có) và trả về 0.
         if (cashClaim) await repo.updatePayment(cashClaim.payment_id, { payment_status: 'FAILED', notes: 'Huỷ: đơn đã đủ tiền' });
         return { amount: 0 };
       }
       if (cashClaim) {
-        // Đã có khoản khách bấm "đã trả tiền mặt" -> nâng cấp chính khoản đó thành CONFIRMED (không tạo dòng trùng).
         await repo.updatePayment(cashClaim.payment_id, {
           payment_status: 'CONFIRMED', amount: remaining, paid_at: now, received_by: receiverId, notes: note,
         });
       } else {
-        // Chưa có khoản chờ -> tạo mới bản ghi payment CASH CONFIRMED với receiverId là thợ hoặc văn phòng.
         await repo.insertPayment({
           request_id: requestId, amount: remaining, payment_method: 'CASH', payment_channel: 'DIRECT',
           payment_status: 'CONFIRMED', paid_at: now, recorded_by: receiverId, received_by: receiverId, notes: note,
@@ -314,7 +271,8 @@ export function createBillingOps(repo, {
       return ops.collectCash(requestId, technicianId, 'Thợ thu tiền mặt khi bàn giao', now);
     },
 
-    // Trả voucher về ví
+    // Trả voucher về ví (đơn hủy / từ chối báo giá): chỉ khi voucher ví đang USED cho đúng đơn này.
+    // Trả true nếu đã trả lại, false nếu đơn không dùng voucher ví hoặc không khớp.
     async releaseWalletVoucher(requestId) {
       const request = await repo.findRequest(requestId);
       if (!request?.customer_voucher_id) return false;
@@ -361,6 +319,7 @@ export function createBillingOps(repo, {
       }
     },
 
+    // Đánh dấu voucher trong ví đã dùng cho đơn vừa đặt.
     async consumeWalletVoucher(wallet, requestId, now = new Date()) {
       await repo.updateWalletVoucher(wallet.customer_voucher_id, { voucher_status: 'USED', used_at: now, used_request_id: requestId });
     },
@@ -377,13 +336,10 @@ export function createBillingOps(repo, {
     async autoAcceptIfPaidOnline(request) {
       if (typeof repo.findSystemUserId !== 'function') return null; // repo giả của test cũ không có bước này
       const requestId = request.request_id;
-      // Lấy tất cả khoản đã CONFIRMED; nếu không có khoản nào (đơn 0đ) hoặc có bất kỳ khoản không phải payOS (tiền mặt/CK tay) -> dừng, để văn phòng nghiệm thu tay.
       const confirmed = (await repo.listPayments(requestId)).filter((p) => p.payment_status === 'CONFIRMED');
       if (!confirmed.length || !confirmed.every(isPayosCredit)) return null;
-      // Kiểm tra biên bản nghiệm thu hiện có; nếu từng có biên bản FAILED thì không tự nghiệm thu.
       const records = await repo.listAcceptances(requestId);
       if (records.some((r) => r.acceptance_outcome === 'FAILED')) return null;
-      // Tìm user_id của tài khoản "system" (tài khoản bị khóa cứng, chỉ dùng ghi dấu thao tác tự động).
       const systemId = await repo.findSystemUserId();
       if (!systemId) {
         log.warn('Auto acceptance skipped: system account missing (run database/seed.sql)', { serviceRequestId: Number(requestId) });
@@ -391,15 +347,15 @@ export function createBillingOps(repo, {
       }
       const at = new Date();
       const note = 'Tự động nghiệm thu: khách đã thanh toán đủ qua payOS (không có tiền mặt).';
-      // Tái sử dụng biên bản PASSED nếu đã có, chưa có thì tạo mới với customer_confirmation_method = 'PAYOS_AUTO'.
       const record = records.find((r) => r.acceptance_outcome === 'PASSED') ?? await repo.insertAcceptance({
         request_id: requestId, recorded_by: systemId, acceptance_outcome: 'PASSED',
         customer_confirmation_method: 'PAYOS_AUTO', acceptance_date: at, notes: note,
       });
-      // Tính ngày bắt đầu / hết hạn bảo hành điện tử theo service.warranty_days (cùng quy tắc với văn phòng) và lưu vào đơn.
-      const warranty = warrantyOnAcceptance(request, { outcome: 'PASSED', acceptedAt: record.acceptance_date ?? at });
+      const acceptedAt = record.acceptance_date ?? at;
+      const warranty = warrantyOnAcceptance(request, { outcome: 'PASSED', acceptedAt });
       if (warranty) await repo.updateRequest(requestId, warranty);
-      // Ghi duyệt kết quả lượt sửa mới nhất (APPROVED) và chuyển trạng thái đơn từ READY_FOR_ACCEPTANCE -> COMPLETED.
+      // Bảo hành linh kiện của báo giá đã duyệt bắt đầu cùng ngày nghiệm thu (như office-records).
+      const parts = (await repo.activateMaterialWarranties?.(requestId, vnYmd(new Date(acceptedAt)))) ?? 0;
       const visit = await repo.latestVisit(requestId);
       if (visit) {
         await repo.insertResultReview({ visit_id: visit.visit_id, reviewed_by: systemId, review_outcome: 'APPROVED',
@@ -407,7 +363,6 @@ export function createBillingOps(repo, {
       }
       await repo.changeStatus({ requestId, from: 'READY_FOR_ACCEPTANCE', to: 'COMPLETED', changedBy: systemId,
         reason: 'Tự động nghiệm thu: khách đã thanh toán đủ qua payOS' });
-      // Gọi onCompleted để cộng điểm thưởng (an toàn gọi lại nhiều lần nhờ kiểm tra trùng ORDER_COMPLETED).
       await ops.onCompleted(requestId, systemId);
 
       const code = request.request_code;
@@ -433,6 +388,7 @@ export function createBillingOps(repo, {
       log.operation('UPDATE', 'service_request', {
         action: 'auto_acceptance_payos', serviceRequestId: Number(requestId), acceptanceId: Number(record.acceptance_id),
       });
+      if (parts > 0) log.operation('UPDATE', 'material_warranty', { action: 'activated', serviceRequestId: Number(requestId), count: parts });
       return { acceptance_id: Number(record.acceptance_id), warranty };
     },
 
@@ -475,6 +431,7 @@ export function createBillingOps(repo, {
   return ops;
 }
 
+// Service hóa đơn & thanh toán cho API (khách, thợ, văn phòng, webhook payOS, quét định kỳ payOS).
 export function createBillingService({
   transaction = withTransaction,
   repository = createBillingRepository,
@@ -505,12 +462,10 @@ export function createBillingService({
     return request;
   }
 
-  // summary: tổng hợp đối tượng hóa đơn + trạng thái thanh toán (UNPAID/PENDING/PARTIALLY_PAID/PAID/NOTHING_TO_PAY) trả cho app/web.
+  // Ghép hóa đơn + tình trạng thanh toán trả cho app: payment_status UNPAID | PENDING | PARTIALLY_PAID | PAID | NOTHING_TO_PAY.
   function summary(request, bill, state) {
-    // due: tổng tiền phải trả từ bill; remaining: phần còn thiếu (không âm).
     const due = bill.amount_due;
     const remaining = Math.max(0, due - state.paid);
-    // Xác định nhãn payment_status dựa trên due, remaining, state.paid và các khoản đang chờ.
     let status = 'UNPAID';
     if (due <= 0) status = 'NOTHING_TO_PAY';
     else if (remaining <= 0) status = 'PAID';
@@ -532,7 +487,7 @@ export function createBillingService({
     };
   }
 
-  // payable: kiểm tra đơn đã đến giai đoạn được phép thanh toán chưa (PAYABLE_STATUSES) và còn số tiền > 0 cần trả.
+  // Kiểm tra đơn đã tới lúc trả tiền (trạng thái cho phép, còn số phải trả); trả { bill, state, remaining } hoặc ném 409.
   async function payable(repo, request, ops) {
     if (!PAYABLE_STATUSES.has(request.request_status)) {
       throw new AppError(409, 'NOT_PAYABLE_YET', 'The request is not ready for payment yet (the quotation must be approved or the job completed).');
@@ -545,7 +500,7 @@ export function createBillingService({
     return { bill, state, remaining };
   }
 
-  // cancelPendingBankTransfer: hủy khoản chuyển khoản đang PENDING trong DB (payment + online_txn = FAILED) rồi gọi payOS hủy link.
+  // Hủy khoản chuyển khoản đang chờ: payment + giao dịch online -> FAILED, rồi hủy link payOS (lỗi mạng bỏ qua).
   async function cancelPendingBankTransfer(repo, pendingPayment, notes) {
     if (!pendingPayment) return;
     await repo.updatePayment(pendingPayment.payment_id, { payment_status: 'FAILED', notes });
@@ -578,6 +533,8 @@ export function createBillingService({
         if (!job || String(job.technician_id) !== String(technicianId) || job.assignment_status === 'CANCELLED') {
           throw new AppError(404, 'JOB_NOT_FOUND', 'Job not found.');
         }
+        // Đội nhiều thợ: chỉ thợ chính xem hóa đơn và thu tiền mặt (tiền mặt bàn giao theo người nhận).
+        if (job.assignment_role === 'SUPPORT') throw new AppError(403, 'LEAD_ONLY', 'Only the lead technician of this request can do this.');
         const ops = createBillingOps(repo, { formulas, inspectionFee, notify: notifier });
         const request = await repo.findRequest(job.request_id);
         const { payments, ...rest } = summary(request, await ops.bill(request), await ops.paymentState(request.request_id));
@@ -648,7 +605,6 @@ export function createBillingService({
         if (state.cashClaim) {
           await repo.updatePayment(state.cashClaim.payment_id, { payment_status: 'FAILED', notes: 'Huỷ: khách trả bằng VietQR' });
         }
-        // Lấy khoản chuyển khoản đang chờ (nếu có) và kiểm tra link payOS đã hết hạn hoặc bị lệch số tiền chưa.
         let payment = state.pending;
         let txn = payment ? await repo.findOnlineTxnByPayment(payment.payment_id) : null;
         const link = txn?.provider === 'PAYOS' ? txn.provider_payload : null;
@@ -659,7 +615,6 @@ export function createBillingService({
           await cancelPendingBankTransfer(repo, payment, reason);
           payment = null; txn = null;
         }
-        // Nếu chưa có link hợp lệ -> tạo bản ghi payment PENDING, gọi payOS tạo Payment Link mới và lưu vào online_payment_transaction.
         if (!payment) {
           payment = await repo.insertPayment({
             request_id: request.request_id, amount: remaining, payment_method: 'BANK_TRANSFER', payment_channel: 'ONLINE',
@@ -668,16 +623,13 @@ export function createBillingService({
           // orderCode = payment_id (duy nhất); webhook payOS trả lại đúng orderCode để tìm khoản thanh toán.
           const orderCode = Number(payment.payment_id);
           const ttl = Number(payosOptions.linkTtlMinutes || 0);
-          // expiredAt: thời điểm hết hạn link theo giây Unix (null nếu không đặt TTL).
           const expiredAt = ttl > 0 ? Math.floor(now().getTime() / 1000) + ttl * 60 : null;
-          // Gọi API payOS (POST /v2/payment-requests) lấy số tài khoản nhận, mã BIN, chuỗi VietQR và checkoutUrl.
           const data = await payos.createPaymentLink({
             orderCode, amount: remaining,
             // payOS giới hạn 9 ký tự với tài khoản không liên kết qua payOS: tiền tố ngắn + payment_id.
             description: `${payosOptions.descriptionPrefix ?? ''}${orderCode}`,
             returnUrl: payosOptions.returnUrl, cancelUrl: payosOptions.cancelUrl, expiredAt,
           });
-          // Lưu giao dịch online kèm provider_payload vào DB để lần sau khách mở lại màn QR tái sử dụng ngay.
           txn = await repo.insertOnlineTxn({
             payment_id: payment.payment_id, request_id: request.request_id, provider: 'PAYOS',
             provider_transaction_reference: String(orderCode),
@@ -689,10 +641,8 @@ export function createBillingService({
               description: data.description, amount: Number(data.amount), expiredAt,
             },
           });
-          // Ghi nhận phương thức ưu tiên của đơn là BANK_TRANSFER (chặn thợ thu tiền mặt nhầm).
           await repo.updateRequest(request.request_id, { preferred_payment_method: 'BANK_TRANSFER' });
         }
-        // Trích dữ liệu link payOS (p) và số tiền cần trả (amount) để ghép URL ảnh VietQR + thông tin chuyển khoản trả cho app.
         const p = txn.provider_payload;
         const amount = money(payment.amount);
         return {
@@ -772,6 +722,8 @@ export function createBillingService({
         if (!job || String(job.technician_id) !== String(technicianId) || job.assignment_status === 'CANCELLED') {
           throw new AppError(404, 'JOB_NOT_FOUND', 'Job not found.');
         }
+        // Đội nhiều thợ: chỉ thợ chính xem hóa đơn và thu tiền mặt (tiền mặt bàn giao theo người nhận).
+        if (job.assignment_role === 'SUPPORT') throw new AppError(403, 'LEAD_ONLY', 'Only the lead technician of this request can do this.');
         const ops = createBillingOps(repo, { formulas, inspectionFee, notify: notifier });
         const request = await repo.findRequest(job.request_id, { forUpdate: true });
         if (request.preferred_payment_method === 'BANK_TRANSFER') {

@@ -16,16 +16,12 @@ export const ymdOf = (value) => (value == null || value === ''
 /** Cộng số ngày vào một ngày YYYY-MM-DD. */
 // Vd. tính ngày hết hạn bảo hành = ngày hoàn thành + số ngày bảo hành.
 export function addDaysYmd(ymd, days) {
-  // d: mốc 00:00 giờ UTC của ngày đó (dùng UTC để không bị lệch múi giờ của máy chủ).
   const d = new Date(`${ymd}T00:00:00Z`);
-  // Cộng thêm `days` ngày (số âm thì lùi lại).
   d.setUTCDate(d.getUTCDate() + days);
-  // Trả lại dạng YYYY-MM-DD.
   return d.toISOString().slice(0, 10);
 }
 
 /** Số ngày từ fromYmd tới toYmd (âm nếu toYmd ở trước). */
 export function diffDaysYmd(fromYmd, toYmd) {
-  // Lấy hiệu hai mốc 00:00 UTC (mili giây) chia cho số mili giây một ngày, làm tròn ra số nguyên.
   return Math.round((new Date(`${toYmd}T00:00:00Z`).getTime() - new Date(`${fromYmd}T00:00:00Z`).getTime()) / DAY_MS);
 }

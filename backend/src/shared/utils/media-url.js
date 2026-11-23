@@ -7,10 +7,10 @@ export const MEDIA_PATH = '/api/v1/media';
 // STORAGE_KEY: regex (mẫu kiểm tra chuỗi) mô tả đúng dạng đó.
 const STORAGE_KEY = /^[a-z0-9-]+(\/[a-z0-9-]+)*\/[0-9a-f-]{36}\.webp$/;
 
-// isStorageKey: true nếu giá trị là chuỗi và khớp đúng dạng storage_key.
+// Đúng khi giá trị là storage_key hợp lệ do server sinh.
 export const isStorageKey = (value) => typeof value === 'string' && STORAGE_KEY.test(value);
 
-// toMediaUrl: ghép storage_key thành URL xem ảnh, vd. "/api/v1/media/avatars/<uuid>.webp".
+// storage_key -> URL xem ảnh "/api/v1/media/<key>" (không kiểm tra key, nơi gọi phải kiểm tra trước).
 export const toMediaUrl = (storageKey) => `${MEDIA_PATH}/${storageKey}`;
 
 // URL xem ảnh mà server trả cho client (FE có thể gửi lại nguyên giá trị này).

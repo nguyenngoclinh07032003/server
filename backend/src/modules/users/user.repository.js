@@ -9,6 +9,7 @@ export function createUserRepository(context) {
   const { models, database, options } = ormContext(context);
   const { user_account: Account, role: Role, user_information: Profile } = models;
   const includeRole = { model: Role, as: 'role', attributes: ['role_code', 'role_name'], required: true };
+  // Tìm một tài khoản kèm role theo điều kiện; trả dòng đã chuẩn hóa (không kèm password_hash) hoặc null.
   const findAccount = async (where, extra = {}) => {
     const result = await Account.findOne({
       ...options,
@@ -60,9 +61,9 @@ export function createUserRepository(context) {
       );
       return String(account.user_id);
     },
-    // Tạo hồ sơ trên cùng transaction với tài khoản.
     // Hồ sơ khách cho tài khoản CUSTOMER vừa tạo: nối với khách tổng đài cùng SĐT chưa có tài khoản
     // (giữ lịch sử đơn, sổ địa chỉ), không có thì tạo mới. phones: các dạng 0… / +84… của cùng một SĐT.
+    // Lưu ý: có nhiều khách trùng SĐT thì nối với khách mới nhất (customer_id lớn nhất).
     async linkOrCreateCustomer({ userId, name, phones, email }) {
       const Customer = models.customer;
       const existing = await Customer.findOne({
@@ -76,6 +77,7 @@ export function createUserRepository(context) {
       const created = await Customer.create({ user_id: userId, customer_name: name, phone: phones[0], email }, { ...options });
       return { customer_id: String(created.customer_id), linked: false };
     },
+    // Tạo hồ sơ (user_information); gọi trên cùng transaction với tài khoản.
     async insertProfile({ userId, full_name, phone, address = null }) {
       await Profile.create(
         { user_id: userId, full_name, phone, address },
@@ -91,7 +93,9 @@ export function createUserRepository(context) {
       });
       return toOwnProfile(account);
     },
+    // Tài khoản theo ID (mọi trạng thái), không có thì null.
     findAccountById: (userId) => findAccount({ user_id: userId }),
+    // Tìm theo username hoặc email (đã chuẩn hóa chữ thường), kèm password_hash, mọi trạng thái.
     // Bỏ default scope chỉ tại truy vấn nội bộ cần kiểm tra password_hash.
     async findCredentialsByIdentifier(identifier) {
       const result = await Account.unscoped().findOne({
@@ -101,6 +105,7 @@ export function createUserRepository(context) {
       });
       return toAccountRow(result);
     },
+    // Dòng user_information thô theo user_id; không có thì null.
     findProfileByUserId(userId) {
       return Profile.findByPk(userId, { ...options, raw: true });
     },
@@ -137,6 +142,7 @@ export function createUserRepository(context) {
         : database.transaction({ isolationLevel: Transaction.ISOLATION_LEVELS.REPEATABLE_READ }, read);
     },
 
+    // Tài khoản kèm password_hash theo ID; trong transaction thì khóa dòng (FOR UPDATE) để đổi mật khẩu/trạng thái an toàn.
     async findCredentialsByUserId(userId) {
       const result = await Account.unscoped().findOne({
         ...options,
@@ -168,12 +174,14 @@ export function createUserRepository(context) {
     async deleteAccount(userId) {
       return Account.destroy({ ...options, where: { user_id: userId } });
     },
+    // Ghi password_hash mới (đã băm ở service).
     async updatePassword(userId, passwordHash) {
       await Account.update(
         { password_hash: passwordHash },
         { ...options, where: { user_id: userId }, fields: ['password_hash'] },
       );
     },
+    // Sửa hồ sơ (chỉ full_name, phone, ava_storage_reference) rồi đọc lại; không có hồ sơ thì null.
     async updateProfile(userId, input) {
       await Profile.update(input, {
         ...options,
@@ -182,6 +190,8 @@ export function createUserRepository(context) {
       });
       return this.findProfileByUserId(userId);
     },
+    // Email + cờ email_verified (NULL coi như false) của tài khoản; không có thì null.
+    // Lưu ý: không lấy full_name, nên mail OTP luôn chào bằng username.
     async getEmailVerificationStatus(userId) {
       const [rows] = await database.query(
         'SELECT user_id, username, email, COALESCE(email_verified, FALSE) AS email_verified FROM hrmss.user_account WHERE user_id = :userId LIMIT 1',
@@ -189,6 +199,7 @@ export function createUserRepository(context) {
       );
       return rows?.[0] || null;
     },
+    // Đánh dấu email đã xác thực rồi đọc lại trạng thái.
     async markEmailVerified(userId) {
       await database.query(
         'UPDATE hrmss.user_account SET email_verified = TRUE WHERE user_id = :userId',

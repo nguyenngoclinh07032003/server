@@ -1,14 +1,13 @@
-// toId, toIsoTimestamp: ép BIGINT sang số an toàn và chuẩn hóa mốc thời gian ISO UTC.
 import { toId, toIsoTimestamp } from '../../shared/utils/format.js';
-// Các hàm quy tắc thời gian ca: ca qua nửa đêm, phân loại ngày thường/Chủ nhật, thời lượng phút và định dạng HH:mm.
 import { crossesMidnight, dayType, durationMinutes, hhmm } from './attendance.policy.js';
 
 // Dạng dữ liệu trả FE: docs/PROMPT_FE_CHAM_CONG_LUONG_V2.md mục 5 (camelCase như VietHaShop).
-// optId / num: ép ID và số tùy chọn (giữ nguyên null nếu cột DB trống).
+// ID có thể null.
 const optId = (value) => (value == null ? null : toId(value));
+// Số có thể null (NUMERIC -> number).
 const num = (value) => (value == null ? null : Number(value));
 
-// toUser: chuẩn hóa thông tin nhân sự (id, họ tên, mã nhân viên, vai trò, chức vụ) hiển thị trên bảng công.
+// Thông tin nhân viên gọn.
 export const toUser = (u) => ({
   id: toId(u.user_id),
   fullName: u.full_name ?? u.username ?? null,
@@ -17,7 +16,7 @@ export const toUser = (u) => ({
   positionName: u.position_name ?? null,
 });
 
-// toShift: chuẩn hóa 1 ca văn phòng (work_shift) kèm thời lượng phút, cờ qua nửa đêm và số lượt đã chấm.
+// Một ca trong danh mục ca văn phòng, kèm thời lượng và cờ qua đêm.
 export const toShift = (s) => {
   const start = s.start_hhmm ?? hhmm(s.start_time);
   const end = s.end_hhmm ?? hhmm(s.end_time);
@@ -35,7 +34,7 @@ export const toShift = (s) => {
   };
 };
 
-// toCheckIn: trích thông tin tọa độ GPS và cảnh báo ngoài văn phòng (chỉ có khi nhân viên tự check-in).
+// Thông tin GPS lúc vào ca; chỉ có khi tự chấm (source 'self') và có tọa độ, còn lại null.
 export const toCheckIn = (e) => (e.source === 'self' && e.check_in_latitude != null ? {
   latitude: num(e.check_in_latitude),
   longitude: num(e.check_in_longitude),
@@ -45,7 +44,7 @@ export const toCheckIn = (e) => (e.source === 'self' && e.check_in_latitude != n
   note: e.employee_note ?? null,
 } : null);
 
-// toEntry: chuẩn hóa 1 lượt chấm công (attendance_entry) gồm nguồn chấm, trạng thái duyệt và GPS checkIn.
+// Một ca đã chấm trong ngày (ca văn phòng hoặc ca thợ).
 export const toEntry = (e) => ({
   entryId: toId(e.entry_id),
   type: e.entry_type,
@@ -92,6 +91,7 @@ export function toGridRow(user, rows) {
   };
 }
 
+// Một ca đang chờ duyệt, kèm người chấm và thông tin ca.
 export const toPending = (e) => ({
   attendanceId: toId(e.attendance_id),
   entryId: toId(e.entry_id),
@@ -105,6 +105,7 @@ export const toPending = (e) => ({
   checkIn: toCheckIn(e),
 });
 
+// Kỳ công (tháng / năm trả lương, khoảng ngày, điều kiện thưởng).
 export const toPeriod = (p) => ({
   id: toId(p.period_id),
   payMonth: Number(p.pay_month),
@@ -120,6 +121,7 @@ export const toPeriod = (p) => ({
   payrollCount: 0,
 });
 
+// Một vi phạm, kèm nhân viên và người ghi nhận.
 export const toViolation = (v) => ({
   id: toId(v.violation_id),
   date: v.violation_date,
@@ -128,4 +130,24 @@ export const toViolation = (v) => ({
   createdAt: toIsoTimestamp(v.created_at),
   user: toUser(v),
   recordedBy: v.recorded_by == null ? null : { id: toId(v.recorded_by), fullName: v.recorder_name ?? v.recorder_username ?? null },
+});
+
+// Một lần nghỉ theo ca do quản lý ghi (kèm người và ca).
+export const toLeave = (l) => ({
+  leaveId: toId(l.leave_id),
+  user: toUser(l),
+  leaveDate: l.leave_date,
+  shiftId: toId(l.shift_id),
+  shiftCode: l.shift_code ?? null,
+  shiftName: l.shift_name ?? null,
+  startTime: l.start_hhmm ?? null,
+  endTime: l.end_hhmm ?? null,
+  reason: l.reason ?? null,
+  status: l.status,
+  isPaid: Boolean(l.is_paid),
+  recordedBy: optId(l.recorded_by),
+  createdAt: toIsoTimestamp(l.created_at),
+  cancelledBy: optId(l.cancelled_by),
+  cancelledAt: toIsoTimestamp(l.cancelled_at),
+  cancelReason: l.cancel_reason ?? null,
 });

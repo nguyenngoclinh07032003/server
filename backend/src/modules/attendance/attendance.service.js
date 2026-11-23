@@ -12,8 +12,10 @@ import { notifier as defaultNotifier } from '../notifications/notifications.noti
 import { workNotices } from '../notifications/work-notices.js';
 import { PERMISSIONS } from '../../shared/constants/permissions.js';
 import {
-  ATTENDANCE_POLICY, CLOCKING_ROLES, OFFICE_ROLES, crossesMidnight, gridRange, officeGeofence, technicianShiftLabel, vnDate,
+  ATTENDANCE_POLICY, CLOCKING_ROLES, OFFICE_ROLES, OFFICE_SCHEDULE, crossesMidnight, gridRange, officeGeofence, technicianShiftLabel, vnDate,
 } from './attendance.policy.js';
+import { createHolidaysRepository } from '../holidays/holidays.repository.js';
+import { createWorkingDays } from '../holidays/holidays.service.js';
 import {
   checkInSchema, dayUpdateSchema, entryParams, gridQuerySchema, idParams, myGridQuerySchema, pendingQuerySchema,
   recordSchema, rejectSchema, shiftOptionsQuerySchema,
@@ -21,7 +23,9 @@ import {
 
 // log: logger con 'Attendance'; clean: lọc XSS ghi chú; isUnique: nhận biết lỗi trùng khóa PostgreSQL 23505.
 const log = logger.child('Attendance');
+// Làm sạch văn bản người dùng nhập; rỗng / null -> null.
 const clean = (value) => (value ? sanitizeRichText(value) : null);
+// Lỗi UNIQUE của PostgreSQL (23505): ca đã được chấm (do ghi song song).
 const isUnique = (error) => error?.parent?.code === '23505' || error?.original?.code === '23505';
 
 /** Toạ độ văn phòng từ env; thiếu -> null (không xét vùng). */
@@ -30,7 +34,7 @@ export function officeFromEnv(config = env) {
   return { latitude: Number(config.OFFICE_LATITUDE), longitude: Number(config.OFFICE_LONGITUDE), radiusM: config.OFFICE_RADIUS_M };
 }
 
-// Các hàm tạo nhanh AppError nghiệp vụ chấm công: trùng ca, ngày đã khóa lương, ngày nghỉ, ca không khả dụng.
+// Các lỗi nghiệp vụ dùng lại nhiều chỗ.
 const duplicate = () => new AppError(409, 'ATTENDANCE_SHIFT_DUPLICATE', 'This shift has already been recorded for that day.');
 const locked = () => new AppError(422, 'ATTENDANCE_LOCKED', 'This day is locked because payroll has been closed.');
 const dayOff = () => new AppError(409, 'ATTENDANCE_DAY_OFF', 'This day is marked as a day off.');
@@ -55,9 +59,26 @@ export function createAttendanceService({
   policy = ATTENDANCE_POLICY,
   now = () => new Date(),
   notifier = defaultNotifier,
+  // Ngày lễ (Chủ nhật + ngày lễ: NVVP không có ca). Repository chấm công giả (test) -> không có ngày lễ nào.
+  holidays = repository === createAttendanceRepository ? createHolidaysRepository : () => ({ async find() { return null; } }),
+  schedule = OFFICE_SCHEDULE,
 } = {}) {
+  const workingDays = createWorkingDays(holidays);
+  // Nhân sự văn phòng (chấm theo lịch ca S / C + vùng văn phòng), ngược lại là thợ.
   const isOffice = (roleCode) => OFFICE_ROLES.includes(roleCode);
 
+  // NVVP tự vào ca: chỉ ca trong lịch (S / C), ngày làm việc (không Chủ nhật / ngày lễ), ca chưa được quản lý ghi nghỉ.
+  async function assertOfficeScheduled(repo, client, userId, day, shift) {
+    if (!schedule.shiftCodes.includes(shift.code))
+      throw shiftNotUsable(`Office staff check in to the scheduled shifts (${schedule.shiftCodes.join(' / ')}).`);
+    const blocked = await workingDays(client).nonWorking(day);
+    if (blocked) throw new AppError(409, 'NOT_A_WORKING_DAY', 'Today is a Sunday or public holiday; there is no office shift.',
+      [{ field: 'shiftId', message: blocked.reason === 'SUNDAY' ? 'SUNDAY' : `HOLIDAY:${blocked.holidayName}` }]);
+    if ((await repo.activeLeaves(userId, day, day)).some((l) => String(l.shift_id) === String(shift.shiftId)))
+      throw new AppError(409, 'ON_LEAVE', 'This shift is marked as leave in your schedule; ask your manager to change it.');
+  }
+
+  // Người phải tồn tại và thuộc role chấm công; self = tự chấm thì tài khoản còn phải ACTIVE (không thì 401).
   function assertClocking(user, { self = false } = {}) {
     if (!user) throw new AppError(404, 'ACCOUNT_NOT_FOUND', 'User not found.');
     if (self && user.account_status !== 'ACTIVE') throw new AppError(401, 'UNAUTHENTICATED', 'Account is not available.');
@@ -77,6 +98,7 @@ export function createAttendanceService({
     return { ...technicianShiftLabel(ts.starts_at, ts.ends_at), technicianShiftId: ts.shift_id };
   }
 
+  // Ca danh mục phải tồn tại và đang bật; trả thông tin để chụp lại vào lượt chấm.
   async function usableCatalogShift(repo, shiftId) {
     const shift = await repo.findShift(shiftId);
     if (!shift || !shift.is_active) throw shiftNotUsable();
@@ -84,6 +106,7 @@ export function createAttendanceService({
   }
 
   // Dòng ngày dùng được để thêm ca: chưa khóa, chưa nghỉ, chưa đủ số ca.
+  // Lưu ý: tự tạo dòng ngày nếu chưa có và khóa dòng (cần transaction); ca bị từ chối vẫn tính vào số ca.
   async function openDay(repo, userId, day, adding) {
     const row = await repo.ensureDay(userId, day);
     if (row.is_locked) throw locked();
@@ -93,17 +116,25 @@ export function createAttendanceService({
     return row;
   }
 
+  // Danh sách ca chọn được trong ngày: văn phòng = ca danh mục đang bật; thợ = ca AVAILABLE bắt đầu trong ngày.
+  // Mỗi ca kèm cờ alreadyRecorded; văn phòng có thêm vùng văn phòng (nếu đã cấu hình).
   async function shiftOptions(repo, user, day) {
     const recorded = await repo.recordedOn(user.user_id, day);
     const catalogDone = new Set(recorded.filter((r) => r.shift_id != null).map((r) => String(r.shift_id)));
     const officeKind = isOffice(user.role_code);
     let items;
+    let nonWorkingDay = null;
     if (officeKind) {
-      items = (await repo.listShifts()).filter((s) => s.is_active).map((s) => ({
-        type: 'CATALOG', shiftId: toId(s.shift_id), technicianShiftId: null, code: s.shift_code, name: s.shift_name,
-        startTime: s.start_hhmm, endTime: s.end_hhmm, crossesMidnight: crossesMidnight(s.start_hhmm, s.end_hhmm),
-        alreadyRecorded: catalogDone.has(String(s.shift_id)),
-      }));
+      // Lịch ca NVVP: chỉ ca S / C của ngày làm việc; Chủ nhật / ngày lễ không có ca; ca đã ghi nghỉ có cờ onLeave.
+      nonWorkingDay = await workingDays().nonWorking(day);
+      const leaves = await repo.activeLeaves(user.user_id, day, day);
+      const onLeave = new Set(leaves.map((l) => String(l.shift_id)));
+      items = nonWorkingDay ? [] : (await repo.listShifts())
+        .filter((s) => s.is_active && schedule.shiftCodes.includes(s.shift_code)).map((s) => ({
+          type: 'CATALOG', shiftId: toId(s.shift_id), technicianShiftId: null, code: s.shift_code, name: s.shift_name,
+          startTime: s.start_hhmm, endTime: s.end_hhmm, crossesMidnight: crossesMidnight(s.start_hhmm, s.end_hhmm),
+          alreadyRecorded: catalogDone.has(String(s.shift_id)), onLeave: onLeave.has(String(s.shift_id)),
+        }));
     } else {
       const shifts = await repo.technicianShiftsOn(user.user_id, day);
       items = await Promise.all(shifts.map(async (ts) => {
@@ -117,11 +148,14 @@ export function createAttendanceService({
     }
     return {
       userId: toId(user.user_id), workDate: day, kind: officeKind ? 'OFFICE' : 'TECHNICIAN', items,
+      // NVVP: ngày không có ca (Chủ nhật / ngày lễ) -> { reason: 'SUNDAY' | 'HOLIDAY', holidayName }; null = ngày làm việc.
+      nonWorkingDay: nonWorkingDay ? { reason: nonWorkingDay.reason, holidayName: nonWorkingDay.holidayName } : null,
       requiresOfficeArea: officeKind,
       officeArea: officeKind && office ? { latitude: office.latitude, longitude: office.longitude, radiusM: office.radiusM } : null,
     };
   }
 
+  // Lưới chấm công trong khoảng ngày: mỗi nhân sự một dòng (lọc một người nếu có userId).
   async function grid(range, userId = null) {
     const repo = repository();
     const staff = await repo.listStaff({ ...range, userId });
@@ -131,6 +165,7 @@ export function createAttendanceService({
     return staff.map((s) => toGridRow(s, byUser.get(String(s.user_id))));
   }
 
+  // Khoảng ngày của tháng: theo kỳ công nếu có, không thì cả tháng dương lịch.
   async function periodRange(repo, month, year) {
     const period = await repo.findPeriodByMonth(month, year);
     return { range: gridRange(month, year, period), period };
@@ -156,35 +191,31 @@ export function createAttendanceService({
     },
 
     // POST /attendance/check-in — tự vào ca hôm nay, kèm GPS.
+    // Lưu ý: "hôm nay" theo giờ VN; khóa tài khoản để hai lần bấm cùng lúc chạy tuần tự.
     async checkIn(actor, input) {
-      // Kiểm tra tọa độ GPS, shiftId/technicianShiftId và ghi chú theo checkInSchema.
       const data = parseOrThrow(checkInSchema, input ?? {}, 'Invalid check-in data.');
       const at = now();
-      // day: ngày làm việc hiện tại theo giờ Việt Nam (YYYY-MM-DD).
       const day = vnDate(at);
       try {
         const result = await transaction(async (client) => {
           const repo = repository(client);
-          // Khóa dòng user để tránh nhấn vào ca 2 lần song song gây trùng.
           const user = await repo.lockUser(actor.userId);
           assertClocking(user, { self: true });
-          // Phân loại nhân viên văn phòng (chọn ca trong work_shift) vs thợ (chọn ca điều phối technician_shift).
           const officeKind = isOffice(user.role_code);
           let shift;
           if (officeKind) {
             if (!data.shiftId) throw shiftNotUsable('Office staff check in to a shift from the shift catalog (shiftId).');
             shift = await usableCatalogShift(repo, data.shiftId);
+            await assertOfficeScheduled(repo, client, user.user_id, day, shift);
           } else {
             if (!data.technicianShiftId) throw techShiftNotUsable('Technicians check in to a shift scheduled by dispatch (technicianShiftId).');
             shift = await usableTechnicianShift(repo, data.technicianShiftId, user.user_id, day);
             if (await repo.technicianShiftRecorded(shift.technicianShiftId)) throw duplicate();
           }
-          // Đảm bảo có bản ghi attendance_day của ngày hôm nay, chưa bị khóa lương / đánh dấu nghỉ / vượt số ca tối đa.
           const dayRow = await openDay(repo, user.user_id, day, 1);
           if (shift.shiftId && (await repo.recordedOn(user.user_id, day)).some((r) => String(r.shift_id) === String(shift.shiftId)))
             throw duplicate();
 
-          // Nhân viên văn phòng: kiểm tra khoảng cách GPS tới văn phòng (officeGeofence); ngoài vùng thì bắt buộc gửi note và gắn cờ outside.
           let distanceM = null;
           let outside = false;
           if (officeKind) {
@@ -198,7 +229,6 @@ export function createAttendanceService({
             }
           }
 
-          // Ghi bản ghi attendance_entry ở trạng thái pending (chờ quản lý duyệt).
           const entryId = await repo.insertEntry({
             attendance_id: dayRow.attendance_id,
             entry_type: officeKind ? 'CATALOG' : 'TECHNICIAN_SHIFT',
@@ -222,7 +252,7 @@ export function createAttendanceService({
       }
     },
 
-    // GET /attendance/me?month&year
+    // GET /attendance/me?month&year — lưới công của chính mình; không có dòng nào thì trả null.
     async myGrid(actor, query) {
       const q = parseOrThrow(myGridQuerySchema, query ?? {}, 'Invalid parameters.', 'query');
       const repo = repository();
@@ -240,6 +270,7 @@ export function createAttendanceService({
     },
 
     // POST /attendance — quản lý ghi nhận ca hộ cho một người + một ngày (ca vẫn pending).
+    // Không ghi cho ngày tương lai (theo giờ VN); có note thì ghi đè ghi chú của ngày.
     async record(actor, input) {
       const data = parseOrThrow(recordSchema, input ?? {}, 'Invalid attendance record.');
       if (data.workDate > vnDate(now()))
@@ -324,14 +355,15 @@ export function createAttendanceService({
       return null;
     },
 
-    // GET /attendance/pending?outsideOnly
+    // GET /attendance/pending?outsideOnly — ca chờ duyệt của ngày chưa khóa, tối đa pendingLimit dòng.
     async pending(query) {
       const q = parseOrThrow(pendingQuerySchema, query ?? {}, 'Invalid parameters.', 'query');
       const rows = await repository().pendingEntries({ outsideOnly: q.outsideOnly === 'true', limit: policy.pendingLimit });
       return rows.map(toPending);
     },
 
-    // POST /attendance/:id/shifts/:entryId/approve | reject
+    // POST /attendance/:id/shifts/:entryId/approve | reject — duyệt / từ chối một ca rồi báo cho người chấm.
+    // Lưu ý: không kiểm tra ca đang pending, nên ca đã duyệt / từ chối vẫn bị đổi quyết định.
     async review(actor, rawId, rawEntryId, decision, input = {}) {
       const { id, entryId } = parseOrThrow(entryParams, { id: String(rawId ?? ''), entryId: String(rawEntryId ?? '') }, 'Invalid ID.', 'id');
       const reason = decision === 'rejected' ? parseOrThrow(rejectSchema, input ?? {}, 'Invalid rejection.').reason : null;

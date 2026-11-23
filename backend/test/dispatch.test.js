@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { createApp } from '../src/app.js';
-import { rankCandidates, INELIGIBLE } from '../src/modules/dispatch/dispatch.policy.js';
+import { rankCandidates, planTeam, INELIGIBLE } from '../src/modules/dispatch/dispatch.policy.js';
 import { createDispatchOps, createDispatchService, noopDispatch } from '../src/modules/dispatch/dispatch.service.js';
 import { createTechnicianJobsService } from '../src/modules/technician-jobs/technician-jobs.service.js';
 import { noopNotifier } from '../src/modules/notifications/notifications.notifier.js';
@@ -108,6 +108,7 @@ function officeRepo({ status = 'RECEIVED', active = null, rows = [row(54), row(5
     async findRequest(id) { return String(id) === '9' ? { request_id: '9', request_code: 'REQ-9', request_status: state.status } : null; },
     async candidateRows() { return rows; },
     async findActiveAssignment() { return active; },
+    async findActiveTeam() { return active ? [{ ...active, assignment_role: 'LEAD' }] : []; },
     async lockTechnician() {},
     async countActiveJobs() { return 0; },
     async endAssignment(id, reason) { state.ended.push([id, reason]); },
@@ -244,6 +245,7 @@ test('Dispatch: khách đổi giờ khi đã có thợ -> thợ rảnh ở giờ
   const build = (rows) => {
     const repo = { ...fakeRepo({ rows }), ended: [], reopened: [] };
     repo.findActiveAssignment = async () => current;
+    repo.findActiveTeam = async () => [{ ...current, assignment_role: 'LEAD' }];
     repo.endAssignment = async (id, reason) => { repo.ended.push([id, reason]); };
     repo.reopen = async (id, opts) => { repo.reopened.push([id, opts.changedBy]); return true; };
     const sent = [];
@@ -260,4 +262,153 @@ test('Dispatch: khách đổi giờ khi đã có thợ -> thợ rảnh ở giờ
   assert.deepEqual(clash.repo.ended, [[5, 'Khách đổi giờ hẹn, thợ trùng lịch']]);
   assert.deepEqual(clash.repo.reopened, [[9, 10]]);
   assert.equal(clash.repo.calls.assignments[0].technicianId, 2, 'gán thợ khác không trùng lịch');
+});
+
+// ---- Đội thợ: thợ chính + thợ phụ theo danh mục ----
+// Dòng ứng viên phủ một số danh mục (chuỗi id như pg trả về); đơn có danh mục 1, 2, 3.
+const teamRow = (id, covered, extra = {}) => row(id, {
+  specialty_ok: covered.length === 3, covered_category_ids: covered, request_category_ids: ['1', '2', '3'], ...extra,
+});
+const planOf = (rows) => planTeam(rankCandidates(rows), ['1', '2', '3']);
+const membersOf = (plan) => plan.members.map((m) => [m.candidate.technician_id, m.category_ids]);
+
+test('Đội thợ: 1 thợ phủ đủ được ưu tiên; không có thì đội ít người nhất (2+1 trước 1+1+1), điểm cao hơn thắng', () => {
+  assert.deepEqual(membersOf(planOf([teamRow(1, ['1', '2']), teamRow(9, ['1', '2', '3'], { active_jobs: 2 })])), [[9, ['1', '2', '3']]]);
+  // {1,5} và {1,2} đều 2 người; thợ 5 nhiều sao hơn thợ 2. Thợ phủ nhiều danh mục nhất làm thợ chính.
+  const plan = planOf([teamRow(2, ['3'], { rating_avg: 1 }), teamRow(3, ['1']), teamRow(4, ['2']), teamRow(1, ['1', '2']), teamRow(5, ['3'], { rating_avg: 5 })]);
+  assert.deepEqual(membersOf(plan), [[1, ['1', '2']], [5, ['3']]]);
+  assert.deepEqual(plan.missing_category_ids, []);
+  // Chỉ có thợ 1 danh mục -> 1+1+1.
+  assert.equal(planOf([teamRow(1, ['1']), teamRow(2, ['2']), teamRow(3, ['3'])]).members.length, 3);
+});
+
+test('Đội thợ: thợ không hợp lệ bị loại; danh mục không ai phủ được thì báo thiếu; không ai phủ gì thì null', () => {
+  const plan = planOf([teamRow(1, ['1'], { time_conflict: true }), teamRow(2, ['1']), teamRow(3, ['2'], { declined: true }), teamRow(4, ['2'])]);
+  assert.deepEqual(membersOf(plan), [[2, ['1']], [4, ['2']]]);
+  assert.deepEqual(plan.missing_category_ids, ['3']);
+  assert.equal(planOf([teamRow(1, []), teamRow(2, ['1'], { accepting: false })]), null);
+  const c = rankCandidates([teamRow(1, ['1'])])[0];
+  assert.deepEqual([c.eligible, c.team_eligible, c.reasons], [false, true, [INELIGIBLE.SPECIALTY_MISMATCH]]);
+});
+
+// Repository giả cho tự gán cả đội.
+function teamRepo(rows, counts = {}) {
+  const repo = fakeRepo({ rows, counts });
+  repo.calls.supports = [];
+  repo.addSupport = async (a) => { repo.calls.supports.push(a); return 100 + repo.calls.supports.length; };
+  repo.dispatcherIds = async () => ['30'];
+  return repo;
+}
+
+test('Tự gán: không ai phủ đủ -> gán thợ chính + thợ phụ, khóa theo id tăng dần, chỉ báo khách 1 lần', async () => {
+  const sent = [];
+  const repo = teamRepo([teamRow(7, ['1', '2']), teamRow(3, ['3'])]);
+  const result = await createDispatchOps({ repo, notify: fakeNotify(sent) }).autoAssign('9', { actorId: '57' });
+  assert.deepEqual(result, {
+    assigned: true, opened_to_market: false, technician_id: 7, assignment_id: 77, preferred: false,
+    supports: [{ technician_id: 3, assignment_id: 101, category_ids: [3] }],
+  });
+  assert.deepEqual(repo.calls.locks, [3, 7]);
+  assert.equal(repo.calls.assignments[0].technicianId, 7);
+  const s = repo.calls.supports[0];
+  assert.deepEqual([s.technicianId, s.assignedBy, s.source, s.categoryIds], [3, 3, 'SYSTEM', ['3']]);
+  assert.deepEqual(sent, [['users', '7', 'JOB_ASSIGNED'], ['customer', '9', 'TECH_ASSIGNED'], ['users', '3', 'JOB_ASSIGNED']]);
+});
+
+test('Tự gán: thợ phụ vừa đủ việc sau khi khóa -> chọn lại; thiếu danh mục -> vẫn gán phần phủ được và báo điều phối', async () => {
+  const repo = teamRepo([teamRow(1, ['1', '2']), teamRow(2, ['3'], { rating_avg: 5 }), teamRow(4, ['3'])], { 2: 3 });
+  const result = await createDispatchOps({ repo, notify: fakeNotify([]) }).autoAssign('9', { actorId: '57' });
+  assert.deepEqual(result.supports.map((x) => x.technician_id), [4]);
+
+  const partial = teamRepo([teamRow(1, ['1']), teamRow(2, ['2'])]);
+  const notices = [];
+  const r = await createDispatchOps({ repo: partial, notify: fakeNotify(notices) }).autoAssign('9', { actorId: '57' });
+  assert.deepEqual([r.technician_id, r.supports.length, r.missing_category_ids], [1, 1, [3]]);
+  assert.deepEqual(notices.at(-1), ['users', '30', 'REQUEST_NEEDS_DISPATCH']);
+});
+
+test('Đổi giờ: thợ phụ trùng lịch thì bị gỡ và tìm thợ phụ khác; thợ chính giữ nguyên', async () => {
+  const lead = { assignment_id: 5, technician_id: 1, assignment_role: 'LEAD', travel_started_at: null, visit: { visit_status: 'SCHEDULED' } };
+  const support = { assignment_id: 6, technician_id: 2, assignment_role: 'SUPPORT', support_category_ids: ['3'], visit: { visit_status: 'SCHEDULED' } };
+  const repo = teamRepo([teamRow(1, ['1', '2']), teamRow(2, ['3'], { time_conflict: true }), teamRow(4, ['3'])]);
+  repo.ended = [];
+  repo.findActiveAssignment = async () => lead;
+  repo.findActiveTeam = async () => (repo.ended.length ? [lead] : [lead, support]);
+  repo.endAssignment = async (id, reason) => { repo.ended.push([id, reason]); };
+  const sent = [];
+  const result = await createDispatchOps({ repo, notify: fakeNotify(sent) }).afterReschedule(9, { actorId: 10, timeText: '08:00 14/11/2026' });
+  assert.deepEqual(result, { kept: true, reassigned: false });
+  assert.deepEqual(repo.ended, [[6, 'Khách đổi giờ hẹn, thợ phụ trùng lịch']]);
+  assert.deepEqual(repo.calls.supports.map((s) => [s.technicianId, s.categoryIds]), [[4, ['3']]]);
+  assert.deepEqual(sent.map((x) => `${x[1]}:${x[2]}`), ['2:JOB_REASSIGNED', '1:JOB_RESCHEDULED', '4:JOB_ASSIGNED']);
+});
+
+test('Văn phòng: thêm / gỡ thợ phụ; chặn khi chưa có thợ chính, trùng đội, sai chuyên môn', async () => {
+  const lead = { assignment_id: 5, technician_id: '54', assignment_role: 'LEAD', travel_started_at: null, visit: { visit_status: 'SCHEDULED' } };
+  const rows = [teamRow(54, ['1', '2']), teamRow(60, ['2', '3']), teamRow(61, []), teamRow(62, ['3'])];
+  const repo = officeRepo({ status: 'ASSIGNED', active: lead, rows });
+  const team = [lead];
+  repo.findActiveTeam = async () => team;
+  repo.dispatcherIds = async () => ['30'];
+  repo.endAssignment = async (id, reason) => {
+    repo.state.ended.push([id, reason]);
+    team.splice(team.findIndex((a) => a.assignment_id === id), 1);
+  };
+  repo.addSupport = async (a) => {
+    team.push({ assignment_id: 90, technician_id: a.technicianId, assignment_role: 'SUPPORT', support_category_ids: a.categoryIds });
+    return 90;
+  };
+  const sent = [];
+  const { server, call } = await startOffice(repo, sent);
+  try {
+    assert.equal((await call('/9/support-technicians', { method: 'POST', token: tokens.STAFF, body: { technician_id: 60 } })).status, 403);
+    const bad = await call('/9/support-technicians', { method: 'POST', body: { technician_id: 61 } });
+    assert.deepEqual([bad.status, bad.body.code], [409, 'TECHNICIAN_NOT_ELIGIBLE']);
+    const outside = await call('/9/support-technicians', { method: 'POST', body: { technician_id: 60, category_ids: [1] } });
+    assert.deepEqual([outside.status, outside.body.code], [409, 'TECHNICIAN_NOT_ELIGIBLE']);
+    assert.equal((await call('/9/support-technicians', { method: 'POST', body: { technician_id: 54 } })).body.code, 'ALREADY_ASSIGNED');
+
+    // Không truyền category_ids -> phần thợ chính chưa phủ (danh mục 3).
+    const ok = await call('/9/support-technicians', { method: 'POST', body: { technician_id: 60 } });
+    assert.equal(ok.status, 200);
+    assert.deepEqual(ok.body.data, { request_id: 9, role: 'SUPPORT', technician_id: 60, assignment_id: 90, category_ids: [3] });
+    assert.deepEqual(sent.at(-1), ['users', '60', 'JOB_ASSIGNED']);
+
+    assert.equal((await call('/9/support-technicians/54', { method: 'DELETE' })).body.code, 'SUPPORT_NOT_FOUND');
+    const removed = await call('/9/support-technicians/60', { method: 'DELETE' });
+    assert.deepEqual([removed.status, removed.body.data.removed], [200, true]);
+    assert.deepEqual(repo.state.ended.at(-1), [90, 'Văn phòng gỡ thợ phụ']);
+    assert.ok(sent.some((s) => s[1] === '60' && s[2] === 'JOB_REASSIGNED'));
+    // Phần hở (danh mục 3) được bù bằng thợ khác; thợ vừa gỡ (60) không bị chọn lại.
+    assert.deepEqual(removed.body.data.replacements.map((r) => [r.technician_id, r.category_ids]), [[62, [3]]]);
+    assert.deepEqual(sent.at(-1), ['users', '62', 'JOB_ASSIGNED']);
+  } finally { server.close(); }
+
+  // Đơn chưa có thợ chính.
+  const { server: s2, call: c2 } = await startOffice(officeRepo({ status: 'RECEIVED', rows }));
+  try {
+    assert.equal((await c2('/9/support-technicians', { method: 'POST', body: { technician_id: 60 } })).body.code, 'INVALID_REQUEST_STATE');
+  } finally { s2.close(); }
+});
+
+test('Văn phòng gán thợ chính chỉ phủ một phần danh mục -> tự bù thợ phụ cho phần còn hở', async () => {
+  const rows = [teamRow(54, ['1', '2']), teamRow(62, ['3'])];
+  const repo = officeRepo({ status: 'RECEIVED', rows });
+  const team = [];
+  repo.findActiveTeam = async () => team;
+  repo.dispatcherIds = async () => ['30'];
+  repo.createAssignment = async (a) => {
+    repo.state.assignments.push(a); repo.state.status = 'ASSIGNED';
+    team.push({ assignment_id: 88, technician_id: a.technicianId, assignment_role: 'LEAD', visit: { visit_status: 'SCHEDULED' } });
+    return 88;
+  };
+  repo.addSupport = async (a) => { team.push({ assignment_id: 91, technician_id: a.technicianId, assignment_role: 'SUPPORT', support_category_ids: a.categoryIds }); return 91; };
+  const sent = [];
+  const { server, call } = await startOffice(repo, sent);
+  try {
+    const ok = await call('/9/assign', { method: 'POST', body: { technician_id: 54 } });
+    assert.equal(ok.status, 200);
+    assert.deepEqual(ok.body.data.supports, [{ technician_id: 62, assignment_id: 91, category_ids: [3] }]);
+    assert.deepEqual(sent.map((s) => `${s[1]}:${s[2]}`), ['54:JOB_ASSIGNED', '9:TECH_ASSIGNED', '62:JOB_ASSIGNED']);
+  } finally { server.close(); }
 });

@@ -1,8 +1,5 @@
-// Op, Transaction, fn, col, literal, where: tiện ích truy vấn SQL và khóa dòng của Sequelize.
 import { Op, Transaction, fn, col, literal, where } from 'sequelize';
-// ormContext: chuẩn hóa ngữ cảnh Sequelize (models, transaction options, database instance).
 import { ormContext } from '../../db/orm-context.js';
-// likePattern: escape ký tự đặc biệt trước khi dùng ILIKE tìm kiếm.
 import { likePattern } from '../../shared/utils/sql-like.js';
 
 // serviceFields: danh sách trắng các cột của bảng hrmss.service được phép INSERT/UPDATE.
@@ -11,11 +8,9 @@ const serviceFields = ['category_id', 'service_name', 'description', 'base_price
 // Truy vấn bảng service/service_category bằng Sequelize; không xóa cứng, chỉ đổi is_active.
 export function createServiceCatalogRepository(context) {
   const { models, options, database } = ormContext(context);
-  // 4 model chính: bảng dịch vụ, danh mục, ảnh gallery và các bước quy trình mẫu.
   const {
     service: Service, service_category: Category, service_image: Image, service_procedure_step: ProcedureTemplate,
   } = models;
-  // includeCategory: cấu hình JOIN bảng service_category cho API quản trị (lấy cả danh mục ẩn).
   const includeCategory = {
     model: Category, as: 'category', attributes: ['category_id', 'category_name', 'is_active'], required: true,
   };
@@ -25,7 +20,6 @@ export function createServiceCatalogRepository(context) {
     if (!options.transaction) throw new TypeError('Transaction required for row lock');
     return { lock: { level: Transaction.LOCK.NO_KEY_UPDATE, of } };
   };
-  // includeActiveCategory: cấu hình JOIN chỉ lấy danh mục đang bật (is_active = true) cho API công khai của app khách.
   const includeActiveCategory = {
     model: Category, as: 'category', attributes: ['category_name', 'description', 'type_icon', 'icon', 'color_icon'],
     where: { is_active: true }, required: true,
@@ -55,6 +49,7 @@ export function createServiceCatalogRepository(context) {
       });
     },
 
+    // Danh sách quản trị (kể cả dịch vụ đã ẩn) có phân trang, lọc danh mục / trạng thái, tìm theo tên / mô tả.
     async listServices({ page, limit, search, category_id, is_active }) {
       const filter = {};
       if (category_id) filter.category_id = category_id;
@@ -77,6 +72,7 @@ export function createServiceCatalogRepository(context) {
       return { items: result.rows, total: result.count };
     },
 
+    // Một dịch vụ kèm danh mục (kể cả đã ẩn); forUpdate cần transaction. Không có -> null.
     findServiceById(serviceId, { forUpdate = false } = {}) {
       return Service.findOne({
         ...options,
@@ -112,6 +108,7 @@ export function createServiceCatalogRepository(context) {
       return count > 0;
     },
 
+    // Thêm dịch vụ (chỉ các cột trong serviceFields), trả ID dạng chuỗi.
     async insertService(input) {
       const created = await Service.create(
         Object.fromEntries(serviceFields.map((column) => [column, input[column]])),
@@ -146,11 +143,12 @@ export function createServiceCatalogRepository(context) {
       });
     },
 
-    // Ảnh của một hoặc nhiều dịch vụ, theo thứ tự hiển thị trong gallery.
+    // Các bước quy trình mẫu của dịch vụ, theo số thứ tự bước.
     listProcedureSteps(serviceId) {
       return ProcedureTemplate.findAll({ ...options, where: { service_id: serviceId }, order: [['step_no', 'ASC']], raw: true });
     },
 
+    // Ảnh của một hoặc nhiều dịch vụ, theo thứ tự hiển thị trong gallery.
     listImages(serviceIds) {
       return Image.findAll({
         ...options,
@@ -160,10 +158,12 @@ export function createServiceCatalogRepository(context) {
       });
     },
 
+    // Một ảnh, phải thuộc đúng dịch vụ; không có -> null.
     findImage(serviceId, imageId) {
       return Image.findOne({ ...options, where: { service_id: serviceId, image_id: imageId }, raw: true });
     },
 
+    // Thêm nhiều ảnh, trả về các dòng vừa tạo.
     async insertImages(rows) {
       const created = await Image.bulkCreate(rows, { ...options, returning: true });
       return created.map((row) => row.get({ plain: true }));
@@ -174,10 +174,12 @@ export function createServiceCatalogRepository(context) {
       await Image.update({ is_primary: false }, { ...options, where: { service_id: serviceId, is_primary: true } });
     },
 
+    // Cập nhật các cột được truyền vào của một ảnh.
     async updateImage(imageId, fields) {
       await Image.update(fields, { ...options, where: { image_id: imageId }, fields: Object.keys(fields) });
     },
 
+    // Xóa dòng ảnh trong DB (file trên storage do service xử lý).
     async deleteImage(imageId) {
       await Image.destroy({ ...options, where: { image_id: imageId } });
     },

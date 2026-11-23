@@ -1,6 +1,4 @@
-// z (Zod): khai báo và kiểm tra hợp lệ dữ liệu đầu vào cho API quản lý/xem dịch vụ.
 import { z } from "zod";
-// userIdSchema: schema kiểm tra chuỗi số nguyên dương (BIGINT hợp lệ của PostgreSQL).
 import { userIdSchema } from "../users/user-query.validator.js";
 
 // Cho phép gửi ID dạng chuỗi ("1") hoặc số nguyên dương (1), chuẩn hóa về chuỗi.
@@ -14,7 +12,6 @@ const basePriceSchema = z
   .union([z.number().finite(), z.string().trim().min(1)])
   .transform(String)
   .superRefine((value, ctx) => {
-    // Chặn giá âm và kiểm tra đúng định dạng số thập phân tối đa 2 chữ số sau dấu chấm.
     if (value.startsWith("-")) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Service price must not be negative." });
     } else if (!/^\d{1,13}(\.\d{1,2})?$/.test(value)) {
@@ -46,7 +43,7 @@ export const serviceListQuerySchema = z
   })
   .strict();
 
-// createServiceSchema: kiểm tra body khi tạo mới dịch vụ (bắt buộc category_id, service_name, base_price).
+// Tạo dịch vụ: mặc định không có bảo hành và đang bán.
 export const createServiceSchema = z
   .object({
     category_id: idInputSchema,
@@ -71,7 +68,7 @@ export const updateServiceSchema = z
   .strict()
   .refine((data) => Object.keys(data).length > 0, "At least one field must be provided to update.");
 
-// serviceStatusSchema: kiểm tra body khi bật/tắt dịch vụ; serviceImageParamSchema: kiểm tra :id và :imageId.
+// PATCH /services/:id/status — bật / tắt dịch vụ.
 export const serviceStatusSchema = z.object({ is_active: z.boolean() }).strict();
 
 export const serviceImageParamSchema = z.object({ id: userIdSchema, imageId: userIdSchema }).strict();

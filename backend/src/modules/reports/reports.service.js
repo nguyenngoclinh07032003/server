@@ -35,6 +35,7 @@ function groupOpen(rows) {
 // Không tính tiền ở đây (số liệu tài chính thuộc module billing).
 export function createReportsService({ repository = createReportsRepository, now = () => Date.now() } = {}) {
   // from/to (ngày Việt Nam, gồm cả hai đầu) -> mốc UTC [from, to) cho truy vấn.
+  // Thiếu to = hôm nay (giờ VN); thiếu from = lùi DEFAULT_PERIOD_DAYS ngày tính cả ngày to.
   function resolvePeriod(query) {
     const q = parseOrThrow(periodSchema, query ?? {}, 'Invalid report period.', 'query');
     const to = q.to ?? vnDay(now());
@@ -118,6 +119,7 @@ export function createReportsService({ repository = createReportsRepository, now
     },
 
     // GET /reports/jobs — việc chờ xử lý / quá giờ hẹn / cần tái khám, lọc theo trạng thái và thợ (SUC-109 → 112).
+    // Lưu ý: số phút trễ tính theo now() của DB (now_utc), không theo đồng hồ của server Node.
     // Chi tiết một việc (SUC-113): GET /office/requests/:id.
     async jobs(query) {
       const q = parseOrThrow(jobsQuerySchema, query ?? {}, 'Invalid parameters.', 'query');

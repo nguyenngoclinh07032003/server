@@ -1,4 +1,4 @@
-import { noopNotifier } from '../src/modules/notifications/notifications.notifier.js';
+import { noopNotifier, recordingNotifier } from '../src/modules/notifications/notifications.notifier.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
@@ -45,6 +45,7 @@ function fakeRepo() {
     async findJob(id) { return String(id) === '3' ? job : null; },
     async updateVisit(_id, f) { Object.assign(visit, f); },
     async updateAssignment(_id, f) { Object.assign(job, f); },
+    async endSupportsOfVisit() {},
     async changeRequestStatus({ from, to }) { req.request_status = to; history.push([from, to]); },
     async insertDiagnosis(d) {
       visit.diagnoses.push({
@@ -487,4 +488,95 @@ test('Gia hạn: thợ đang sửa gửi đề nghị (giờ đề xuất tùy c
     const dup = await call('/3/extension', { method: 'POST', body: { reason: 'Chờ linh kiện thêm' } });
     assert.equal(dup.body.code, 'EXTENSION_ALREADY_PENDING');
   } finally { server.close(); }
+});
+
+// ---- Thợ phụ (đội nhiều thợ) ----
+// Việc của thợ 54 là thợ PHỤ, phụ trách danh mục 2; lượt đến đã bắt đầu (thợ chính 60 đang làm).
+function supportRepo() {
+  const repo = fakeRepo();
+  Object.assign(repo.job, { assignment_role: 'SUPPORT', support_category_ids: ['2'] });
+  repo.job.visit.visit_status = 'IN_PROGRESS';
+  repo.job.visit.request.request_status = 'IN_PROGRESS';
+  // Dịch vụ dòng 1 thuộc danh mục 1 (thợ chính), dòng 2 thuộc danh mục 2 (thợ phụ).
+  repo.job.visit.request.items.push({ request_service_id: '2', service_id: '8', service_name_snapshot: 'Sửa điện', selected_price: '150000' });
+  const steps = { 11: { step_id: '11', request_service_id: '1', step_no: 1, title: 'Tháo máy', step_status: 'PENDING', measures: [] },
+    12: { step_id: '12', request_service_id: '2', step_no: 1, title: 'Đo dây', step_status: 'PENDING', measures: [] } };
+  const progress = { 21: { progress_id: '21', visit_id: '5', recorded_by: '60' }, 22: { progress_id: '22', visit_id: '5', recorded_by: '54' } };
+  Object.assign(repo, {
+    async serviceCategoryMap(ids) { return new Map(ids.map((id) => [String(id), id === '8' ? '2' : '1'])); },
+    async findProcedureStep(id) { return steps[id] ?? null; },
+    async updateProcedureStep(id, f) { Object.assign(steps[id], f); },
+    async countStepPhotos() { return 0; },
+    async insertProgress() {},
+    async findProgress(id) { return progress[id] ?? null; },
+    async updateProgress(id, f) { Object.assign(progress[id], f); },
+    async findLeadOfVisit() { return { assignment_id: '2', technician_id: '60' }; },
+    async insertDecline() {},
+  });
+  return { repo, steps };
+}
+
+function supportService(repo, { fills = [] } = {}) {
+  const notify = recordingNotifier();
+  const dispatch = () => ({ ...noopDispatch(), async fillSupports(request, categories) { fills.push([request.request_id, categories]); return []; } });
+  const service = createTechnicianJobsService({ dispatch, transaction: (w) => w({}), repository: () => repo, notifier: notify });
+  return { service, sent: notify.sent };
+}
+
+test('Thợ phụ: không được báo giá / chẩn đoán / hoàn thành; chỉ tick bước và sửa tiến độ thuộc phần mình', async () => {
+  const { repo, steps } = supportRepo();
+  const { service } = supportService(repo);
+  const leadOnly = (e) => e.status === 403 && e.code === 'LEAD_ONLY';
+  await assert.rejects(service.submitQuotation('54', '3', { items: [{ item_type: 'MATERIAL', description_snapshot: 'Dây điện 2.5mm', quantity: 1, unit_price: 50000 }] }), leadOnly);
+  await assert.rejects(service.submitDiagnosis('54', '3', { symptoms: 'Không lạnh', findings: 'Hết gas', repair_recommendation: 'Nạp gas', needs_quotation: false }), leadOnly);
+  await assert.rejects(service.completeJob('54', '3', { work_performed: 'Đã sửa xong toàn bộ', testing_result: 'Chạy tốt', handover_result: 'Đã bàn giao' }), leadOnly);
+  await assert.rejects(service.remindQuotation('54', '3'), leadOnly);
+
+  await assert.rejects(service.updateProcedureStep('54', '3', '11', { status: 'DONE' }), (e) => e.status === 403 && e.code === 'OUTSIDE_SUPPORT_SCOPE');
+  await service.updateProcedureStep('54', '3', '12', { status: 'DONE' });
+  assert.equal(steps[12].step_status, 'DONE');
+
+  await assert.rejects(service.updateProgress('54', '3', '21', { note: 'Sửa ghi chú của thợ chính' }), leadOnly);
+  await service.updateProgress('54', '3', '22', { note: 'Ghi chú của tôi' });
+});
+
+test('Thợ phụ: xuất phát khi thợ chính đã bắt đầu (không báo khách); trả việc chỉ rời đội; báo xong phần việc', async () => {
+  const { repo } = supportRepo();
+  const fills = [];
+  const { service, sent } = supportService(repo, { fills });
+  await service.startTravel('54', '3');
+  assert.ok(repo.job.travel_started_at);
+  assert.equal(sent.filter((n) => n.to === 'requestCustomer').length, 0);
+
+  const done = await service.finishSupportPart('54', '3', { note: 'Đã đi lại dây điện' });
+  assert.equal(repo.job.assignment_status, 'ENDED');
+  assert.ok(done.job.completed_at);
+  assert.deepEqual(sent.at(-1).userIds, ['60']);
+  assert.equal(sent.at(-1).type, 'SUPPORT_PART_DONE');
+
+  const again = supportRepo().repo;
+  const s2 = supportService(again, { fills });
+  const released = await s2.service.releaseJob('54', '3', { reason: 'Bận việc gia đình' });
+  assert.equal(again.job.assignment_status, 'CANCELLED');
+  assert.equal(again.job.visit.request.request_status, 'IN_PROGRESS', 'đơn giữ nguyên trạng thái');
+  assert.deepEqual(fills, [['9', ['2']]]);
+  assert.equal(released.release.severity, 'SUPPORT');
+
+  // Thợ phụ check-in khi thợ chính chưa bắt đầu: chỉ ghi đã đến, lượt đến / đơn giữ nguyên; chưa được bắt đầu.
+  const early = supportRepo().repo;
+  Object.assign(early.job, { travel_started_at: new Date() });
+  early.job.visit.visit_status = 'SCHEDULED';
+  early.job.visit.request.request_status = 'ASSIGNED';
+  const s3 = supportService(early);
+  const arrived = await s3.service.arrive('54', '3', { latitude: 21.0285, longitude: 105.8542, location_accuracy: 10 });
+  assert.ok(early.job.arrived_at);
+  assert.deepEqual([early.job.visit.visit_status, early.job.visit.request.request_status], ['SCHEDULED', 'ASSIGNED']);
+  assert.equal(arrived.lateness.tier, 'ok');
+  assert.equal(s3.sent.filter((n) => n.to === 'requestCustomer').length, 0);
+  await assert.rejects(s3.service.startJob('54', '3'), (e) => e.status === 409 && e.code === 'LEAD_NOT_STARTED');
+
+  // Thợ chính không dùng finish-part.
+  const lead = fakeRepo();
+  lead.job.visit.visit_status = 'IN_PROGRESS';
+  await assert.rejects(supportService(lead).service.finishSupportPart('54', '3', {}), (e) => e.code === 'NOT_SUPPORT_TECHNICIAN');
 });

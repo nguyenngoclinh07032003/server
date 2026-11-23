@@ -16,8 +16,11 @@ import {
 
 // log: logger con 'AttendanceConfig'; clean: lọc XSS; isUnique: bắt mã lỗi PostgreSQL 23505; parseId: kiểm tra ID dương.
 const log = logger.child('AttendanceConfig');
+// Làm sạch văn bản người dùng nhập; rỗng / null -> null.
 const clean = (value) => (value ? sanitizeRichText(value) : null);
+// Lỗi UNIQUE của PostgreSQL (23505), ở đây là trùng tháng / năm của kỳ công.
 const isUnique = (error) => error?.parent?.code === '23505' || error?.original?.code === '23505';
+// Kiểm tra ID trên URL, sai -> 400.
 const parseId = (raw, what) => parseOrThrow(idParams, { id: String(raw ?? '') }, `Invalid ${what} ID.`, 'id').id;
 
 /**
@@ -32,11 +35,11 @@ export function createPeriodsViolationsService({
   accountScope = createAccountScope(),
   notifier = defaultNotifier,
 } = {}) {
-  // assertScope: đảm bảo người ghi/sửa/xóa vi phạm có vai trò cao hơn nhân sự bị tác động.
+  // Chỉ được quản lý vi phạm của người thuộc role dưới mình (theo account-scope).
   const assertScope = (actor, roleCode) =>
     accountScope.assertCanManage(actor, [roleCode], 'You can only manage violations of staff below your role.');
 
-  // assertNoOverlap: kiểm tra khoảng [start, end] không giao ngày với bất kỳ kỳ công nào khác (trừ exceptId khi sửa).
+  // Kỳ công không được chồng ngày với kỳ khác (trừ kỳ đang sửa) -> 409 PERIOD_OVERLAP.
   async function assertNoOverlap(repo, start, end, exceptId = null) {
     const clash = await repo.overlappingPeriod(start, end, exceptId);
     if (clash) throw new AppError(409, 'PERIOD_OVERLAP', `The dates overlap period ${clash.pay_month}/${clash.pay_year}.`,
@@ -45,17 +48,20 @@ export function createPeriodsViolationsService({
 
   return {
     // ------------------------------------------------------------- kỳ công
+    // Danh sách kỳ công, lọc theo năm nếu có.
     async listPeriods(query) {
       const q = parseOrThrow(periodListQuerySchema, query ?? {}, 'Invalid parameters.', 'query');
       return (await repository().listPeriods(q.year ?? null)).map(toPeriod);
     },
 
+    // Một kỳ công; không có -> 404.
     async getPeriod(rawId) {
       const period = await repository().findPeriod(parseId(rawId, 'period'));
       if (!period) throw new AppError(404, 'PERIOD_NOT_FOUND', 'Attendance period not found.');
       return toPeriod(period);
     },
 
+    // Tạo kỳ công; khóa bảng kỳ công để kiểm tra chồng ngày tuần tự. Trùng tháng / năm -> 409 PERIOD_EXISTS.
     async createPeriod(actorId, input) {
       const d = parseOrThrow(periodCreateSchema, input ?? {}, 'Invalid attendance period.');
       try {
@@ -78,6 +84,7 @@ export function createPeriodsViolationsService({
       }
     },
 
+    // Sửa kỳ công (không đổi tháng / năm); ghép ngày mới với ngày cũ rồi kiểm tra 0–62 ngày và chồng kỳ.
     async updatePeriod(actorId, rawId, input) {
       const periodId = parseId(rawId, 'period');
       const d = parseOrThrow(periodUpdateSchema, input ?? {}, 'Invalid attendance period.');
@@ -103,6 +110,7 @@ export function createPeriodsViolationsService({
       return toPeriod(period);
     },
 
+    // Xóa cứng một kỳ công.
     async deletePeriod(rawId) {
       const periodId = parseId(rawId, 'period');
       await transaction(async (client) => {
@@ -115,16 +123,19 @@ export function createPeriodsViolationsService({
     },
 
     // ------------------------------------------------------------- vi phạm
+    // Vi phạm của chính người đang đăng nhập, kèm tổng số và tổng tiền phạt.
     async myViolations(actor, query) {
       const q = parseOrThrow(myViolationsQuerySchema, query ?? {}, 'Invalid parameters.', 'query');
       return summarize(await repository().listViolations({ from: q.from ?? null, to: q.to ?? null, userId: String(actor.userId) }));
     },
 
+    // Vi phạm của mọi người (lọc theo khoảng ngày / người).
     async listViolations(query) {
       const q = parseOrThrow(violationsQuerySchema, query ?? {}, 'Invalid parameters.', 'query');
       return summarize(await repository().listViolations({ from: q.from ?? null, to: q.to ?? null, userId: q.userId ?? null }));
     },
 
+    // Ghi vi phạm cho nhân sự chấm công thuộc role dưới mình, rồi báo cho người đó.
     async createViolation(actor, input) {
       const d = parseOrThrow(violationCreateSchema, input ?? {}, 'Invalid violation.');
       const id = await transaction(async (client) => {
@@ -145,6 +156,7 @@ export function createPeriodsViolationsService({
       return findOne(id);
     },
 
+    // Sửa vi phạm (ngày / tiền phạt / mô tả) trong phạm vi role được quản lý.
     async updateViolation(actor, rawId, input) {
       const violationId = parseId(rawId, 'violation');
       const d = parseOrThrow(violationUpdateSchema, input ?? {}, 'Invalid violation.');
@@ -162,6 +174,7 @@ export function createPeriodsViolationsService({
       return findOne(violationId);
     },
 
+    // Xóa cứng vi phạm trong phạm vi role được quản lý.
     async deleteViolation(actor, rawId) {
       const violationId = parseId(rawId, 'violation');
       await transaction(async (client) => {
@@ -176,12 +189,14 @@ export function createPeriodsViolationsService({
     },
   };
 
+  // Đọc lại một vi phạm (đọc ngoài transaction, sau khi đã commit); không có -> null.
   async function findOne(violationId) {
     const [row] = await repository().listViolations({ violationId: String(violationId) });
     return row ? toViolation(row) : null;
   }
 }
 
+// Danh sách vi phạm kèm tổng: số dòng và tổng tiền phạt (làm tròn 2 số lẻ, chỉ để hiển thị).
 function summarize(rows) {
   const items = rows.map(toViolation);
   const totalFine = Math.round(items.reduce((sum, v) => sum + v.fineAmount, 0) * 100) / 100;

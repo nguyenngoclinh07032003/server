@@ -32,6 +32,7 @@ export function createRoleRoutes(service = createRoleService(), sessionService) 
   return router;
 }
 
+// /permissions - chỉ đọc danh mục quyền, cần permission.read.
 export function createPermissionRoutes(service = createRoleService(), sessionService) {
   const router = Router();
   const controller = createRoleController(service);

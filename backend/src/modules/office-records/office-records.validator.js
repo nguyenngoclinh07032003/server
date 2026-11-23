@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+// Id trên URL: chuỗi số nguyên dương (BIGINT).
 const id = z.string().regex(/^[1-9]\d{0,18}$/, 'ID must be a valid positive integer.');
 export const requestParamsSchema = z.object({ id });
 export const acceptanceParamsSchema = z.object({ id, recordId: id });
@@ -13,6 +14,7 @@ const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date must be in YYYY-MM-DD 
 // Số tiền nhập tay từ chứng từ: không âm, tối đa 13 chữ số phần nguyên, 2 chữ số thập phân (DECIMAL(15,2)).
 const amount = z.union([z.number(), z.string()]).transform(String)
   .pipe(z.string().regex(/^\d{1,13}(\.\d{1,2})?$/, 'Invoice amount must be a non-negative number with at most 2 decimals.'));
+// PATCH phải gửi ít nhất một trường.
 const notEmpty = (d) => Object.keys(d).length > 0;
 
 // Biên bản nghiệm thu (acceptance_record): kết quả + cách khách xác nhận (ký trên app, OTP, giấy).

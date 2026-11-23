@@ -17,7 +17,7 @@ const HQ = { latitude: 21.0285, longitude: 105.8542, radiusM: 150 };
 const AT_HQ = { latitude: 21.0285, longitude: 105.8542, accuracyM: 10 };
 const FAR = { latitude: 21.04, longitude: 105.8542, accuracyM: 10 }; // ~1.3 km
 
-function setup({ office = HQ } = {}) {
+function setup({ office = HQ, holidays = {} } = {}) {
   const clock = { now: vn('2026-11-16T08:05:00') }; // Thứ 2
   const users = {
     1: { user_id: '1', role_code: 'ADMIN', account_status: 'ACTIVE', full_name: 'Admin' },
@@ -40,6 +40,7 @@ function setup({ office = HQ } = {}) {
   ];
   const days = [];
   const entries = [];
+  const leaves = [];
   let nextId = 100;
   const vnDay = (d) => new Date(d.getTime() + 7 * 3600e3).toISOString().slice(0, 10);
   const dayOf = (id) => days.find((d) => d.attendance_id === String(id));
@@ -73,6 +74,8 @@ function setup({ office = HQ } = {}) {
     updateEntry: async (id, f) => Object.assign(entries.find((e) => e.entry_id === String(id)), f),
     deleteEntry: async (id) => entries.splice(entries.findIndex((e) => e.entry_id === String(id)), 1),
     findEntry: async (dayId, id) => entries.find((e) => e.entry_id === String(id) && e.attendance_id === String(dayId)) ?? null,
+    activeLeaves: async (userId, from, to) => leaves.filter((l) => l.user_id === String(userId) && l.status === 'ACTIVE'
+      && l.leave_date >= from && l.leave_date <= to),
   };
   const notifier = recordingNotifier();
   const service = createAttendanceService({
@@ -82,9 +85,11 @@ function setup({ office = HQ } = {}) {
     accountScope: createAccountScope({ permissionsForRole: async (code) => defaultPermissionsForRole(code) }),
     office,
     now: () => clock.now,
+    // Ngày lễ giả: { 'YYYY-MM-DD': 'Tên' }.
+    holidays: () => ({ async find(day) { return holidays[day] ? { holiday_date: day, holiday_name: holidays[day] } : null; } }),
   });
   const actor = (id) => ({ userId: String(id), roleCode: users[id].role_code, permissions: new Set(defaultPermissionsForRole(users[id].role_code)) });
-  return { service, clock, days, entries, shifts, actor, notifications: notifier.sent };
+  return { service, clock, days, entries, shifts, leaves, actor, notifications: notifier.sent };
 }
 
 const rejectsWith = (promise, code) => assert.rejects(promise, (error) => {
@@ -228,4 +233,32 @@ test('thông báo chấm công: ca ngoài văn phòng báo người duyệt (tr�
   await g.service.checkIn(g.actor(10), { shiftId: 1, ...FAR, note: 'Đi gặp khách hàng' });
   assert.deepEqual(g.notifications.map((n) => [n.type, n.to, n.permission, n.except]),
     [['ATTENDANCE_OUTSIDE_OFFICE', 'permission', 'attendance.review', '10']]);
+});
+
+// ---- Lịch ca NVVP (nhóm chốt 23/11): ca S / C, Thứ 2 – Thứ 7; Chủ nhật + ngày lễ nghỉ; quản lý ghi nghỉ theo ca.
+test('NVVP không vào ca Chủ nhật / ngày lễ; danh sách ca trống kèm lý do', async () => {
+  const sunday = setup();
+  sunday.clock.now = vn('2026-11-22T08:05:00'); // Chủ nhật
+  await rejectsWith(sunday.service.checkIn(sunday.actor(10), { shiftId: 1, ...AT_HQ }), 'NOT_A_WORKING_DAY');
+  const options = await sunday.service.myShiftOptions(sunday.actor(10));
+  assert.deepEqual([options.items.length, options.nonWorkingDay], [0, { reason: 'SUNDAY', holidayName: null }]);
+  assert.equal(sunday.entries.length, 0);
+
+  const holiday = setup({ holidays: { '2026-11-16': 'Ngày lễ thử' } });
+  await rejectsWith(holiday.service.checkIn(holiday.actor(11), { shiftId: 2, ...AT_HQ }), 'NOT_A_WORKING_DAY');
+  // Thợ vẫn vào ca thợ bình thường (lịch thợ giữ nguyên).
+  await holiday.service.checkIn(holiday.actor(20), { technicianShiftId: 70, latitude: 21, longitude: 105 });
+  assert.equal(holiday.entries.length, 1);
+});
+
+test('NVVP chỉ vào ca S / C; ca đã được ghi nghỉ thì 409 ON_LEAVE và danh sách ca đánh dấu onLeave', async () => {
+  const f = setup();
+  f.shifts.push({ shift_id: '4', shift_code: 'T', shift_name: 'Ca tối', start_hhmm: '18:00', end_hhmm: '21:00', is_active: true, sort_order: 40 });
+  await rejectsWith(f.service.checkIn(f.actor(10), { shiftId: 4, ...AT_HQ }), 'SHIFT_NOT_USABLE');
+  f.leaves.push({ leave_id: '1', user_id: '10', leave_date: '2026-11-16', shift_id: '1', status: 'ACTIVE', is_paid: true });
+  await rejectsWith(f.service.checkIn(f.actor(10), { shiftId: 1, ...AT_HQ }), 'ON_LEAVE');
+  const options = await f.service.myShiftOptions(f.actor(10));
+  assert.deepEqual(options.items.map((i) => [i.code, i.onLeave]), [['S', true], ['C', false]]);
+  await f.service.checkIn(f.actor(10), { shiftId: 2, ...AT_HQ });
+  assert.equal(f.entries.length, 1);
 });

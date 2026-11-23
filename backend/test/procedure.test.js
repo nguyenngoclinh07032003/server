@@ -37,6 +37,7 @@ function fakeRepo() {
     async findJob(id) { return String(id) === '3' ? job : null; },
     async updateVisit(_id, f) { Object.assign(visit, f); },
     async updateAssignment(_id, f) { Object.assign(job, f); },
+    async endSupportsOfVisit() {},
     async changeRequestStatus({ to }) { req.request_status = to; },
     // Trả bản sao như repo thật (raw: true), không trả tham chiếu đang bị sửa.
     async findProcedureStep(id, requestId) {

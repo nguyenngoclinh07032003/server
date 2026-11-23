@@ -10,6 +10,8 @@ export function createPermissionRepository(context) {
   const includePermissions = {
     model: Permission, as: 'permissions', attributes: permissionAttributes, through: { attributes: [] }, required: false,
   };
+  // Lấy mã quyền (đã sort) của user qua role; truyền permissionCode thì chỉ lọc đúng mã đó.
+  // Lưu ý: tài khoản không ACTIVE hoặc không tồn tại trả mảng rỗng (không ném lỗi).
   async function permissionsFor(userId, permissionCode) {
     const account = await Account.findOne({
       ...options,
@@ -37,11 +39,14 @@ export function createPermissionRepository(context) {
     return account?.role?.permissions.map((permission) => permission.permission_code).sort() ?? [];
   }
   return {
+    // Toàn bộ mã quyền của user.
     findPermissionsByUserId: (userId) => permissionsFor(userId),
+    // User có đúng mã quyền này không.
     async hasPermission(userId, permissionCode) {
       const result = await permissionsFor(userId, permissionCode);
       return result.length > 0;
     },
+    // Danh sách vai trò (không kèm quyền), sắp theo role_id.
     listRoles() {
       return Role.findAll({
         ...options,
@@ -50,6 +55,7 @@ export function createPermissionRepository(context) {
         raw: true,
       });
     },
+    // Một vai trò kèm danh sách quyền và số tài khoản đang giữ vai trò; không có thì trả null.
     // Lỗi DB được ném ra (500/503) thay vì trả vai trò rỗng như thể không có quyền.
     async findRoleById(id) {
       const [role, userCount] = await Promise.all([
@@ -58,6 +64,7 @@ export function createPermissionRepository(context) {
       ]);
       return role ? toRole(role, userCount) : null;
     },
+    // Mọi vai trò kèm quyền và số tài khoản (đếm bằng một truy vấn GROUP BY).
     async listRolesWithPermissions() {
       const [roles, userCounts] = await Promise.all([
         Role.findAll({ ...options, attributes: roleAttributes, include: [includePermissions], order: [['role_id', 'ASC']] }),
@@ -71,6 +78,7 @@ export function createPermissionRepository(context) {
       const countByRole = new Map(userCounts.map((row) => [String(row.role_id), Number(row.count)]));
       return roles.map((role) => toRole(role, countByRole.get(String(role.role_id)) ?? 0));
     },
+    // Toàn bộ danh mục quyền, sắp theo permission_id.
     async listAllPermissions() {
       const permissions = await Permission.findAll({
         ...options,

@@ -12,6 +12,7 @@ import { diffDaysYmd, vnYmd, ymdOf } from '../../shared/utils/vn-date.js';
 
 const log = logger.child('Receivables');
 
+// Làm sạch văn bản người dùng nhập; rỗng -> null.
 const clean = (v) => (v ? sanitizeRichText(v) : null);
 
 // Công nợ phải thu (SUC-099→103): đơn đã sửa xong còn thiếu tiền, hạn trả, nhật ký nhắc nợ.
@@ -29,6 +30,7 @@ export function createReceivablesService({
     return { payment_due_date: due, is_overdue: late > 0, overdue_days: late };
   }
 
+  // Ghép đơn + số tiền + lần nhắc nợ gần nhất thành một dòng công nợ trả cho FE.
   // due: kết quả dueState đã tính (danh sách truyền vào để không tính lại).
   function toItem(row, amounts, lastFollowUp, due = dueState(row.payment_due_date, amounts.remaining)) {
     return {
@@ -46,6 +48,7 @@ export function createReceivablesService({
     };
   }
 
+  // Nhật ký nhắc nợ của một đơn, kèm tên người ghi.
   async function loadFollowUps(repo, requestId) {
     const rows = await repo.listFollowUps(requestId);
     const names = new Map((await repo.userNames([...new Set(rows.map((r) => r.recorded_by))]))
@@ -58,6 +61,7 @@ export function createReceivablesService({
     }));
   }
 
+  // Kiểm tra ID rồi lấy đơn; không có -> 404 REQUEST_NOT_FOUND.
   async function findOrThrow(repo, rawId, opts) {
     const { id } = parseOrThrow(receivableIdSchema, { id: rawId }, 'Invalid request ID.', 'id');
     const request = await repo.findRequest(id, opts);

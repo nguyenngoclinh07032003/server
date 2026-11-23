@@ -21,6 +21,7 @@ export async function isAutoAssignEnabled(repo) {
 
 const dispatchSettingsSchema = z.object({ auto_assign_enabled: z.boolean() }).strict();
 
+// Dòng cấu hình -> response; chưa có dòng thì auto_assign_enabled = true, updated_by/updated_at = null.
 const toDispatchSettings = (row) => ({
   auto_assign_enabled: row ? row.setting_value !== false : true,
   updated_by: row?.updated_by == null ? null : toId(row.updated_by),
@@ -37,10 +38,12 @@ export function createSystemSettingsService({
   notifier = defaultNotifier,
 } = {}) {
   return {
+    // Đọc cấu hình điều phối hiện tại.
     async getDispatchSettings() {
       return toDispatchSettings(await repository().get(AUTO_ASSIGN_KEY));
     },
 
+    // Bật/tắt tự động phân công trong một transaction; luôn ghi DB (kể cả cùng giá trị) nhưng chỉ thông báo + log khi cờ thật sự đổi.
     async updateDispatchSettings(actorId, input) {
       const data = parseOrThrow(dispatchSettingsSchema, input ?? {}, 'Invalid dispatch settings.');
       const { before, after } = await transaction(async (client) => {

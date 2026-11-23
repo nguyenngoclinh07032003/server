@@ -1,6 +1,4 @@
-// QueryTypes: báo cho Sequelize biết câu SQL là SELECT để nó trả thẳng mảng dòng.
 import { QueryTypes } from 'sequelize';
-// ormContext: lấy kết nối DB và transaction hiện tại để mọi câu SQL chạy đúng transaction.
 import { ormContext } from '../../db/orm-context.js';
 
 // Thời gian trong DB là UTC không múi giờ -> so với now() AT TIME ZONE 'UTC'.
@@ -11,23 +9,18 @@ const NOW = "(now() AT TIME ZONE 'UTC')";
 // nên chỉ một lượt (một instance) nhận được, không gửi cảnh báo trùng.
 // context: transaction (khi gọi trong withTransaction) hoặc không có gì (đọc danh sách bên ngoài transaction).
 export function createSchedulerRepository(context) {
-  // options: chứa transaction; database: kết nối Sequelize để chạy SQL thô.
   const { options, database } = ormContext(context);
-  // select: chạy câu SELECT với tham số đặt tên (:tên) -> trả mảng dòng. Tham số truyền riêng nên chống SQL Injection.
+  // Chạy SELECT raw SQL, trả mảng dòng.
   const select = (sql, replacements) => database.query(sql, { ...options, replacements, type: QueryTypes.SELECT });
-  // update: chạy câu UPDATE kèm RETURNING * để lấy lại dòng vừa sửa.
+  // Chạy UPDATE có gắn thêm RETURNING *; trả dòng đầu tiên hoặc null nếu không dòng nào khớp (đã bị lượt khác nhận).
   const update = async (sql, replacements) => {
-    // rows: các dòng bị UPDATE (Postgres trả về nhờ RETURNING *).
     const [rows] = await database.query(`${sql} RETURNING *`, { ...options, replacements });
-    // Trả dòng đầu tiên; không dòng nào khớp điều kiện (đã có người claim trước) -> null.
     return rows[0] ?? null;
   };
 
-  // Trả object gom các hàm truy vấn để scheduler.service gọi.
   return {
     // Đơn chưa có thợ đã quá giờ hẹn -> tự hủy.
     overdueUnassigned(limit) {
-      // RECEIVED = đơn đã nhận nhưng chưa có thợ; preferred_time = giờ hẹn khách chọn. Lấy tối đa :limit đơn, đơn hẹn sớm nhất trước.
       return select(`SELECT request_id FROM hrmss.service_request
         WHERE request_status = 'RECEIVED' AND preferred_time IS NOT NULL AND preferred_time <= ${NOW}
         ORDER BY preferred_time LIMIT :limit`, { limit });
@@ -35,8 +28,6 @@ export function createSchedulerRepository(context) {
 
     // Đơn chưa có thợ, chưa báo văn phòng, đã chờ quá lâu hoặc sắp tới giờ hẹn.
     unassignedToAlert({ afterMin, beforeAppointmentMin, limit }) {
-      // unassigned_alerted_at IS NULL = chưa báo lần nào. Mốc chờ tính từ lúc mở cho thợ tự nhận, chưa mở thì từ lúc tạo đơn.
-      // make_interval(mins => n) = khoảng thời gian n phút.
       return select(`SELECT request_id FROM hrmss.service_request
         WHERE request_status = 'RECEIVED' AND unassigned_alerted_at IS NULL
           AND (COALESCE(opened_to_technicians_at, created_at) <= ${NOW} - make_interval(mins => :afterMin)
@@ -44,32 +35,28 @@ export function createSchedulerRepository(context) {
         ORDER BY request_id LIMIT :limit`, { afterMin, beforeMin: beforeAppointmentMin, limit });
     },
 
-    // "Giành" quyền báo văn phòng cho một đơn: ghi giờ đã báo, chỉ thành công nếu đơn vẫn RECEIVED và chưa ai báo.
+    // Đánh dấu đã báo văn phòng đơn chưa có thợ; null nếu đơn đã có thợ hoặc đã được báo.
     claimUnassignedAlert(requestId) {
-      // Trả dòng đơn vừa đánh dấu (có request_code để ghi vào thông báo), hoặc null nếu đã báo rồi / đơn đã có thợ.
       return update(`UPDATE hrmss.service_request SET unassigned_alerted_at = ${NOW}
         WHERE request_id = :requestId AND request_status = 'RECEIVED' AND unassigned_alerted_at IS NULL`, { requestId });
     },
 
-    // Báo giá đang chờ khách (SENT) của đơn còn chờ quyết định.
+    // Báo giá đang chờ khách (SENT), chưa nhắc, đã gửi quá afterMin phút, của đơn còn chờ quyết định.
     quotesToRemind({ afterMin, limit }) {
-      // Báo giá đã gửi quá afterMin phút, chưa nhắc lần nào (reminded_at IS NULL), đơn đang ở bước chờ khách duyệt.
       return select(`SELECT q.quotation_id FROM hrmss.quotation q JOIN hrmss.service_request r ON r.request_id = q.request_id
         WHERE q.quotation_status = 'SENT' AND q.reminded_at IS NULL AND q.sent_at <= ${NOW} - make_interval(mins => :afterMin)
           AND r.request_status IN ('ASSIGNED', 'DIAGNOSED_PENDING_QUOTATION')
         ORDER BY q.quotation_id LIMIT :limit`, { afterMin, limit });
     },
 
-    // "Giành" quyền nhắc khách cho một báo giá: ghi giờ đã nhắc nếu báo giá vẫn SENT và chưa nhắc.
+    // Đánh dấu đã nhắc báo giá; null nếu báo giá không còn SENT hoặc đã được nhắc.
     claimQuoteReminder(quotationId) {
-      // Trả dòng báo giá (có request_id để gửi thông báo cho khách của đơn), hoặc null nếu đã nhắc / khách đã trả lời.
       return update(`UPDATE hrmss.quotation SET reminded_at = ${NOW}
         WHERE quotation_id = :quotationId AND quotation_status = 'SENT' AND reminded_at IS NULL`, { quotationId });
     },
 
     // Báo giá quá hạn: gửi quá N giờ, hoặc báo giá trước khi thợ đi (đơn ASSIGNED) mà đã tới giờ hẹn.
     quotesToExpire({ afterHours, limit }) {
-      // Lấy cả quotation_id và request_id: service cần request_id để hủy đơn, quotation_id để kiểm tra lại báo giá.
       return select(`SELECT q.quotation_id, q.request_id FROM hrmss.quotation q JOIN hrmss.service_request r ON r.request_id = q.request_id
         WHERE q.quotation_status = 'SENT' AND r.request_status IN ('ASSIGNED', 'DIAGNOSED_PENDING_QUOTATION')
           AND (q.sent_at <= ${NOW} - make_interval(hours => :afterHours)
@@ -77,17 +64,14 @@ export function createSchedulerRepository(context) {
         ORDER BY q.quotation_id LIMIT :limit`, { afterHours, limit });
     },
 
-    // Đọc lại một báo giá nếu nó VẪN đang chờ khách (SENT); dùng làm "chốt chặn" trước khi tự hủy đơn.
+    // Báo giá còn ở trạng thái SENT; null nếu khách đã xử lý hoặc không tồn tại.
     findSentQuotation(quotationId) {
-      // Có dòng -> trả dòng đầu; không có (khách vừa duyệt / từ chối) -> null.
       return select(`SELECT quotation_id, request_id FROM hrmss.quotation WHERE quotation_id = :quotationId AND quotation_status = 'SENT'`,
         { quotationId }).then((rows) => rows[0] ?? null);
     },
 
     // Đã tới giờ hẹn mà thợ chưa xuất phát (phân công ACTIVE, lượt đến còn SCHEDULED).
     lateDepartures({ afterMin, limit }) {
-      // Nối phân công -> lượt đến (repair_visit) -> đơn; travel_started_at IS NULL = thợ chưa bấm "Xuất phát",
-      // late_alerted_at IS NULL = chưa cảnh báo lần nào.
       return select(`SELECT a.assignment_id FROM hrmss.technician_assignment a
         JOIN hrmss.repair_visit v ON v.visit_id = a.visit_id
         JOIN hrmss.service_request r ON r.request_id = v.request_id
@@ -97,24 +81,19 @@ export function createSchedulerRepository(context) {
         ORDER BY a.assignment_id LIMIT :limit`, { afterMin, limit });
     },
 
-    // "Giành" quyền cảnh báo thợ trễ cho một phân công, rồi lấy thêm mã đơn để ghi vào thông báo.
+    // Đánh dấu đã cảnh báo thợ trễ; trả { technician_id, assignment_role, request_id, request_code } hoặc null nếu đã báo / thợ đã xuất phát.
     async claimLateAlert(assignmentId) {
-      // row: dòng phân công vừa được đánh dấu late_alerted_at (null nếu thợ đã xuất phát hoặc đã cảnh báo rồi).
       const row = await update(`UPDATE hrmss.technician_assignment SET late_alerted_at = ${NOW}
         WHERE assignment_id = :assignmentId AND assignment_status = 'ACTIVE' AND travel_started_at IS NULL
           AND late_alerted_at IS NULL`, { assignmentId });
-      // Không giành được -> null để service bỏ qua, không gửi trùng.
       if (!row) return null;
-      // info: request_id + request_code của đơn chứa lượt đến này (để gửi thông báo cho đúng đơn).
       const [info] = await select(`SELECT r.request_id, r.request_code FROM hrmss.repair_visit v
         JOIN hrmss.service_request r ON r.request_id = v.request_id WHERE v.visit_id = :visitId`, { visitId: row.visit_id });
-      // Trả id thợ (để nhắc thợ) cùng thông tin đơn.
-      return { technician_id: row.technician_id, ...info };
+      return { technician_id: row.technician_id, assignment_role: row.assignment_role ?? 'LEAD', ...info };
     },
 
     // Người nhận cảnh báo văn phòng: tài khoản ACTIVE có quyền request.manage.
     officeStaffIds() {
-      // Nối tài khoản -> quyền của vai trò -> lọc mã 'request.manage'; DISTINCT để mỗi người chỉ một lần. Trả mảng user_id.
       return select(`SELECT DISTINCT u.user_id FROM hrmss.user_account u
         JOIN hrmss.role_permission rp ON rp.role_id = u.role_id
         JOIN hrmss.permission p ON p.permission_id = rp.permission_id AND p.permission_code = 'request.manage'
@@ -122,11 +101,8 @@ export function createSchedulerRepository(context) {
     },
 
     // Đơn sắp hết hạn bảo hành đúng mốc D-7, D-3, D-1 (giờ VN) chưa được gửi thông báo trong ngày hôm nay.
-    // daysList: các mốc số ngày còn lại; limit: số đơn tối đa mỗi lượt (mặc định 50).
+    // Chỉ đơn STANDARD đã xong / chờ nghiệm thu, khách có tài khoản app.
     expiringWarranties({ daysList = [7, 3, 1], limit = 50 } = {}) {
-      // Chỉ đơn thường (STANDARD) đã xong / chờ nghiệm thu, có ngày hết bảo hành và khách có tài khoản app.
-      // days_left = ngày hết bảo hành − hôm nay (giờ VN); service_name = tên dịch vụ đầu tiên của đơn để ghi vào lời nhắc.
-      // NOT EXISTS: hôm nay đã có thông báo WARRANTY_EXPIRING_SOON cho đơn này thì bỏ qua (không nhắc 2 lần/ngày).
       return select(`SELECT r.request_id, r.request_code, r.warranty_end_date,
           (r.warranty_end_date - (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date)::int AS days_left,
           c.user_id AS customer_user_id,

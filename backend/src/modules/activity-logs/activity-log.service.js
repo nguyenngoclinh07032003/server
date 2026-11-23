@@ -45,12 +45,15 @@ export function createActivityLogService({
   let flushing = null;
   let lastWarnAt = 0;
 
+  // Nhận một dòng từ logger, đẩy vào bộ đệm RAM (đầy thì bỏ dòng cũ nhất); bỏ qua REFRESH.
   function record(entry) {
     if (entry.type === 'AUTH' && SKIPPED_AUTH_ACTIONS.has(entry.action)) return;
     buffer.push(entry);
     if (buffer.length > maxBuffer) buffer.shift();
   }
 
+  // Gửi bộ đệm hiện tại lên Redis thành một lô. Đang có lô chạy thì trả lại promise đó (không gửi chồng).
+  // Lưu ý: lô ghi lỗi bị bỏ luôn, không đưa lại vào bộ đệm.
   function flush() {
     if (flushing) return flushing;
     if (!buffer.length) return Promise.resolve();
@@ -107,6 +110,7 @@ export function createActivityLogService({
 
       const ids = [...new Set(items.flatMap((e) => [e.actor_id, e.subject_id]).filter((v) => v != null).map(String))];
       const users = new Map((await repository.findUsers(ids)).map((u) => [String(u.user_id), u]));
+      // ID -> { user_id, full_name, role_code }; tài khoản không còn tìm thấy thì tên/role null.
       const person = (id) => {
         if (id == null) return null;
         const u = users.get(String(id));

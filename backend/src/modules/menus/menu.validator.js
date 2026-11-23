@@ -31,6 +31,7 @@ const badgeVariantSchema = z.enum(['primary', 'secondary', 'success', 'info', 'w
 const sortOrderSchema = z.number().int().min(0).max(32767);
 const shortText = z.string().trim().min(1).max(50).nullable();
 
+// Các trường chung cho tạo/sửa menu (tên snake_case theo body FE gửi).
 const fields = {
   parent_id: bigintIdSchema.nullable(),
   type: typeSchema,
@@ -48,16 +49,19 @@ const fields = {
   expand_title: shortText,
 };
 
+// Tạo menu: bắt buộc menu_key và type, các trường còn lại tùy chọn.
 export const createMenuSchema = z.object({
   menu_key: keySchema,
   type: typeSchema,
   ...Object.fromEntries(Object.entries(fields).filter(([key]) => key !== 'type').map(([key, schema]) => [key, schema.optional()])),
 }).strict();
 
+// Sửa menu: mọi trường tùy chọn (không sửa được menu_key), phải có ít nhất một trường.
 export const updateMenuSchema = z.object(
   Object.fromEntries(Object.entries(fields).map(([key, schema]) => [key, schema.optional()])),
 ).strict().refine((data) => Object.keys(data).length > 0, { message: 'Nothing to update.' });
 
+// Kéo thả: danh sách 1–500 mục, mỗi mục gồm id, cha mới và thứ tự mới.
 export const reorderMenuSchema = z.object({
   items: z.array(z.object({
     id: bigintIdSchema,

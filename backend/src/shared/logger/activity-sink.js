@@ -1,4 +1,3 @@
-// Kho ngữ cảnh request: lấy requestId và userId (người đang thao tác) để ghi vào nhật ký.
 import { RequestContextStore } from '../context/request-context.js';
 
 /**
@@ -16,19 +15,12 @@ let sink = null;
 
 // Object.freeze: khóa object để không ai ghi đè attach/detach/emit.
 export const ActivitySink = Object.freeze({
-  // attach: gắn hàm ghi nhật ký (activity-log.service gọi khi server.js khởi động).
   attach(fn) { sink = fn; },
-  // detach: gỡ hàm ghi khi tắt server, để không ghi thêm sau khi đóng Redis.
   detach() { sink = null; },
-  // emit: gửi một sự kiện (thao tác dữ liệu / đăng nhập) sang nơi lưu nhật ký.
   emit(event) {
-    // Chưa gắn bộ ghi -> bỏ qua.
     if (!sink) return;
-    // context: ngữ cảnh của request hiện tại (có thể undefined nếu chạy ngoài request).
     const context = RequestContextStore.get();
-    // Bộ ghi có thể lỗi (vd. Redis mất kết nối) -> bắt lại ở catch.
     try {
-      // Ghi sự kiện kèm: at = thời điểm, actor_id = người thao tác, request_id = mã request (không có thì null).
       sink({ ...event, at: new Date().toISOString(), actor_id: context?.userId ?? null, request_id: context?.requestId ?? null });
     } catch {
       // Bỏ qua: không để nhật ký làm hỏng thao tác chính.

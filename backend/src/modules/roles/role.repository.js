@@ -9,6 +9,7 @@ export function createRoleRepository(context) {
   const { role: Role, permission: Permission, role_permission: RolePermission, user_account: Account } = models;
 
   return {
+    // Đọc một dòng role (không kèm quyền); forUpdate = true thì khóa dòng (SELECT ... FOR UPDATE), cần transaction.
     findRoleById(roleId, { forUpdate = false } = {}) {
       return Role.findOne({
         ...options,
@@ -19,10 +20,12 @@ export function createRoleRepository(context) {
       });
     },
 
+    // Tìm role theo role_code; không có thì null.
     findRoleByCode(roleCode) {
       return Role.findOne({ ...options, where: { role_code: roleCode }, attributes: ROLE_FIELDS, raw: true });
     },
 
+    // Thêm role mới (luôn is_internal = true), trả role_id dạng chuỗi.
     async insertRole({ roleCode, roleName, description }) {
       const role = await Role.create(
         { role_code: roleCode, role_name: roleName, description, is_internal: true },
@@ -39,14 +42,17 @@ export function createRoleRepository(context) {
       await Role.update(data, { ...options, where: { role_id: roleId }, fields: Object.keys(data) });
     },
 
+    // Xóa dòng role, trả số dòng đã xóa.
     deleteRole(roleId) {
       return Role.destroy({ ...options, where: { role_id: roleId } });
     },
 
+    // Đếm tài khoản đang giữ role (mọi trạng thái).
     countUsers(roleId) {
       return Account.count({ ...options, where: { role_id: roleId } });
     },
 
+    // Trong các id truyền vào, trả những id quyền có thật (dạng chuỗi).
     async findExistingPermissionIds(permissionIds) {
       if (permissionIds.length === 0) return [];
       const rows = await Permission.findAll({
@@ -58,6 +64,7 @@ export function createRoleRepository(context) {
       return rows.map((row) => String(row.permission_id));
     },
 
+    // Đổi danh sách permission_id sang permission_code.
     async findPermissionCodesByIds(permissionIds) {
       if (permissionIds.length === 0) return [];
       const rows = await Permission.findAll({

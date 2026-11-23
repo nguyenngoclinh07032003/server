@@ -1,9 +1,10 @@
-// z (Zod): kiểm tra hợp lệ dữ liệu tạo/sửa ca làm việc và truy vấn lịch theo ngày của thợ.
 import { z } from 'zod';
 
 // Các schema cơ bản tái sử dụng: id (URL), bodyId (JSON), isoDateTime (ISO 8601), day (YYYY-MM-DD), reason (3..500 ký tự).
 const id = z.string().regex(/^[1-9]\d{0,18}$/, 'ID must be a valid positive integer.');
+// ID trong body: nhận số hoặc chuỗi số, luôn chuyển về chuỗi.
 const bodyId = z.union([z.number().int().positive().max(Number.MAX_SAFE_INTEGER), id]).transform(String);
+// Thời điểm ISO; không ghi offset thì phải có đuôi Z (UTC).
 const isoDateTime = z.string().datetime({ offset: true }).or(z.string().datetime());
 // Ngày theo giờ Việt Nam (+07:00).
 const day = z.string().date('Date must be in YYYY-MM-DD format.');
@@ -21,6 +22,7 @@ const reasonIssue = { message: 'A reason is required when the shift is not AVAIL
 
 export const shiftParamsSchema = z.object({ id });
 
+// POST /office/shifts — không tạo thẳng ca CANCELLED.
 export const createShiftSchema = z.object({
   technician_id: bodyId,
   starts_at: isoDateTime,
@@ -29,6 +31,7 @@ export const createShiftSchema = z.object({
   status_reason: reason.optional().nullable(),
 }).strict().refine(needsReason, reasonIssue);
 
+// PATCH /office/shifts/:id — gửi ít nhất một trường.
 export const updateShiftSchema = z.object({
   starts_at: isoDateTime.optional(),
   ends_at: isoDateTime.optional(),
@@ -38,6 +41,7 @@ export const updateShiftSchema = z.object({
   .refine((d) => Object.keys(d).length > 0, { message: 'Provide at least one field to update.' })
   .refine(needsReason, reasonIssue);
 
+// GET /office/shifts — from/to bắt buộc, to >= from, tối đa MAX_RANGE_DAYS ngày (tính cả hai đầu).
 export const shiftListQuerySchema = z.object({
   from: day,
   to: day,

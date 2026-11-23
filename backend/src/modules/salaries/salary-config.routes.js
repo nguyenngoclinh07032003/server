@@ -5,7 +5,9 @@ import { PERMISSIONS } from '../../shared/constants/permissions.js';
 import { asyncHandler } from '../../shared/utils/async-handler.js';
 import { success } from '../../shared/utils/response.js';
 
+// ID người đang thao tác (dạng chuỗi).
 const actorId = (req) => String(req.auth.account.user_id);
+// Bọc hàm xử lý: chạy run(req) rồi trả envelope success với mã / thông điệp cho trước.
 const ok = (code, message, run, status = 200) => asyncHandler(async (req, res) =>
   success(res, { status, code, message, data: await run(req) }));
 

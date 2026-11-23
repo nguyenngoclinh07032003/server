@@ -1,6 +1,4 @@
-// ExcelJS: thư viện tạo và đọc file .xlsx (export/import danh mục dịch vụ kèm ảnh nhúng).
 import ExcelJS from 'exceljs';
-// AppError: ném lỗi 400/415 khi file Excel sai định dạng, thiếu cột hoặc quá giới hạn dòng.
 import { AppError } from '../../shared/utils/app-error.js';
 
 // Cột của file Excel dịch vụ; dòng 1 là tên cột (key), import tìm cột theo tên nên đổi thứ tự cột không sao.
@@ -55,6 +53,7 @@ const toNumberIfNumeric = (value) => (typeof value === 'string' && /^\s*\d+\s*$/
 // ID trong Excel thường là số: đổi sang chuỗi để dùng chung schema ID của API.
 const toIdText = (value) => (typeof value === 'number' ? String(value) : value);
 
+// Tạo file Excel export dịch vụ (kèm ảnh đại diện thu nhỏ ở cột image), trả về Buffer.
 // services: [{ ...service, category, images: [{ storage_key, is_primary }] }]
 // thumbnail(storageKey, size) -> Buffer JPEG | null; imageUrl(storageKey) -> link đầy đủ của ảnh.
 export async function buildServiceWorkbook(services, { thumbnail, imageUrl }) {
@@ -130,6 +129,7 @@ export async function readServiceWorkbook(buffer) {
     }
   }
 
+  // Đọc ô theo tên cột; file không có cột đó -> undefined.
   const read = (row, key) => (headers.has(key) ? cellValue(row.getCell(headers.get(key)).value) : undefined);
   const rows = [];
   for (let number = 2; number <= sheet.rowCount; number += 1) {

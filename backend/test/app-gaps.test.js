@@ -136,6 +136,7 @@ function techRepo() {
     async findJob(id) { return String(id) === '500' ? structuredClone(state.job) : null; },
     async updateVisit(_id, f) { Object.assign(state.visitFields, f); Object.assign(state.job.visit, f); },
     async updateAssignment(_id, f) { Object.assign(state.job, f); },
+    async endSupportsOfVisit() {},
     async changeRequestStatus({ to }) { state.job.visit.request.request_status = to; },
     async lastProgressPercent() { return state.progress.at(-1)?.percent ?? 0; },
     async insertProgress(p) { state.progress.push(p); },

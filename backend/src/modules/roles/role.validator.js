@@ -6,6 +6,7 @@ export const bigintIdSchema = z
   .transform(String)
   .refine((value) => BigInt(value) > 0n && BigInt(value) <= 9223372036854775807n, 'Invalid ID.');
 
+// Tham số :id của route vai trò.
 export const roleIdParamSchema = z.object({ id: bigintIdSchema }).strict();
 
 // Mã vai trò: CHỮ IN HOA, số, gạch dưới (vd KE_TOAN). Không sửa được sau khi tạo.
@@ -19,6 +20,7 @@ const roleNameSchema = z.string().trim().min(1).max(100);
 const descriptionSchema = z.string().trim().max(500).nullable();
 const permissionIdsSchema = z.array(bigintIdSchema).max(500);
 
+// Tạo vai trò: mã + tên bắt buộc, mô tả và danh sách quyền ban đầu tùy chọn.
 export const createRoleSchema = z
   .object({
     role_code: roleCodeSchema,
@@ -28,6 +30,7 @@ export const createRoleSchema = z
   })
   .strict();
 
+// Sửa vai trò: chỉ tên/mô tả, phải có ít nhất một trường.
 export const updateRoleSchema = z
   .object({
     role_name: roleNameSchema.optional(),
@@ -38,4 +41,5 @@ export const updateRoleSchema = z
     message: 'At least role_name or description is required.',
   });
 
+// Thay toàn bộ quyền: mảng rỗng nghĩa là gỡ hết quyền.
 export const setRolePermissionsSchema = z.object({ permission_ids: permissionIdsSchema }).strict();

@@ -1,16 +1,9 @@
-// logger: ghi nhật ký thao tác tạo/sửa/bật tắt danh mục.
 import { logger } from '../../shared/utils/logger.js';
-// AppError: ném lỗi nghiệp vụ 404/409 chuẩn hóa.
 import { AppError } from '../../shared/utils/app-error.js';
-// parseOrThrow: kiểm tra Zod schema cho params, query và body.
 import { parseOrThrow } from '../../shared/utils/validation.js';
-// withTransaction: bọc thao tác ghi trong transaction ACID.
 import { withTransaction } from '../../db/transaction.js';
-// createServiceCategoryRepository: tầng truy vấn PostgreSQL cho bảng service_category.
 import { createServiceCategoryRepository } from './service-category.repository.js';
-// Các hàm mapper lọc trường công khai trước khi trả JSON.
 import { toCategory, toCategoryDetail, toCategoryListItem } from './service-category.mapper.js';
-// Các Zod schema kiểm tra đầu vào cho từng endpoint danh mục.
 import {
   categoryIdParamSchema,
   categoryListQuerySchema,
@@ -22,7 +15,7 @@ import {
 // log: logger con gắn nhãn 'ServiceCategory'.
 const log = logger.child('ServiceCategory');
 
-// parseCategoryId: kiểm tra categoryId trên URL phải là số nguyên dương hợp lệ.
+// Kiểm tra và trả về ID danh mục từ params (400 nếu sai).
 function parseCategoryId(categoryId) {
   const { id } = parseOrThrow(categoryIdParamSchema, { id: categoryId }, 'Invalid category ID.', 'id');
   return id;
@@ -32,13 +25,13 @@ function parseCategoryId(categoryId) {
 const notFound = () => new AppError(404, 'CATEGORY_NOT_FOUND', 'Service category not found.');
 const nameConflict = () => new AppError(409, 'CATEGORY_NAME_CONFLICT', 'A category with this name already exists.');
 
+// Chạy work, đổi lỗi trùng UNIQUE thành 409 CATEGORY_NAME_CONFLICT.
 // Ràng buộc UNIQUE(category_name) ở DB là lớp chặn cuối khi hai request cùng tạo/sửa trùng tên.
 async function withNameConflict(work) {
   try {
     const result = await work();
     return result;
   } catch (error) {
-    // Mã PostgreSQL 23505 = unique_violation -> chuyển thành 409 CATEGORY_NAME_CONFLICT thân thiện.
     if (error.name === 'SequelizeUniqueConstraintError' || error.code === '23505') throw nameConflict();
     throw error;
   }
@@ -51,7 +44,7 @@ export function createServiceCategoryService({
   transaction = withTransaction,
   repository = createServiceCategoryRepository,
 } = {}) {
-  // ensureUniqueName: kiểm tra trùng tên trước khi ghi để báo lỗi sớm 409.
+  // Báo 409 nếu đã có danh mục khác cùng tên (không phân biệt hoa thường).
   async function ensureUniqueName(categories, categoryName, excludeCategoryId) {
     if (await categories.existsCategoryName(categoryName, excludeCategoryId)) throw nameConflict();
   }
@@ -63,14 +56,14 @@ export function createServiceCategoryService({
     return current;
   }
 
-  // readCategory: đọc lại bản ghi mới nhất sau khi ghi và đổi qua mapper toCategory.
+  // Đọc lại danh mục sau khi ghi để trả về cho client.
   async function readCategory(categories, id) {
     const row = await categories.findCategoryById(id);
     return { category: toCategory(row) };
   }
 
   return {
-      // includeHidden = false (khách/nhân viên không có category.manage): chỉ trả danh mục đang bật.
+      // includeHidden = false (người không có category.read / category.manage): chỉ trả danh mục đang bật.
       async listCategories(query = {}, { includeHidden = true } = {}) {
         const filters = parseOrThrow(categoryListQuerySchema, query, 'Invalid data.', 'query');
         if (!includeHidden) filters.is_active = true;
@@ -83,7 +76,7 @@ export function createServiceCategoryService({
       },
 
       // Danh mục đã ẩn trả 404 như không tồn tại với người không được xem.
-      // Kèm dịch vụ của danh mục: người không có category.manage chỉ thấy dịch vụ đang bật.
+      // Kèm dịch vụ của danh mục: người không có category.read / category.manage chỉ thấy dịch vụ đang bật.
       async getCategoryDetail(categoryId, { includeHidden = true } = {}) {
         const id = parseCategoryId(categoryId);
         const categories = repository();
@@ -93,7 +86,7 @@ export function createServiceCategoryService({
         return { category: toCategoryDetail(row, services) };
       },
 
-      // createCategory: validate body -> kiểm tra trùng tên -> insert trong transaction -> ghi log thao tác.
+      // Tạo danh mục mới (kiểm tra trùng tên trong transaction).
       async createCategory(input) {
         const data = parseOrThrow(createCategorySchema, input, 'Invalid category data.', 'body');
         const result = await withNameConflict(() =>
@@ -109,7 +102,7 @@ export function createServiceCategoryService({
         return result;
       },
 
-      // updateCategory: khóa dòng danh mục -> kiểm tra trùng tên (nếu có đổi tên) -> cập nhật -> trả bản ghi mới.
+      // Sửa một phần danh mục: khóa dòng, kiểm tra trùng tên nếu đổi tên.
       async updateCategory(categoryId, input) {
         const id = parseCategoryId(categoryId);
         const data = parseOrThrow(updateCategorySchema, input, 'Invalid category data.', 'body');
@@ -127,7 +120,7 @@ export function createServiceCategoryService({
         return result;
       },
 
-      // updateCategoryStatus: khóa dòng danh mục và đổi cờ is_active (bật/ẩn) trong transaction.
+      // Bật/tắt danh mục (không đụng is_active của từng dịch vụ).
       async updateCategoryStatus(categoryId, input) {
         const id = parseCategoryId(categoryId);
         const { is_active } = parseOrThrow(categoryStatusSchema, input, 'Invalid status.', 'body');

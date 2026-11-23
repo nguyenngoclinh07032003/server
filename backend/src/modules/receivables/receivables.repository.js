@@ -28,6 +28,8 @@ export function createReceivablesRepository(context) {
       });
     },
 
+    // Lấy một đơn theo ID (kèm khách hàng), trả null nếu không có.
+    // Lưu ý: forUpdate khóa dòng (chỉ khi đang trong transaction) và bỏ join khách hàng.
     findRequest(requestId, { forUpdate = false } = {}) {
       return Request.findOne({
         ...options, where: { request_id: requestId }, attributes: REQUEST_COLUMNS,
@@ -46,6 +48,7 @@ export function createReceivablesRepository(context) {
       });
     },
 
+    // Toàn bộ nhật ký nhắc nợ của một đơn, mới nhất trước.
     listFollowUps(requestId) {
       return FollowUp.findAll({
         ...options, where: { request_id: requestId }, raw: true,
@@ -53,16 +56,19 @@ export function createReceivablesRepository(context) {
       });
     },
 
+    // Họ tên của danh sách user (người ghi nhắc nợ).
     async userNames(userIds) {
       if (!userIds.length) return [];
       return UserInfo.findAll({ ...options, where: { user_id: { [Op.in]: userIds } }, attributes: ['user_id', 'full_name'], raw: true });
     },
 
+    // Thêm một dòng nhắc nợ, trả về object thường.
     async insertFollowUp(fields) {
       const created = await FollowUp.create(fields, { ...options });
       return created.get({ plain: true });
     },
 
+    // Cập nhật các cột của đơn (dùng để đổi hạn trả).
     async updateRequest(requestId, fields) {
       await Request.update(fields, { ...options, where: { request_id: requestId } });
     },

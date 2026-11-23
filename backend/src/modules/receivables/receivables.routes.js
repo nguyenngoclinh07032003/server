@@ -14,10 +14,13 @@ export function createReceivablesRoutes(service, sessionService) {
   const canManage = requirePermission(PERMISSIONS.REQUEST_MANAGE);
   const me = (req) => req.auth.account.user_id;
 
+  // Danh sách đơn còn nợ.
   router.get('/', asyncHandler(async (req, res) =>
     success(res, { code: 'RECEIVABLES_RETRIEVED', message: 'Receivables retrieved.', data: await service.list(req.query) })));
+  // Chi tiết công nợ một đơn kèm nhật ký nhắc nợ.
   router.get('/:id', asyncHandler(async (req, res) =>
     success(res, { code: 'RECEIVABLE_RETRIEVED', message: 'Receivable retrieved.', data: await service.get(req.params.id) })));
+  // Ghi một lần nhắc nợ (cần request.manage).
   router.post('/:id/follow-ups', canManage, asyncHandler(async (req, res) =>
     success(res, { status: 201, code: 'RECEIVABLE_FOLLOW_UP_RECORDED', message: 'Receivable follow-up recorded.', data: await service.addFollowUp(me(req), req.params.id, req.body) })));
   return router;

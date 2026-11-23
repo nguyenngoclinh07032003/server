@@ -8,10 +8,12 @@ export function createTechnicianSpecialtyRepository(context) {
     technician_specialty: Specialty, service_category: Category, service: Service,
     user_account: Account, user_information: Profile, role: Role,
   } = models;
+  // Khóa dòng chỉ có tác dụng trong transaction: thiếu thì báo lỗi lập trình.
   const requireTransaction = () => {
     if (!options.transaction) throw new TypeError('Transaction required for row lock');
   };
   return {
+    // Tài khoản kèm role_code (null nếu không có); user_id trả dạng chuỗi.
     // forUpdate khóa dòng tài khoản để hai lần PUT chuyên môn cho cùng thợ chạy tuần tự.
     async findTechnicianAccount(userId, { forUpdate = false } = {}) {
       if (forUpdate) requireTransaction();
@@ -26,6 +28,7 @@ export function createTechnicianSpecialtyRepository(context) {
       return { user_id: String(account.user_id), account_status: account.account_status, role_code: account.role.role_code };
     },
 
+    // Chuyên môn đã gán cho thợ, kèm tên và trạng thái danh mục.
     listSpecialties(technicianId) {
       return Specialty.findAll({
         ...options,
@@ -82,11 +85,13 @@ export function createTechnicianSpecialtyRepository(context) {
       });
     },
 
+    // Bỏ các chuyên môn (danh mục) khỏi thợ; danh sách rỗng thì bỏ qua.
     async removeSpecialties(technicianId, categoryIds) {
       if (categoryIds.length === 0) return;
       await Specialty.destroy({ ...options, where: { technician_id: technicianId, category_id: categoryIds } });
     },
 
+    // Gán thêm chuyên môn cho thợ, ghi người gán (maintained_by); danh sách rỗng thì bỏ qua.
     async addSpecialties(technicianId, categoryIds, maintainedBy) {
       if (categoryIds.length === 0) return;
       await Specialty.bulkCreate(

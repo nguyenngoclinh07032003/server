@@ -188,6 +188,7 @@ export class AppLogger {
     return this.#pino.level;
   }
 
+  // Level có đang bật không; nhận cả tên kiểu Nest (log, verbose).
   isLevelEnabled(level) {
     return this.#pino.isLevelEnabled(LEVEL_MAP[level] ?? level);
   }
@@ -241,6 +242,7 @@ export class AppLogger {
     ActivitySink.emit({ type: 'OPERATION', action: operation, entity, meta: activityMeta(meta) });
   }
 
+  // [DATABASE] số dòng của một câu truy vấn, mức debug.
   database(operation, table, rows, durationMs) {
     this.#emit(
       'debug',
@@ -278,6 +280,7 @@ export class AppLogger {
     });
   }
 
+  // [CACHE] HIT / MISS / SET / DELETE, mức debug. Không đưa dữ liệu nhạy cảm vào key.
   cache(action, key) {
     this.#emit('debug', { tag: 'CACHE', meta: { action, key } }, `[CACHE] ${action} | Key: ${key}`);
   }
@@ -306,6 +309,7 @@ export class AppLogger {
     );
   }
 
+  // [TRANSACTION] BEGIN / COMMIT ở mức debug; ROLLBACK lên warn.
   transaction(action, name, durationMs) {
     this.#emit(
       action === 'ROLLBACK' ? 'warn' : 'debug',
@@ -325,6 +329,7 @@ export class AppLogger {
     this.#safe(() => this.#pino[LEVEL_MAP[level]]({ ...this.#base(), ...payload }, message));
   }
 
+  // Ghi cho các hàm level cơ bản; chấp nhận (chuỗi, meta | Error), (Error, meta | chuỗi) hoặc (object có msg).
   #write(level, message, extra) {
     const pinoLevel = LEVEL_MAP[level];
     const payload = this.#base();

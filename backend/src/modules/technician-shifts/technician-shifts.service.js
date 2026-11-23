@@ -18,8 +18,9 @@ const log = logger.child('TechnicianShifts');
 // DAY_MS: 1 ngày tính theo ms; VN_OFFSET_MS: độ lệch múi giờ Việt Nam (+7 giờ).
 const DAY_MS = 86_400_000;
 const VN_OFFSET_MS = 7 * 3600_000;
-// clean: lọc XSS cho lý do nghỉ/hủy ca; vnToday: đổi Date sang chuỗi ngày YYYY-MM-DD theo giờ VN.
+// Làm sạch văn bản người dùng nhập; rỗng -> null.
 const clean = (v) => (v ? sanitizeRichText(v) : null);
+// Ngày hôm nay theo giờ VN, dạng YYYY-MM-DD.
 const vnToday = (now) => new Date(now.getTime() + VN_OFFSET_MS).toISOString().slice(0, 10);
 // [00:00 ngày from, 00:00 ngày sau to) theo giờ VN, dạng UTC — dùng làm khoảng lọc truy vấn DB.
 const vnRange = (from, to = from) => ({
@@ -27,11 +28,12 @@ const vnRange = (from, to = from) => ({
   end: new Date(new Date(`${to}T00:00:00+07:00`).getTime() + DAY_MS),
 });
 
-// toTechnician / toShift / toJob: các hàm mapper chuẩn hóa DTO thợ, ca làm việc và việc đã hẹn trả ra API.
+// Thông tin thợ trả cho FE; không join được tài khoản thì chỉ có ID.
 const toTechnician = (t, fallbackId) => (t
   ? { technician_id: toId(t.user_id), full_name: t.profile?.full_name ?? t.username, employee_code: t.employee_code ?? null }
   : { technician_id: toId(fallbackId), full_name: null, employee_code: null });
 
+// Một ca dạng trả cho FE.
 const toShift = (s) => ({
   shift_id: toId(s.shift_id),
   technician: toTechnician(s.technician, s.technician_id),
@@ -41,6 +43,7 @@ const toShift = (s) => ({
   status_reason: s.status_reason ?? null,
 });
 
+// Một việc đã hẹn (phân công + lượt đến + đơn) dạng trả cho FE.
 const toJob = (a) => ({
   assignment_id: toId(a.assignment_id),
   assignment_status: a.assignment_status,
@@ -53,8 +56,9 @@ const toJob = (a) => ({
   scheduled_end: toIsoTimestamp(a.visit.scheduled_end),
 });
 
-// timeIssue & checkTimes: đảm bảo giờ kết thúc > giờ bắt đầu và thời lượng ca không vượt quá MAX_SHIFT_HOURS.
+// Lỗi 400 về giờ ca, gắn vào trường ends_at.
 const timeIssue = (message) => new AppError(400, 'VALIDATION_ERROR', 'Invalid shift.', [{ field: 'ends_at', message }]);
+// Giờ kết thúc phải sau giờ bắt đầu và ca không dài quá MAX_SHIFT_HOURS.
 function checkTimes(start, end) {
   if (end <= start) throw timeIssue('ends_at must be after starts_at.');
   if (end - start > MAX_SHIFT_HOURS * 3600_000) throw timeIssue(`A shift must be at most ${MAX_SHIFT_HOURS} hours.`);
@@ -68,14 +72,14 @@ export function createTechnicianShiftsService({
   now = () => new Date(),
   notifier = defaultNotifier,
 } = {}) {
-  // lockTechnician: khóa dòng tài khoản thợ (FOR UPDATE) để tránh xếp 2 ca chồng nhau song song.
+  // Khóa tài khoản thợ để tạo / sửa ca tuần tự; không phải thợ hoặc không có -> 404.
   async function lockTechnician(repo, technicianId) {
     const tech = await repo.lockTechnician(technicianId);
     if (!tech) throw new AppError(404, 'TECHNICIAN_NOT_FOUND', 'Technician not found.');
     return tech;
   }
 
-  // assertNoOverlap: kiểm tra thợ chưa có ca khác giao nhau trong khoảng [start, end) (trừ exceptShiftId khi sửa).
+  // Báo 409 SHIFT_OVERLAP nếu thợ đã có ca chưa hủy chồng giờ (trừ ca đang sửa).
   async function assertNoOverlap(repo, technicianId, start, end, exceptShiftId = null) {
     const clash = await repo.findOverlap(technicianId, start, end, exceptShiftId);
     if (clash) {
@@ -98,7 +102,7 @@ export function createTechnicianShiftsService({
   }
 
   return {
-    // GET /office/shifts?from=&to=&technician_id=&include_cancelled=
+    // GET /office/shifts?from=&to=&technician_id=&include_cancelled= — ca trong khoảng ngày (giờ VN).
     async listShifts(query) {
       const q = parseOrThrow(shiftListQuerySchema, query ?? {}, 'Invalid parameters.', 'query');
       const { start, end } = vnRange(q.from, q.to);
@@ -108,7 +112,7 @@ export function createTechnicianShiftsService({
       return { from: q.from, to: q.to, items: rows.map(toShift) };
     },
 
-    // POST /office/shifts
+    // POST /office/shifts — tạo ca cho thợ đang ACTIVE, không chồng ca cũ, rồi báo cho thợ.
     async createShift(actorId, input) {
       const data = parseOrThrow(createShiftSchema, input ?? {}, 'Invalid shift.');
       const start = new Date(data.starts_at);

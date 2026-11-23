@@ -31,6 +31,7 @@ export function toServiceTechnicians(service, rows) {
   };
 }
 
+// Kết quả API chuyên môn: ID thợ + danh sách chuyên môn đã gán.
 export function toTechnicianSpecialties(technicianId, rows) {
   return { technician_id: toId(technicianId), specialties: rows.map(toSpecialty) };
 }

@@ -18,6 +18,8 @@ export function createRequestLifecycleOps(client, {
   const repo = repository(client);
   const notify = notifier(client);
   return {
+    // Hủy một đơn đã khóa sẵn. by = null nghĩa là hệ thống hủy; customerBody thay nội dung báo khách (mặc định "Lý do: ...").
+    // Lưu ý: nơi gọi phải khóa đơn và kiểm tra trạng thái được hủy trước; trả { voucher_returned }.
     async cancelByStaff(request, { by = null, reason, customerBody = null }) {
       const code = request.request_code;
       await notify.requestTechnicians(request.request_id, {

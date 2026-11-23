@@ -46,11 +46,14 @@ const parseMenuId = (id) => parseOrThrow(menuIdParamSchema, { id }, 'Invalid men
 export function createMenuService({ repository = createMenuRepository, transaction = withTransaction } = {}) {
   // ===================================================== CÂY CHO SIDEBAR
 
+  // Cây sidebar của một người, lọc theo danh sách mã quyền họ đang có.
   async function forUser(permissions) {
     const rows = await repository().findActive();
     return buildLevel(null, rows, new Set(permissions));
   }
 
+  // Dựng đệ quy một tầng menu (các con của parentKey): sắp theo sort_order rồi key, bỏ mục không đủ quyền.
+  // Lưu ý: trang có trong PAGE_PERMISSIONS thì dùng quyền ở đó, bỏ qua quyền lưu trong DB.
   function buildLevel(parentKey, rows, granted) {
     const siblings = rows
       .filter((row) => row.parentKey === parentKey)
@@ -95,6 +98,7 @@ export function createMenuService({ repository = createMenuRepository, transacti
     return result;
   }
 
+  // Sau vị trí index có item nào trước khi gặp heading kế tiếp không.
   function hasItemAfter(entries, index) {
     for (let cursor = index + 1; cursor < entries.length; cursor += 1) {
       const { type } = entries[cursor].row;
@@ -126,6 +130,7 @@ export function createMenuService({ repository = createMenuRepository, transacti
     return roots;
   }
 
+  // Một dòng menu theo id (id đã parse); không có thì 404.
   async function getById(id) {
     const row = await repository().findAdminById(id);
     if (!row) throw menuNotFound();
@@ -171,12 +176,14 @@ export function createMenuService({ repository = createMenuRepository, transacti
     }
   }
 
+  // sort_order mặc định cho mục mới: lớn nhất trong cùng cha + 10 (chặn ở giới hạn SMALLINT).
   function nextSortOrder(rows, parentId) {
     const siblings = rows.filter((row) => row.parentId === parentId);
     if (siblings.length === 0) return SORT_STEP;
     return Math.min(Math.max(...siblings.map((row) => row.sortOrder)) + SORT_STEP, SMALLINT_MAX);
   }
 
+  // Dịch lỗi ràng buộc DB (trùng 23505, khóa ngoại 23503, CHECK 23514) sang 409/422; lỗi khác giữ nguyên.
   function translateWrite(error) {
     const state = error?.parent?.code ?? error?.original?.code;
     if (error?.name === 'SequelizeUniqueConstraintError' || state === '23505') {
@@ -189,6 +196,7 @@ export function createMenuService({ repository = createMenuRepository, transacti
     return error;
   }
 
+  // Chạy thao tác ghi, lỗi DB thì dịch qua translateWrite.
   async function tryWrite(work) {
     try {
       return await work();
@@ -208,6 +216,7 @@ export function createMenuService({ repository = createMenuRepository, transacti
   return {
     forUser,
 
+    // Toàn bộ cây cho trang Quản lý menu.
     async tree() {
       return buildAdminTree(await repository().findAllAdmin());
     },
@@ -217,10 +226,13 @@ export function createMenuService({ repository = createMenuRepository, transacti
       return repository().findPermissions();
     },
 
+    // Một mục menu; kiểm tra định dạng id trước.
     async getById(id) {
       return getById(parseMenuId(id));
     },
 
+    // Tạo mục menu: kiểm hình dạng, rồi trong transaction có khóa cây thì kiểm cây và ghi.
+    // Không gửi sort_order thì xếp cuối nhóm anh em; không gửi is_active thì mặc định bật.
     async create(actor, input) {
       const dto = parseOrThrow(createMenuSchema, input, 'Invalid menu data.', 'body');
       const parentId = dto.parent_id ?? null;

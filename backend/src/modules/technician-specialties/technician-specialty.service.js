@@ -10,6 +10,7 @@ import { serviceIdParamSchema } from '../service-catalog/service-catalog.validat
 
 const log = logger.child('TechnicianSpecialty');
 
+// Kiểm tra và trả về ID thợ từ params (400 nếu sai).
 function parseTechnicianId(userId) {
   const { user_id: id } = parseOrThrow(technicianIdParamSchema, { user_id: userId }, 'Invalid account ID.', 'user_id');
   return id;
@@ -50,6 +51,7 @@ export function createTechnicianSpecialtyService({
   repository = createTechnicianSpecialtyRepository,
 } = {}) {
   return {
+      // Chuyên môn hiện tại của một thợ (thợ đã khóa vẫn xem được).
       async getSpecialties(userId) {
         const technicianId = parseTechnicianId(userId);
         const specialties = repository();

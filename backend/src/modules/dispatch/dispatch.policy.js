@@ -16,10 +16,12 @@ export const INELIGIBLE = Object.freeze({
   DECLINED: 'DECLINED',
 });
 
+// Làm tròn đến d chữ số thập phân.
 const round = (n, d = 3) => Math.round(n * 10 ** d) / 10 ** d;
 
 // Một dòng ứng viên (từ dispatch.repository.candidateRows) -> điều kiện + điểm.
 // ignore: lý do được bỏ qua (văn phòng gán tay được bỏ qua DECLINED).
+// Lưu ý: reasons vẫn liệt kê đủ mọi lý do; ignore chỉ ảnh hưởng cờ eligible.
 export function evaluateCandidate(row, { ignore = [] } = {}) {
   const reasons = [];
   if (!row.accepting) reasons.push(INELIGIBLE.NOT_ACCEPTING_JOBS);
@@ -28,6 +30,10 @@ export function evaluateCandidate(row, { ignore = [] } = {}) {
   if (row.time_conflict) reasons.push(INELIGIBLE.TIME_CONFLICT);
   if (row.declined) reasons.push(INELIGIBLE.DECLINED);
   const blocking = reasons.filter((r) => !ignore.includes(r));
+  // Danh mục của đơn mà thợ phủ được. Dòng không có cột này (dữ liệu cũ / test): phủ đủ = mọi danh mục, không thì rỗng.
+  const covered = row.covered_category_ids
+    ? row.covered_category_ids.map(String)
+    : (row.specialty_ok ? (row.request_category_ids ?? []).map(String) : []);
 
   const home = toGeoPoint(row.request_lat, row.request_lng);
   const tech = toGeoPoint(row.tech_lat, row.tech_lng);
@@ -43,6 +49,9 @@ export function evaluateCandidate(row, { ignore = [] } = {}) {
     full_name: row.full_name ?? null,
     employee_code: row.employee_code ?? null,
     eligible: blocking.length === 0,
+    // Vào được đội (làm thợ chính 1 phần hoặc thợ phụ): đủ điều kiện, chỉ trừ việc không phủ hết danh mục của đơn.
+    team_eligible: blocking.every((r) => r === INELIGIBLE.SPECIALTY_MISMATCH) && covered.length > 0,
+    covered_category_ids: covered,
     reasons,
     preferred: Boolean(row.preferred),
     active_jobs: Number(row.active_jobs),
@@ -62,4 +71,61 @@ export function rankCandidates(rows, options) {
     || (b.score - a.score)
     || (a.active_jobs - b.active_jobs)
     || (time(a.last_assigned_at) - time(b.last_assigned_at)));
+}
+
+// Chọn đội thợ cho các danh mục categoryIds từ danh sách đã xếp hạng (rankCandidates).
+// Ưu tiên: 1 thợ phủ đủ (theo thứ tự xếp hạng, thợ khách chỉ định trước) -> đội phủ được nhiều danh mục nhất
+// -> ít thợ nhất -> có thợ khách chỉ định -> tổng điểm cao nhất. Thợ phủ nhiều danh mục nhất làm thợ chính.
+// Trả { members: [{ candidate, category_ids }] (phần tử đầu = thợ chính), missing_category_ids } hoặc null nếu không ai phủ được.
+// Lưu ý: categoryIds rỗng (không biết danh mục của đơn) -> chỉ chọn 1 thợ eligible như cách cũ.
+export function planTeam(ranked, categoryIds) {
+  const all = [...new Set((categoryIds ?? []).map(String))];
+  if (!all.length) {
+    const solo = ranked.find((c) => c.eligible);
+    return solo ? { members: [{ candidate: solo, category_ids: [] }], missing_category_ids: [] } : null;
+  }
+  // Mỗi tổ hợp danh mục chỉ giữ thợ xếp hạng cao nhất: 2 thợ phủ y hệt nhau không bao giờ cùng cần trong 1 đội.
+  const pool = [];
+  const seen = new Set();
+  for (const c of ranked) {
+    if (!c.team_eligible) continue;
+    const cov = c.covered_category_ids.filter((id) => all.includes(id));
+    const key = [...cov].sort().join(',');
+    if (!cov.length || seen.has(key)) continue;
+    seen.add(key);
+    pool.push({ c, cov });
+  }
+  const solo = pool.find((x) => x.cov.length === all.length);
+  if (solo) return { members: [{ candidate: solo.c, category_ids: all }], missing_category_ids: [] };
+  if (!pool.length) return null;
+
+  // Danh mục không ai phủ được thì bỏ qua; với phần còn lại tìm đội ít người nhất (nhánh cận theo số người).
+  const coverable = all.filter((id) => pool.some((x) => x.cov.includes(id)));
+  const sum = (team) => team.reduce((s, x) => s + x.c.score, 0);
+  const hasPreferred = (team) => team.some((x) => x.c.preferred);
+  const better = (a, b) => !b || a.length < b.length
+    || (a.length === b.length && (hasPreferred(a) - hasPreferred(b) || sum(a) - sum(b)) > 0);
+  let best = null;
+  const search = (team, covered) => {
+    if (best && team.length >= best.length) return;
+    const next = coverable.find((id) => !covered.has(id));
+    if (!next) { if (better(team, best)) best = [...team]; return; }
+    for (const x of pool) {
+      if (!x.cov.includes(next) || team.includes(x)) continue;
+      search([...team, x], new Set([...covered, ...x.cov]));
+    }
+  };
+  search([], new Set());
+
+  // Thợ chính = phủ nhiều nhất (bằng nhau thì theo thứ tự xếp hạng); mỗi danh mục chỉ giao cho 1 người.
+  const ordered = [...best].sort((a, b) => b.cov.length - a.cov.length || ranked.indexOf(a.c) - ranked.indexOf(b.c));
+  const left = new Set(coverable);
+  const members = [];
+  for (const x of ordered) {
+    const mine = x.cov.filter((id) => left.has(id));
+    if (!mine.length) continue;
+    mine.forEach((id) => left.delete(id));
+    members.push({ candidate: x.c, category_ids: mine });
+  }
+  return { members, missing_category_ids: all.filter((id) => !coverable.includes(id)) };
 }

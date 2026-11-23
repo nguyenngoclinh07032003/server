@@ -18,7 +18,8 @@ import { notifier as defaultNotifier } from '../notifications/notifications.noti
 import { accountNotices } from '../notifications/account-notices.js';
 
 const log = logger.child('AdminAccountService');
-// Điều phối tạo tài khoản nội bộ với kiểm tra quyền trực tiếp trong transaction.
+// Quản trị tài khoản (/admin/accounts): tạo tài khoản khách hàng, xem danh sách/chi tiết, đổi trạng thái, xóa.
+// Các thao tác ghi đọc lại người thao tác và kiểm tra quyền trực tiếp trong transaction.
 export function createAdminAccountService({
   transaction = withTransaction,
   repository = createUserRepository,
@@ -100,6 +101,7 @@ export function createAdminAccountService({
       },
 
       // Lấy chi tiết một tài khoản kèm hồ sơ và danh sách quyền.
+      // Lưu ý: tài khoản không ACTIVE thì permissions là [] (repository chỉ đọc quyền của tài khoản ACTIVE).
       // customersOnly: tài khoản không phải CUSTOMER trả 404 như không tồn tại (không lộ nhân viên/ADMIN).
       async getAccountDetail(targetUserId, { customersOnly = false } = {}) {
         const parsed = userIdSchema.safeParse(targetUserId);
@@ -120,7 +122,7 @@ export function createAdminAccountService({
         };
       },
 
-      // Lấy danh sách 5 vai trò cố định trong hệ thống.
+      // Lấy danh sách vai trò (5 role gốc + role tự tạo), không kèm quyền.
       async listRoles() {
         const permissions = permissionRepository();
         const result = await permissions.listRoles();
@@ -128,7 +130,8 @@ export function createAdminAccountService({
       },
 
       // Cập nhật trạng thái tài khoản (ACTIVE / INACTIVE / LOCKED), bảo vệ ADMIN cuối cùng và thu hồi phiên Redis.
-      // ADMIN đặt mọi trạng thái; MANAGER chỉ xóa mềm (LOCKED/INACTIVE) tài khoản OFFICE_STAFF/TECHNICIAN/CUSTOMER.
+      // Khóa/ngừng cần user.update, mở lại (ACTIVE) cần thêm user.manage; chỉ áp lên tài khoản có role nằm dưới
+      // người thao tác (roles/account-scope.js, ADMIN không giới hạn). Không tự khóa chính mình.
       async updateAccountStatus(actorId, targetUserId, input, sessionService) {
         const actorParsed = userIdSchema.safeParse(actorId);
         if (!actorParsed.success) throw new AppError(401, 'UNAUTHENTICATED', 'Please log in.');
@@ -158,6 +161,7 @@ export function createAdminAccountService({
           await accountScope.assertCanManage(scope, [target.role_code],
             'You can only change the status of accounts with roles lower than your own.');
 
+          // Bảo vệ ADMIN cuối (AIAS Level 1, không tự sửa): không khóa/ngừng ADMIN ACTIVE cuối cùng.
           if (target.role_code === 'ADMIN' && target.account_status === 'ACTIVE' && newStatus !== 'ACTIVE') {
             const activeAdmins = await users.countActiveAdmins();
             if (activeAdmins <= 1) {
@@ -191,7 +195,8 @@ export function createAdminAccountService({
         if (!actorParsed.success) throw new AppError(401, 'UNAUTHENTICATED', 'Please log in.');
         const targetParsed = userIdSchema.safeParse(targetUserId);
         if (!targetParsed.success) throw new AppError(400, 'VALIDATION_ERROR', 'Invalid account ID.');
-        // Không cho tự xóa; vì người thao tác là ADMIN ACTIVE còn lại nên hệ thống luôn giữ ít nhất một ADMIN.
+        // Không cho tự xóa. Chỉ ADMIN mới xóa được ADMIN (account-scope), và người xóa là một ADMIN ACTIVE khác
+        // còn ở lại, nên hệ thống luôn giữ ít nhất một ADMIN.
         if (actorParsed.data === targetParsed.data)
           throw new AppError(409, 'CANNOT_DELETE_SELF', 'You cannot delete your own account.');
 

@@ -11,8 +11,10 @@ export function createOfficeRecordsRoutes(service, sessionService) {
   const router = Router();
   router.use(authenticate(sessionService));
   const canManage = requireAnyPermission(...OFFICE_WORK_PERMISSIONS);
+  // Id nhân viên đang đăng nhập (lấy từ token).
   const me = (req) => req.auth.account.user_id;
 
+  // Biên bản nghiệm thu: xem danh sách, tạo mới, sửa.
   router.get('/:id/acceptance-records', canManage, asyncHandler(async (req, res) =>
     success(res, { code: 'ACCEPTANCE_RECORDS_RETRIEVED', message: 'Acceptance records retrieved.', data: await service.listAcceptances(req.params.id) })));
   router.post('/:id/acceptance-records', canManage, asyncHandler(async (req, res) =>
@@ -20,6 +22,7 @@ export function createOfficeRecordsRoutes(service, sessionService) {
   router.patch('/:id/acceptance-records/:recordId', canManage, asyncHandler(async (req, res) =>
     success(res, { code: 'ACCEPTANCE_RECORD_UPDATED', message: 'Acceptance record updated.', data: await service.updateAcceptance(req.params.id, req.params.recordId, req.body) })));
 
+  // Hóa đơn chứng từ: xem danh sách, tạo mới, sửa / đổi trạng thái.
   router.get('/:id/invoices', canManage, asyncHandler(async (req, res) =>
     success(res, { code: 'INVOICES_RETRIEVED', message: 'Invoices retrieved.', data: await service.listInvoices(req.params.id) })));
   router.post('/:id/invoices', canManage, asyncHandler(async (req, res) =>

@@ -22,6 +22,8 @@ const TOP_ROLE = 'ADMIN';
  * actor = { roleCode, permissions: Set<string> }, quyền đọc ở CHÍNH request/transaction này.
  */
 export function createAccountScope({ permissionsForRole = (code) => accessControl.forRole(code) } = {}) {
+  // true nếu role đích nằm dưới người thao tác theo các luật ở trên.
+  // Lưu ý: role đích không có quyền quản trị nào (vd chỉ có quyền tự phục vụ) thì luôn tính là "dưới".
   async function isBelow(actor, targetRoleCode) {
     if (actor.roleCode === TOP_ROLE) return true;
     if (!targetRoleCode || targetRoleCode === TOP_ROLE || targetRoleCode === actor.roleCode) return false;

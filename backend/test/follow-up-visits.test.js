@@ -36,6 +36,7 @@ function fakeRepo() {
       return state.assignments.find((a) => a.visit_id === visitId && a.assignment_status === 'ACTIVE') ?? null;
     },
     async updateAssignment(id, f) { Object.assign(state.assignments.find((a) => a.assignment_id === id), f); },
+    async endSupportsOfVisit() {},
     async insertAssignment(f) { const row = { assignment_id: 50 + state.assignments.length, travel_started_at: null, ...f }; state.assignments.push(row); return row; },
     async updateVisit(id, f) { Object.assign(state.visits.find((v) => v.visit_id === id), f); },
     async insertVisit(f) { const row = { visit_id: 30 + state.visits.length, ...f }; state.visits.push(row); return row; },

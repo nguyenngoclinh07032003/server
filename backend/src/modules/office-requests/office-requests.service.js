@@ -17,6 +17,7 @@ import { warrantyInfo } from '../customer-requests/warranty-policy.js';
 import { createOfficeRequestsRepository } from './office-requests.repository.js';
 import { createRequestLifecycleOps, STAFF_CANCELLABLE_STATUSES } from './request-lifecycle.js';
 import { createBillingOps } from '../billing/billing.service.js';
+import { defaultWorkingDays, noopWorkingDays } from '../holidays/holidays.service.js';
 import { createBillingRepository } from '../billing/billing.repository.js';
 import { officeListQuerySchema, officeCancelSchema, reworkSchema, STATUS_GROUPS } from './office-requests.validator.js';
 
@@ -25,7 +26,9 @@ const log = logger.child('OfficeRequests');
 // Khách phản hồi lỗi trong 3 ngày sau khi đơn hoàn thành -> văn phòng tạo đơn khắc phục (miễn phí), cử lại thợ cũ.
 export const REWORK_WINDOW_DAYS = 3;
 const idSchema = z.object({ id: z.string().regex(/^[1-9]\d{0,18}$/, 'ID must be a valid positive integer.') });
+// Kiểm tra id đơn trên URL, trả về chuỗi id; sai thì ném 400.
 const parseId = (raw) => parseOrThrow(idSchema, { id: String(raw ?? '') }, 'Invalid request ID.', 'params').id;
+// Chuyển một dòng đơn thành phần tử danh sách cho web văn phòng (kèm nhãn trạng thái tiếng Việt).
 const toListItem = (r) => ({
   request_id: toId(r.request_id), request_code: r.request_code, request_type: r.request_type,
   request_source: r.request_source ?? 'APP', request_status: r.request_status,
@@ -50,8 +53,11 @@ export function createOfficeRequestsService({
   lifecycle = (client) => createRequestLifecycleOps(client),
   dispatch = defaultDispatch,
   notifier = defaultNotifier,
+  // Chặn đặt lịch Chủ nhật / ngày lễ (văn phòng được vượt bằng allow_non_working_day); repository giả (test) -> không chặn.
+  workingDays = repository === createOfficeRequestsRepository ? defaultWorkingDays : noopWorkingDays,
 } = {}) {
   // Khách đã có (customer_id) hoặc theo SĐT; chưa có thì tạo hồ sơ khách không tài khoản.
+  // Trả { customer, created } — created = true khi vừa tạo hồ sơ mới.
   async function resolveCustomer(repo, data) {
     if (data.customer_id) {
       const found = await repo.findCustomerById(data.customer_id);
@@ -122,6 +128,7 @@ export function createOfficeRequestsService({
     },
 
     // POST /office/requests — văn phòng đặt hộ khách gọi hotline; cùng luật đặt đơn của app (giá, voucher, tự gán thợ).
+    // Lưu ý: khách không có tài khoản app (user_id null) thì thông báo trong app bị bỏ qua lặng lẽ.
     async createForCustomer(staffId, input) {
       const data = parseOrThrow(officeCreateRequestSchema, input, 'Invalid booking data.', 'body');
       const result = await transaction(async (client) => {
@@ -144,6 +151,7 @@ export function createOfficeRequestsService({
     },
 
     // POST /office/requests/:id/cancel — văn phòng hủy đơn (khách gọi hotline, không có thợ...). Đơn đang sửa / đã xong thì không hủy.
+    // Chỉ hủy được khi trạng thái nằm trong STAFF_CANCELLABLE_STATUSES; voucher đã dùng được trả lại ví khách.
     async cancelRequest(staffId, rawId, input) {
       const requestId = parseId(rawId);
       const { reason } = parseOrThrow(officeCancelSchema, input, 'Invalid cancellation reason.', 'body');
@@ -164,6 +172,8 @@ export function createOfficeRequestsService({
     // POST /office/requests/:id/rework — khách báo lỗi trong 3 ngày sau khi xong, văn phòng đã gọi xác nhận:
     // tạo đơn khắc phục miễn phí (WARRANTY, nguồn REWORK) và cử lại thợ đã làm đơn gốc nếu thợ rảnh;
     // thợ bận / không nhận được -> đơn chờ văn phòng chọn thợ (GET :id/candidates, POST :id/assign).
+    // Lưu ý: hạn 3 ngày tính từ lần chuyển COMPLETED gần nhất; mỗi đơn gốc chỉ có một đơn bảo hành / khắc phục đang mở.
+    // Mã KP- sinh ngẫu nhiên từ thời gian + số ngẫu nhiên, không kiểm tra trùng trước khi chèn.
     async createRework(staffId, rawId, input) {
       const originalId = parseId(rawId);
       const data = parseOrThrow(reworkSchema, input, 'Invalid rework data.', 'body');
@@ -190,6 +200,7 @@ export function createOfficeRequestsService({
         const code = `KP-${Date.now().toString().slice(-6)}${Math.floor(1000 + Math.random() * 9000)}`;
         const start = new Date(data.preferred_time);
         const end = data.preferred_time_end ? new Date(data.preferred_time_end) : null;
+        await workingDays(client).assertBookable(start, { allowOverride: data.allow_non_working_day === true });
         const note = sanitizeRichText(data.note);
         const requestId = await customerRepo.insertServiceRequest({
           request: {
@@ -212,15 +223,17 @@ export function createOfficeRequestsService({
             reason: `Văn phòng tạo đơn khắc phục cho đơn ${full.request_code} sau khi gọi xác nhận với khách` },
         });
 
-        // Cử lại thợ đã làm đơn gốc nếu thợ còn nhận được (không trùng lịch, chưa đủ việc, đang bật nhận việc).
+        // Cử lại thợ CHÍNH đã làm đơn gốc nếu thợ còn nhận được (không trùng lịch, chưa đủ việc, đang bật nhận việc).
+        // partial: thợ chính cũ có thể chỉ phủ một phần danh mục; phần còn lại tự ghép thợ phụ như đơn thường.
         const ops = dispatch(client);
         const technicianId = await customerRepo.findLatestTechnicianId(originalId);
-        const reasons = technicianId ? await ops.eligibility(requestId, technicianId, { ignore: [INELIGIBLE.DECLINED] }) : null;
+        const reasons = technicianId ? await ops.eligibility(requestId, technicianId, { ignore: [INELIGIBLE.DECLINED], partial: true }) : null;
         const assignmentId = reasons?.length === 0
           ? await ops.assign({ request_id: requestId, request_code: code }, technicianId, {
             staffId, note: 'Văn phòng cử lại thợ đã làm đơn gốc để khắc phục', reason: 'Cử lại thợ đã làm đơn gốc để khắc phục',
           })
           : null;
+        if (assignmentId) await ops.refillMissing({ request_id: requestId, request_code: code });
         await notifier(client).requestCustomer(requestId, {
           type: 'REWORK_CREATED', icon: '🛠️', title: `Đã tạo đơn khắc phục ${code}`,
           body: `HRMSS sẽ cử thợ tới khắc phục đơn ${full.request_code} theo lịch đã hẹn, miễn phí.`,

@@ -17,15 +17,16 @@ import {
 // log: logger con gắn nhãn 'CashHandovers'.
 const log = logger.child('CashHandovers');
 
-// clean: lọc bỏ thẻ HTML/XSS khỏi ghi chú; vnd: định dạng số tiền sang chuỗi "100.000đ".
+// Làm sạch văn bản người dùng nhập; rỗng -> null.
 const clean = (v) => (v ? sanitizeRichText(v) : null);
+// Định dạng số tiền kiểu "1.500.000đ" cho nội dung thông báo.
 const vnd = (n) => `${Math.round(n).toLocaleString('vi-VN')}đ`;
 // Tổng tiền của đợt = cộng các khoản tiền mặt đã ghi nhận (không phải công thức giá).
 const sumAmounts = (payments) => payments.reduce((s, p) => s + Number(p.amount ?? 0), 0);
-// appendNote: nối thêm dòng ghi chú mới xuống cuối ghi chú cũ (bỏ qua dòng rỗng).
+// Nối thêm một dòng vào ghi chú cũ (bỏ qua phần rỗng).
 const appendNote = (old, line) => [old, line].filter(Boolean).join('\n');
 
-// toCashItem: map 1 khoản thanh toán tiền mặt sang DTO gọn trả cho màn danh sách tiền mặt chờ nộp / chi tiết phiếu.
+// Một khoản tiền mặt (payment) dạng trả cho FE.
 const toCashItem = (p) => ({
   payment_id: toId(p.payment_id),
   request_id: toId(p.request_id),
@@ -34,7 +35,7 @@ const toCashItem = (p) => ({
   paid_at: toIsoTimestamp(p.paid_at),
 });
 
-// toHandover: map bản ghi collection_handover kèm thông tin thợ, tổng tiền và danh sách khoản tiền mặt con.
+// Đợt bàn giao dạng trả cho FE: thông tin thợ, các khoản tiền (theo payment_id) và tổng tiền.
 const toHandover = (h) => {
   const payments = (h.items || []).map((i) => i.payment).filter(Boolean)
     .sort((a, b) => Number(a.payment_id) - Number(b.payment_id));
@@ -61,7 +62,8 @@ export function createCashHandoversService({
   notifier = defaultNotifier,
   realtime = realtimeHub,
 } = {}) {
-  // lockSubmitted: khóa dòng phiếu bàn giao (FOR UPDATE) và kiểm tra đang ở trạng thái SUBMITTED trước khi duyệt/từ chối.
+  // Khóa đợt bàn giao và bắt buộc đang SUBMITTED (404 nếu không có, 409 nếu đã xử lý).
+  // Lưu ý: phải gọi trong transaction để khóa dòng có tác dụng.
   async function lockSubmitted(repo, rawId) {
     const { id } = parseOrThrow(handoverParamsSchema, { id: String(rawId ?? '') }, 'Invalid handover ID.', 'id');
     const handover = await repo.findHandover(id, { forUpdate: true });
@@ -127,7 +129,7 @@ export function createCashHandoversService({
       return { items: rows.map(toHandover), pagination: { page: q.page, limit: q.limit, total: count } };
     },
 
-    // GET /office/handovers/:id
+    // GET /office/handovers/:id — chi tiết một đợt bàn giao.
     async getForOffice(rawId) {
       const { id } = parseOrThrow(handoverParamsSchema, { id: String(rawId ?? '') }, 'Invalid handover ID.', 'id');
       const handover = await repository().findHandoverDetail(id);

@@ -2,8 +2,10 @@ import { z } from 'zod';
 
 // Hợp đồng FE: frontend/src/pages/salaries (PROMPT_FE_CHAM_CONG_LUONG_V2.md mục 5.6), tên trường camelCase.
 const idText = z.string().regex(/^[1-9]\d{0,18}$/, 'ID must be a valid positive integer.');
+// ID trong body / query: nhận số hoặc chuỗi số, luôn chuyển về chuỗi.
 const id = z.union([z.number().int().positive().max(Number.MAX_SAFE_INTEGER), idText]).transform(String);
 const day = z.string().date('Date must be in YYYY-MM-DD format.');
+// Ghi chú: cắt khoảng trắng, chuỗi rỗng -> null.
 const note = z.string().trim().max(500).transform((v) => v || null);
 // NUMERIC(12,2): tối đa 10 chữ số phần nguyên, 2 chữ số thập phân.
 const money = z.number().min(0).max(9_999_999_999.99)
@@ -13,11 +15,13 @@ const atLeastOneIssue = { message: 'Provide at least one field to update.' };
 
 export const idParams = z.object({ id: idText });
 
+// GET .../current — asOf bỏ trống = hôm nay; includeInactive = 'true' để lấy cả tài khoản không ACTIVE.
 export const currentQuerySchema = z.object({
   asOf: day.optional(),
   includeInactive: z.enum(['true', 'false']).optional().transform((v) => v === 'true'),
 }).strict();
 
+// Lọc lịch sử: ghi đè theo userId (tùy chọn); chính sách chức vụ bắt buộc positionId.
 export const userFilterSchema = z.object({ userId: id.optional() }).strict();
 export const positionFilterSchema = z.object({ positionId: id }).strict();
 export const asOfQuerySchema = z.object({ asOf: day.optional() }).strict();

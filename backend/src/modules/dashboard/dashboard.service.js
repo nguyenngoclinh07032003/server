@@ -12,7 +12,7 @@ const TOP = 5;
 /**
  * Trang chủ web (GET /dashboard): trả các khối theo quyền của người xem, FE ẩn khối không có.
  *   report.read     -> operations (7 ngày gần nhất + hôm nay), technicians (top tải việc), overdue_jobs
- *   request.manage  -> office_queue (hàng chờ văn phòng + số việc quá giờ hẹn)
+ *   request.manage / request.read_all -> office_queue (hàng chờ văn phòng + số việc quá giờ hẹn)
  *   account.read    -> accounts (số tài khoản theo role / trạng thái), recent_activity (10 thao tác gần nhất)
  * Không có quyền nào -> blocks rỗng (vẫn 200).
  */
@@ -34,12 +34,15 @@ export function createDashboardService({
     return value;
   }
 
+  // Kỳ 7 ngày gần nhất tính cả hôm nay (ngày theo giờ VN).
   const lastWeek = () => {
     const to = vnDay(now());
     return { from: vnDay(Date.parse(`${to}T00:00:00+07:00`) - 6 * DAY_MS), to };
   };
+  // Việc quá giờ hẹn (top TOP), dùng chung cache cho khối overdue_jobs và office_queue.
   const overdue = () => cached('overdue', () => reports.jobs({ view: 'OVERDUE', limit: TOP }));
 
+  // Khối vận hành: tổng quan 7 ngày, số liệu hôm nay (ngày cuối của chuỗi daily) và đơn đang mở.
   async function operationsBlock() {
     const s = await cached('summary', () => reports.summary(lastWeek()));
     return {
@@ -51,16 +54,19 @@ export function createDashboardService({
     };
   }
 
+  // Khối thợ: tổng số thợ đang làm việc và TOP thợ nhiều việc đang giữ nhất.
   async function technicianBlock() {
     const t = await cached('technicians', () => reports.technicians(lastWeek()));
     return { period: t.period, total: t.items.length, top_by_active_jobs: t.items.slice(0, TOP) };
   }
 
+  // Khối việc quá giờ hẹn: tổng số + vài việc đầu danh sách.
   async function overdueBlock() {
     const o = await overdue();
     return { total: o.pagination.total, items: o.items };
   }
 
+  // Khối hàng chờ văn phòng: số đơn đang mở theo nhóm trạng thái + số việc quá giờ hẹn.
   async function officeQueueBlock() {
     const [open, o] = await Promise.all([cached('openNow', () => reports.openNow()), overdue()]);
     const g = open.by_group;
@@ -74,6 +80,7 @@ export function createDashboardService({
     };
   }
 
+  // Khối tài khoản: tổng số, theo role và theo trạng thái.
   async function accountsBlock() {
     const rows = await cached('accounts', () => repository().accountCounts());
     const byRole = {};
@@ -90,6 +97,7 @@ export function createDashboardService({
 
   return {
     // permissions: Set mã quyền của người xem (req.auth.permissions).
+    // Lưu ý: các khối chạy song song bằng Promise.all — một khối lỗi thì cả API lỗi.
     async forViewer(permissions) {
       const can = (code) => permissions?.has(code);
       const jobs = {};

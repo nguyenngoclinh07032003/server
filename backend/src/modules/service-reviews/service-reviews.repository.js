@@ -1,6 +1,4 @@
-// QueryTypes: chỉ định kiểu truy vấn SELECT thuần cho Sequelize để trả mảng object.
 import { QueryTypes } from 'sequelize';
-// ormContext: lấy models Sequelize và options transaction từ context.
 import { ormContext } from '../../db/orm-context.js';
 
 // Đánh giá theo dịch vụ: một đánh giá thuộc về một đơn, đơn có thể gồm nhiều dịch vụ.
@@ -13,18 +11,17 @@ const BELONGS_TO_SERVICE = `EXISTS (
 // createServiceReviewsRepository: tầng truy vấn DB đọc đánh giá khách hàng theo dịch vụ.
 export function createServiceReviewsRepository(context) {
   const { models, options } = ormContext(context);
-  // Service: model ánh xạ bảng hrmss.service.
   const { service: Service } = models;
-  // query: hàm tiện ích chạy SQL tham số hóa (replacements) chống SQL Injection, trả mảng bản ghi SELECT.
+  // Chạy SELECT raw SQL với tham số đặt tên, trả mảng dòng.
   const query = (sql, replacements) => Service.sequelize.query(sql, { ...options, replacements, type: QueryTypes.SELECT });
 
   return {
-    // findActiveService: kiểm tra serviceId có tồn tại và đang bật (is_active = true) không.
+    // Dịch vụ đang bật; null nếu không có hoặc đã tắt (không xét danh mục).
     findActiveService(serviceId) {
       return Service.findOne({ ...options, attributes: ['service_id'], where: { service_id: serviceId, is_active: true }, raw: true });
     },
 
-    // stats: đếm tổng số đánh giá (count), điểm trung bình (avg) và số lượt 5 sao (five_star) của serviceId.
+    // Tổng số đánh giá, điểm trung bình (null nếu chưa có) và số đánh giá 5 sao của dịch vụ.
     async stats(serviceId) {
       const [row] = await query(
         `SELECT count(*)::int AS count, avg(r.rating) AS avg, count(*) FILTER (WHERE r.rating = 5)::int AS five_star
@@ -34,7 +31,7 @@ export function createServiceReviewsRepository(context) {
       return row;
     },
 
-    // list: lấy danh sách nhận xét phân trang (mới nhất trước), JOIN bảng customer để lấy tên khách (sẽ che ở tầng service).
+    // Danh sách đánh giá của dịch vụ (mới nhất trước), kèm tên khách chưa che (service che trước khi trả).
     list(serviceId, { page, limit }) {
       return query(
         `SELECT r.review_id, r.rating, r.review_text, r.created_at, c.customer_name

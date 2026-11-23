@@ -51,29 +51,22 @@ const BIDI_PATTERN = /[‪-‮⁦-⁩]/g;
 const normalizeKey = (key) => key.toLowerCase().replace(/[-_]/g, '');
 // SENSITIVE_SET: tập tên trường nhạy cảm đã chuẩn hóa, tra cứu nhanh bằng .has().
 const SENSITIVE_SET = new Set(SENSITIVE_KEYS.map(normalizeKey));
-// isSensitiveKey: true nếu tên trường thuộc danh sách nhạy cảm (giá trị của nó sẽ bị che).
+// Đúng khi tên key thuộc danh sách nhạy cảm (so sánh sau khi chuẩn hóa).
 export const isSensitiveKey = (key) => SENSITIVE_SET.has(normalizeKey(key));
 
 /** Che JWT, refresh token, credentials trong URL rồi khử ký tự điều khiển. */
 // multiline = true: giữ ký tự xuống dòng (dùng cho stack trace của lỗi).
 export function redactText(value, { multiline = false } = {}) {
-  // masked: chuỗi sau khi thay các bí mật bằng chữ che.
   const masked = String(value)
-    // JWT -> [REDACTED].
     .replace(JWT_PATTERN, REDACTED)
-    // Refresh token 64 ký tự hex -> [REDACTED].
     .replace(HEX_TOKEN_PATTERN, REDACTED)
-    // "//user:pass@" trong chuỗi kết nối -> "//***:***@".
     .replace(URL_CREDENTIALS_PATTERN, '//***:***@')
-    // Email -> [EMAIL] (không ghi dữ liệu cá nhân xuống log).
     .replace(EMAIL_PATTERN, '[EMAIL]')
-    // Xóa hẳn ký tự đảo chiều chữ.
     .replace(BIDI_PATTERN, '');
   // Stack trace cần giữ xuống dòng để đọc được; mọi ký tự điều khiển khác vẫn bị bỏ.
   const cleaned = multiline
     ? masked.split('\n').map((line) => line.replace(CONTROL_PATTERN, ' ')).join('\n')
     : masked.replace(CONTROL_PATTERN, ' ');
-  // Dài quá MAX_TEXT thì cắt và thêm "…" ở cuối; không thì trả nguyên.
   return cleaned.length > MAX_TEXT ? `${cleaned.slice(0, MAX_TEXT)}…` : cleaned;
 }
 
@@ -88,24 +81,15 @@ const safeCode = (value) =>
  */
 // depth: đang ở tầng lồng thứ mấy; seen: các object đã duyệt (chống lặp vòng).
 function redactError(error, depth, seen) {
-  // out: bản lỗi rút gọn sẽ ghi log.
   const out = {
-    // Tên loại lỗi (vd. TypeError, SequelizeUniqueConstraintError).
     name: error.name,
-    // Thông báo lỗi đã che bí mật.
     message: redactText(error.message ?? ''),
   };
-  // code: mã lỗi an toàn, lấy ở lỗi chính hoặc lỗi gốc bên trong (parent/original của Sequelize).
   const code = safeCode(error.code) ?? safeCode(error.parent?.code) ?? safeCode(error.original?.code);
-  // Có mã thì ghi vào.
   if (code) out.code = code;
-  // Lỗi có mã HTTP (AppError) thì ghi status.
   if (typeof error.status === 'number') out.status = error.status;
-  // Có stack (vết các hàm gây lỗi) thì ghi, giữ xuống dòng cho dễ đọc.
   if (error.stack) out.stack = redactText(error.stack, { multiline: true });
-  // Có lỗi nguyên nhân (cause) thì làm sạch tiếp nó, sâu thêm một tầng.
   if (error.cause !== undefined) out.cause = redact(error.cause, depth + 1, seen);
-  // Trả bản lỗi đã làm sạch.
   return out;
 }
 
@@ -115,42 +99,25 @@ function redactError(error, depth, seen) {
  */
 // input: giá trị bất kỳ; depth: tầng lồng hiện tại; seen: WeakSet ghi nhớ object đã duyệt để phát hiện tham chiếu vòng.
 export function redact(input, depth = 0, seen = new WeakSet()) {
-  // Chuỗi -> che bí mật trong chuỗi.
   if (typeof input === 'string') return redactText(input);
-  // Số nguyên lớn (bigint) -> đổi sang chuỗi (JSON không ghi được bigint).
   if (typeof input === 'bigint') return input.toString();
-  // Hàm / symbol -> bỏ (không có ý nghĩa trong log).
   if (typeof input === 'function' || typeof input === 'symbol') return undefined;
-  // null, số, true/false, undefined -> giữ nguyên.
   if (input === null || typeof input !== 'object') return input;
 
-  // Lồng quá sâu -> dừng.
   if (depth >= MAX_DEPTH) return '[Max depth exceeded]';
-  // Đã gặp object này rồi (tham chiếu vòng) -> dừng để không lặp vô hạn.
   if (seen.has(input)) return '[Circular]';
-  // Đánh dấu đã duyệt object này.
   seen.add(input);
 
-  // Lỗi -> chỉ giữ các trường an toàn.
   if (input instanceof Error) return redactError(input, depth, seen);
-  // Ngày -> chuỗi ISO (ngày không hợp lệ thì ghi 'Invalid Date').
   if (input instanceof Date) return Number.isNaN(input.getTime()) ? 'Invalid Date' : input.toISOString();
-  // Dữ liệu nhị phân (vd. file ảnh) -> chỉ ghi kích thước, không ghi nội dung.
   if (Buffer.isBuffer(input)) return `[Buffer: ${input.length} bytes]`;
-  // Map -> chỉ ghi số phần tử.
   if (input instanceof Map) return `[Map: ${input.size} entries]`;
-  // Set -> chỉ ghi số phần tử.
   if (input instanceof Set) return `[Set: ${input.size} entries]`;
-  // Mảng -> làm sạch từng phần tử.
   if (Array.isArray(input)) return input.map((item) => redact(item, depth + 1, seen));
 
-  // out: object mới đã làm sạch (không sửa object gốc).
   const out = {};
-  // Duyệt từng cặp tên trường - giá trị.
   for (const [key, value] of Object.entries(input)) {
-    // Tên trường nhạy cảm -> thay bằng [REDACTED]; không thì làm sạch tiếp giá trị bên trong.
     out[key] = isSensitiveKey(key) ? REDACTED : redact(value, depth + 1, seen);
   }
-  // Trả object đã làm sạch.
   return out;
 }

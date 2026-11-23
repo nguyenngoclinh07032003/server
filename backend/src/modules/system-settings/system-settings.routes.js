@@ -10,8 +10,10 @@ import { success } from '../../shared/utils/response.js';
 export function createDispatchSettingsRoutes(service, sessionService) {
   const router = Router();
   router.use(authenticate(sessionService));
+  // Xem cờ tự động phân công.
   router.get('/', requireAnyPermission(...OFFICE_WORK_PERMISSIONS), asyncHandler(async (_req, res) =>
     success(res, { code: 'DISPATCH_SETTINGS', message: 'Dispatch settings retrieved.', data: await service.getDispatchSettings() })));
+  // Bật / tắt tự động phân công.
   router.put('/', requirePermission(PERMISSIONS.REQUEST_MANAGE), asyncHandler(async (req, res) =>
     success(res, { code: 'DISPATCH_SETTINGS_UPDATED', message: 'Dispatch settings updated.',
       data: await service.updateDispatchSettings(req.auth.account.user_id, req.body) })));

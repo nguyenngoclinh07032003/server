@@ -7,12 +7,14 @@ export function createUsersRepository({ models = getModels() } = {}) {
   const { user_account: Account, user_information: Profile, role: Role, position: Position } = models;
   const detailInclude = [{ model: Role, as: 'role' },
     { model: Profile, as: 'profile', include: [{ model: Position, as: 'position' }] }];
+  // Cột được phép sắp xếp (sortBy); giá trị khác rơi về created_at.
   const sortColumns = { username: ['username'], employee_code: ['employee_code'], last_login_at: ['last_login_at'],
     full_name: [{ model: Profile, as: 'profile' }, 'full_name'],
     department: [{ model: Profile, as: 'profile' }, 'department'],
     hire_date: [{ model: Profile, as: 'profile' }, 'hire_date'] };
 
   return {
+    // Mọi vai trò, sắp theo role_id.
     listRoles() {
       return Role.findAll({ order: [['role_id', 'ASC']] });
     },
@@ -29,6 +31,7 @@ export function createUsersRepository({ models = getModels() } = {}) {
       return Profile.findAll({ attributes: ['position_id'], where: { position_id: { [Op.ne]: null } }, raw: true });
     },
 
+    // user_id + employee_code của mọi tài khoản, để tính mã NV tiếp theo.
     listEmployeeCodes() {
       return Account.findAll({ attributes: ['user_id', 'employee_code'], raw: true });
     },
@@ -73,21 +76,25 @@ export function createUsersRepository({ models = getModels() } = {}) {
       return Role.findOne({ where: { role_code: 'ADMIN' }, transaction, lock: Transaction.LOCK.NO_KEY_UPDATE });
     },
 
+    // Tài khoản kèm role, khóa FOR SHARE (đọc người thao tác, chặn sửa đồng thời).
     findAccountForShare(userId, transaction) {
       return Account.findByPk(userId, { transaction,
         include: [{ model: Role, as: 'role' }], lock: { level: Transaction.LOCK.SHARE, of: Account } });
     },
 
+    // Tài khoản kèm role, khóa FOR UPDATE (tài khoản sắp bị sửa).
     findAccountForUpdate(userId, transaction) {
       return Account.findByPk(userId, { transaction,
         include: [{ model: Role, as: 'role' }], lock: { level: Transaction.LOCK.UPDATE, of: Account } });
     },
 
+    // Số tài khoản ADMIN đang ACTIVE.
     countActiveAdmins(transaction) {
       return Account.count({ transaction, where: { account_status: 'ACTIVE' },
         include: [{ model: Role, as: 'role', where: { role_code: 'ADMIN' } }] });
     },
 
+    // Tìm role theo id / theo mã; không có thì null.
     findRoleById(roleId, transaction) {
       return Role.findByPk(roleId, { transaction });
     },
@@ -96,10 +103,12 @@ export function createUsersRepository({ models = getModels() } = {}) {
       return Role.findOne({ where: { role_code: roleCode }, transaction });
     },
 
+    // Chức vụ kèm role; không có thì null.
     findPositionById(positionId, transaction) {
       return Position.findByPk(positionId, { transaction, include: [{ model: Role, as: 'role' }] });
     },
 
+    // Số hồ sơ đang giữ chức vụ này.
     countProfilesByPosition(positionId, transaction) {
       return Profile.count({ where: { position_id: positionId }, transaction });
     },
@@ -110,6 +119,7 @@ export function createUsersRepository({ models = getModels() } = {}) {
         include: [{ model: Profile, as: 'profile', required: true, attributes: [], where: { position_id: positionId } }] });
     },
 
+    // Thêm tài khoản / hồ sơ / chức vụ (dữ liệu đã chuẩn bị ở service).
     createAccount(data, transaction) {
       return Account.create(data, { transaction });
     },

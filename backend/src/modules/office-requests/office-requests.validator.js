@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+// Chuỗi ngày giờ ISO, có hoặc không có múi giờ.
 const isoDateTime = z.string().datetime({ offset: true }).or(z.string().datetime());
 
 // Nhóm trạng thái cho danh sách đơn của văn phòng (ngoài các mã trạng thái cụ thể).
@@ -14,6 +15,7 @@ export const STATUS_GROUPS = Object.freeze({
 });
 const ALL_STATUSES = [...new Set(Object.values(STATUS_GROUPS).flat())];
 
+// Query của GET /office/requests/all: status nhận 'ALL', tên nhóm (STATUS_GROUPS) hoặc một mã trạng thái cụ thể.
 export const officeListQuerySchema = z.object({
   status: z.enum(['ALL', ...Object.keys(STATUS_GROUPS), ...ALL_STATUSES]).default('ALL'),
   // Tìm theo mã đơn, tên hoặc SĐT người liên hệ.
@@ -31,6 +33,7 @@ export const officeListQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(20),
 }).strict();
 
+// Body hủy đơn: lý do 5–500 ký tự.
 export const officeCancelSchema = z.object({
   reason: z.string().trim().min(5, 'Cancellation reason must be at least 5 characters.').max(500, 'Cancellation reason must be at most 500 characters.'),
 }).strict();
@@ -40,6 +43,8 @@ export const reworkSchema = z.object({
   preferred_time: isoDateTime,
   preferred_time_end: isoDateTime.optional().nullable(),
   note: z.string().trim().min(5, 'Describe the issue in at least 5 characters.').max(1000, 'Note must be at most 1000 characters.'),
+  // Văn phòng chủ động đặt vào Chủ nhật / ngày lễ (việc gấp); không gửi = bị chặn.
+  allow_non_working_day: z.boolean().optional(),
 }).strict().refine((d) => !d.preferred_time_end || (new Date(d.preferred_time_end) > new Date(d.preferred_time)
   && new Date(d.preferred_time_end) - new Date(d.preferred_time) <= 12 * 3600 * 1000),
 { message: 'End time must be after start time (window of at most 12 hours).', path: ['preferred_time_end'] });

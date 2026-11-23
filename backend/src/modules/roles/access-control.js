@@ -31,6 +31,7 @@ export function createAccessControl({
 } = {}) {
   const cacheKey = (roleCode) => `${namespace}rbac:role:${roleCode}:permissions`;
 
+  // Đọc chuỗi cache thành mảng mã quyền; sai định dạng thì trả null để dựng lại từ DB.
   function parse(raw) {
     try {
       const value = JSON.parse(raw);
@@ -40,12 +41,14 @@ export function createAccessControl({
     }
   }
 
+  // Đọc mã quyền của role thẳng từ DB (không dùng transaction hiện tại).
   async function load(roleCode) {
     return repository().findPermissionCodesByRoleCode(roleCode);
   }
 
   return {
     /** Mã quyền của một role. Đọc cache, cache trượt thì dựng lại từ DB. */
+    // Lưu ý: không có roleCode thì trả []; Redis lỗi (đọc hoặc ghi cache) thì đọc lại DB, không ném 503.
     async forRole(roleCode) {
       if (!roleCode) return [];
       try {
@@ -71,6 +74,7 @@ export function createAccessControl({
     },
 
     /** Gọi sau mọi thay đổi ma trận quyền / xóa role. Xóa thay vì ghi đè để không đua ghi. */
+    // Lưu ý: Redis lỗi thì ném lỗi để transaction của caller rollback.
     async invalidateRole(roleCode) {
       await connect();
       await client.del(cacheKey(roleCode));

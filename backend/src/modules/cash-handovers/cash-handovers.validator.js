@@ -1,8 +1,8 @@
-// z (Zod): kiểm tra hợp lệ params, body và query cho luồng bàn giao tiền mặt thợ -> văn phòng.
 import { z } from 'zod';
 
 // id: chuỗi số nguyên dương cho URL params; bodyId: nhận số hoặc chuỗi trong JSON rồi chuẩn hóa sang chuỗi; note: ghi chú <= 1000 ký tự.
 const id = z.string().regex(/^[1-9]\d{0,18}$/, 'ID must be a valid positive integer.');
+// ID trong body: nhận số hoặc chuỗi số, luôn chuyển về chuỗi.
 const bodyId = z.union([z.number().int().positive(), z.string().regex(/^[1-9]\d{0,18}$/)])
   .transform(String);
 const note = z.string().trim().max(1000, 'Note must be at most 1000 characters.');

@@ -50,14 +50,14 @@ LEFT JOIN stats s ON s.technician_id = t.user_id
 LEFT JOIN reviews rv ON rv.technician_id = t.user_id
 ORDER BY active_jobs DESC, t.full_name ASC, t.user_id ASC`;
 
-// Danh sách việc: đơn chưa đóng + lượt đến mới nhất + phân công ACTIVE của lượt đó (nếu có).
+// Danh sách việc: đơn chưa đóng + lượt đến mới nhất + phân công ACTIVE của thợ CHÍNH lượt đó (nếu có; thợ phụ không tính).
 const JOBS_FROM = `
 FROM hrmss.service_request r
 LEFT JOIN LATERAL (
   SELECT v.visit_id, v.visit_status, v.scheduled_start, v.follow_up_reason, v.remaining_work,
          a.assignment_id, a.technician_id, a.travel_started_at, a.arrived_at
   FROM hrmss.repair_visit v
-  LEFT JOIN hrmss.technician_assignment a ON a.visit_id = v.visit_id AND a.assignment_status = 'ACTIVE'
+  LEFT JOIN hrmss.technician_assignment a ON a.visit_id = v.visit_id AND a.assignment_status = 'ACTIVE' AND a.assignment_role = 'LEAD'
   WHERE v.request_id = r.request_id
   ORDER BY v.visit_number DESC
   LIMIT 1
@@ -85,6 +85,7 @@ const VIEWS = {
 
 export function createReportsRepository(context) {
   const { options, database } = ormContext(context);
+  // Chạy SELECT raw SQL với tham số đặt tên (:from, :to...), trả mảng dòng.
   const select = (sql, replacements) => database.query(sql, { ...options, replacements, type: QueryTypes.SELECT });
 
   return {
@@ -137,10 +138,13 @@ export function createReportsRepository(context) {
         GROUP BY request_status`, { closed: CLOSED_STATUSES });
     },
 
+    // Thống kê từng thợ đang làm việc trong kỳ (xem TECHNICIANS_SQL).
     technicianStats(period) {
       return select(TECHNICIANS_SQL, period);
     },
 
+    // Danh sách việc theo view (OPEN/PENDING/OVERDUE/FOLLOW_UP) có phân trang, kèm tổng số dòng.
+    // Lưu ý: view phải là key của VIEWS (đã qua validator) vì where/order được ghép thẳng vào SQL.
     async listJobs({ view, status = null, technicianId = null, limit, offset }) {
       const { where, order } = VIEWS[view];
       const params = { closed: CLOSED_STATUSES, status, technicianId, limit, offset };

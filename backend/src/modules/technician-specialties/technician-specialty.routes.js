@@ -11,7 +11,9 @@ export function createTechnicianSpecialtyRoutes(service, sessionService) {
   router.use(authenticate(sessionService));
   router.use(requirePermission(PERMISSIONS.SPECIALTY_MANAGE));
 
+  // Xem chuyên môn của thợ.
   router.get('/:user_id/specialties', controller.list);
+  // Thay toàn bộ chuyên môn của thợ.
   router.put('/:user_id/specialties', controller.replace);
 
   return router;

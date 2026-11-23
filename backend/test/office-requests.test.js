@@ -82,8 +82,9 @@ function fixture() {
       billing: () => ({ async releaseWalletVoucher(id) { state.vouchersReleased.push(id); return true; } }),
     }),
     dispatch: () => ({
-      async eligibility(requestId, technicianId) { return state.eligibility; },
+      async eligibility(requestId, technicianId, options) { state.eligibilityOptions = options; return state.eligibility; },
       async assign(request, technicianId, { staffId }) { state.assigned.push([request.request_code, technicianId, staffId]); return 900; },
+      async refillMissing(request) { state.refilled = [...(state.refilled ?? []), request.request_code]; return []; },
     }),
     notifier,
   });
@@ -200,12 +201,16 @@ test('Đơn khắc phục trong 3 ngày: tạo đơn WARRANTY nguồn REWORK mi�
     assert.equal(row.items[0].selected_price, 0, 'khắc phục miễn phí');
     assert.deepEqual(ok.body.data.original_technician, { technician_id: 40, assigned: true, reasons: [] });
     assert.deepEqual(state.assigned[0].slice(1), [40, 3]);
+    // Thợ chính cũ được xét cả khi chỉ phủ một phần danh mục; phần còn lại tự ghép thợ phụ.
+    assert.equal(state.eligibilityOptions.partial, true);
+    assert.equal(state.refilled.length, 1);
 
     // Thợ cũ trùng lịch -> không gán, văn phòng chọn thợ khác.
     state.eligibility = ['TIME_CONFLICT'];
     const busy = await call('STAFF', 'POST', '/3/rework', body);
     assert.deepEqual(busy.body.data.original_technician, { technician_id: 40, assigned: false, reasons: ['TIME_CONFLICT'] });
     assert.equal(state.assigned.length, 1);
+    assert.equal(state.refilled.length, 1, 'không cử được thợ chính thì không ghép thợ phụ');
 
     state.openWarranty = { request_id: 101, request_code: 'KP-1' };
     assert.equal((await call('STAFF', 'POST', '/3/rework', body)).body.code, 'WARRANTY_ALREADY_OPEN');

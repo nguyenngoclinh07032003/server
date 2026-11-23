@@ -50,12 +50,14 @@ export function createRoleService({
   accessControl = defaultAccessControl,
   notifier = defaultNotifier,
 } = {}) {
+  // Đọc vai trò kèm quyền và số người giữ (ngoài transaction); không có thì 404.
   async function loadRole(roleId) {
     const role = await permissionRepository().findRoleById(roleId);
     if (!role) throw roleNotFound();
     return role;
   }
 
+  // Chặn thao tác (vd xóa) trên vai trò hệ thống, trả 409 ROLE_IS_SYSTEM.
   function assertNotSystem(role, action) {
     if (!SYSTEM_ROLE_CODES.includes(role.role_code)) return;
     throw new AppError(409, 'ROLE_IS_SYSTEM',
@@ -68,6 +70,7 @@ export function createRoleService({
     throw new AppError(409, 'ROLE_PERMISSIONS_LOCKED', 'Only ADMIN can change the permissions of the ADMIN role.');
   }
 
+  // Mọi permission_id gửi lên phải có trong DB; thiếu thì 404 kèm danh sách id thiếu.
   async function assertPermissionsExist(repo, permissionIds) {
     const found = new Set(await repo.findExistingPermissionIds(permissionIds));
     const missing = permissionIds.filter((id) => !found.has(id));
@@ -110,6 +113,7 @@ export function createRoleService({
     }
   }
 
+  // Đổi lỗi trùng khóa (23505) khi tạo role thành 409 ROLE_CODE_EXISTS; lỗi khác giữ nguyên.
   function translateWrite(error) {
     if (error?.name === 'SequelizeUniqueConstraintError' || error?.parent?.code === '23505')
       return new AppError(409, 'ROLE_CODE_EXISTS', 'Role code already exists.');
@@ -119,19 +123,23 @@ export function createRoleService({
   return {
     // ------------------------------------------------------------------ đọc
 
+    // Mọi vai trò kèm quyền, số người giữ và cờ cho FE (theo người xem).
     async listRoles(actor) {
       const roles = await permissionRepository().listRolesWithPermissions();
       return roles.map((role) => withFlags(role, actor));
     },
 
+    // Chi tiết một vai trò; id sai định dạng thì 400, không có thì 404.
     async getRoleDetail(id, actor) {
       return withFlags(await loadRole(parseRoleId(id)), actor);
     },
 
+    // Danh mục toàn bộ quyền.
     async listPermissions() {
       return permissionRepository().listAllPermissions();
     },
 
+    // ?grouped=true hoặc ?by_role=true thì trả danh sách vai trò kèm quyền; không thì trả danh mục quyền.
     async listRolePermissions(query = {}, actor) {
       if (query.grouped === 'true' || query.by_role === 'true') return this.listRoles(actor);
       return permissionRepository().listAllPermissions();
@@ -139,6 +147,8 @@ export function createRoleService({
 
     // ------------------------------------------------------------------- ghi
 
+    // Tạo vai trò mới (is_internal = true) kèm quyền ban đầu trong một transaction.
+    // Lưu ý: vẫn kiểm tra chống leo thang — không gán cho role mới quyền mình không có (trừ ADMIN).
     async createRole(actor, input) {
       const data = parseOrThrow(createRoleSchema, input, 'Invalid role data.', 'body');
       const permissionIds = [...new Set(data.permission_ids ?? [])];
@@ -165,6 +175,7 @@ export function createRoleService({
       return withFlags(await loadRole(roleId), actor);
     },
 
+    // Sửa tên/mô tả vai trò; role_code không đổi. Role ADMIN không sửa được qua API (409).
     async updateRole(actor, id, input) {
       const roleId = parseRoleId(id);
       const data = parseOrThrow(updateRoleSchema, input, 'Invalid role data.', 'body');
@@ -183,6 +194,7 @@ export function createRoleService({
      * Thay TOÀN BỘ danh sách quyền của một role. Thứ tự: chặn ADMIN -> kiểm quyền tồn tại ->
      * chống tự khóa -> chống leo thang -> ghi + xóa cache trong cùng transaction.
      */
+    // Lưu ý: currentCodes đọc trước khi khóa dòng role; có thay đổi thì gửi thông báo cho người giữ role.
     async setPermissions(actor, id, input) {
       const roleId = parseRoleId(id);
       const { permission_ids } = parseOrThrow(setRolePermissionsSchema, input, 'Invalid permission list.', 'body');

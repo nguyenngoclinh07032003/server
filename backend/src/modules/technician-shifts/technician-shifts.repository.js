@@ -1,17 +1,14 @@
-// Op, Transaction: toán tử truy vấn và mức khóa dòng UPDATE của Sequelize; ormContext: lấy models và transaction options.
 import { Op, Transaction } from 'sequelize';
 import { ormContext } from '../../db/orm-context.js';
 
 // Ca làm việc của thợ (technician_shift) và việc đã hẹn theo ngày. Chỉ SQL qua ORM.
 export function createTechnicianShiftsRepository(context) {
   const { models, options } = ormContext(context);
-  // Các model liên quan: ca thợ, tài khoản/hồ sơ/vai trò thợ, phân công, lượt sửa và đơn hàng.
   const {
     technician_shift: Shift, user_account: UserAccount, user_information: UserInformation, role: Role,
     technician_assignment: Assignment, repair_visit: Visit, service_request: Request,
   } = models;
 
-  // technicianInclude: cấu hình JOIN lấy mã nhân viên và họ tên thợ kèm theo mỗi ca/việc.
   const technicianInclude = {
     model: UserAccount, as: 'technician', required: false, attributes: ['user_id', 'username', 'employee_code'],
     include: [{ model: UserInformation, as: 'profile', required: false, attributes: ['full_name'] }],
@@ -30,6 +27,7 @@ export function createTechnicianShiftsRepository(context) {
       return row ? row.get({ plain: true }) : null;
     },
 
+    // Lấy một ca (dòng thô); forUpdate khóa dòng khi đang trong transaction. Không có -> null.
     async findShift(shiftId, { forUpdate = false } = {}) {
       return Shift.findOne({ ...options, where: { shift_id: shiftId }, raw: true,
         ...(forUpdate && options.transaction ? { lock: { level: Transaction.LOCK.UPDATE, of: Shift } } : {}) });
@@ -46,21 +44,24 @@ export function createTechnicianShiftsRepository(context) {
       });
     },
 
+    // Thêm một ca, trả về object thường.
     async insertShift(fields) {
       const created = await Shift.create(fields, { ...options });
       return created.get({ plain: true });
     },
 
+    // Cập nhật ca, tự đặt updated_at = bây giờ.
     async updateShift(shiftId, fields) {
       await Shift.update({ ...fields, updated_at: new Date() }, { ...options, where: { shift_id: shiftId } });
     },
 
+    // Lấy một ca kèm thông tin thợ (để trả cho FE); không có -> null.
     async getShift(shiftId) {
       const row = await Shift.findOne({ ...options, where: { shift_id: shiftId }, include: [technicianInclude] });
       return row ? row.get({ plain: true }) : null;
     },
 
-    // Ca giao với [start, end), cũ trước.
+    // Ca giao với [start, end), cũ trước; mặc định bỏ ca đã hủy.
     async listShifts({ start, end, technicianIds = null, includeCancelled = false }) {
       const rows = await Shift.findAll({
         ...options,

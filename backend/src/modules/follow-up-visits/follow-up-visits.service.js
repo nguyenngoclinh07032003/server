@@ -9,6 +9,7 @@ import { notifier as defaultNotifier } from '../notifications/notifications.noti
 import { defaultDispatch } from '../dispatch/dispatch.service.js';
 import { INELIGIBLE } from '../dispatch/dispatch.policy.js';
 import { createFollowUpVisitsRepository } from './follow-up-visits.repository.js';
+import { defaultWorkingDays, noopWorkingDays } from '../holidays/holidays.service.js';
 import { MAX_WINDOW_MS, requestIdSchema, scheduleFollowUpSchema, rescheduleFollowUpSchema } from './follow-up-visits.validator.js';
 
 const log = logger.child('FollowUpVisits');
@@ -17,12 +18,16 @@ const log = logger.child('FollowUpVisits');
 // Trạng thái đơn GIỮ NGUYÊN trong lúc chờ tái khám (không về ASSIGNED, để khách không hủy / sửa đơn như đơn chưa làm).
 const FOLLOW_UP_STATUSES = Object.freeze(['IN_PROGRESS', 'READY_FOR_REPAIR']);
 
+// Làm sạch HTML của ghi chú / lý do; chuỗi rỗng -> null.
 const clean = (v) => (v ? sanitizeRichText(v) : null);
+// Định dạng thời điểm theo giờ VN để ghép vào nội dung thông báo.
 const formatVnTime = (d) => new Date(d).toLocaleString('vi-VN', {
   timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', year: 'numeric',
 });
+// So sánh hai mốc thời gian theo mili-giây (chấp nhận Date hoặc chuỗi).
 const sameTime = (a, b) => new Date(a).getTime() === new Date(b).getTime();
 
+// Kiểm tra khung giờ tái khám: bắt đầu ở tương lai, kết thúc sau bắt đầu và dài tối đa 12 giờ; sai thì ném 400.
 function checkWindow(start, end, now) {
   const issue = (field, message) => new AppError(400, 'VALIDATION_ERROR', 'Invalid follow-up schedule.', [{ field, message }]);
   if (start <= now) throw issue('scheduled_start', 'The follow-up visit must start in the future.');
@@ -30,6 +35,7 @@ function checkWindow(start, end, now) {
 }
 
 // Thợ không nhận được lượt này -> 404 / 409 kèm lý do như khi văn phòng giao thợ (dispatch.eligibility).
+// reasons = null nghĩa là không tìm thấy thợ đang hoạt động; mảng rỗng = đủ điều kiện.
 function assertEligible(reasons) {
   if (!reasons) throw new AppError(404, 'TECHNICIAN_NOT_FOUND', 'Active technician not found.');
   if (reasons.length) {
@@ -47,7 +53,11 @@ export function createFollowUpVisitsService({
   dispatch = defaultDispatch,
   realtime = realtimeHub,
   now = () => new Date(),
+  // Chặn xếp lịch tái khám Chủ nhật / ngày lễ (văn phòng được vượt bằng allow_non_working_day); repository giả -> không chặn.
+  workingDays = repository === createFollowUpVisitsRepository ? defaultWorkingDays : noopWorkingDays,
 } = {}) {
+  // Kiểm tra id, khóa dòng đơn (FOR UPDATE) và chặn nếu đơn không ở trạng thái đang sửa.
+  // Lưu ý: chỉ khóa được khi repo đang chạy trong transaction.
   async function lockRequest(repo, rawId) {
     const { id } = parseOrThrow(requestIdSchema, { id: String(rawId ?? '') }, 'Invalid request ID.', 'id');
     const request = await repo.findRequest(id, { forUpdate: true });
@@ -61,6 +71,7 @@ export function createFollowUpVisitsService({
     return request;
   }
 
+  // Rút gọn lượt đến thành dữ liệu trả về cho FE.
   const visitView = (v) => ({
     visit_id: toId(v.visit_id), visit_number: toId(v.visit_number), visit_status: v.visit_status,
     scheduled_start: toIsoTimestamp(v.scheduled_start), scheduled_end: toIsoTimestamp(v.scheduled_end),
@@ -68,6 +79,8 @@ export function createFollowUpVisitsService({
 
   return {
     // POST /office/requests/:id/follow-up-visit — đóng lượt đến đang dở, tạo lượt mới và giao thợ.
+    // Lưu ý: bỏ trống technician_id = giao lại thợ của lượt trước; xét điều kiện thợ SAU khi đã kết thúc phân công cũ
+    // (để thợ cũ không bị tính trùng giờ với chính mình). Thông báo chỉ gửi đi sau khi commit.
     async scheduleFollowUp(staffId, rawId, input) {
       const data = parseOrThrow(scheduleFollowUpSchema, input ?? {}, 'Invalid follow-up schedule.');
       const start = new Date(data.scheduled_start);
@@ -75,6 +88,7 @@ export function createFollowUpVisitsService({
       const at = now();
       checkWindow(start, end, at);
       const result = await transaction(async (client) => {
+        await workingDays(client).assertBookable(start, { allowOverride: data.allow_non_working_day === true, field: 'scheduled_start' });
         const repo = repository(client);
         const request = await lockRequest(repo, rawId);
         const visit = await repo.latestVisit(request.request_id);
@@ -93,6 +107,8 @@ export function createFollowUpVisitsService({
         // Đóng lượt đang dở: thợ xong phần việc của lượt này.
         await repo.updateVisit(visit.visit_id, { visit_status: 'WORK_COMPLETED' });
         if (current) await repo.updateAssignment(current.assignment_id, { assignment_status: 'ENDED', completed_at: at, end_reason: 'Hẹn tái khám' });
+        // Thợ phụ của lượt cũ cũng xong phần mình; lượt tái khám chỉ mang theo thợ chính (văn phòng thêm thợ phụ nếu cần).
+        await repo.endSupportsOfVisit(visit.visit_id, at);
         // Giờ hẹn của đơn = giờ tái khám: app khách hiện đúng lịch, xét trùng giờ / tự gán lại thợ theo giờ mới.
         await repo.updateRequest(request.request_id, { preferred_time: start, preferred_time_end: end });
         const next = await repo.insertVisit({
@@ -100,7 +116,8 @@ export function createFollowUpVisitsService({
           scheduled_start: start, scheduled_end: end, remaining_work: visit.remaining_work ?? null,
         });
 
-        assertEligible(await dispatch(client).eligibility(request.request_id, technicianId));
+        // partial: thợ chính có thể chỉ phủ một phần danh mục của đơn (phần còn lại do thợ phụ).
+        assertEligible(await dispatch(client).eligibility(request.request_id, technicianId, { partial: true }));
         const assignment = await repo.insertAssignment({
           visit_id: next.visit_id, technician_id: technicianId, assigned_by: staffId, assigned_at: at,
           assignment_source: 'MANAGER', assignment_status: 'ACTIVE', notes: clean(data.note) ?? 'Văn phòng xếp lịch tái khám',
@@ -140,6 +157,8 @@ export function createFollowUpVisitsService({
     },
 
     // PATCH /office/requests/:id/follow-up-visit — đổi giờ và / hoặc đổi thợ khi thợ chưa xuất phát.
+    // Chỉ áp dụng cho lượt mới nhất (visit_number >= 2) còn SCHEDULED. Đổi giờ thì cập nhật cả giờ hẹn của đơn
+    // và ghi lịch sử đổi lịch; khách chỉ được báo khi giờ đổi.
     async rescheduleFollowUp(staffId, rawId, input) {
       const data = parseOrThrow(rescheduleFollowUpSchema, input ?? {}, 'Invalid follow-up schedule.');
       const at = now();
@@ -165,7 +184,10 @@ export function createFollowUpVisitsService({
         if (!timeChanged && !techChanged) {
           throw new AppError(400, 'VALIDATION_ERROR', 'Invalid follow-up schedule.', [{ field: 'scheduled_start', message: 'Nothing to change.' }]);
         }
-        if (timeChanged) checkWindow(start, end, at);
+        if (timeChanged) {
+          checkWindow(start, end, at);
+          await workingDays(client).assertBookable(start, { allowOverride: data.allow_non_working_day === true, field: 'scheduled_start' });
+        }
 
         const reason = clean(data.reason);
         const old = { start: visit.scheduled_start, end: visit.scheduled_end };
@@ -177,7 +199,7 @@ export function createFollowUpVisitsService({
           await repo.updateAssignment(current.assignment_id, { assignment_status: 'CANCELLED', ended_at: at, end_reason: `Văn phòng đổi thợ lượt tái khám: ${reason}` });
         }
         // Thợ mới: đủ điều kiện như khi văn phòng giao thợ. Giữ thợ cũ: chỉ cần không trùng giờ ở khung mới.
-        const reasons = await dispatch(client).eligibility(request.request_id, technicianId);
+        const reasons = await dispatch(client).eligibility(request.request_id, technicianId, { partial: true });
         assertEligible(techChanged || !reasons ? reasons : reasons.filter((r) => r === INELIGIBLE.TIME_CONFLICT));
 
         let assignmentId = current?.assignment_id ?? null;

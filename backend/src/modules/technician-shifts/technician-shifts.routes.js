@@ -1,4 +1,3 @@
-// Router, middleware xác thực/phân quyền và hàm trả JSON chuẩn.
 import { Router } from 'express';
 import { authenticate } from '../../shared/middlewares/authenticate.js';
 import { requireAnyPermission, requirePermission } from '../../shared/middlewares/authorize.js';
@@ -11,18 +10,19 @@ import { success } from '../../shared/utils/response.js';
 export function createOfficeShiftRoutes(service, sessionService) {
   const router = Router();
   router.use(authenticate(sessionService));
-  // canRead: quyền xem lịch toàn đội thợ; canManage: quyền tạo/sửa/hủy ca.
   const canRead = requireAnyPermission(...OFFICE_WORK_PERMISSIONS);
   const canManage = requirePermission(PERMISSIONS.REQUEST_MANAGE);
   const me = (req) => req.auth.account.user_id;
 
-  // Khai báo /schedule trước /:id để không bị hiểu "schedule" là shift_id.
   router.get('/schedule', canRead, asyncHandler(async (req, res) =>
     success(res, { code: 'SCHEDULE_RETRIEVED', message: 'Schedule retrieved.', data: await service.officeSchedule(req.query) })));
+  // Danh sách ca trong khoảng ngày.
   router.get('/', canRead, asyncHandler(async (req, res) =>
     success(res, { code: 'SHIFTS_RETRIEVED', message: 'Shifts retrieved.', data: await service.listShifts(req.query) })));
+  // Tạo ca cho thợ.
   router.post('/', canManage, asyncHandler(async (req, res) =>
     success(res, { status: 201, code: 'SHIFT_CREATED', message: 'Shift created.', data: await service.createShift(me(req), req.body) })));
+  // Sửa giờ / trạng thái ca (hủy ca cũng qua đây).
   router.patch('/:id', canManage, asyncHandler(async (req, res) =>
     success(res, { code: 'SHIFT_UPDATED', message: 'Shift updated.', data: await service.updateShift(me(req), req.params.id, req.body) })));
   return router;
@@ -32,7 +32,6 @@ export function createOfficeShiftRoutes(service, sessionService) {
 export function createTechnicianScheduleRoutes(service, sessionService) {
   const router = Router();
   router.use(authenticate(sessionService));
-  // Lấy user_id của chính thợ đăng nhập và req.query (?date=YYYY-MM-DD) truyền xuống service.technicianSchedule().
   router.get('/', requirePermission(PERMISSIONS.REQUEST_READ_ASSIGNED), asyncHandler(async (req, res) =>
     success(res, { code: 'SCHEDULE_RETRIEVED', message: 'Schedule retrieved.', data: await service.technicianSchedule(req.auth.account.user_id, req.query) })));
   return router;

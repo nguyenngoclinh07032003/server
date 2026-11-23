@@ -31,12 +31,14 @@ export const accountListSchema = z
   })
   .strict();
 
+// Tham số :id trên URL.
 export const userIdParamSchema = z
   .object({
     id: userIdSchema,
   })
   .strict();
 
+// Body đổi trạng thái tài khoản.
 export const accountStatusUpdateSchema = z
   .object({
     status: z.enum(["ACTIVE", "INACTIVE", "LOCKED"]),

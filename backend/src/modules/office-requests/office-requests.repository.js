@@ -2,6 +2,7 @@ import { Op } from 'sequelize';
 import { ormContext } from '../../db/orm-context.js';
 import { containsLike } from '../../shared/utils/sql-like.js';
 
+// Các cột của đơn cần cho danh sách văn phòng.
 const LIST_ATTRIBUTES = ['request_id', 'request_code', 'request_type', 'request_source', 'request_status', 'original_request_id',
   'contact_name_snapshot', 'contact_phone_snapshot', 'service_address_snapshot', 'preferred_time', 'preferred_time_end',
   'estimated_total', 'created_at', 'updated_at'];
@@ -16,13 +17,13 @@ export function createOfficeRequestsRepository(context) {
   } = models;
 
   return {
-    // Thợ của các đơn trong trang danh sách (1 query cho cả trang): phân công không bị hủy mới nhất mỗi đơn
-    // (ACTIVE khi đang làm, ENDED khi đã xong). Trả Map request_id -> { technician_id, full_name, employee_code, assignment_status }.
+    // Thợ CHÍNH của các đơn trong trang danh sách (1 query cho cả trang): phân công không bị hủy mới nhất mỗi đơn
+    // (ACTIVE khi đang làm, ENDED khi đã xong; bỏ qua thợ phụ). Trả Map request_id -> { technician_id, full_name, employee_code, assignment_status }.
     async latestTechnicians(requestIds) {
       if (!requestIds.length) return new Map();
       const rows = await Assignment.findAll({
         ...options,
-        where: { assignment_status: { [Op.ne]: 'CANCELLED' } },
+        where: { assignment_role: 'LEAD', assignment_status: { [Op.ne]: 'CANCELLED' } },
         attributes: ['assignment_id', 'technician_id', 'assignment_status'],
         include: [
           { model: Visit, as: 'visit', required: true, attributes: ['request_id'], where: { request_id: { [Op.in]: requestIds } } },
@@ -47,6 +48,7 @@ export function createOfficeRequestsRepository(context) {
       return byRequest;
     },
 
+    // Danh sách đơn có lọc / tìm / phân trang; trả { rows, count }.
     // sort/order đã qua whitelist ở validator; preferred_time có thể NULL -> luôn xếp cuối. request_id làm khóa phụ để phân trang ổn định.
     async listRequests({ statuses, search, requestType, source, customerId, customerUserId, sort = 'created_at', order = 'desc', limit, offset }) {
       const dir = order === 'asc' ? 'ASC' : 'DESC';
@@ -70,6 +72,7 @@ export function createOfficeRequestsRepository(context) {
       return { rows: rows.map((r) => r.get({ plain: true })), count };
     },
 
+    // Thông tin cơ bản của đơn; forUpdate = true thì khóa dòng. Null nếu không có.
     async findRequest(requestId, { forUpdate = false } = {}) {
       return Request.findOne({
         ...options, where: { request_id: requestId }, raw: true,
@@ -94,6 +97,7 @@ export function createOfficeRequestsRepository(context) {
       return row?.changed_at ?? null;
     },
 
+    // Hồ sơ khách theo customer_id (null nếu không có).
     findCustomerById(customerId) {
       return Customer.findOne({ ...options, where: { customer_id: customerId }, raw: true });
     },
@@ -106,12 +110,14 @@ export function createOfficeRequestsRepository(context) {
       });
     },
 
+    // Tạo hồ sơ khách (không tài khoản), trả về object thường.
     async createCustomer(fields) {
       const row = await Customer.create(fields, { ...options });
       return row.get({ plain: true });
     },
 
     // Văn phòng / hệ thống hủy đơn: kết thúc phân công, hủy lượt đến và báo giá đang chờ, ghi lịch sử (changedBy null = hệ thống).
+    // Lưu ý: không tự kiểm tra trạng thái đơn — nơi gọi phải khóa đơn và kiểm tra trước.
     async cancelByStaff({ requestId, from, changedBy = null, reason }) {
       const visits = await Visit.findAll({ ...options, attributes: ['visit_id'], where: { request_id: requestId }, raw: true });
       const visitIds = visits.map((v) => v.visit_id);

@@ -9,6 +9,7 @@ const readScope = (req) => ({ customersOnly: !hasPermission(req, PERMISSIONS.ACC
 // Điều phối các thao tác quản trị tài khoản từ HTTP sang service.
 export function createAdminAccountController(service, sessionService) {
   return {
+    // Nhân viên tạo tài khoản khách hàng hộ khách, trả 201.
     createCustomer: asyncHandler(async (req, res) => {
       const result = await service.createCustomerAccount(req.auth.account.user_id, req.body);
       return success(res, {
@@ -19,6 +20,7 @@ export function createAdminAccountController(service, sessionService) {
       });
     }),
 
+    // Danh sách tài khoản (chỉ khách hàng nếu người xem không có account.read).
     list: asyncHandler(async (req, res) => {
       const result = await service.listAccounts(req.query, readScope(req));
       return success(res, {
@@ -28,6 +30,7 @@ export function createAdminAccountController(service, sessionService) {
       });
     }),
 
+    // Danh sách vai trò (dùng cho /settings/roles).
     roles: asyncHandler(async (_req, res) => {
       const result = await service.listRoles();
       return success(res, {
@@ -37,6 +40,7 @@ export function createAdminAccountController(service, sessionService) {
       });
     }),
 
+    // Chi tiết một tài khoản kèm hồ sơ và quyền.
     detail: asyncHandler(async (req, res) => {
       const result = await service.getAccountDetail(req.params.id, readScope(req));
       return success(res, {
@@ -46,6 +50,7 @@ export function createAdminAccountController(service, sessionService) {
       });
     }),
 
+    // Đổi trạng thái tài khoản (ACTIVE / INACTIVE / LOCKED).
     updateStatus: asyncHandler(async (req, res) => {
       const result = await service.updateAccountStatus(
         req.auth.account.user_id,
@@ -60,6 +65,7 @@ export function createAdminAccountController(service, sessionService) {
       });
     }),
 
+    // Xóa cứng tài khoản.
     remove: asyncHandler(async (req, res) => {
       await service.deleteAccount(req.auth.account.user_id, req.params.id, sessionService);
       return success(res, {

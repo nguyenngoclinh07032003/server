@@ -36,7 +36,8 @@ techs AS (
 -- Mỗi thợ có chuyên môn: số danh mục của đơn mà thợ phủ được.
 specialty AS (
   SELECT ts.technician_id,
-         count(DISTINCT ts.category_id) FILTER (WHERE ts.category_id IN (SELECT category_id FROM req_cats)) AS covered
+         count(DISTINCT ts.category_id) FILTER (WHERE ts.category_id IN (SELECT category_id FROM req_cats)) AS covered,
+         array_agg(DISTINCT ts.category_id) FILTER (WHERE ts.category_id IN (SELECT category_id FROM req_cats)) AS covered_ids
   FROM hrmss.technician_specialty ts
   GROUP BY ts.technician_id
 ),
@@ -74,6 +75,9 @@ ratings AS (
 SELECT t.user_id, t.employee_code, t.full_name, t.accepting,
        -- Có chuyên môn và phủ đủ mọi danh mục của đơn.
        (sp.technician_id IS NOT NULL AND sp.covered = (SELECT count(*) FROM req_cats)) AS specialty_ok,
+       -- Danh mục của đơn thợ phủ được + mọi danh mục của đơn (để ghép đội thợ chính + thợ phụ).
+       COALESCE(sp.covered_ids, '{}') AS covered_category_ids,
+       COALESCE((SELECT array_agg(category_id) FROM req_cats), '{}') AS request_category_ids,
        COALESCE(st.active_jobs, 0) AS active_jobs,
        (b.technician_id IS NOT NULL) AS time_conflict,
        (dc.technician_id IS NOT NULL) AS declined,
@@ -99,6 +103,7 @@ export function createDispatchRepository(context) {
   } = models;
 
   return {
+    // Thông tin đơn cho phân việc; forUpdate = true thì khóa dòng (bắt buộc có transaction, không có thì ném TypeError).
     findRequest(requestId, { forUpdate = false } = {}) {
       if (forUpdate && !options.transaction) throw new TypeError('Transaction required for row lock');
       return Request.findOne({
@@ -110,11 +115,13 @@ export function createDispatchRepository(context) {
       });
     },
 
+    // Chạy CANDIDATE_SQL: mỗi thợ ACTIVE một dòng dữ liệu thô (chưa chấm điểm).
     candidateRows(requestId) {
       return database.query(CANDIDATE_SQL, { ...options, replacements: { requestId }, type: QueryTypes.SELECT });
     },
 
     // Cùng khóa với thợ tự nhận (technician-jobs.repository.lockTechnicianForAccept): đếm số việc không bị vượt.
+    // Lưu ý: khóa advisory theo transaction, tự nhả khi commit / rollback; không có transaction thì ném TypeError.
     async lockTechnician(technicianId) {
       if (!options.transaction) throw new TypeError('Transaction required for advisory lock');
       await database.query(
@@ -123,22 +130,54 @@ export function createDispatchRepository(context) {
       );
     },
 
+    // Số phân công ACTIVE của thợ (mọi đơn).
     countActiveJobs(technicianId) {
       return Assignment.count({ ...options, where: { technician_id: technicianId, assignment_status: 'ACTIVE' } });
     },
 
-    // Phân công ACTIVE của đơn (kèm trạng thái lần đến) — dùng khi văn phòng đổi thợ.
+    // Phân công ACTIVE của thợ CHÍNH của đơn (kèm trạng thái lần đến) — dùng khi văn phòng đổi thợ.
     async findActiveAssignment(requestId) {
       const row = await Assignment.findOne({
         ...options,
         attributes: ['assignment_id', 'technician_id', 'travel_started_at'],
-        where: { assignment_status: 'ACTIVE' },
+        where: { assignment_status: 'ACTIVE', assignment_role: 'LEAD' },
         include: [{ model: Visit, as: 'visit', attributes: ['visit_status'], required: true, where: { request_id: requestId } }],
         raw: true, nest: true,
       });
       return row ?? null;
     },
 
+    // Cả đội đang làm đơn (mọi phân công ACTIVE, thợ chính và thợ phụ), cũ trước.
+    findActiveTeam(requestId) {
+      return Assignment.findAll({
+        ...options,
+        attributes: ['assignment_id', 'technician_id', 'assignment_role', 'support_category_ids', 'travel_started_at'],
+        where: { assignment_status: 'ACTIVE' },
+        include: [{ model: Visit, as: 'visit', attributes: ['visit_id', 'visit_status'], required: true, where: { request_id: requestId } }],
+        order: [['assignment_id', 'ASC']],
+        raw: true, nest: true,
+      });
+    },
+
+    // Thêm thợ phụ vào lượt đến mới nhất của đơn, phụ trách categoryIds. Không đổi trạng thái đơn.
+    // Trả assignment_id, hoặc null nếu lượt đến chưa có thợ chính ACTIVE / thợ này đã trong đội.
+    async addSupport({ requestId, technicianId, assignedBy, source, note, categoryIds }) {
+      const visit = await Visit.findOne({ ...options, where: { request_id: requestId }, order: [['visit_number', 'DESC']], raw: true });
+      if (!visit) return null;
+      const team = await Assignment.findAll({
+        ...options, attributes: ['technician_id', 'assignment_role'], where: { visit_id: visit.visit_id, assignment_status: 'ACTIVE' }, raw: true,
+      });
+      if (!team.some((a) => a.assignment_role === 'LEAD')) return null;
+      if (team.some((a) => String(a.technician_id) === String(technicianId))) return null;
+      const created = await Assignment.create({
+        visit_id: visit.visit_id, technician_id: technicianId, assigned_by: assignedBy, assigned_at: new Date(),
+        assignment_source: source, assignment_status: 'ACTIVE', notes: note,
+        assignment_role: 'SUPPORT', support_category_ids: categoryIds.map(String),
+      }, { ...options });
+      return created.assignment_id;
+    },
+
+    // Hủy một phân công còn ACTIVE (đặt CANCELLED + lý do); phân công không còn ACTIVE thì bỏ qua.
     async endAssignment(assignmentId, reason) {
       await Assignment.update(
         { assignment_status: 'CANCELLED', ended_at: new Date(), end_reason: reason },
@@ -146,9 +185,11 @@ export function createDispatchRepository(context) {
       );
     },
 
-    // Tạo phân công ACTIVE cho đơn (dùng chung cho thợ tự nhận / hệ thống gán / văn phòng gán).
-    // Khóa dòng đơn; đơn phải đang ở trạng thái `from` và chưa có phân công ACTIVE; requireOpen: đơn phải đã mở cho thợ tự nhận.
+    // Tạo phân công ACTIVE của thợ CHÍNH cho đơn (dùng chung cho thợ tự nhận / hệ thống gán / văn phòng gán).
+    // Khóa dòng đơn; đơn phải đang ở trạng thái `from`, lượt đến chưa có thợ chính ACTIVE và thợ này chưa trong đội;
+    // requireOpen: đơn phải đã mở cho thợ tự nhận. Thợ phụ thêm bằng addSupport.
     // Trả assignment_id, hoặc null nếu đơn không còn hợp lệ (người khác vừa nhận).
+    // Lưu ý: from = 'ASSIGNED' (đổi thợ) thì không đổi trạng thái đơn, không ghi lịch sử; đơn chưa có lượt đến thì tạo lượt 1.
     async createAssignment({ requestId, technicianId, assignedBy, source, note, changedBy, reason, from = 'RECEIVED', requireOpen = false }) {
       const request = await Request.findOne({ ...options, where: { request_id: requestId }, lock: Transaction.LOCK.UPDATE });
       if (!request || request.request_status !== from) return null;
@@ -161,10 +202,13 @@ export function createDispatchRepository(context) {
           { ...options },
         );
       }
-      if (await Assignment.findOne({ ...options, where: { visit_id: visit.visit_id, assignment_status: 'ACTIVE' } })) return null;
+      const open = await Assignment.findAll({
+        ...options, attributes: ['technician_id', 'assignment_role'], where: { visit_id: visit.visit_id, assignment_status: 'ACTIVE' }, raw: true,
+      });
+      if (open.some((a) => a.assignment_role === 'LEAD' || String(a.technician_id) === String(technicianId))) return null;
       const created = await Assignment.create({
         visit_id: visit.visit_id, technician_id: technicianId, assigned_by: assignedBy, assigned_at: new Date(),
-        assignment_source: source, assignment_status: 'ACTIVE', notes: note,
+        assignment_source: source, assignment_status: 'ACTIVE', notes: note, assignment_role: 'LEAD',
       }, { ...options });
       if (from !== 'ASSIGNED') {
         await Request.update({ request_status: 'ASSIGNED' }, { ...options, where: { request_id: requestId } });
@@ -177,6 +221,7 @@ export function createDispatchRepository(context) {
     },
 
     // Đơn đang ASSIGNED về lại RECEIVED (thợ cũ không còn làm được, ví dụ khách đổi giờ trùng lịch thợ).
+    // Trả true nếu đã đổi; đơn không ở ASSIGNED thì không làm gì và trả false.
     async reopen(requestId, { changedBy = null, reason }) {
       const [count] = await Request.update({ request_status: 'RECEIVED' }, { ...options, where: { request_id: requestId, request_status: 'ASSIGNED' } });
       if (count) {

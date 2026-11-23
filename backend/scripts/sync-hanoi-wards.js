@@ -13,6 +13,7 @@ const HANOI_PROVINCE_CODE = 1;
 const SOURCE_URL = `https://provinces.open-api.vn/api/v2/p/${HANOI_PROVINCE_CODE}?depth=2`;
 const OUT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'src', 'modules', 'locations', 'hanoi-wards.json');
 
+// Lấy dữ liệu từ file truyền vào (nếu có), không thì gọi API (timeout 20 giây).
 async function load() {
   const file = process.argv[2];
   if (file) return JSON.parse(readFileSync(file, 'utf8'));

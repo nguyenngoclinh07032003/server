@@ -11,10 +11,13 @@ export function createFollowUpVisitRoutes(service, sessionService) {
   const router = Router();
   router.use(authenticate(sessionService));
   const canManage = requirePermission(PERMISSIONS.REQUEST_MANAGE);
+  // Id nhân viên đang đăng nhập (lấy từ token).
   const me = (req) => req.auth.account.user_id;
 
+  // Xếp lượt tái khám mới cho đơn (201).
   router.post('/:id/follow-up-visit', canManage, asyncHandler(async (req, res) =>
     success(res, { status: 201, code: 'FOLLOW_UP_SCHEDULED', message: 'Follow-up visit scheduled.', data: await service.scheduleFollowUp(me(req), req.params.id, req.body) })));
+  // Đổi giờ / đổi thợ của lượt tái khám chưa bắt đầu.
   router.patch('/:id/follow-up-visit', canManage, asyncHandler(async (req, res) =>
     success(res, { code: 'FOLLOW_UP_RESCHEDULED', message: 'Follow-up visit updated.', data: await service.rescheduleFollowUp(me(req), req.params.id, req.body) })));
   return router;

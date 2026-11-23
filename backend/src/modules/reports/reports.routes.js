@@ -11,10 +11,13 @@ export function createReportsRoutes(service, sessionService) {
   router.use(authenticate(sessionService));
   router.use(requirePermission(PERMISSIONS.REPORT_READ));
 
+  // Tổng quan đơn theo kỳ.
   router.get('/summary', asyncHandler(async (req, res) =>
     success(res, { code: 'REPORT_SUMMARY_RETRIEVED', message: 'Operational summary retrieved.', data: await service.summary(req.query) })));
+  // Tải việc và kết quả của từng thợ trong kỳ.
   router.get('/technicians', asyncHandler(async (req, res) =>
     success(res, { code: 'TECHNICIAN_REPORT_RETRIEVED', message: 'Technician workload retrieved.', data: await service.technicians(req.query) })));
+  // Danh sách việc cần chú ý (chờ, quá giờ hẹn, cần tái khám...).
   router.get('/jobs', asyncHandler(async (req, res) =>
     success(res, { code: 'JOB_REPORT_RETRIEVED', message: 'Job list retrieved.', data: await service.jobs(req.query) })));
   return router;

@@ -14,7 +14,9 @@ import {
 } from './salary-config.validator.js';
 
 const log = logger.child('SalaryConfig');
+// Lỗi vi phạm UNIQUE của PostgreSQL (23505), ở đây là trùng ngày hiệu lực.
 const isUnique = (error) => error?.parent?.code === '23505' || error?.original?.code === '23505';
+// Chuyển NUMERIC sang số; null giữ null.
 const num = (value) => (value == null ? null : Number(value));
 
 // Ba loại ghi đè riêng theo nhân viên: cùng luồng thêm / sửa / xóa, khác cột tiền và mã lỗi.
@@ -38,6 +40,7 @@ const RESOURCES = {
 
 // Dòng có hiệu lực tại ngày asOf: danh sách đã sắp ngày hiệu lực giảm dần -> dòng đầu tiên <= asOf.
 const latestAsOf = (rows, asOf) => rows.find((r) => r.effective_ymd <= asOf) ?? null;
+// Gom các dòng thành Map theo giá trị cột key (giữ nguyên thứ tự trong từng nhóm).
 const byKey = (rows, key) => rows.reduce((map, r) => map.set(String(r[key]), [...(map.get(String(r[key])) ?? []), r]), new Map());
 
 /**
@@ -50,15 +53,19 @@ export function createSalaryConfigService({
   repository = createSalaryConfigRepository,
   now = () => new Date(),
 } = {}) {
+  // Kiểm tra ID trên URL, sai -> 400.
   const parseId = (raw, label) => parseOrThrow(idParams, { id: String(raw ?? '') }, `Invalid ${label} ID.`, 'id').id;
+  // Hôm nay theo giờ VN (YYYY-MM-DD), mặc định cho asOf.
   const today = () => vnDate(now());
 
   // Chính sách đang áp dụng của từng chức vụ tại ngày asOf.
+  // Trả về một hàm tra cứu theo position_id (không có chức vụ / chính sách -> null).
   async function policiesAsOf(repo, asOf) {
     const byPosition = byKey(await repo.listPolicies(), 'position_id');
     return (positionId) => (positionId == null ? null : latestAsOf(byPosition.get(String(positionId)) ?? [], asOf));
   }
 
+  // Dữ liệu chung cho các API /current: ngày asOf, danh sách nhân viên, ghi đè theo người, chính sách theo chức vụ.
   async function currentContext(resource, query) {
     const { asOf = today(), includeInactive } = parseOrThrow(currentQuerySchema, query ?? {}, 'Invalid query.');
     const repo = repository();
@@ -71,6 +78,7 @@ export function createSalaryConfigService({
     };
   }
 
+  // Tạo bộ list / create / update / remove cho một loại ghi đè riêng (theo RESOURCES).
   function userOps(resource) {
     const r = RESOURCES[resource];
     const notFound = () => new AppError(404, `${r.code}_NOT_FOUND`, `${r.label} not found.`);
@@ -78,11 +86,14 @@ export function createSalaryConfigService({
       [{ field: 'effectiveDate', message: 'Another record already uses this effective date.' }]);
 
     return {
+      // Lịch sử ghi đè, lọc theo userId nếu có.
       async list(query) {
         const { userId } = parseOrThrow(userFilterSchema, query ?? {}, 'Invalid query.');
         return (await repository().listUserItems(resource, { userId })).map(r.map);
       },
 
+      // Thêm ghi đè cho nhân viên có cấu hình lương.
+      // Lưu ý: trùng ngày hiệu lực bị DB chặn (UNIQUE) và đổi thành 409 *_EXISTS.
       async create(actorId, input) {
         const data = parseOrThrow(r.create, input ?? {}, `Invalid ${r.label.toLowerCase()}.`);
         try {
@@ -104,6 +115,7 @@ export function createSalaryConfigService({
         }
       },
 
+      // Sửa ghi đè (tiền / ngày hiệu lực / ghi chú); không đổi được nhân viên hay loại ngày.
       async update(actorId, rawId, input) {
         const rowId = parseId(rawId, r.label.toLowerCase());
         const data = parseOrThrow(r.update, input ?? {}, `Invalid ${r.label.toLowerCase()}.`);
@@ -124,6 +136,7 @@ export function createSalaryConfigService({
         }
       },
 
+      // Xóa cứng một dòng ghi đè.
       async remove(rawId) {
         const rowId = parseId(rawId, r.label.toLowerCase());
         await transaction(async (client) => {
@@ -146,6 +159,8 @@ export function createSalaryConfigService({
 
   return {
     // ------------------------------------------------------------ đơn giá ca
+    // Đơn giá ca ngày thường / Chủ nhật đang áp dụng của từng nhân viên.
+    // Lưu ý: source = 'USER' khi có ít nhất một loại ngày ghi đè riêng; loại còn lại vẫn có thể lấy từ chức vụ.
     async shiftRatesCurrent(query) {
       const { asOf, employees, itemsOf, policyOf } = await currentContext('shiftRates', query);
       return employees.map((emp) => {
@@ -171,6 +186,7 @@ export function createSalaryConfigService({
     deleteShiftRate: shiftRates.remove,
 
     // ------------------------------------------------------------ phụ cấp
+    // Phụ cấp đang áp dụng của từng nhân viên: ghi đè riêng, không có thì theo chức vụ.
     async allowancesCurrent(query) {
       const { asOf, employees, itemsOf, policyOf } = await currentContext('allowances', query);
       return employees.map((emp) => {
@@ -192,6 +208,7 @@ export function createSalaryConfigService({
     deleteAllowance: allowances.remove,
 
     // ------------------------------------------------------------ thưởng chuyên cần
+    // Thưởng chuyên cần đang áp dụng: ghi đè riêng -> chức vụ (nếu khác null) -> kỳ công chứa ngày asOf.
     async attendanceBonusesCurrent(query) {
       const { asOf, repo, employees, itemsOf, policyOf } = await currentContext('attendanceBonuses', query);
       const period = await repo.findPeriodOn(asOf);
@@ -211,6 +228,7 @@ export function createSalaryConfigService({
     deleteAttendanceBonus: attendanceBonuses.remove,
 
     // ------------------------------------------------------------ chính sách chức vụ
+    // Mỗi chức vụ đang dùng kèm chính sách có hiệu lực tại asOf (chưa có -> policy null).
     async positionPoliciesCurrent(query) {
       const { asOf = today() } = parseOrThrow(asOfQuerySchema, query ?? {}, 'Invalid query.');
       const repo = repository();
@@ -221,11 +239,13 @@ export function createSalaryConfigService({
       });
     },
 
+    // Lịch sử chính sách của một chức vụ (positionId bắt buộc).
     async listPositionPolicies(query) {
       const { positionId } = parseOrThrow(positionFilterSchema, query ?? {}, 'Invalid query.');
       return (await repository().listPolicies({ positionId })).map(toPositionPolicy);
     },
 
+    // Thêm chính sách cho chức vụ; trùng ngày hiệu lực -> 409 POSITION_POLICY_EXISTS.
     async createPositionPolicy(actorId, input) {
       const data = parseOrThrow(positionPolicyCreateSchema, input ?? {}, 'Invalid position policy.');
       try {
@@ -248,6 +268,7 @@ export function createSalaryConfigService({
       }
     },
 
+    // Sửa chính sách chức vụ (không đổi được chức vụ); trùng ngày hiệu lực -> 409.
     async updatePositionPolicy(actorId, rawId, input) {
       const rowId = parseId(rawId, 'position policy');
       const data = parseOrThrow(positionPolicyUpdateSchema, input ?? {}, 'Invalid position policy.');
@@ -269,6 +290,7 @@ export function createSalaryConfigService({
       }
     },
 
+    // Xóa cứng một chính sách chức vụ.
     async deletePositionPolicy(rawId) {
       const rowId = parseId(rawId, 'position policy');
       await transaction(async (client) => {

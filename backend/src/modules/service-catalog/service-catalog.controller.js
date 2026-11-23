@@ -1,4 +1,3 @@
-// asyncHandler: bọc handler async tự bắt lỗi; success: trả JSON chuẩn; hasPermission: kiểm tra quyền xem dịch vụ ẩn.
 import { asyncHandler } from '../../shared/utils/async-handler.js';
 import { success } from '../../shared/utils/response.js';
 import { hasPermission } from '../../shared/middlewares/authorize.js';
@@ -6,7 +5,7 @@ import { PERMISSIONS } from '../../shared/constants/permissions.js';
 
 // Điều phối các thao tác dịch vụ từ HTTP sang service.
 export function createServiceCatalogController(service) {
-  // publicList: dùng cho GET /customer/services (app khách) và fallback khi GET /services không có quyền quản trị.
+  // Danh sách dịch vụ công khai (chỉ dịch vụ đang bán).
   const publicList = asyncHandler(async (_req, res) => {
     const result = await service.listPublicServices();
     return success(res, {
@@ -15,7 +14,7 @@ export function createServiceCatalogController(service) {
     });
   });
 
-  // publicDetail: dùng cho GET /customer/services/:id -> lấy chi tiết dịch vụ đang bật kèm gallery ảnh + điểm đánh giá.
+  // Chi tiết dịch vụ công khai.
   const publicDetail = asyncHandler(async (req, res) => {
     const result = await service.getPublicServiceDetail(req.params.id);
     return success(res, {
@@ -25,7 +24,7 @@ export function createServiceCatalogController(service) {
     });
   });
 
-  // publicProcedure: dùng cho GET /customer/services/:id/procedure -> lấy các bước quy trình mẫu của dịch vụ.
+  // Quy trình mẫu của dịch vụ (khách xem trước khi đặt).
   const publicProcedure = asyncHandler(async (req, res) => {
     const result = await service.getPublicProcedure(req.params.id);
     return success(res, {
@@ -43,7 +42,7 @@ export function createServiceCatalogController(service) {
     publicDetail,
     publicProcedure,
 
-    // list: tự phân nhánh theo canViewAll(req) -> quản trị phân trang theo req.query, khách xem bản công khai.
+    // GET /services — người có quyền xem bản quản trị, còn lại rơi về danh sách công khai.
     list: asyncHandler(async (req, res, next) => {
       if (!canViewAll(req)) return publicList(req, res, next);
       const result = await service.listServices(req.query);
@@ -54,7 +53,7 @@ export function createServiceCatalogController(service) {
       });
     }),
 
-    // detail: tự phân nhánh xem chi tiết quản trị hay chi tiết công khai theo quyền.
+    // GET /services/:id — tương tự list: bản quản trị hoặc bản công khai.
     detail: asyncHandler(async (req, res, next) => {
       if (!canViewAll(req)) return publicDetail(req, res, next);
       const result = await service.getServiceDetail(req.params.id);
@@ -65,7 +64,7 @@ export function createServiceCatalogController(service) {
       });
     }),
 
-    // create: tạo dịch vụ mới (kèm req.files nếu gửi multipart và req.auth.account để ghi uploaded_by).
+    // Tạo dịch vụ (có thể kèm ảnh).
     create: asyncHandler(async (req, res) => {
       const result = await service.createService(req.body, { files: req.files, account: req.auth.account });
       return success(res, {
@@ -76,7 +75,7 @@ export function createServiceCatalogController(service) {
       });
     }),
 
-    // update: cập nhật thông tin dịch vụ và/hoặc thêm ảnh mới vào gallery.
+    // Sửa dịch vụ (có thể kèm ảnh mới).
     update: asyncHandler(async (req, res) => {
       const result = await service.updateService(req.params.id, req.body, { files: req.files, account: req.auth.account });
       return success(res, {
@@ -86,7 +85,7 @@ export function createServiceCatalogController(service) {
       });
     }),
 
-    // updateStatus: bật/tắt is_active của dịch vụ (xóa mềm).
+    // Bật / tắt dịch vụ.
     updateStatus: asyncHandler(async (req, res) => {
       const result = await service.updateServiceStatus(req.params.id, req.body);
       return success(res, {
@@ -96,17 +95,19 @@ export function createServiceCatalogController(service) {
       });
     }),
 
-    // addImages / updateImage / deleteImage: thêm, sửa thứ tự/ảnh đại diện và xóa ảnh trong gallery dịch vụ.
+    // Thêm ảnh vào gallery dịch vụ.
     addImages: asyncHandler(async (req, res) => {
       const result = await service.addServiceImages(req.params.id, req.files, req.auth.account);
       return success(res, { status: 201, code: 'SERVICE_IMAGES_UPLOADED', message: 'Service images uploaded.', data: result });
     }),
 
+    // Đặt ảnh đại diện / đổi thứ tự ảnh.
     updateImage: asyncHandler(async (req, res) => {
       const result = await service.updateServiceImage(req.params.id, req.params.imageId, req.body);
       return success(res, { code: 'SERVICE_IMAGE_UPDATED', message: 'Service image updated.', data: result });
     }),
 
+    // Xóa một ảnh khỏi gallery.
     deleteImage: asyncHandler(async (req, res) => {
       const result = await service.deleteServiceImage(req.params.id, req.params.imageId);
       return success(res, { code: 'SERVICE_IMAGE_DELETED', message: 'Service image deleted.', data: result });
@@ -121,7 +122,7 @@ export function createServiceCatalogController(service) {
       res.status(200).send(buffer);
     }),
 
-    // importExcel: nhận 1 file .xlsx từ req.files[0], tạo/cập nhật hàng loạt dịch vụ trong 1 transaction.
+    // Nhập dịch vụ từ file .xlsx (một file ở trường "file").
     importExcel: asyncHandler(async (req, res) => {
       const result = await service.importServices(req.files?.[0], req.auth.account);
       return success(res, { code: 'SERVICES_IMPORTED', message: 'Services imported from Excel.', data: result });

@@ -1,66 +1,47 @@
-// Op: toán tử điều kiện WHERE của Sequelize (Op.in, Op.ne, Op.notIn...); Transaction: dùng hằng Transaction.LOCK.UPDATE để khóa dòng.
 import { Op, Transaction } from 'sequelize';
-// ormContext: lấy bộ model (mỗi model = 1 bảng) và options chứa transaction đang mở, để mọi truy vấn chạy chung 1 giao dịch.
 import { ormContext } from '../../db/orm-context.js';
-// Repository điều phối (dispatch): dùng lại hàm tạo phân công, khóa đơn, khóa theo thợ, đếm việc — để thợ tự nhận và văn phòng giao dùng chung 1 logic.
 import { createDispatchRepository } from '../dispatch/dispatch.repository.js';
-// dateRangeWhere: dựng điều kiện lọc theo khoảng ngày from/to (tính theo giờ Việt Nam).
+import { createMaterialWarrantyRepository } from '../material-warranties/material-warranties.repository.js';
+import { materialWarrantyDays } from '../material-warranties/material-warranties.policy.js';
 import { dateRangeWhere } from '../../shared/utils/history-filter.js';
-// containsLike: điều kiện "chứa chuỗi" không phân biệt hoa thường (ILIKE), đã thoát ký tự % _ do người dùng gõ.
 import { containsLike } from '../../shared/utils/sql-like.js';
 
-// Truy vấn việc được giao cho thợ; mọi SQL của phân hệ Technician nằm ở tầng này.
-// context: kết nối DB hoặc transaction đang mở do technician-jobs.service truyền vào.
+// Repository của app Thợ: mọi truy vấn DB cho việc được giao cho thợ đều nằm ở đây.
+// context = client / transaction đang dùng; truyền transaction thì mọi hàm bên dưới chạy trong transaction đó.
 export function createTechnicianJobsRepository(context) {
-  // models: các bảng đã khai báo trong Sequelize; options: { transaction } được rải (...options) vào mọi truy vấn bên dưới.
   const { models, options } = ormContext(context);
-  // Lấy model của từng bảng trong schema hrmss và đặt tên ngắn cho dễ đọc.
   const {
-    // technician_assignment: phân công thợ cho 1 lượt đến (mỗi "việc" của thợ là 1 dòng ở đây).
     technician_assignment: Assignment,
-    // repair_visit: lượt thợ đến nhà; service_request: đơn sửa chữa; service_request_service: dòng dịch vụ của đơn.
     repair_visit: Visit,
     service_request: Request,
     service_request_service: RequestService,
-    // request_status_history: nhật ký đổi trạng thái đơn.
     request_status_history: History,
-    // diagnosis: chẩn đoán; material / material_usage: danh mục vật tư và vật tư thợ đã dùng.
     diagnosis: Diagnosis,
     material: Material,
     material_usage: MaterialUsage,
-    // quotation / quotation_item: báo giá và các hạng mục báo giá.
     quotation: Quotation,
     quotation_item: QuotationItem,
-    // user_location_state: vị trí GPS của thợ.
     user_location_state: LocationState,
-    // open_request_decline: đơn mở mà thợ đã bấm từ chối (để không hiện lại cho thợ đó).
     open_request_decline: Decline,
-    // repair_progress_update: các lần báo tiến độ (%).
     repair_progress_update: ProgressUpdate,
-    // customer_review: đánh giá khách dành cho thợ; notification: thông báo đã gửi.
     customer_review: Review,
     notification: Notification,
-    // user_information: hồ sơ cá nhân (khu vực làm việc, bật/tắt nhận việc).
     user_information: Profile,
-    // service: dịch vụ; technician_specialty: chuyên môn (loại dịch vụ) ADMIN gán cho thợ.
     service: Service,
     technician_specialty: Specialty,
-    // voucher: mẫu voucher; customer_voucher: voucher đã phát vào ví khách.
     voucher: Voucher,
     customer_voucher: CustomerVoucher,
-    // request_procedure_step: các bước thực hiện của đơn; attachment: file / ảnh tải lên.
     request_procedure_step: ProcedureStep,
     attachment: Attachment,
   } = models;
 
-  // Hàm dựng phần include (JOIN) dùng chung: phân công -> lượt đến -> đơn -> các bảng con, để app Thợ có đủ dữ liệu 1 việc.
-  // withDetails = true thì kèm thêm báo giá, chẩn đoán, vật tư, tiến độ; false thì chỉ phần cơ bản.
+  // Cấu hình include dùng chung: phân công -> lượt đến (visit) -> đơn -> dịch vụ + các bước thực hiện.
+  // withDetails = true thì lấy thêm báo giá, chẩn đoán, vật tư đã dùng, tiến độ (nặng hơn).
+  // Lưu ý: visit và request là required (INNER JOIN) -> phân công không có visit/đơn sẽ không được trả về.
   const includeVisit = (withDetails = true) => ({
-    // Nối bảng repair_visit qua quan hệ 'visit'; required: true = INNER JOIN (phân công phải có lượt đến).
     model: Visit,
     as: 'visit',
     required: true,
-    // Chỉ lấy các cột lượt đến app Thợ cần: giờ hẹn, kết quả làm, nghiệm thu, chữ ký, xin gia hạn...
     attributes: [
       'visit_id', 'request_id', 'visit_number', 'visit_status',
       'scheduled_start', 'scheduled_end', 'work_performed', 'testing_result', 'handover_result', 'safety_checklist',
@@ -69,11 +50,9 @@ export function createTechnicianJobsRepository(context) {
     ],
     include: [
       {
-        // Nối tiếp bảng service_request (đơn của lượt đến); INNER JOIN.
         model: Request,
         as: 'request',
         required: true,
-        // Cột đơn app Thợ cần: mô tả lỗi, giờ hẹn, địa chỉ + liên hệ đã chụp, đi trễ, bảo hành, tọa độ nhà khách, hạng khách.
         attributes: [
           'request_id', 'request_code', 'request_status', 'problem_description',
           'preferred_time', 'preferred_time_end', 'site_condition', 'preferred_payment_method',
@@ -84,7 +63,6 @@ export function createTechnicianJobsRepository(context) {
         ],
         include: [
           {
-            // Các dòng dịch vụ của đơn (LEFT JOIN: không có dòng nào vẫn trả đơn).
             model: RequestService,
             as: 'items',
             required: false,
@@ -97,7 +75,6 @@ export function createTechnicianJobsRepository(context) {
               include: [{ model: Attachment, as: 'photos', required: false, attributes: ['attachment_id'] }],
             }],
           },
-          // Chỉ khi withDetails: kèm các báo giá của đơn và hạng mục từng báo giá (...[] = không thêm gì).
           ...(withDetails ? [{
             model: Quotation,
             as: 'quotations',
@@ -110,24 +87,21 @@ export function createTechnicianJobsRepository(context) {
               model: QuotationItem,
               as: 'items',
               required: false,
-              // Hạng mục: loại, mô tả, số lượng, đơn giá, có mua ngoài không, id biên lai mua ngoài.
               attributes: ['quotation_item_id', 'quotation_id', 'item_type', 'description_snapshot', 'quantity', 'unit_price',
                 'is_external_purchase', 'receipt_attachment_id'],
             }],
           }] : []),
         ],
       },
-      // Chỉ khi withDetails: kèm chẩn đoán, vật tư đã dùng, tiến độ của lượt đến.
       ...(withDetails ? [
         {
           model: Diagnosis,
           as: 'diagnoses',
           required: false,
-          // recorded_by chỉ dùng trong service (chống ghi trùng), mapper không trả ra ngoài.
+          // recorded_by chỉ để service kiểm tra ai ghi chẩn đoán; mapper không trả cột này cho app.
           attributes: ['diagnosis_id', 'visit_id', 'recorded_by', 'symptoms', 'findings', 'repair_recommendation', 'recorded_at'],
         },
         {
-          // Vật tư thợ đã dùng trong lượt đến, kèm tên và đơn vị tính của vật tư.
           model: MaterialUsage,
           as: 'material_usages',
           required: false,
@@ -140,7 +114,6 @@ export function createTechnicianJobsRepository(context) {
           }],
         },
         {
-          // Các lần báo tiến độ (%) kèm ghi chú.
           model: ProgressUpdate,
           as: 'progress_updates',
           required: false,
@@ -150,71 +123,91 @@ export function createTechnicianJobsRepository(context) {
     ],
   });
 
-  // Trả về bộ hàm truy vấn để technician-jobs.service gọi.
+  // Lưu các hạng mục báo giá (từ service) thành dòng quotation_item; dùng chung cho tạo mới và báo giá lại.
+  // material_id không có trong danh mục vật tư thì đặt về null (không báo lỗi), tránh lỗi khóa ngoại -> 500.
+  // Dòng có bảo hành linh kiện (vật tư HRMSS có material.warranty_days, hoặc linh kiện mua ngoài thợ nhập số ngày)
+  // tạo kèm dòng material_warranty PENDING; kích hoạt khi nghiệm thu PASSED.
+  async function insertQuotationItems(quotationId, requestId, items) {
+    const matIds = [...new Set(items.map((it) => it.material_id).filter(Boolean))];
+    const materials = new Map();
+    if (matIds.length > 0) {
+      const existing = await Material.findAll({ ...options, attributes: ['material_id', 'warranty_days'], where: { material_id: matIds }, raw: true });
+      for (const m of existing) materials.set(String(m.material_id), m);
+    }
+    const created = await QuotationItem.bulkCreate(items.map((it) => ({
+      quotation_id: quotationId,
+      item_type: it.item_type,
+      request_service_id: it.request_service_id || null,
+      material_id: it.material_id && materials.has(String(it.material_id)) ? it.material_id : null,
+      description_snapshot: it.description_snapshot,
+      quantity: it.quantity,
+      unit_price: it.unit_price,
+      is_external_purchase: Boolean(it.external_purchase),
+    })), { ...options, returning: true });
+    const warranties = created.flatMap((row, i) => {
+      const it = items[i];
+      const materialId = row.get('material_id');
+      const days = materialWarrantyDays(it, materialId ? materials.get(String(materialId)) : null);
+      return days ? [{
+        request_id: requestId, quotation_item_id: row.get('quotation_item_id'), material_id: materialId ?? null,
+        serial_number: it.serial_number ?? null,
+        external_warranty_code: it.external_purchase ? it.external_warranty_code ?? null : null,
+        warranty_days: days,
+      }] : [];
+    });
+    await createMaterialWarrantyRepository(context).insertPending(warranties);
+  }
+
   return {
-    // Lịch sử việc của thợ: lọc trạng thái phân công, tìm theo mã đơn, khoảng ngày nhận việc (giờ VN).
+    // Danh sách việc của thợ (có phân trang): lọc theo trạng thái phân công ('ALL' = không lọc),
+    // tìm theo mã đơn, và khoảng ngày nhận việc (giờ VN). Trả { items, total }.
     async listJobs({ technicianId, status, search = null, from, to, page, limit }) {
-      // Điều kiện gốc: chỉ phân công của chính thợ đang đăng nhập.
       const where = { technician_id: technicianId };
-      // Lọc theo trạng thái phân công (ACTIVE, COMPLETED...); ALL thì không lọc.
       if (status !== 'ALL') where.assignment_status = status;
-      // Dựng điều kiện khoảng ngày từ from/to; không lọc ngày thì nhận null.
       const assigned = dateRangeWhere({ from, to });
-      // Có khoảng ngày thì lọc theo thời điểm nhận việc (assigned_at).
       if (assigned) where.assigned_at = assigned;
-      // Có từ khóa tìm mã đơn.
       if (search) {
-        // Lọc trước visit của các đơn khớp mã: tránh điều kiện cột lồng ($visit.request...$) bị lỗi khi có limit.
+        // Tìm trước các visit có mã đơn khớp, rồi lọc theo visit_id.
+        // Không đặt điều kiện thẳng vào bảng lồng ($visit.request...$) vì Sequelize sinh SQL lỗi khi có limit.
         const visits = await Visit.findAll({
           ...options,
           attributes: ['visit_id'],
-          // INNER JOIN service_request chỉ để lọc mã đơn chứa từ khóa; attributes: [] = không lấy cột nào của đơn.
           include: [{ model: Request, as: 'request', required: true, attributes: [], where: { request_code: containsLike(search) } }],
           raw: true,
         });
-        // Chỉ giữ phân công thuộc các lượt đến vừa tìm được.
         where.visit_id = { [Op.in]: visits.map((v) => v.visit_id) };
       }
-      // Lấy 1 trang phân công + đếm tổng số để app chia trang.
       const { rows, count } = await Assignment.findAndCountAll({
         ...options,
         where,
-        // Kèm đầy đủ lượt đến, đơn và các bảng con (withDetails = true).
         include: [includeVisit(true)],
-        // Việc mới nhất (id lớn) lên trước.
         order: [['assignment_id', 'DESC']],
-        // limit = số việc mỗi trang; offset = bỏ qua các việc của trang trước.
         limit,
         offset: (page - 1) * limit,
-        // distinct: đếm số phân công khác nhau, không đếm lặp do JOIN.
+        // distinct: đếm theo phân công; không có thì total bị nhân lên bởi các dòng JOIN (dịch vụ, báo giá...).
         distinct: true,
       });
-      // Trả danh sách dạng object thuần + tổng số.
       return { items: rows.map((r) => r.get({ plain: true })), total: count };
     },
 
-    // Đơn chờ nhận; bỏ các đơn thợ này đã từ chối (open_request_decline).
+    // Danh sách đơn đang chờ thợ tự nhận (tối đa 200, mới nhất trước).
+    // Có technicianId thì ẩn các đơn thợ này đã từ chối / trả lại. Việc lọc theo chuyên môn làm ở service.
     async listOpenRequests(technicianId = null) {
-      // Chỉ đơn đã mở cho thợ tự nhận (hệ thống không tự gán được / văn phòng chưa gán).
+      // Chỉ lấy đơn đã "mở cho thợ" (opened_to_technicians_at có giá trị): hệ thống không tự gán được
+      // hoặc văn phòng chưa gán, nên đẩy ra cho thợ tự nhận.
       const where = { request_status: 'RECEIVED', opened_to_technicians_at: { [Op.ne]: null } };
-      // Biết thợ nào đang xem thì loại các đơn thợ đó đã từ chối.
       if (technicianId) {
-        // Đọc id các đơn thợ này đã bấm từ chối (bảng open_request_decline).
         const declined = await Decline.findAll({ ...options, attributes: ['request_id'], where: { technician_id: technicianId }, raw: true });
-        // Có đơn đã từ chối thì thêm điều kiện request_id KHÔNG nằm trong danh sách đó (Op.notIn).
         if (declined.length) where.request_id = { [Op.notIn]: declined.map((d) => d.request_id) };
       }
-      // Đọc các đơn chờ nhận từ service_request.
       const rows = await Request.findAll({
         ...options,
         where,
-        // Chỉ cột cần cho thẻ đơn trên app Thợ: mã, mô tả lỗi, giờ hẹn, địa chỉ, liên hệ, ngày tạo.
         attributes: [
           'request_id', 'request_code', 'request_status', 'problem_description',
           'preferred_time', 'service_address_snapshot', 'contact_name_snapshot',
           'contact_phone_snapshot', 'created_at',
         ],
-        // Kèm các dòng dịch vụ (tên, giá) của đơn.
         include: [
           {
             model: RequestService,
@@ -223,98 +216,81 @@ export function createTechnicianJobsRepository(context) {
             attributes: ['request_service_id', 'service_id', 'service_name_snapshot', 'selected_price'],
           },
         ],
-        // Đơn mới nhất trước; tối đa 200 đơn để danh sách không quá nặng.
         order: [['request_id', 'DESC']],
         limit: 200,
       });
-      // Đổi sang object thuần.
       return rows.map((r) => r.get({ plain: true }));
     },
 
     // ---- Voucher bồi thường / xin lỗi phát vào ví khách của đơn ----
-    // Tìm mẫu voucher đang bật theo tiền tố mã (code_prefix), để biết mức giảm và số ngày hiệu lực.
+    // Lấy mẫu voucher đang bật theo tiền tố mã (vd. mẫu xin lỗi khi thợ trả việc). null = chưa có / đã tắt.
     findActiveVoucherTemplate(codePrefix) {
       return Voucher.findOne({
         ...options,
-        // Chỉ cột cần để phát voucher: id, tiền tố, nhãn, số tiền / % giảm, mức giảm tối đa, số ngày hiệu lực.
         attributes: ['voucher_id', 'code_prefix', 'label', 'discount_amount', 'discount_percent', 'max_discount_amount', 'valid_days'],
-        // Đúng tiền tố và mẫu còn đang bật.
         where: { code_prefix: codePrefix, is_active: true },
         raw: true,
       });
     },
 
-    // Lấy id khách của đơn (để biết phát voucher vào ví của ai).
+    // Khách hàng (customer_id) của đơn; null nếu không tìm thấy đơn.
     async customerIdOfRequest(requestId) {
-      // Đọc đúng 1 cột customer_id của đơn.
       const row = await Request.findOne({ ...options, attributes: ['customer_id'], where: { request_id: requestId }, raw: true });
-      // Không thấy đơn thì trả null.
       return row?.customer_id ?? null;
     },
 
-    // Đơn đã được phát mẫu voucher này chưa (mỗi đơn mỗi loại 1 lần).
+    // Đơn này đã phát voucher loại này cho khách chưa? Mỗi đơn chỉ được phát mỗi loại 1 lần.
     async hasIssuedVoucher(requestId, voucherId) {
-      // Đếm voucher trong ví khách có nguồn là đơn này và đúng mẫu này; > 0 nghĩa là đã phát rồi.
       return (await CustomerVoucher.count({ ...options, where: { source_request_id: requestId, voucher_id: voucherId } })) > 0;
     },
 
-    // Kiểm tra mã voucher sinh ra đã bị dùng chưa (service sinh mã mới cho tới khi không trùng).
+    // Mã voucher trong ví đã có ai dùng chưa (service gọi khi sinh mã ngẫu nhiên để tránh trùng).
     async walletCodeExists(code) {
       return (await CustomerVoucher.count({ ...options, where: { voucher_code: code } })) > 0;
     },
 
-    // Thêm 1 voucher vào ví khách (bảng customer_voucher); fields do service dựng sẵn.
+    // Thêm 1 voucher vào ví khách; trả lại dòng vừa tạo.
     async insertWalletVoucher(fields) {
       const row = await CustomerVoucher.create(fields, { ...options });
-      // Trả voucher vừa tạo dạng object thuần.
       return row.get({ plain: true });
     },
 
-    // Danh mục thợ có chuyên môn (ADMIN gán ở web). Rỗng = chưa gán.
+    // Id các loại dịch vụ thợ có chuyên môn (ADMIN gán ở web), dạng chuỗi. Mảng rỗng = thợ chưa được gán chuyên môn.
     async technicianCategoryIds(technicianId) {
-      // Đọc các category_id thợ được gán trong bảng technician_specialty.
       const rows = await Specialty.findAll({ ...options, attributes: ['category_id'], where: { technician_id: technicianId }, raw: true });
-      // Đổi sang chuỗi để so sánh với id ở chỗ khác không bị lệch kiểu số / chuỗi.
       return rows.map((r) => String(r.category_id));
     },
 
-    // service_id -> category_id của các dịch vụ trong đơn.
+    // Trả Map { service_id -> category_id } (key/value đều là chuỗi) để biết mỗi dịch vụ thuộc loại nào.
     async serviceCategoryMap(serviceIds) {
-      // Không có dịch vụ nào thì trả bảng tra rỗng, khỏi truy vấn.
       if (!serviceIds.length) return new Map();
-      // Đọc loại (category_id) của từng dịch vụ trong danh sách.
       const rows = await Service.findAll({
         ...options, attributes: ['service_id', 'category_id'], where: { service_id: { [Op.in]: serviceIds } }, raw: true,
       });
-      // Dựng bảng tra service_id -> category_id (đều đổi sang chuỗi).
       return new Map(rows.map((r) => [String(r.service_id), String(r.category_id)]));
     },
 
-    // Danh sách service_id có trong đơn (dạng chuỗi), để xét thợ có đúng chuyên môn không.
+    // Id các dịch vụ khách đặt trong đơn (dạng chuỗi); dùng để kiểm tra đơn có hợp chuyên môn của thợ không.
     findRequestServiceIds(requestId) {
       return RequestService.findAll({ ...options, attributes: ['service_id'], where: { request_id: requestId }, raw: true })
         .then((rows) => rows.map((r) => String(r.service_id)));
     },
 
-    // Thợ tự nhận đơn đã mở cho thợ (opened_to_technicians_at): dùng chung hàm tạo phân công với hệ thống / văn phòng.
+    // Thợ bấm "Nhận" một đơn đang mở: tạo phân công bằng đúng hàm mà hệ thống / văn phòng dùng khi giao việc.
+    // requireOpen: true -> nếu đơn không còn mở (đã có người nhận / đã hủy) thì không tạo được.
     acceptOpenRequest({ technicianId, requestId }) {
-      // Ghi chú lưu vào phân công và lý do trong lịch sử trạng thái.
       const note = 'Kỹ thuật viên nhận việc trên ứng dụng Thợ HRMSS';
-      // Gọi hàm tạo phân công của dispatch: thợ tự giao cho chính mình (source SELF_ACCEPT);
-      // requireOpen: true = đơn phải đang mở cho thợ nhận, không thì không tạo (trả null).
       return createDispatchRepository(context).createAssignment({
         requestId, technicianId, assignedBy: technicianId, source: 'SELF_ACCEPT', changedBy: technicianId, requireOpen: true,
         note, reason: note,
       });
     },
 
-    // Khóa dòng đơn của phân công TRƯỚC khi khóa phân công: cùng thứ tự với phía khách
-    // (service_request -> technician_assignment) để thợ thao tác và khách hủy cùng lúc không bị deadlock.
+    // Khóa dòng đơn (service_request) của phân công này; trả request_id hoặc null. Bắt buộc chạy trong transaction.
+    // Phải gọi TRƯỚC findJob(..., { forUpdate: true }): phía khách (vd. hủy đơn) cũng khóa đơn trước rồi mới khóa phân công.
+    // Hai bên khóa cùng thứ tự thì thợ thao tác và khách hủy cùng lúc chỉ phải chờ nhau, không bị deadlock.
     async lockRequestOfAssignment(assignmentId) {
-      // Khóa dòng chỉ có tác dụng trong transaction; thiếu thì báo lỗi ngay.
       if (!options.transaction) throw new TypeError('Transaction required for row lock');
-      // SQL thuần: đi từ phân công -> lượt đến -> đơn, rồi FOR UPDATE OF sr = chỉ khóa dòng đơn (service_request).
-      // :assignmentId là tham số an toàn (replacements), không nối chuỗi.
       const [rows] = await Request.sequelize.query(
         `SELECT sr.request_id
            FROM hrmss.technician_assignment ta
@@ -324,89 +300,93 @@ export function createTechnicianJobsRepository(context) {
           FOR UPDATE OF sr`,
         { ...options, replacements: { assignmentId } },
       );
-      // Trả id đơn đã khóa; không có phân công thì null.
       return rows[0]?.request_id ?? null;
     },
 
-    // Đọc 1 việc (phân công) kèm toàn bộ lượt đến, đơn và bảng con.
-    // forUpdate = true: khóa dòng phân công để đọc rồi sửa an toàn khi nhiều thao tác cùng lúc.
+    // Lấy đầy đủ 1 việc (phân công + lượt đến + đơn + báo giá, chẩn đoán, vật tư, tiến độ). null = không có.
+    // forUpdate: khóa dòng phân công (chỉ bảng phân công, không khóa các bảng JOIN); cần transaction.
     async findJob(assignmentId, { forUpdate = false } = {}) {
-      // Muốn khóa mà không có transaction thì báo lỗi ngay.
       if (forUpdate && !options.transaction) throw new TypeError('Transaction required for row lock');
-      // Đọc bảng technician_assignment.
       const row = await Assignment.findOne({
         ...options,
-        // Đúng phân công cần tìm.
         where: { assignment_id: assignmentId },
-        // Kèm đầy đủ chi tiết (withDetails = true).
         include: [includeVisit(true)],
-        // forUpdate: FOR UPDATE OF technician_assignment = chỉ khóa dòng phân công, không khóa các bảng JOIN.
         ...(forUpdate ? { lock: { level: Transaction.LOCK.UPDATE, of: Assignment } } : {}),
       });
-      // Có thì trả object thuần, không có thì null.
       return row ? row.get({ plain: true }) : null;
     },
 
-    // Cập nhật các cột của 1 lượt đến (repair_visit); fields do service chọn (vd. visit_status, work_performed...).
+    // Cập nhật các cột của lượt đến (kết quả sửa, chữ ký, gia hạn...).
     async updateVisit(visitId, fields) {
       await Visit.update(fields, { ...options, where: { visit_id: visitId } });
     },
 
-    // Cập nhật các cột của 1 phân công (technician_assignment); vd. giờ bắt đầu đi, giờ đến, trạng thái.
+    // Cập nhật các cột của phân công (trạng thái, giờ bắt đầu đi, giờ đến...).
     async updateAssignment(assignmentId, fields) {
       await Assignment.update(fields, { ...options, where: { assignment_id: assignmentId } });
     },
 
-    // Đổi trạng thái đơn và ghi lịch sử cùng lúc: from = trạng thái cũ, to = trạng thái mới, changedBy = người đổi.
+    // Thợ chính nộp biên bản: kết thúc (ENDED + completed_at) mọi thợ phụ còn ACTIVE của lượt đến.
+    async endSupportsOfVisit(visitId) {
+      await Assignment.update(
+        { assignment_status: 'ENDED', completed_at: new Date() },
+        { ...options, where: { visit_id: visitId, assignment_role: 'SUPPORT', assignment_status: 'ACTIVE' } },
+      );
+    },
+
+    // Thợ chính đang làm lượt đến (ACTIVE); null nếu không có.
+    findLeadOfVisit(visitId) {
+      return Assignment.findOne({
+        ...options, attributes: ['assignment_id', 'technician_id'],
+        where: { visit_id: visitId, assignment_role: 'LEAD', assignment_status: 'ACTIVE' }, raw: true,
+      });
+    },
+
+    // Đổi trạng thái đơn và ghi 1 dòng lịch sử (from -> to, ai đổi, lý do).
+    // Lưu ý: hàm KHÔNG kiểm tra trạng thái hiện tại có đúng là `from` không — service phải tự kiểm tra trước.
     async changeRequestStatus({ requestId, from, to, changedBy, reason }) {
-      // Ghi trạng thái mới vào service_request.
       await Request.update({ request_status: to }, { ...options, where: { request_id: requestId } });
-      // Thêm 1 dòng vào request_status_history để sau này xem lại ai đổi, khi nào, vì sao.
       await History.create(
         { request_id: requestId, changed_by: changedBy, previous_status: from, new_status: to, reason },
         { ...options },
       );
     },
 
-    // Lưu chẩn đoán thợ ghi tại hiện trường: triệu chứng, kết luận, hướng sửa (bảng diagnosis).
+    // Thêm bản chẩn đoán (triệu chứng, nguyên nhân, đề xuất sửa) cho lượt đến; trả dòng vừa tạo.
     async insertDiagnosis({ visitId, recordedBy, symptoms, findings, recommendation }) {
-      // recorded_by = id thợ ghi; recommendation (tên tham số) được lưu vào cột repair_recommendation.
       const created = await Diagnosis.create(
         { visit_id: visitId, recorded_by: recordedBy, symptoms, findings, repair_recommendation: recommendation },
         { ...options },
       );
-      // Trả chẩn đoán vừa lưu dạng object thuần.
       return created.get({ plain: true });
     },
 
-    // Chỉ bản chẩn đoán của chính thợ trên lượt đến hiện tại.
+    // Tìm bản chẩn đoán, chỉ khi nó thuộc lượt đến này VÀ do chính thợ này ghi (thợ không sửa được bản của người khác).
+    // Đang trong transaction thì khóa luôn dòng đó để sửa an toàn.
     findDiagnosis(diagnosisId, visitId, recordedBy) {
       return Diagnosis.findOne({
         ...options,
-        // Điều kiện 3 lớp: đúng id chẩn đoán, đúng lượt đến, đúng thợ đã ghi (chống sửa chẩn đoán của người khác).
         where: { diagnosis_id: diagnosisId, visit_id: visitId, recorded_by: recordedBy },
-        // Đang trong transaction thì khóa dòng chẩn đoán (FOR UPDATE) để sửa an toàn; không có transaction thì đọc bình thường.
         ...(options.transaction ? { lock: { level: Transaction.LOCK.UPDATE, of: Diagnosis } } : {}),
         raw: true,
       });
     },
 
-    // Sửa chẩn đoán; tự ghi updated_at = bây giờ để biết lần sửa cuối.
+    // Sửa bản chẩn đoán; tự đặt updated_at = bây giờ.
     async updateDiagnosis(diagnosisId, fields) {
       await Diagnosis.update({ ...fields, updated_at: new Date() }, { ...options, where: { diagnosis_id: diagnosisId } });
     },
 
-    // Danh mục vật tư (bảng material) cho thợ chọn khi ghi vật tư đã dùng.
+    // Toàn bộ danh mục vật tư (không phân trang, sắp theo id).
     async listMaterials() {
       return Material.findAll({
         ...options,
-        // Xếp theo id tăng dần cho thứ tự ổn định.
         order: [['material_id', 'ASC']],
         raw: true,
       });
     },
 
-    // Tìm 1 vật tư theo id (kiểm tra vật tư thợ chọn có tồn tại không).
+    // 1 vật tư theo id; null = không tồn tại.
     async findMaterialById(materialId) {
       return Material.findOne({
         ...options,
@@ -415,9 +395,8 @@ export function createTechnicianJobsRepository(context) {
       });
     },
 
-    // Ghi vật tư thợ đã dùng trong lượt đến (bảng material_usage).
+    // Ghi 1 lần thợ dùng vật tư trong lượt đến (số lượng, ghi chú); trả dòng vừa tạo.
     async insertMaterialUsage({ visitId, materialId, recordedBy, usedQuantity, notes }) {
-      // Thêm 1 dòng: lượt đến, vật tư, thợ ghi, số lượng đã dùng, ghi chú.
       const created = await MaterialUsage.create(
         {
           visit_id: visitId,
@@ -428,13 +407,12 @@ export function createTechnicianJobsRepository(context) {
         },
         { ...options }
       );
-      // Trả dòng vừa tạo dạng object thuần.
       return created.get({ plain: true });
     },
 
-    // Thợ tạo báo giá mới gửi khách: 1 dòng quotation (trạng thái SENT) + các dòng hạng mục quotation_item.
+    // Tạo báo giá mới kèm các dòng hạng mục; báo giá ở trạng thái SENT ngay (gửi khách luôn, không qua nháp).
+    // Lưu ý: dòng nào có material_id không tồn tại thì bị đặt về null (lặng lẽ, không báo lỗi).
     async insertQuotation({ requestId, createdBy, quotationCode, quotationType, totalAmount, items }) {
-      // Thêm báo giá: mã, đơn, thợ tạo, loại báo giá, trạng thái SENT (đã gửi khách), tổng tiền, thời điểm gửi.
       const createdQuote = await Quotation.create(
         {
           quotation_code: quotationCode,
@@ -447,53 +425,22 @@ export function createTechnicianJobsRepository(context) {
         },
         { ...options }
       );
-      // Lấy id báo giá vừa được DB cấp, để gắn vào từng hạng mục.
       const quotationId = createdQuote.quotation_id;
 
-      // Có hạng mục thì ghi hạng mục.
       if (items && items.length > 0) {
-        // Gom các material_id app gửi lên (bỏ rỗng, bỏ trùng nhờ Set).
-        const matIds = [...new Set(items.map((it) => it.material_id).filter(Boolean))];
-        // Tập id vật tư có thật trong DB; mặc định rỗng, dùng let vì sẽ gán lại.
-        let validMatIds = new Set();
-        // Có material_id thì kiểm tra trong bảng material.
-        if (matIds.length > 0) {
-          // Đọc các vật tư có id nằm trong danh sách (truyền mảng vào where = điều kiện IN).
-          const existing = await Material.findAll({ ...options, attributes: ['material_id'], where: { material_id: matIds }, raw: true });
-          // Lưu lại id hợp lệ (dạng chuỗi) để tra nhanh.
-          validMatIds = new Set(existing.map((m) => String(m.material_id)));
-        }
-        // Chuyển mỗi hạng mục thành 1 dòng quotation_item.
-        const rows = items.map((it) => ({
-          quotation_id: quotationId,
-          item_type: it.item_type,
-          request_service_id: it.request_service_id || null,
-          // material_id chỉ giữ nếu vật tư có thật; id lạ thì lưu null (tránh lỗi khóa ngoại).
-          material_id: it.material_id && validMatIds.has(String(it.material_id)) ? it.material_id : null,
-          description_snapshot: it.description_snapshot,
-          quantity: it.quantity,
-          unit_price: it.unit_price,
-          // Ép về true/false: hạng mục có phải linh kiện thợ mua ngoài không.
-          is_external_purchase: Boolean(it.external_purchase),
-        }));
-        // Ghi một lượt tất cả hạng mục.
-        await QuotationItem.bulkCreate(rows, { ...options });
+        await insertQuotationItems(quotationId, requestId, items);
       }
-      // Trả báo giá vừa tạo dạng object thuần.
       return createdQuote.get({ plain: true });
     },
 
-    // ---- Giới hạn việc, từ chối đơn ----
-    // ---- Khu vực làm việc của thợ (user_information.work_area) ----
-    // Đọc khu vực làm việc và trạng thái bật/tắt nhận việc của thợ (bảng user_information).
+    // ---- Hồ sơ làm việc của thợ (user_information: khu vực, bật/tắt nhận việc) ----
+    // Khu vực làm việc + trạng thái có đang nhận việc không của thợ.
     findWorkArea(technicianId) {
       return Profile.findOne({ ...options, attributes: ['user_id', 'work_area', 'is_accepting_jobs'], where: { user_id: technicianId }, raw: true });
     },
 
-    // Chuyên môn của chính thợ (loại dịch vụ ADMIN đã gán), kèm tên loại.
+    // Chuyên môn của chính thợ (các loại dịch vụ ADMIN đã gán), kèm tên loại và loại đó còn bật không.
     listOwnSpecialties(technicianId) {
-      // Đọc technician_specialty của thợ; INNER JOIN service_category để lấy tên loại và loại còn bật không.
-      // Sắp theo category_id; nest: gom cột bảng nối thành category: { category_name, is_active }.
       return Specialty.findAll({
         ...options, attributes: ['category_id'], where: { technician_id: technicianId },
         include: [{ model: models.service_category, as: 'category', attributes: ['category_name', 'is_active'], required: true }],
@@ -501,225 +448,214 @@ export function createTechnicianJobsRepository(context) {
       });
     },
 
-    // Thợ bật / tắt nhận việc mới (cột is_accepting_jobs).
+    // Thợ bật/tắt "đang nhận việc". Trả số dòng đã sửa (0 = thợ chưa có hồ sơ user_information).
     async updateAvailability(technicianId, isAcceptingJobs) {
-      // fields: ['is_accepting_jobs'] = chỉ cho phép ghi đúng 1 cột này; count = số dòng đã sửa.
       const [count] = await Profile.update({ is_accepting_jobs: isAcceptingJobs }, { ...options, where: { user_id: technicianId }, fields: ['is_accepting_jobs'] });
-      // 0 = không tìm thấy hồ sơ thợ.
       return count;
     },
 
-    // Thợ đổi khu vực làm việc (cột work_area).
+    // Đổi khu vực làm việc của thợ. Trả số dòng đã sửa (0 = thợ chưa có hồ sơ user_information).
     async updateWorkArea(technicianId, workArea) {
-      // Chỉ ghi đúng cột work_area của chính thợ; count = số dòng đã sửa.
       const [count] = await Profile.update({ work_area: workArea }, { ...options, where: { user_id: technicianId }, fields: ['work_area'] });
       return count;
     },
 
     // ---- Đánh giá khách dành cho thợ ----
-    // Thống kê đánh giá của thợ: điểm trung bình, tổng lượt, số lượt 5 sao (1 dòng tổng hợp).
+    // Thống kê đánh giá của thợ: điểm trung bình, tổng số, số lượt 5 sao.
+    // Lưu ý: Postgres trả các số này dạng chuỗi, avg = null khi chưa có đánh giá — service tự đổi sang số.
     async reviewStats(technicianId) {
-      // Hàm dựng SQL của Sequelize: fn = hàm SQL (AVG, COUNT), col = tên cột, literal = đoạn SQL viết sẵn.
       const { fn, col, literal } = Review.sequelize;
       return Review.findOne({
         ...options,
-        // AVG(rating) = điểm trung bình; COUNT(review_id) = tổng lượt; COUNT(CASE WHEN rating = 5) = số lượt 5 sao.
         attributes: [
           [fn('AVG', col('rating')), 'avg'],
           [fn('COUNT', col('review_id')), 'count'],
           [fn('COUNT', literal('CASE WHEN rating = 5 THEN 1 END')), 'five_star'],
         ],
-        // Chỉ đánh giá dành cho thợ này.
         where: { technician_id: technicianId },
         raw: true,
       });
     },
 
-    // Chỉ đánh giá gắn với chính thợ này; không trả thông tin cá nhân của khách.
+    // Danh sách đánh giá của thợ (mới nhất trước, có phân trang), kèm mã đơn.
+    // Chỉ lấy đánh giá của chính thợ này và không lấy thông tin cá nhân của khách.
     async listReviews(technicianId, { page, limit }) {
-      // Lấy 1 trang đánh giá + đếm tổng số để app chia trang.
       const { rows, count } = await Review.findAndCountAll({
         ...options,
-        // Chỉ cột nội dung đánh giá (không có customer_id) để không lộ khách là ai.
         attributes: ['review_id', 'request_id', 'rating', 'review_text', 'punctuality_rating', 'attitude_rating', 'expertise_rating', 'created_at'],
         where: { technician_id: technicianId },
-        // Kèm mã đơn để thợ biết đánh giá thuộc đơn nào (LEFT JOIN service_request).
         include: [{ model: Request, as: 'request', attributes: ['request_code'], required: false }],
-        // Mới nhất trước; cùng thời điểm thì id lớn trước.
         order: [['created_at', 'DESC'], ['review_id', 'DESC']],
-        // limit/offset để chia trang; raw + nest trả object thuần có request: { request_code }.
         limit, offset: (page - 1) * limit, raw: true, nest: true,
       });
-      // Trả các dòng và tổng số.
       return { rows, count };
     },
 
-    // Thợ trả việc: báo giá đang chờ của thợ cũ bị từ chối (như cancelByStaff) để thợ mới không kẹt QUOTATION_PENDING
-    // và tác vụ hết hạn báo giá không tự hủy đơn vì báo giá cũ.
+    // ---- Nhận / từ chối / trả đơn ----
+    // Khi thợ trả việc: chuyển mọi báo giá còn đang chờ (DRAFT / SENT / REVISION_REQUESTED) của đơn sang REJECTED
+    // (giống cancelByStaff). Lý do: báo giá cũ còn treo thì thợ mới nhận đơn bị kẹt chờ báo giá,
+    // và tác vụ tự động "báo giá hết hạn" có thể hủy luôn đơn vì báo giá cũ đó.
     rejectPendingQuotations(requestId, reason) {
-      // Đổi các báo giá của đơn đang ở DRAFT / SENT / REVISION_REQUESTED sang REJECTED, ghi lý do.
       return Quotation.update({ quotation_status: 'REJECTED', rejection_reason: reason },
         { ...options, where: { request_id: requestId, quotation_status: { [Op.in]: ['DRAFT', 'SENT', 'REVISION_REQUESTED'] } } });
     },
 
-    // Khóa dòng đơn đang mở TRƯỚC khi khóa theo thợ: cùng thứ tự với văn phòng giao / hệ thống tự gán (tránh deadlock).
+    // Khóa dòng đơn thợ muốn nhận (trả luôn đơn đó). Phải gọi TRƯỚC lockTechnicianForAccept:
+    // văn phòng giao việc / hệ thống tự gán cũng khóa đơn trước rồi mới khóa thợ, cùng thứ tự thì không deadlock.
     lockOpenRequest(requestId) {
-      // Dùng hàm đọc đơn của dispatch với forUpdate: true (SELECT ... FOR UPDATE trên service_request).
       return createDispatchRepository(context).findRequest(requestId, { forUpdate: true });
     },
 
-    // Khóa theo thợ (advisory lock, tự nhả khi transaction kết thúc): 2 lần "Nhận" cùng lúc của cùng
-    // một thợ chạy lần lượt, nên bước đếm số việc đang giữ không bị vượt giới hạn. Dùng chung khóa với dispatch.
+    // Khóa theo thợ (advisory lock của Postgres, tự nhả khi transaction kết thúc; cần transaction).
+    // Mục đích: nếu cùng 1 thợ bấm "Nhận" 2 đơn cùng lúc thì 2 yêu cầu phải chạy lần lượt,
+    // nhờ vậy bước đếm số việc đang giữ luôn đúng và không vượt giới hạn. Dùng chung khóa với dispatch.
     lockTechnicianForAccept(technicianId) {
       return createDispatchRepository(context).lockTechnician(technicianId);
     },
 
-    // Đếm số việc ACTIVE thợ đang giữ (để chặn nhận quá giới hạn); dùng lại hàm của dispatch.
+    // Số việc thợ đang giữ (phân công ACTIVE). Chỉ chính xác khi đã gọi lockTechnicianForAccept trước.
     countActiveJobs(technicianId) {
       return createDispatchRepository(context).countActiveJobs(technicianId);
     },
 
-    // Lý do chặn thợ tự nhận, tính SAU khi đã khóa theo thợ: đã từ chối / trả đơn này, trùng giờ việc đang giữ.
+    // Kiểm tra thợ có bị chặn nhận đơn này không. Trả { declined, timeConflict }:
+    // declined = thợ đã từ chối / trả đơn này trước đó; timeConflict = trùng khung giờ với việc thợ đang giữ.
+    // Gọi SAU khi đã khóa theo thợ, để kết quả không bị thay đổi bởi lần "Nhận" khác chạy song song.
     async acceptBlockers(technicianId, requestId) {
-      // Lấy danh sách thợ ứng viên của đơn (kèm cờ declined, time_conflict) từ truy vấn chung của dispatch.
       const rows = await createDispatchRepository(context).candidateRows(requestId);
-      // Tìm dòng của chính thợ đang bấm "Nhận" (so dạng chuỗi để không lệch kiểu).
       const row = rows.find((r) => String(r.user_id) === String(technicianId));
-      // Không thấy dòng thì 2 cờ là false; ép Boolean cho chắc chắn true/false.
       return { declined: Boolean(row?.declined), timeConflict: Boolean(row?.time_conflict) };
     },
 
-    // Đọc trạng thái hiện tại của đơn (chỉ id và request_status).
+    // Chỉ lấy id + trạng thái của đơn (truy vấn nhẹ); null = không có đơn.
     findRequestStatus(requestId) {
       return Request.findOne({ ...options, attributes: ['request_id', 'request_status'], where: { request_id: requestId }, raw: true });
     },
 
-    // Ghi nhận thợ từ chối / trả đơn (bảng open_request_decline) để đơn không hiện lại cho thợ đó.
+    // Ghi nhận thợ từ chối / trả đơn này (để sau không hiện lại và không cho nhận lại).
+    // Đã có bản ghi rồi thì bỏ qua (ignoreDuplicates), gọi nhiều lần không lỗi.
     async insertDecline({ requestId, technicianId, reason }) {
-      // bulkCreate với ignoreDuplicates: true = nếu thợ đã từ chối đơn này rồi thì bỏ qua, không báo lỗi trùng.
       await Decline.bulkCreate(
         [{ request_id: requestId, technician_id: technicianId, reason: reason ?? null }],
         { ...options, ignoreDuplicates: true },
       );
     },
 
-    // Cập nhật các cột của đơn (service_request); fields do service chọn.
+    // Cập nhật các cột của đơn. Lưu ý: đổi trạng thái đơn thì dùng changeRequestStatus để có lịch sử.
     async updateRequest(requestId, fields) {
       await Request.update(fields, { ...options, where: { request_id: requestId } });
     },
 
     // ---- Tiến độ & vật tư ----
-    // % tiến độ gần nhất thợ đã báo cho lượt đến; service dùng làm % mặc định khi app báo tiến độ mà không gửi % (giữ nguyên % cũ).
+    // % tiến độ mới nhất của lượt đến; chưa cập nhật lần nào thì trả 0.
     async lastProgressPercent(visitId) {
-      // Lấy 1 dòng repair_progress_update mới nhất (theo thời điểm ghi, rồi theo id) của lượt đến; chỉ cần cột %.
       const row = await ProgressUpdate.findOne({
         ...options, attributes: ['progress_percent'], where: { visit_id: visitId },
         order: [['recorded_at', 'DESC'], ['progress_id', 'DESC']], raw: true,
       });
-      // Có thì đổi sang số; chưa báo lần nào thì coi là 0%.
       return row ? Number(row.progress_percent) : 0;
     },
 
-    // Lần nhắc duyệt báo giá gần nhất của đơn (chống spam thông báo cho khách).
+    // Thời điểm gần nhất đã nhắc khách duyệt báo giá của đơn (null = chưa nhắc lần nào).
+    // Service dùng để chặn thợ bấm nhắc liên tục, tránh spam thông báo cho khách.
     async lastQuoteReminderAt(requestId) {
-      // Thông báo loại QUOTE_REMINDER mới nhất của đơn (bảng notification); chỉ lấy thời điểm tạo.
       const row = await Notification.findOne({
         ...options, attributes: ['created_at'],
         where: { request_id: requestId, notification_type: 'QUOTE_REMINDER' },
         order: [['created_at', 'DESC']], raw: true,
       });
-      // Chưa từng nhắc thì null.
       return row?.created_at ?? null;
     },
 
-    // Ghi 1 lần báo tiến độ: lượt đến, phân công, thợ ghi, % tiến độ, ghi chú (bảng repair_progress_update).
+    // Thêm 1 lần cập nhật tiến độ (% + ghi chú); trả dòng vừa tạo.
     async insertProgress({ visitId, assignmentId, recordedBy, percent, note }) {
       const created = await ProgressUpdate.create(
         { visit_id: visitId, assignment_id: assignmentId, recorded_by: recordedBy, progress_percent: percent, note },
         { ...options },
       );
-      // Trả dòng vừa tạo dạng object thuần.
       return created.get({ plain: true });
     },
 
-    // Tìm 1 lần báo tiến độ, phải thuộc đúng lượt đến (chống sửa tiến độ của việc khác).
+    // Tìm 1 cập nhật tiến độ, chỉ khi nó thuộc đúng lượt đến này (chặn sửa/xóa của đơn khác).
+    // Đang trong transaction thì khóa luôn dòng đó.
     findProgress(progressId, visitId) {
       return ProgressUpdate.findOne({
         ...options,
         where: { progress_id: progressId, visit_id: visitId },
-        // Đang trong transaction thì khóa dòng (FOR UPDATE) để sửa / xóa an toàn.
         ...(options.transaction ? { lock: { level: Transaction.LOCK.UPDATE, of: ProgressUpdate } } : {}),
         raw: true,
       });
     },
 
-    // Sửa 1 lần báo tiến độ (fields do service chọn).
+    // Sửa 1 cập nhật tiến độ (gọi findProgress trước để kiểm tra quyền).
     async updateProgress(progressId, fields) {
       await ProgressUpdate.update(fields, { ...options, where: { progress_id: progressId } });
     },
 
-    // Xóa 1 lần báo tiến độ (DELETE theo progress_id).
+    // Xóa 1 cập nhật tiến độ (gọi findProgress trước để kiểm tra quyền).
     async deleteProgress(progressId) {
       await ProgressUpdate.destroy({ ...options, where: { progress_id: progressId } });
     },
 
     // ---- Các bước thực hiện ----
-    // Tìm 1 bước thực hiện, phải thuộc đúng đơn này (chống sửa bước của đơn khác).
+    // Tìm 1 bước thực hiện, chỉ khi nó thuộc đúng đơn này. Đang trong transaction thì khóa luôn dòng đó.
     findProcedureStep(stepId, requestId) {
       return ProcedureStep.findOne({
         ...options,
         where: { step_id: stepId, request_id: requestId },
-        // Đang trong transaction thì khóa dòng bước (FOR UPDATE) để cập nhật an toàn.
         ...(options.transaction ? { lock: { level: Transaction.LOCK.UPDATE, of: ProcedureStep } } : {}),
         raw: true,
       });
     },
 
-    // Cập nhật 1 bước thực hiện (service truyền: step_status, measurements = số đo, checked_items = mục đã tích, note).
+    // Cập nhật 1 bước thực hiện (vd. đánh dấu đã xong).
     async updateProcedureStep(stepId, fields) {
       await ProcedureStep.update(fields, { ...options, where: { step_id: stepId } });
     },
 
-    // Ảnh của lần sửa này do chính thợ tải lên (chặn gắn ảnh của đơn khác vào bước).
+    // Trong danh sách ảnh gửi lên, lấy ra những ảnh thuộc lượt đến này VÀ do chính thợ tải lên.
+    // Service so số lượng trả về với số gửi lên để chặn gắn ảnh của đơn khác / người khác vào bước.
     findVisitPhotos(attachmentIds, visitId, uploadedBy) {
       return Attachment.findAll({
         ...options,
         attributes: ['attachment_id'],
-        // id ảnh nằm trong danh sách app gửi VÀ thuộc lượt đến này VÀ do chính thợ này tải lên.
         where: { attachment_id: { [Op.in]: attachmentIds }, visit_id: visitId, uploaded_by: uploadedBy },
         raw: true,
       });
     },
 
-    // Gắn các ảnh (bảng attachment) vào 1 bước thực hiện bằng cách ghi procedure_step_id.
+    // Gắn các ảnh vào 1 bước thực hiện. Lưu ý: hàm không tự kiểm tra quyền, phải gọi findVisitPhotos trước.
     async linkPhotosToStep(attachmentIds, stepId) {
       await Attachment.update({ procedure_step_id: stepId }, { ...options, where: { attachment_id: { [Op.in]: attachmentIds } } });
     },
 
-    // Đếm số ảnh đã gắn vào bước (bước bắt chụp ảnh mà chưa có ảnh thì không cho hoàn thành).
+    // Số ảnh minh chứng đã gắn vào bước.
     countStepPhotos(stepId) {
       return Attachment.count({ ...options, where: { procedure_step_id: stepId } });
     },
 
-    // Tìm 1 dòng vật tư đã dùng, phải thuộc đúng lượt đến (chống sửa vật tư của việc khác).
+    // Tìm 1 dòng vật tư đã dùng, chỉ khi nó thuộc đúng lượt đến này (chặn sửa/xóa của đơn khác).
     findMaterialUsage(usageId, visitId) {
       return MaterialUsage.findOne({ ...options, where: { usage_id: usageId, visit_id: visitId }, raw: true });
     },
 
-    // Sửa 1 dòng vật tư đã dùng (số lượng, ghi chú...).
+    // Sửa 1 dòng vật tư đã dùng (gọi findMaterialUsage trước để kiểm tra quyền).
     async updateMaterialUsage(usageId, fields) {
       await MaterialUsage.update(fields, { ...options, where: { usage_id: usageId } });
     },
 
-    // Xóa 1 dòng vật tư đã dùng.
+    // Xóa 1 dòng vật tư đã dùng (gọi findMaterialUsage trước để kiểm tra quyền).
     async deleteMaterialUsage(usageId) {
       await MaterialUsage.destroy({ ...options, where: { usage_id: usageId } });
     },
 
-    // Báo giá INITIAL bị khách yêu cầu báo giá lại: thay hạng mục và gửi lại chính báo giá đó
-    // (mỗi đơn chỉ 1 báo giá INITIAL - ux_quotation_one_initial).
+    // Khách bấm "yêu cầu báo giá lại": sửa và gửi lại CHÍNH báo giá đó, không tạo báo giá mới
+    // (mỗi đơn chỉ được 1 báo giá INITIAL — ràng buộc ux_quotation_one_initial).
+    // Cách làm: đưa báo giá về SENT, xóa lựa chọn cũ của khách, xóa hết hạng mục cũ rồi thêm lại hạng mục mới.
+    // Lưu ý: chỉ đổi trạng thái khi báo giá đang REVISION_REQUESTED, nhưng phần xóa/thêm hạng mục thì chạy luôn
+    // -> service phải chắc chắn báo giá đang ở REVISION_REQUESTED trước khi gọi.
+    // Giống insertQuotation: dòng có material_id không tồn tại thì bị đặt về null.
     async reviseQuotation({ quotationId, totalAmount, items }) {
-      // Đưa báo giá về SENT với tổng tiền mới, giờ gửi mới; xóa quyết định / lý do / ghi chú cũ của khách.
       await Quotation.update(
         {
           quotation_status: 'SENT',
@@ -730,27 +666,17 @@ export function createTechnicianJobsRepository(context) {
           rejection_reason: null,
           revision_note: null,
         },
-        // Chỉ khi báo giá đang REVISION_REQUESTED (khách đã yêu cầu báo lại).
         { ...options, where: { quotation_id: quotationId, quotation_status: 'REVISION_REQUESTED' } },
       );
-      // Xóa toàn bộ hạng mục cũ của báo giá.
+      // Xóa hạng mục cũ kéo theo dòng bảo hành PENDING của chúng (ON DELETE CASCADE).
       await QuotationItem.destroy({ ...options, where: { quotation_id: quotationId } });
-      // Ghi lại một lượt các hạng mục mới (cột giống insertQuotation).
-      await QuotationItem.bulkCreate(items.map((it) => ({
-        quotation_id: quotationId,
-        item_type: it.item_type,
-        request_service_id: it.request_service_id || null,
-        material_id: it.material_id || null,
-        description_snapshot: it.description_snapshot,
-        quantity: it.quantity,
-        unit_price: it.unit_price,
-        is_external_purchase: Boolean(it.external_purchase),
-      })), { ...options });
+      const { request_id: requestId } = await Quotation.findOne({ ...options, where: { quotation_id: quotationId }, attributes: ['request_id'], raw: true });
+      await insertQuotationItems(quotationId, requestId, items);
     },
 
-    // Dòng báo giá của đúng đơn này (kèm trạng thái báo giá) — để thợ gắn biên lai linh kiện mua ngoài.
+    // Tìm 1 dòng báo giá, chỉ khi nó thuộc báo giá của đúng đơn này; kèm trạng thái báo giá.
+    // Dùng khi thợ gắn ảnh biên lai cho linh kiện mua ngoài. null = không thấy / không thuộc đơn này.
     async findQuotationItem(itemId, requestId) {
-      // Đọc quotation_item theo id, INNER JOIN quotation có request_id = đơn này (hạng mục đơn khác sẽ không tìm thấy).
       const row = await QuotationItem.findOne({
         ...options, where: { quotation_item_id: itemId },
         attributes: ['quotation_item_id', 'is_external_purchase', 'receipt_attachment_id'],
@@ -758,43 +684,36 @@ export function createTechnicianJobsRepository(context) {
           attributes: ['quotation_id', 'quotation_status'] }],
         raw: true, nest: true,
       });
-      // Không thấy thì null.
       return row ?? null;
     },
 
-    // Gắn ảnh biên lai (receipt_attachment_id) vào hạng mục; chỉ hạng mục mua ngoài (is_external_purchase) mới được gắn.
+    // Gắn ảnh biên lai vào dòng báo giá. Chỉ có tác dụng với dòng mua ngoài (is_external_purchase = true).
     async setQuotationItemReceipt(itemId, attachmentId) {
       await QuotationItem.update({ receipt_attachment_id: attachmentId },
         { ...options, where: { quotation_item_id: itemId, is_external_purchase: true } });
     },
 
-    // Đơn mà thợ đang trên đường tới (đã bấm "đang đến", chưa check-in): nhận vị trí realtime.
+    // Id các đơn thợ đang trên đường tới (đã bấm "đang đến" nhưng chưa check-in).
+    // Khách của các đơn này sẽ nhận vị trí realtime của thợ.
     async onTheWayRequestIds(technicianId) {
       const rows = await Assignment.findAll({
         ...options,
-        // attributes: [] = không lấy cột nào của phân công, chỉ cần request_id từ bảng nối.
         attributes: [],
-        // Phân công của thợ, đang ACTIVE, đã bắt đầu đi (travel_started_at khác null), chưa đến nơi (arrived_at null).
         where: { technician_id: technicianId, assignment_status: 'ACTIVE', travel_started_at: { [Op.ne]: null }, arrived_at: null },
-        // INNER JOIN repair_visit để lấy request_id của lượt đến.
         include: [{ model: Visit, as: 'visit', attributes: ['request_id'], required: true }],
         raw: true,
         nest: true,
       });
-      // Rút ra mảng id đơn.
       return rows.map((r) => r.visit.request_id);
     },
 
-    // Lưu vị trí GPS mới nhất của thợ (bảng user_location_state, mỗi thợ 1 dòng).
+    // Lưu vị trí hiện tại của thợ (mỗi thợ 1 dòng: chưa có thì thêm, có rồi thì ghi đè).
+    // Tắt chia sẻ vị trí -> xóa tọa độ (null), không giữ lại vị trí cũ.
+    // Phiên chia sẻ hết hạn sau 12 giờ kể từ lần gửi gần nhất.
     async upsertTechnicianLocation({ technicianId, latitude, longitude, accuracy, sharingEnabled }) {
-      // Thời điểm hiện tại, dùng cho giờ ghi / giờ nhận vị trí.
       const now = new Date();
-      // Phiên chia sẻ vị trí hết hạn sau 12 giờ (12 * 3600 * 1000 mili-giây).
       const expiresAt = new Date(now.getTime() + 12 * 3600 * 1000);
-      // Thợ có bật chia sẻ vị trí không (ép về true/false).
       const isEnabled = Boolean(sharingEnabled);
-      // upsert = có dòng của thợ rồi thì cập nhật, chưa có thì thêm mới.
-      // Tắt chia sẻ thì xóa tọa độ (null) để khách không thấy vị trí cũ.
       await LocationState.upsert(
         {
           user_id: technicianId,
@@ -809,7 +728,6 @@ export function createTechnicianJobsRepository(context) {
         },
         { ...options }
       );
-      // Trả lại cho app trạng thái vừa lưu (tọa độ đổi sang số, thời gian dạng chuỗi ISO).
       return {
         location_sharing_enabled: isEnabled,
         latitude: isEnabled ? Number(latitude) : null,

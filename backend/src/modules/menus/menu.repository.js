@@ -10,7 +10,7 @@ const MENU_COLUMNS = [
   'permission_id', 'sort_order', 'is_active', 'is_external', 'is_collapse', 'collapse_title', 'expand_title',
 ];
 
-// Cột DB -> tên cột khi ghi; chỉ những khóa có mặt trong patch mới được ghi.
+// Khóa camelCase trong patch -> tên cột DB khi ghi; chỉ những khóa có mặt trong patch mới được ghi.
 const WRITABLE = {
   parentId: 'parent_id', type: 'type', title: 'title', path: 'path', icon: 'icon', badge: 'badge',
   badgeVariant: 'badge_variant', permissionId: 'permission_id', sortOrder: 'sort_order', isActive: 'is_active',
@@ -32,6 +32,7 @@ export function createMenuRepository(context) {
   const { models, options } = ormContext(context);
   const { menu: Menu, permission: Permission } = models;
 
+  // Chuẩn hóa cột type; giá trị lạ thì đọc như 'item' và ghi cảnh báo.
   function toType(value, key) {
     if (MENU_TYPES.includes(value)) return value;
     // CHECK constraint đã chặn; nhánh này chỉ phòng khi constraint bị gỡ. Một dòng hỏng
@@ -40,6 +41,8 @@ export function createMenuRepository(context) {
     return 'item';
   }
 
+  // Đọc mọi dòng menu (kể cả dòng tắt) thành object camelCase, kèm mã quyền tra từ permission_id.
+  // Lưu ý: permission_id trỏ vào quyền không còn thì permission = null (dòng hỏng), không ném lỗi.
   async function findAllAdmin() {
     const [rows, permissions] = await Promise.all([
       Menu.findAll({ ...options, attributes: MENU_COLUMNS, order: [['sort_order', 'ASC'], ['menu_id', 'ASC']], raw: true }),
@@ -76,6 +79,7 @@ export function createMenuRepository(context) {
   return {
     findAllAdmin,
 
+    // Các dòng cho sidebar: đang bật, cha (nếu có) cũng đang bật, quyền gắn kèm còn tồn tại; thêm parentKey.
     async findActive() {
       const active = (await findAllAdmin()).filter((row) => row.isActive);
       const keyById = new Map(active.map((row) => [row.id, row.key]));
@@ -93,10 +97,12 @@ export function createMenuRepository(context) {
       return result;
     },
 
+    // Một dòng menu theo id (đọc cả bảng rồi tìm); không có thì null.
     async findAdminById(menuId) {
       return (await findAllAdmin()).find((row) => row.id === String(menuId)) ?? null;
     },
 
+    // Danh mục quyền cho ô chọn quyền trên trang Quản lý menu, sắp theo mã.
     async findPermissions() {
       const rows = await Permission.findAll({
         ...options, attributes: ['permission_id', 'permission_code', 'description'],
@@ -105,6 +111,7 @@ export function createMenuRepository(context) {
       return rows.map((row) => ({ id: String(row.permission_id), code: row.permission_code, description: row.description }));
     },
 
+    // Thêm một dòng menu (ghi created_by/updated_by = người thao tác), trả menu_id dạng chuỗi.
     async createMenu(input) {
       const created = await Menu.create({
         menu_key: input.key,

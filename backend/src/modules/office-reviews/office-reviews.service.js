@@ -46,9 +46,12 @@ const extensionDecisionSchema = z.object({
     { message: 'Rejecting an extension requires a reason (at least 5 characters).', path: ['note'] })
   .refine((d) => d.decision === 'APPROVED' || d.scheduled_end === undefined,
     { message: 'scheduled_end is only allowed when approving.', path: ['scheduled_end'] });
+// Đổi ngày giờ sang chuỗi ISO; trống -> null.
 const iso = (v) => (v ? new Date(v).toISOString() : null);
 
+// Parse body theo schema (input trống coi như {}); sai thì ném 400.
 const parse = (schema, input, message) => sharedParse(schema, input ?? {}, message, 'body');
+// Làm sạch HTML của ghi chú; chuỗi rỗng -> null.
 const clean = (v) => (v ? sanitizeRichText(v) : null);
 
 // Bước văn phòng của app mới: nghiệm thu biên bản thợ nộp (WF2) và thẩm định yêu cầu bảo hành (WF4).
@@ -60,6 +63,7 @@ export function createOfficeReviewsService({
   // Duyệt bảo hành xong thì tự gán thợ (module dispatch).
   dispatch = defaultDispatch,
 } = {}) {
+  // Kiểm tra id, khóa dòng đơn (FOR UPDATE); không có thì 404. Phải gọi trong transaction.
   async function lockRequest(repo, rawId) {
     const { id } = parse(idSchema, { id: rawId }, 'Invalid request ID.');
     const request = await repo.findRequest(id, { forUpdate: true });
@@ -86,6 +90,7 @@ export function createOfficeReviewsService({
 
     // POST /office/requests/:id/acceptance — văn phòng duyệt biên bản (app: officeApproveCompletion):
     // chỉ khi khách đã thanh toán đủ; ghi repair_result_review, đơn COMPLETED, cộng điểm, báo khách và thợ.
+    // Lưu ý: nhận cả đơn còn ở trạng thái chờ thanh toán, miễn số tiền còn lại (billing.outstanding) = 0.
     async decideAcceptance(staffId, rawId, input) {
       const data = parse(acceptanceSchema, input, 'Invalid acceptance decision.');
       const result = await transaction(async (client) => {
@@ -129,7 +134,8 @@ export function createOfficeReviewsService({
     },
 
     // POST /office/requests/:id/warranty-decision — thẩm định bảo hành (app: officeApproveWarranty).
-    // Duyệt -> RECEIVED (mở cho thợ nhận như đơn thường). Từ chối -> CANCELLED_BY_STAFF kèm lý do.
+    // Duyệt -> RECEIVED (mở cho thợ nhận như đơn thường) rồi thử tự gán thợ. Từ chối -> CANCELLED_BY_STAFF kèm lý do.
+    // Lưu ý: đơn gốc đã hết bảo hành vẫn duyệt được; kết quả có warning APPROVED_OUT_OF_WARRANTY.
     async decideWarranty(staffId, rawId, input) {
       const data = parse(warrantySchema, input, 'Invalid warranty decision.');
       const result = await transaction(async (client) => {
