@@ -12,7 +12,7 @@ import { createBillingRepository } from './billing.repository.js';
 import { createPayosClient } from './payos-client.js';
 import { bankNameOf } from './bank-names.js';
 import { addDaysYmd, vnYmd } from '../../shared/utils/vn-date.js';
-import { warrantyOnAcceptance } from '../customer-requests/warranty-policy.js';
+import { warrantyOnAcceptance, warrantyStartYmd } from '../customer-requests/warranty-policy.js';
 import { parseOrThrow as sharedParse } from '../../shared/utils/validation.js';
 
 // Logger con gắn nhãn "Billing" để lọc log của phần hóa đơn / thanh toán.
@@ -354,8 +354,8 @@ export function createBillingOps(repo, {
       const acceptedAt = record.acceptance_date ?? at;
       const warranty = warrantyOnAcceptance(request, { outcome: 'PASSED', acceptedAt });
       if (warranty) await repo.updateRequest(requestId, warranty);
-      // Bảo hành linh kiện của báo giá đã duyệt bắt đầu cùng ngày nghiệm thu (như office-records).
-      const parts = (await repo.activateMaterialWarranties?.(requestId, vnYmd(new Date(acceptedAt)))) ?? 0;
+      // Bảo hành linh kiện của báo giá đã duyệt bắt đầu cùng ngày với bảo hành dịch vụ (như office-records).
+      const parts = (await repo.activateMaterialWarranties?.(requestId, warrantyStartYmd(acceptedAt))) ?? 0;
       const visit = await repo.latestVisit(requestId);
       if (visit) {
         await repo.insertResultReview({ visit_id: visit.visit_id, reviewed_by: systemId, review_outcome: 'APPROVED',

@@ -20,7 +20,7 @@ export function createMaterialWarrantyRepository(context) {
     },
 
     // Nghiệm thu PASSED: kích hoạt các dòng PENDING của đơn thuộc báo giá đã APPROVED.
-    // Bắt đầu = startYmd (ngày nghiệm thu giờ VN), hết hạn = bắt đầu + số ngày đã chụp. Chạy lại không đổi gì (chỉ PENDING).
+    // Bắt đầu = startYmd (ngày sau ngày nghiệm thu, giờ VN — warrantyStartYmd), hết hạn = bắt đầu + số ngày đã chụp. Chạy lại không đổi gì (chỉ PENDING).
     // Trả số dòng được kích hoạt.
     async activateForRequest(requestId, startYmd) {
       const rows = await database.query(`

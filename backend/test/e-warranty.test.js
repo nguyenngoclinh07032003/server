@@ -2,7 +2,7 @@
 // mã BH-<mã đơn gốc>, thẻ bảo hành trong chi tiết đơn của văn phòng, cảnh báo duyệt bảo hành khi đơn gốc đã hết hạn.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { warrantyDaysForServices, warrantyInfo, warrantyCodeOf } from '../src/modules/customer-requests/warranty-policy.js';
+import { warrantyDaysForServices, warrantyInfo, warrantyCodeOf, evaluateWarrantyEligibility } from '../src/modules/customer-requests/warranty-policy.js';
 import { createOfficeRecordsService } from '../src/modules/office-records/office-records.service.js';
 import { createOfficeReviewsService } from '../src/modules/office-reviews/office-reviews.service.js';
 import { noopNotifier } from '../src/modules/notifications/notifications.notifier.js';
@@ -54,6 +54,17 @@ test('Thẻ bảo hành: NO_WARRANTY / NONE / VALID / EXPIRING_SOON (<= 7 ngày)
   assert.deepEqual([expired.status, expired.remaining_days], ['OUT_OF_WARRANTY', -5]);
 });
 
+test('Ngày nghiệm thu (bảo hành hiệu lực từ hôm sau): thẻ NONE kèm ngày, chưa gửi yêu cầu bảo hành được', () => {
+  const now = new Date('2026-11-22T03:00:00Z'); // 10:00 ngày 22/11 giờ VN
+  const req = { request_id: 1, request_type: 'STANDARD', request_status: 'COMPLETED', request_code: 'REQ-1', warranty_days: 30,
+    warranty_start_date: '2026-11-23', warranty_end_date: '2026-12-23' };
+  const card = warrantyInfo(req, now);
+  assert.deepEqual([card.status, card.starts_at, card.expires_at, card.remaining_days], ['NONE', '2026-11-23', '2026-12-23', null]);
+  const check = evaluateWarrantyEligibility(req, { now });
+  assert.deepEqual([check.eligible, check.reason_code], [false, 'WARRANTY_NOT_STARTED']);
+  assert.equal(evaluateWarrantyEligibility(req, { now: new Date('2026-11-23T03:00:00Z') }).eligible, true, 'từ hôm sau thì gửi được');
+});
+
 function recordsRepo(request) {
   const state = { request: { ...request }, records: [], updates: [] };
   return {
@@ -71,17 +82,17 @@ function recordsRepo(request) {
 const finished = { request_id: 5, request_code: 'REQ-5', request_status: 'COMPLETED', request_type: 'STANDARD', warranty_days: 90, warranty_start_date: null };
 const passed = { acceptance_outcome: 'PASSED', customer_confirmation_method: 'PAPER', acceptance_date: '2026-11-21T20:00:00Z' };
 
-test('Biên bản nghiệm thu PASSED đầu tiên bắt đầu bảo hành (ngày nghiệm thu giờ VN + số ngày của đơn); lần sau giữ nguyên', async () => {
+test('Biên bản nghiệm thu PASSED đầu tiên bắt đầu bảo hành (ngày sau ngày nghiệm thu giờ VN + số ngày của đơn); lần sau giữ nguyên', async () => {
   const repo = recordsRepo(finished);
   const service = createOfficeRecordsService({ transaction: (w) => w({}), repository: () => repo });
 
   const failed = await service.createAcceptance(3, 5, { ...passed, acceptance_outcome: 'FAILED' });
   assert.equal(failed.warranty_started, null, 'FAILED không bắt đầu bảo hành');
 
-  // 20:00 UTC ngày 21/11 = 03:00 ngày 22/11 giờ VN.
+  // 20:00 UTC ngày 21/11 = 03:00 ngày 22/11 giờ VN -> hiệu lực từ 23/11.
   const first = await service.createAcceptance(3, 5, passed);
-  assert.deepEqual(first.warranty_started, { warranty_start_date: '2026-11-22', warranty_end_date: '2027-02-20' });
-  assert.equal(repo.state.request.warranty_start_date, '2026-11-22');
+  assert.deepEqual(first.warranty_started, { warranty_start_date: '2026-11-23', warranty_end_date: '2027-02-21' });
+  assert.equal(repo.state.request.warranty_start_date, '2026-11-23');
 
   const again = await service.createAcceptance(3, 5, { ...passed, acceptance_date: '2026-11-21T23:00:00Z' });
   assert.equal(again.warranty_started, null);
@@ -96,7 +107,7 @@ test('Ngày nghiệm thu trước ngày sửa xong bị chặn (so theo ngày VN
   assert.equal(repo.state.records.length, 0, 'không ghi biên bản');
   // 00:30 ngày 21/11 giờ VN: cùng ngày sửa xong (sớm hơn giờ sửa xong) vẫn nhận.
   const sameDay = await service.createAcceptance(3, 5, { ...passed, acceptance_date: '2026-11-20T17:30:00Z' });
-  assert.equal(sameDay.warranty_started.warranty_start_date, '2026-11-21');
+  assert.equal(sameDay.warranty_started.warranty_start_date, '2026-11-22');
   await assert.rejects(() => service.updateAcceptance(5, 1, { acceptance_date: '2026-10-01T03:00:00Z' }),
     (e) => e.code === 'VALIDATION_ERROR');
 

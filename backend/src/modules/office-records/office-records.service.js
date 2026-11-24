@@ -6,7 +6,7 @@ import { sanitizeRichText } from '../../shared/utils/security.js';
 import { toId, toIsoTimestamp } from '../../shared/utils/format.js';
 import { parseOrThrow } from '../../shared/utils/validation.js';
 import { createOfficeRecordsRepository } from './office-records.repository.js';
-import { warrantyOnAcceptance } from '../customer-requests/warranty-policy.js';
+import { warrantyOnAcceptance, warrantyStartYmd } from '../customer-requests/warranty-policy.js';
 import { vnYmd } from '../../shared/utils/vn-date.js';
 import {
   createAcceptanceSchema, updateAcceptanceSchema, createInvoiceSchema, updateInvoiceSchema,
@@ -72,7 +72,7 @@ export function createOfficeRecordsService({
     const acceptedAt = record.acceptance_date ?? Date.now();
     // Repo giả của test cũ không có activateMaterialWarranties.
     const parts = record.acceptance_outcome === 'PASSED'
-      ? (await repo.activateMaterialWarranties?.(request.request_id, vnYmd(new Date(acceptedAt)))) ?? 0 : 0;
+      ? (await repo.activateMaterialWarranties?.(request.request_id, warrantyStartYmd(acceptedAt))) ?? 0 : 0;
     const warranty = warrantyOnAcceptance(request, { outcome: record.acceptance_outcome, acceptedAt });
     if (warranty) await repo.updateRequest(request.request_id, warranty);
     return { warranty, parts };

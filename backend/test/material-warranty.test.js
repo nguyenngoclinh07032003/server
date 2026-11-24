@@ -35,6 +35,8 @@ test('Trạng thái hiển thị theo ngày VN; đổi mới chỉ khi ACTIVE c�
     warranty_start_date: '2026-06-01', warranty_end_date: '2026-11-28', replaces_id: null, ...over });
   assert.equal(materialWarrantyStatus(row({ warranty_status: 'PENDING', warranty_start_date: null, warranty_end_date: null }), now), 'PENDING');
   assert.equal(materialWarrantyStatus(row({ warranty_end_date: '2027-01-01' }), now), 'VALID');
+  assert.equal(materialWarrantyStatus(row({ warranty_start_date: '2026-11-24', warranty_end_date: '2027-05-23' }), now), 'PENDING',
+    'đã nghiệm thu nhưng chưa tới ngày hiệu lực');
   assert.equal(materialWarrantyStatus(row(), now), 'EXPIRING_SOON');
   assert.equal(materialWarrantyStatus(row({ warranty_end_date: '2026-11-22' }), now), 'OUT_OF_WARRANTY');
   assert.equal(materialWarrantyStatus(row({ warranty_status: 'VOID' }), now), 'VOID');
@@ -82,7 +84,7 @@ test('Văn phòng đổi linh kiện mới: dòng cũ REPLACED, dòng mới ACTI
   await assert.rejects(service.void(4, '7', '2', { reason: 'Hủy lần hai' }), { code: 'MATERIAL_WARRANTY_CLOSED' });
 });
 
-test('Biên bản PASSED kích hoạt bảo hành linh kiện (kể cả dịch vụ không có bảo hành), ngày bắt đầu = ngày nghiệm thu VN', async () => {
+test('Biên bản PASSED kích hoạt bảo hành linh kiện (kể cả dịch vụ không có bảo hành), ngày bắt đầu = ngày sau ngày nghiệm thu VN', async () => {
   const calls = [];
   const repo = {
     async findRequest() {
@@ -102,7 +104,7 @@ test('Biên bản PASSED kích hoạt bảo hành linh kiện (kể cả dịch 
   const ok = await service.createAcceptance(3, 5, {
     acceptance_outcome: 'PASSED', customer_confirmation_method: 'PAPER', acceptance_date: '2026-11-21T20:00:00Z' });
   assert.deepEqual([ok.warranty_started, ok.material_warranties_started], [null, 2]);
-  assert.deepEqual(calls, [[5, '2026-11-22']], '03:00 ngày 22/11 giờ VN');
+  assert.deepEqual(calls, [[5, '2026-11-23']], '03:00 ngày 22/11 giờ VN -> hiệu lực từ 23/11');
 });
 
 test('Chi tiết đơn: mỗi dòng báo giá kèm warranties (cũ trước)', () => {

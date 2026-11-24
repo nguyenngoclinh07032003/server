@@ -7,7 +7,7 @@ export { addDaysYmd, diffDaysYmd };
 const VN_OFFSET_MS = 7 * 60 * 60 * 1000;
 
 // Thời hạn bảo hành (tài liệu E-Warranty 22/11/2026, nhóm chốt 22/11): số ngày theo dịch vụ; dịch vụ không đặt số ngày
-// (vệ sinh, bơm ga...) thì không có bảo hành. Bắt đầu từ ngày biên bản nghiệm thu PASSED; còn <= 7 ngày là "sắp hết hạn".
+// (vệ sinh, bơm ga...) thì không có bảo hành. Bắt đầu từ ngày sau ngày biên bản nghiệm thu PASSED (chốt 24/11); còn <= 7 ngày là "sắp hết hạn".
 export const EXPIRING_SOON_DAYS = 7;
 
 // Khoảng bảo hành của một đơn — một nguồn cho thẻ bảo hành (warrantyInfo) và quyền gửi bảo hành (evaluateWarrantyEligibility).
@@ -31,14 +31,17 @@ export function warrantyDaysForServices(services) {
 // Mã bảo hành điện tử = "BH-" + mã đơn gốc.
 export const warrantyCodeOf = (requestCode) => `BH-${requestCode}`;
 
+// Bảo hành (dịch vụ và linh kiện) hiệu lực từ ngày SAU ngày nghiệm thu PASSED, theo giờ VN (nhóm chốt 24/11/2026).
+export const warrantyStartYmd = (acceptedAt = new Date()) => addDaysYmd(vnYmd(new Date(acceptedAt)), 1);
+
 // Ngày bảo hành khi đơn được nghiệm thu đạt (PASSED). Dùng chung cho văn phòng lập biên bản (office-records) và
 // nghiệm thu tự động khi khách trả đủ qua payOS (billing) để hai đường tính giống hệt nhau.
 // Chỉ đơn thường có dịch vụ được bảo hành (warranty_days > 0) và chưa bắt đầu bảo hành; còn lại trả null.
-// Bắt đầu = ngày nghiệm thu theo giờ VN; hết hạn = bắt đầu + số ngày chụp lúc đặt.
+// Bắt đầu = ngày sau ngày nghiệm thu (giờ VN, xem warrantyStartYmd); hết hạn = bắt đầu + số ngày chụp lúc đặt.
 export function warrantyOnAcceptance(request, { outcome, acceptedAt = new Date() } = {}) {
   const days = Number(request?.warranty_days);
   if (outcome !== 'PASSED' || request?.request_type !== 'STANDARD' || request?.warranty_start_date || !(days > 0)) return null;
-  const start = vnYmd(new Date(acceptedAt));
+  const start = warrantyStartYmd(acceptedAt);
   return { warranty_start_date: start, warranty_end_date: addDaysYmd(start, days) };
 }
 
@@ -54,6 +57,11 @@ export function warrantyInfo(request, now = new Date()) {
       remaining_days: null, status: window.days ? 'NONE' : 'NO_WARRANTY', terms: null };
   }
   const { startYmd: startsAt, endYmd: expiresAt, days } = window;
+  // Đã nghiệm thu nhưng chưa tới ngày hiệu lực (chính ngày nghiệm thu): vẫn là NONE, kèm ngày bắt đầu / hết hạn.
+  if (vnYmd(now) < startsAt) {
+    return { warranty_code: code, warranty_days: days, starts_at: startsAt, expires_at: expiresAt, remaining_days: null,
+      status: 'NONE', terms: null };
+  }
   const remaining = diffDaysYmd(vnYmd(now), expiresAt);
   const status = remaining < 0 ? 'OUT_OF_WARRANTY' : remaining <= EXPIRING_SOON_DAYS ? 'EXPIRING_SOON' : 'VALID';
   return {
@@ -161,6 +169,11 @@ export function evaluateWarrantyEligibility(original, { openWarranty = null, now
   const startDate = new Date(`${startYmd}T00:00:00+07:00`);
   const untilUtc = new Date(`${endYmd}T23:59:59+07:00`);
   const vn = toVnClock(now);
+
+  if (vn.ymd < startYmd) {
+    return { ...base, eligible: false, reason_code: 'WARRANTY_NOT_STARTED', message: `Warranty starts on ${startYmd}.`,
+      warranty_start_date: startYmd };
+  }
 
   if (vn.ymd > endYmd) {
     return {

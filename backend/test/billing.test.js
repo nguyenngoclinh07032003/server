@@ -783,8 +783,8 @@ test('Nghiệm thu tự động: thợ đã xong + payOS báo đủ tiền -> bi
     assert.equal(req.request_status, 'COMPLETED');
     assert.deepEqual(repo.state.acceptances.map((a) => [a.acceptance_outcome, a.customer_confirmation_method, a.recorded_by]),
       [['PASSED', 'PAYOS_AUTO', 1]]);
-    // Bảo hành 60 ngày bắt đầu từ ngày nghiệm thu (giờ VN), cùng quy tắc với văn phòng lập biên bản.
-    assert.deepEqual([req.warranty_start_date, req.warranty_end_date], [todayVn(), plusDays(todayVn(), 60)]);
+    // Bảo hành 60 ngày bắt đầu từ ngày sau ngày nghiệm thu (giờ VN), cùng quy tắc với văn phòng lập biên bản.
+    assert.deepEqual([req.warranty_start_date, req.warranty_end_date], [plusDays(todayVn(), 1), plusDays(todayVn(), 61)]);
     assert.deepEqual(repo.state.reviews.map((r) => [r.visit_id, r.review_outcome, r.reviewed_by]), [[900, 'APPROVED', 1]]);
     assert.deepEqual(repo.state.history.slice(-2).map((h) => [h.from, h.to, h.changedBy]),
       [['PENDING_PAYMENT', 'READY_FOR_ACCEPTANCE', null], ['READY_FOR_ACCEPTANCE', 'COMPLETED', 1]]);
@@ -792,7 +792,7 @@ test('Nghiệm thu tự động: thợ đã xong + payOS báo đủ tiền -> bi
 
     const types = rec.sent.map((s) => s.slice(0, 3).join(':'));
     assert.ok(types.includes('customer:5:REQUEST_COMPLETED'));
-    assert.ok(rec.sent.find((s) => s[2] === 'REQUEST_COMPLETED')[3].includes(`đến hết ${plusDays(todayVn(), 60).split('-').reverse().join('/')}`));
+    assert.ok(rec.sent.find((s) => s[2] === 'REQUEST_COMPLETED')[3].includes(`đến hết ${plusDays(todayVn(), 61).split('-').reverse().join('/')}`));
     assert.ok(types.includes('users:40:ACCEPTANCE_APPROVED'));
     // Thông báo văn phòng gắn đơn 5 -> notifier thật phát request:updated { request_id: 5, type: 'ORDER_AUTO_COMPLETED' }.
     assert.deepEqual(rec.sent.find((s) => s[0] === 'permission'), ['permission', 'request.manage', 'ORDER_AUTO_COMPLETED', '5']);
