@@ -197,6 +197,10 @@ test('Tích hợp PostgreSQL: sắp xếp, sửa chẩn đoán, gia hạn, ca l�
       JOIN hrmss.repair_visit v ON v.visit_id = h.visit_id WHERE v.request_id = $1 ORDER BY h.change_id`, [f.requestId]);
     assert.equal(changes.length, 2);
     assert.deepEqual([changes[1].old_start.toISOString(), changes[1].new_start.toISOString(), changes[1].reason], [fStart.toISOString(), nStart.toISOString(), 'Khách bận buổi sáng']);
+    // Thợ phải có ca chứa giờ bắt đầu mới được giao (luật NO_SHIFT): thợ B chưa có ca -> bị chặn, xếp ca rồi mới đổi được.
+    await assert.rejects(followUps.rescheduleFollowUp(manager, f.requestId, { technician_id: techB, reason: 'Thợ B gần nhà khách' }),
+      (e) => code(e, 'TECHNICIAN_NOT_ELIGIBLE') && e.details.some((x) => x.message === 'NO_SHIFT'));
+    await shifts.createShift(manager, { technician_id: techB, starts_at: at(2, '08:00').toISOString(), ends_at: at(2, '17:00').toISOString() });
     const swapped = await followUps.rescheduleFollowUp(manager, f.requestId, { technician_id: techB, reason: 'Thợ B gần nhà khách' });
     assert.deepEqual([swapped.technician_changed, swapped.technician_id], [true, Number(techB)]);
     const asg2 = await all(`SELECT a.technician_id::text, a.assignment_status FROM hrmss.technician_assignment a
