@@ -1,7 +1,7 @@
 # CI/CD backend HRMSS
 #  - test   : mọi push / pull request -> npm test (repository giả, không cần PostgreSQL / Redis).
 #  - test-db: mọi push / pull request -> npm run test:full trên PostgreSQL + Redis tạm của GitHub Actions.
-#  - deploy : push vào main và job test pass (test-db chưa chặn deploy) -> SSH vào VPS, git pull, build lại container backend (giống DEPLOY.md "Vận hành").
+#  - deploy : push vào main và CẢ test lẫn test-db pass -> SSH vào VPS, git pull, build lại container backend (giống DEPLOY.md "Vận hành").
 #  - smoke  : sau deploy gọi thử API thật trên server.hrmss.cyou.
 # Secrets cần tạo (GitHub repo -> Settings -> Secrets and variables -> Actions):
 #   VPS_HOST, VPS_PORT, VPS_USER, VPS_SSH_KEY (khóa riêng dành cho CI, KHÔNG dùng khóa cá nhân).
@@ -73,8 +73,8 @@ jobs:
           TEST_FULL_TIMEOUT_MS: 600000
 
   deploy:
-    # TODO: test-db xanh ổn định thì đổi thành needs: [test, test-db] để lỗi SQL chặn deploy.
-    needs: test
+    # Lỗi SQL / test tích hợp (test-db) cũng chặn deploy.
+    needs: [test, test-db]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 20
