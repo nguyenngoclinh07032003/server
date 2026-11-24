@@ -45,7 +45,9 @@ try {
   url.hostname = env.DB_HOST; url.port = String(env.DB_PORT);
   url.username = env.DB_USER; url.password = env.DB_PASSWORD; url.pathname = '/' + name;
   let output = '';
-  child = spawn(process.execPath, ['--test', '--test-reporter=tap'], {
+  // --test-timeout: 1 test treo quá 2 phút thì báo lỗi kèm tên test (không treo cả lượt chạy);
+  // --test-force-exit: file test xong thì tiến trình thoát dù còn kết nối mở (pg pool / Redis / server).
+  child = spawn(process.execPath, ['--test', '--test-reporter=tap', '--test-timeout=120000', '--test-force-exit'], {
     cwd: fileURLToPath(new URL('../', import.meta.url)), windowsHide: true,
     env: { ...process.env, NODE_ENV: 'test', DB_NAME: name,
       PG_TEST_DATABASE_URL: url.href, REDIS_SESSION_TEST: '1' },
