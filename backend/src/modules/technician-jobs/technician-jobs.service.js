@@ -5,6 +5,7 @@ import { withTransaction } from '../../db/transaction.js';
 import { sanitizeRichText } from '../../shared/utils/security.js';
 import { createTechnicianJobsRepository } from './technician-jobs.repository.js';
 import { toTechnicianJob, maskPhone, areaOnlyAddress } from './technician-jobs.mapper.js';
+import { toProcedure } from '../customer-requests/customer-requests.mapper.js';
 import {
   assignmentIdSchema,
   jobListQuerySchema,
@@ -677,11 +678,13 @@ export function createTechnicianJobsService({
           done_by: resolved ? technicianId : null,
         });
 
-        let updated = toTechnicianJob(await repo.findJob(job.assignment_id));
+        const fresh = await repo.findJob(job.assignment_id);
+        let updated = toTechnicianJob(fresh);
         if (changed) {
           await repo.insertProgress({
             visitId: job.visit_id, assignmentId: job.assignment_id, recordedBy: technicianId,
-            percent: updated.procedure?.progress_percent ?? 0,
+            // % cho khách tính trên TOÀN BỘ quy trình của đơn, không chỉ phần của thợ này.
+            percent: toProcedure(fresh.visit.request.items || [])?.progress_percent ?? 0,
             note: `${STEP_STATUS_LABEL[data.status]} bước ${step.step_no}: ${step.title}`,
           });
           updated = toTechnicianJob(await repo.findJob(job.assignment_id));

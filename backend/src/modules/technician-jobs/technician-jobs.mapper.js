@@ -25,6 +25,14 @@ export const areaOnlyAddress = (text) => {
 
 // DTO cho app Thợ: chỉ trả thông tin cần để đến nhà khách và làm việc, không lộ dữ liệu nội bộ.
 // Khi phân công không còn ACTIVE (ENDED/CANCELLED), che SĐT, địa chỉ (chỉ còn khu vực) và tọa độ nhà khách để chống rò rỉ PII.
+// Dòng dịch vụ thuộc phần việc của thợ này: thợ phụ = danh mục được giao; thợ chính = mọi danh mục trừ phần
+// đang giao cho thợ phụ (team_support_category_ids). Thiếu dữ liệu danh mục thì coi như của thợ chính.
+function isOwnService(row, item) {
+  const category = item.service?.category_id != null ? String(item.service.category_id) : null;
+  if (row.assignment_role === 'SUPPORT') return category != null && (row.support_category_ids ?? []).map(String).includes(category);
+  return category == null || !(row.team_support_category_ids ?? []).includes(category);
+}
+
 export function toTechnicianJob(row) {
   if (!row) return null;
   const visit = row.visit || {};
@@ -110,8 +118,9 @@ export function toTechnicianJob(row) {
       selected_price: Number(it.selected_price).toFixed(2),
       quantity: Math.max(1, Number(it.quantity) || 1),
     })),
-    // Các bước thực hiện (checklist thi công); null = đơn không có quy trình.
-    procedure: toProcedure(items),
+    // Các bước thực hiện (checklist thi công) của PHẦN VIỆC thợ này phụ trách; null = không có quy trình.
+    // Khách / văn phòng vẫn xem đủ quy trình qua customer-requests mapper.
+    procedure: toProcedure(items.filter((it) => isOwnService(row, it))),
     progress: (visit.progress_updates || [])
       .slice()
       .sort((a, b) => new Date(a.recorded_at) - new Date(b.recorded_at))

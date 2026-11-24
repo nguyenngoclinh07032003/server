@@ -163,3 +163,20 @@ test('Procedure: GET quy trình mẫu công khai, dịch vụ ẩn/không tồn 
   assert.deepEqual(result.steps, [{ step_no: 1, title: 'Kiểm tra', items: ['a'], require_photo: true, is_required: true }]);
   await assert.rejects(service.getPublicProcedure('81'), (e) => e.status === 404 && e.code === 'SERVICE_NOT_FOUND');
 });
+
+test('Procedure theo đội thợ: thợ phụ chỉ thấy danh mục được giao; thợ chính không thấy phần đang giao thợ phụ', async () => {
+  const { toTechnicianJob } = await import('../src/modules/technician-jobs/technician-jobs.mapper.js');
+  const step = (id) => ({ step_id: id, step_no: 1, title: `Bước ${id}`, items: [], require_photo: false, is_required: true, step_status: 'PENDING' });
+  const item = (id, category) => ({ request_service_id: id, service_id: `${id}0`, service_name_snapshot: `DV ${id}`, selected_price: '1',
+    service: category ? { category_id: category } : null, procedure_steps: [step(`${id}1`)] });
+  const job = (extra) => ({ assignment_id: '1', assignment_status: 'ACTIVE',
+    visit: { request: { items: [item('1', '10'), item('2', '20'), item('3', null)] } }, ...extra });
+  const names = (row) => toTechnicianJob(row).procedure?.services.map((s) => s.service_name) ?? [];
+
+  assert.deepEqual(names(job({ assignment_role: 'SUPPORT', support_category_ids: ['20'] })), ['DV 2']);
+  assert.deepEqual(names(job({ assignment_role: 'LEAD', team_support_category_ids: ['20'] })), ['DV 1', 'DV 3']);
+  assert.deepEqual(names(job({ assignment_role: 'LEAD' })), ['DV 1', 'DV 2', 'DV 3'], 'không có thợ phụ -> thấy hết');
+  assert.equal(toTechnicianJob(job({ assignment_role: 'SUPPORT', support_category_ids: ['99'] })).procedure, null);
+  // Danh sách dịch vụ (giá) của job vẫn đủ, chỉ quy trình bị lọc.
+  assert.equal(toTechnicianJob(job({ assignment_role: 'SUPPORT', support_category_ids: ['20'] })).services.length, 3);
+});

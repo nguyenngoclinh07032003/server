@@ -67,13 +67,14 @@ export function createTechnicianJobsRepository(context) {
             as: 'items',
             required: false,
             attributes: ['request_service_id', 'request_id', 'service_id', 'service_name_snapshot', 'selected_price', 'quantity'],
-            // Các bước thực hiện của dòng dịch vụ + id ảnh minh chứng đã gắn vào từng bước.
+            // Các bước thực hiện của dòng dịch vụ + id ảnh minh chứng đã gắn vào từng bước;
+            // danh mục của dịch vụ để mỗi thợ trong đội chỉ thấy quy trình phần mình làm.
             include: [{
               model: ProcedureStep,
               as: 'procedure_steps',
               required: false,
               include: [{ model: Attachment, as: 'photos', required: false, attributes: ['attachment_id'] }],
-            }],
+            }, { model: Service, as: 'service', required: false, attributes: ['category_id'] }],
           },
           ...(withDetails ? [{
             model: Quotation,
@@ -321,7 +322,17 @@ export function createTechnicianJobsRepository(context) {
         include: [includeVisit(true)],
         ...(forUpdate ? { lock: { level: Transaction.LOCK.UPDATE, of: Assignment } } : {}),
       });
-      return row ? row.get({ plain: true }) : null;
+      if (!row) return null;
+      const job = row.get({ plain: true });
+      // Thợ chính: danh mục đang giao cho thợ phụ của lượt đến (đang làm hoặc đã báo xong; bị gỡ thì phần đó về thợ chính).
+      if (job.assignment_role === 'LEAD') {
+        const supports = await Assignment.findAll({
+          ...options, raw: true, attributes: ['support_category_ids'],
+          where: { visit_id: job.visit_id, assignment_role: 'SUPPORT', assignment_status: { [Op.ne]: 'CANCELLED' } },
+        });
+        job.team_support_category_ids = supports.flatMap((s) => (s.support_category_ids ?? []).map(String));
+      }
+      return job;
     },
 
     // Cập nhật các cột của lượt đến (kết quả sửa, chữ ký, gia hạn...).
