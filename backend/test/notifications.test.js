@@ -32,6 +32,19 @@ function notificationsStore() {
       async countUnread(uid) { return rows.filter((r) => r.recipient_id === String(uid) && !r.is_read).length; },
       async markRead(id, uid) { const r = rows.find((x) => x.notification_id === String(id) && x.recipient_id === String(uid)); if (!r) return 0; r.is_read = true; r.read_at = new Date(); return 1; },
       async markAllRead(uid) { let n = 0; for (const r of rows) if (r.recipient_id === String(uid) && !r.is_read) { r.is_read = true; n++; } return n; },
+      async deleteOne(id, uid) {
+        const index = rows.findIndex((r) => r.notification_id === String(id) && r.recipient_id === String(uid));
+        if (index < 0) return 0;
+        rows.splice(index, 1);
+        return 1;
+      },
+      async deleteMany(uid, { readOnly = false } = {}) {
+        const before = rows.length;
+        for (let i = rows.length - 1; i >= 0; i--) {
+          if (rows[i].recipient_id === String(uid) && (!readOnly || rows[i].is_read)) rows.splice(i, 1);
+        }
+        return before - rows.length;
+      },
     }),
   };
 }
@@ -80,5 +93,43 @@ test('Thông báo: chỉ thấy của mình, đếm chưa đọc, đánh dấu �
     const staff = await call('GET', '/notifications', T.STAFF);
     assert.equal(staff.status, 200);
     assert.equal(staff.body.data.items.length, 0);
+  } finally { server.close(); }
+});
+
+test('Thông báo: xóa một thông báo, xóa đã đọc, xóa tất cả; không xóa được thông báo của người khác', async () => {
+  const { server, call, notifier, store } = await start();
+  try {
+    const n = notifier({});
+    await n.users(['10'], { type: 'NOTICE_READ', title: 'Đã đọc' });
+    await n.users(['10'], { type: 'NOTICE_UNREAD', title: 'Chưa đọc' });
+    await n.users(['10'], { type: 'NOTICE_ALL', title: 'Xóa cùng toàn bộ' });
+    await n.users(['30'], { type: 'NOTICE_OTHER', title: 'Của tài khoản khác' });
+    const mine = store.rows.filter((r) => r.recipient_id === '10');
+    const readId = mine.find((r) => r.notification_type === 'NOTICE_READ').notification_id;
+    const unreadId = mine.find((r) => r.notification_type === 'NOTICE_UNREAD').notification_id;
+    const allId = mine.find((r) => r.notification_type === 'NOTICE_ALL').notification_id;
+    const otherId = store.rows.find((r) => r.recipient_id === '30').notification_id;
+
+    assert.equal((await call('PATCH', `/notifications/${readId}/read`, T.C1)).status, 200);
+    assert.equal((await call('DELETE', `/notifications/${otherId}`, T.C1)).status, 404);
+    assert.equal((await call('DELETE', '/notifications/not-an-id', T.C1)).status, 400);
+
+    const deleteRead = await call('DELETE', '/notifications/read', T.C1);
+    assert.equal(deleteRead.status, 200);
+    assert.equal(deleteRead.body.code, 'NOTIFICATIONS_READ_DELETED');
+    assert.equal(deleteRead.body.data.deleted, 1);
+    assert.equal(deleteRead.body.data.unread_count, 2);
+
+    const deleteOne = await call('DELETE', `/notifications/${unreadId}`, T.C1);
+    assert.equal(deleteOne.status, 200);
+    assert.equal(deleteOne.body.code, 'NOTIFICATION_DELETED');
+    assert.equal(deleteOne.body.data.unread_count, 1);
+
+    const deleteAll = await call('DELETE', '/notifications', T.C1);
+    assert.equal(deleteAll.status, 200);
+    assert.equal(deleteAll.body.code, 'NOTIFICATIONS_DELETED');
+    assert.equal(deleteAll.body.data.deleted, 1);
+    assert.equal((await call('DELETE', `/notifications/${allId}`, T.C1)).status, 404, 'đã xóa toàn bộ thông báo của người đang đăng nhập');
+    assert.equal((await call('GET', '/notifications', T.T1)).body.data.items.length, 1, 'không xóa thông báo của tài khoản khác');
   } finally { server.close(); }
 });

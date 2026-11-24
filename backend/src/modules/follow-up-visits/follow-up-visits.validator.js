@@ -1,10 +1,8 @@
 import { z } from 'zod';
+import { bodyId } from '../../shared/utils/validation.js';
 
 // Chuỗi ngày giờ ISO, có hoặc không có múi giờ.
 const isoDateTime = z.string().datetime({ offset: true }).or(z.string().datetime());
-// Id trong body: nhận số nguyên dương hoặc chuỗi số, luôn chuyển về chuỗi.
-const bodyId = z.union([z.number().int().positive().max(Number.MAX_SAFE_INTEGER), z.string().regex(/^[1-9]\d{0,18}$/)])
-  .transform(String);
 
 // Khung giờ tái khám tối đa 12 giờ (như khung giờ hẹn của đơn).
 export const MAX_WINDOW_MS = 12 * 3600 * 1000;

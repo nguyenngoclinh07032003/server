@@ -129,6 +129,16 @@ Không trả access_token/expires_in, refresh token, password/password_hash, met
   - `technician:location { request_id, latitude, longitude, location_accuracy, location_sharing_enabled, updated_at }` → phòng của đơn khi thợ gửi `PUT /technician/jobs/location` trong lúc đang trên đường tới (đã bấm "đang đến", chưa check-in, đang bật chia sẻ).
 - Socket chỉ để cập nhật nhanh khi app đang mở; dữ liệu gốc vẫn là REST. Mất kết nối (khóa màn hình, chuyển app) → khi kết nối lại gọi lại API, có thể polling 15 giây làm dự phòng. Thông báo khi app tắt (push FCM/Expo) chưa làm.
 
+### Hộp thông báo (web admin và app)
+Tất cả endpoint cần Bearer token; dữ liệu luôn giới hạn theo `recipient_id` của tài khoản đăng nhập (không nhận user ID từ client).
+- `GET /notifications?unread_only=false&page=1&limit=20` → danh sách của tôi, `unread_count`, pagination.
+- `PATCH /notifications/:id/read` / `PATCH /notifications/read-all` → đánh dấu đã đọc.
+- `DELETE /notifications/:id` → xóa một thông báo của tôi; 200 `NOTIFICATION_DELETED`, 404 `NOTIFICATION_NOT_FOUND` nếu ID không tồn tại hoặc thuộc người khác.
+- `DELETE /notifications/read` → xóa mọi thông báo đã đọc (nút “Xóa đã đọc” trên web); 200 `NOTIFICATIONS_READ_DELETED`, data `{ deleted, unread_count }`.
+- `DELETE /notifications` → xóa toàn bộ thông báo của tôi (nút “Dọn sạch” trên app); 200 `NOTIFICATIONS_DELETED`, data `{ deleted, unread_count: 0 }`.
+
+Các response dùng envelope chung `{ success, code, message, data }`. Lỗi ID sai định dạng trả 400 `VALIDATION_ERROR`; thông báo của tài khoản khác luôn trả 404 để không làm lộ dữ liệu.
+
 ### Tọa độ nhà khách và check-in theo bán kính
 - Sổ địa chỉ (`POST/PATCH /customer/addresses`, `new_address` khi đặt đơn) nhận thêm `latitude`, `longitude` (số; gửi đủ cả hai hoặc không gửi; PATCH gửi `null` cả hai để xóa) do app lấy từ ghim bản đồ / GPS máy. Server không tự đổi địa chỉ ra tọa độ. Địa chỉ trả kèm `latitude`, `longitude` (null = chưa có).
 - Lúc đặt đơn, tọa độ của địa chỉ được chụp vào đơn (`service_latitude/longitude`; đơn bảo hành chép từ đơn gốc). App Thợ nhận `job.request.service_location { latitude, longitude } | null`; `GET /customer/requests/:id/tracking` trả `destination` cùng dạng.

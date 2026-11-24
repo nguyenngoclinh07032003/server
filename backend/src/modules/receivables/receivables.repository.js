@@ -1,4 +1,5 @@
 import { Op, Transaction } from 'sequelize';
+import { createBaseRepository } from '../../db/base.repository.js';
 import { ormContext } from '../../db/orm-context.js';
 import { likePattern } from '../../shared/utils/sql-like.js';
 
@@ -11,6 +12,11 @@ export function createReceivablesRepository(context) {
   const {
     service_request: Request, customer: Customer, receivable_follow_up: FollowUp, user_information: UserInfo,
   } = models;
+  // CRUD đơn giản của nhật ký nhắc nợ qua base; chỉ ghi các cột trong danh sách.
+  const followUps = createBaseRepository(context, {
+    model: 'receivable_follow_up', idColumn: 'follow_up_id',
+    writable: ['request_id', 'recorded_by', 'follow_up_at', 'collection_outcome', 'payment_commitment', 'promised_payment_date', 'notes'],
+  });
   const customerInclude = { model: Customer, as: 'customer', required: false, attributes: ['customer_id', 'customer_name', 'user_id'] };
 
   return {
@@ -63,10 +69,7 @@ export function createReceivablesRepository(context) {
     },
 
     // Thêm một dòng nhắc nợ, trả về object thường.
-    async insertFollowUp(fields) {
-      const created = await FollowUp.create(fields, { ...options });
-      return created.get({ plain: true });
-    },
+    insertFollowUp: (fields) => followUps.insert(fields),
 
     // Cập nhật các cột của đơn (dùng để đổi hạn trả).
     async updateRequest(requestId, fields) {

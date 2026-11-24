@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import { userIdSchema } from '../users/user-query.validator.js';
 import { descriptionSchema } from '../service-catalog/service-catalog.validator.js';
 import { isLucideIconName } from '../../shared/utils/lucide-icon.js';
 
@@ -40,8 +39,6 @@ const colorIconSchema = z.preprocess(
     .transform((value) => value.toLowerCase())
     .nullable(),
 );
-
-export const categoryIdParamSchema = z.object({ id: userIdSchema }).strict();
 
 // Tìm theo tên/mô tả, lọc trạng thái; không truyền is_active thì trả cả danh mục bật và tắt.
 export const categoryListQuerySchema = z

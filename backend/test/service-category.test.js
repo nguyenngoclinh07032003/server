@@ -137,7 +137,7 @@ test('Danh mục: danh sách phân trang/tìm kiếm/lọc dùng mapper rút g�
     });
     assert.deepEqual((await request('/3')).body.data.category.services, []);
     assert.equal((await request('/99')).body.code, 'CATEGORY_NOT_FOUND');
-    for (const query of ['/abc', '?limit=0', '?limit=101', '?is_active=yes', '?sort=name']) {
+    for (const query of ['/abc', '/0', '/07', '?limit=0', '?limit=101', '?is_active=yes', '?sort=name']) {
       assert.equal((await request(query)).status, 400, query);
     }
   } finally {

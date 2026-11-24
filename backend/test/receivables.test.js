@@ -146,7 +146,7 @@ test('Chi tiết công nợ: số tiền, hạn trả và lịch sử nhắc n�
     assert.equal(res.body.data.follow_ups.length, 1);
     assert.equal(res.body.data.follow_ups[0].recorded_by_name, 'NV 3');
     assert.equal((await call('STAFF', 'GET', '/99')).status, 404);
-    assert.equal((await call('STAFF', 'GET', '/abc')).status, 400);
+    for (const bad of ['/abc', '/0', '/07', '/1e2']) assert.equal((await call('STAFF', 'GET', bad)).status, 400, bad);
   } finally { server.close(); }
 });
 

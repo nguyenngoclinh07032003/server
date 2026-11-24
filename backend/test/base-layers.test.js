@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createBaseRepository } from '../src/db/base.repository.js';
 import { createBaseService } from '../src/shared/base.service.js';
+import { bodyId } from '../src/shared/utils/validation.js';
 
 // Model giả ghi lại tham số Sequelize nhận được.
 function fakeContext(calls, { transaction = { id: 'tx' } } = {}) {
@@ -61,4 +62,12 @@ test('Base service: đọc id trên URL, chạy transaction với repo của tra
   assert.equal(base.orNotFound({ a: 1 }, 'X_NOT_FOUND', 'X').a, 1);
   assert.throws(() => base.orNotFound(null, 'X_NOT_FOUND', 'X not found.'), (err) =>
     err.status === 404 && err.code === 'X_NOT_FOUND');
+});
+
+test('bodyId dùng chung: nhận số hoặc chuỗi số -> chuỗi, chặn id sai và số vượt MAX_SAFE_INTEGER', () => {
+  assert.equal(bodyId.parse(42), '42');
+  assert.equal(bodyId.parse('9223372036854775807'), '9223372036854775807');
+  for (const bad of [0, -1, 1.5, Number.MAX_SAFE_INTEGER + 2, '0', '01', 'abc', '', null]) {
+    assert.equal(bodyId.safeParse(bad).success, false, `phải chặn ${String(bad)}`);
+  }
 });

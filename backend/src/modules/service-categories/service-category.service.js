@@ -2,10 +2,10 @@ import { logger } from '../../shared/utils/logger.js';
 import { AppError } from '../../shared/utils/app-error.js';
 import { parseOrThrow } from '../../shared/utils/validation.js';
 import { withTransaction } from '../../db/transaction.js';
+import { createBaseService } from '../../shared/base.service.js';
 import { createServiceCategoryRepository } from './service-category.repository.js';
 import { toCategory, toCategoryDetail, toCategoryListItem } from './service-category.mapper.js';
 import {
-  categoryIdParamSchema,
   categoryListQuerySchema,
   createCategorySchema,
   updateCategorySchema,
@@ -15,14 +15,8 @@ import {
 // log: logger con gắn nhãn 'ServiceCategory'.
 const log = logger.child('ServiceCategory');
 
-// Kiểm tra và trả về ID danh mục từ params (400 nếu sai).
-function parseCategoryId(categoryId) {
-  const { id } = parseOrThrow(categoryIdParamSchema, { id: categoryId }, 'Invalid category ID.', 'id');
-  return id;
-}
-
-// Hàm tạo nhanh lỗi 404 (không tìm thấy) và 409 (trùng tên danh mục).
-const notFound = () => new AppError(404, 'CATEGORY_NOT_FOUND', 'Service category not found.');
+// Mã/câu lỗi 404 (không tìm thấy) và lỗi 409 (trùng tên danh mục).
+const NOT_FOUND = ['CATEGORY_NOT_FOUND', 'Service category not found.'];
 const nameConflict = () => new AppError(409, 'CATEGORY_NAME_CONFLICT', 'A category with this name already exists.');
 
 // Chạy work, đổi lỗi trùng UNIQUE thành 409 CATEGORY_NAME_CONFLICT.
@@ -44,6 +38,10 @@ export function createServiceCategoryService({
   transaction = withTransaction,
   repository = createServiceCategoryRepository,
 } = {}) {
+  const base = createBaseService({ transaction, repository });
+  // Kiểm tra và trả về ID danh mục từ params (400 nếu sai).
+  const parseCategoryId = (categoryId) => base.parseIds({ id: categoryId }, 'Invalid category ID.').id;
+
   // Báo 409 nếu đã có danh mục khác cùng tên (không phân biệt hoa thường).
   async function ensureUniqueName(categories, categoryName, excludeCategoryId) {
     if (await categories.existsCategoryName(categoryName, excludeCategoryId)) throw nameConflict();
@@ -51,9 +49,7 @@ export function createServiceCategoryService({
 
   // Khóa dòng danh mục để tuần tự hóa với tạo/chuyển dịch vụ và gán chuyên môn đang đọc cùng danh mục.
   async function lockExisting(categories, id) {
-    const current = await categories.findCategoryById(id, { forUpdate: true });
-    if (!current) throw notFound();
-    return current;
+    return base.orNotFound(await categories.findCategoryById(id, { forUpdate: true }), ...NOT_FOUND);
   }
 
   // Đọc lại danh mục sau khi ghi để trả về cho client.
@@ -67,7 +63,7 @@ export function createServiceCategoryService({
       async listCategories(query = {}, { includeHidden = true } = {}) {
         const filters = parseOrThrow(categoryListQuerySchema, query, 'Invalid data.', 'query');
         if (!includeHidden) filters.is_active = true;
-        const result = await repository().listCategories(filters);
+        const result = await base.repository().listCategories(filters);
         const total = Number(result.total);
         return {
           items: result.items.map(toCategoryListItem),
@@ -79,9 +75,10 @@ export function createServiceCategoryService({
       // Kèm dịch vụ của danh mục: người không có category.read / category.manage chỉ thấy dịch vụ đang bật.
       async getCategoryDetail(categoryId, { includeHidden = true } = {}) {
         const id = parseCategoryId(categoryId);
-        const categories = repository();
+        const categories = base.repository();
         const row = await categories.findCategoryById(id);
-        if (!row || (!includeHidden && !row.is_active)) throw notFound();
+        // Danh mục đã ẩn coi như không có với người không được xem.
+        base.orNotFound(row && (includeHidden || row.is_active) ? row : null, ...NOT_FOUND);
         const services = await categories.listServicesByCategory(id, { activeOnly: !includeHidden });
         return { category: toCategoryDetail(row, services) };
       },
@@ -90,8 +87,7 @@ export function createServiceCategoryService({
       async createCategory(input) {
         const data = parseOrThrow(createCategorySchema, input, 'Invalid category data.', 'body');
         const result = await withNameConflict(() =>
-          transaction(async (client) => {
-            const categories = repository(client);
+          base.inTransaction(async (categories) => {
             await ensureUniqueName(categories, data.category_name);
             const categoryId = await categories.insertCategory(data);
             const result = await readCategory(categories, categoryId);
@@ -107,8 +103,7 @@ export function createServiceCategoryService({
         const id = parseCategoryId(categoryId);
         const data = parseOrThrow(updateCategorySchema, input, 'Invalid category data.', 'body');
         const result = await withNameConflict(() =>
-          transaction(async (client) => {
-            const categories = repository(client);
+          base.inTransaction(async (categories) => {
             await lockExisting(categories, id);
             if (data.category_name !== undefined) await ensureUniqueName(categories, data.category_name, id);
             await categories.updateCategory(id, data);
@@ -124,8 +119,7 @@ export function createServiceCategoryService({
       async updateCategoryStatus(categoryId, input) {
         const id = parseCategoryId(categoryId);
         const { is_active } = parseOrThrow(categoryStatusSchema, input, 'Invalid status.', 'body');
-        const result = await transaction(async (client) => {
-          const categories = repository(client);
+        const result = await base.inTransaction(async (categories) => {
           await lockExisting(categories, id);
           await categories.updateCategory(id, { is_active });
           const result = await readCategory(categories, id);

@@ -4,8 +4,6 @@ import { AWAITING_PAYMENT_STATUSES } from '../billing/billing.service.js';
 const day = z.string().date('Date must be in YYYY-MM-DD format.');
 const text = (max) => z.string().trim().max(max, `Must be at most ${max} characters.`);
 
-export const receivableIdSchema = z.object({ id: z.coerce.number().int().positive() });
-
 // GET /office/receivables
 export const listReceivablesSchema = z.object({
   search: text(100).optional(),

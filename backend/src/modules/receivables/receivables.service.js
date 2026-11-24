@@ -1,4 +1,5 @@
 import { withTransaction } from '../../db/transaction.js';
+import { createBaseService } from '../../shared/base.service.js';
 import { AppError } from '../../shared/utils/app-error.js';
 import { logger } from '../../shared/utils/logger.js';
 import { sanitizeRichText } from '../../shared/utils/security.js';
@@ -7,7 +8,7 @@ import { parseOrThrow } from '../../shared/utils/validation.js';
 import { createBillingOps, AWAITING_PAYMENT_STATUSES } from '../billing/billing.service.js';
 import { createBillingRepository } from '../billing/billing.repository.js';
 import { createReceivablesRepository } from './receivables.repository.js';
-import { listReceivablesSchema, followUpSchema, receivableIdSchema } from './receivables.validator.js';
+import { listReceivablesSchema, followUpSchema } from './receivables.validator.js';
 import { diffDaysYmd, vnYmd, ymdOf } from '../../shared/utils/vn-date.js';
 
 const log = logger.child('Receivables');
@@ -23,6 +24,8 @@ export function createReceivablesService({
   billing = (client) => createBillingOps(createBillingRepository(client)),
   today = () => vnYmd(),
 } = {}) {
+  const base = createBaseService({ transaction, repository });
+
   // Quá hạn khi còn nợ và hạn trả đã qua (theo ngày Việt Nam). Chưa có hạn -> không quá hạn.
   function dueState(dueDate, remaining) {
     const due = ymdOf(dueDate);
@@ -63,17 +66,15 @@ export function createReceivablesService({
 
   // Kiểm tra ID rồi lấy đơn; không có -> 404 REQUEST_NOT_FOUND.
   async function findOrThrow(repo, rawId, opts) {
-    const { id } = parseOrThrow(receivableIdSchema, { id: rawId }, 'Invalid request ID.', 'id');
-    const request = await repo.findRequest(id, opts);
-    if (!request) throw new AppError(404, 'REQUEST_NOT_FOUND', 'Request not found.');
-    return request;
+    const { id } = base.parseIds({ id: rawId }, 'Invalid request ID.');
+    return base.orNotFound(await repo.findRequest(id, opts), 'REQUEST_NOT_FOUND', 'Request not found.');
   }
 
   return {
     // GET /office/receivables — đơn chờ thanh toán còn nợ; quá hạn lên đầu, rồi hạn gần nhất.
     async list(query) {
       const q = parseOrThrow(listReceivablesSchema, query ?? {}, 'Invalid parameters.', 'query');
-      const repo = repository();
+      const repo = base.repository();
       const rows = await repo.listRequests({ statuses: q.status ? [q.status] : AWAITING_PAYMENT_STATUSES, search: q.search });
       // Số tiền của cả danh sách tính một lượt (3 truy vấn), không truy vấn riêng từng đơn.
       const amountsBy = await billing().outstandingMany(rows.map((r) => r.request_id));
@@ -101,7 +102,7 @@ export function createReceivablesService({
 
     // GET /office/receivables/:id — số còn nợ, hạn trả và toàn bộ nhật ký nhắc nợ (đơn đã trả đủ vẫn xem được lịch sử).
     async get(rawId) {
-      const repo = repository();
+      const repo = base.repository();
       const request = await findOrThrow(repo, rawId);
       const [amounts, followUps] = await Promise.all([
         billing().outstanding(request.request_id), loadFollowUps(repo, request.request_id),
@@ -113,8 +114,7 @@ export function createReceivablesService({
     // POST /office/receivables/:id/follow-ups — ghi một lần nhắc nợ; kèm payment_due_date thì đổi hạn trả.
     async addFollowUp(staffId, rawId, input) {
       const data = parseOrThrow(followUpSchema, input ?? {}, 'Invalid follow-up.', 'body');
-      const result = await transaction(async (client) => {
-        const repo = repository(client);
+      const result = await base.inTransaction(async (repo, client) => {
         const request = await findOrThrow(repo, rawId, { forUpdate: true });
         const { remaining } = AWAITING_PAYMENT_STATUSES.includes(request.request_status)
           ? await billing(client).outstanding(request.request_id) : { remaining: 0 };

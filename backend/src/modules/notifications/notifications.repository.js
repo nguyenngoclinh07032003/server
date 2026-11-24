@@ -122,5 +122,21 @@ export function createNotificationsRepository(context) {
       );
       return count;
     },
+
+    // Xóa một thông báo chỉ khi thuộc người nhận đang đăng nhập.
+    async deleteOne(notificationId, recipientId) {
+      const count = await Notification.destroy({
+        ...options, where: { notification_id: notificationId, recipient_id: recipientId },
+      });
+      return count;
+    },
+
+    // Xóa thông báo đã đọc hoặc toàn bộ thông báo của riêng người nhận.
+    async deleteMany(recipientId, { readOnly = false } = {}) {
+      return Notification.destroy({
+        ...options,
+        where: { recipient_id: recipientId, ...(readOnly ? { is_read: true } : {}) },
+      });
+    },
   };
 }

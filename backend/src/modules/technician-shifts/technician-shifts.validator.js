@@ -1,10 +1,8 @@
 import { z } from 'zod';
-import { idParam } from '../../shared/utils/validation.js';
+import { bodyId, idParam } from '../../shared/utils/validation.js';
 
-// Các schema cơ bản tái sử dụng: id (URL), bodyId (JSON), isoDateTime (ISO 8601), day (YYYY-MM-DD), reason (3..500 ký tự).
+// Các schema cơ bản tái sử dụng: id (URL), bodyId (JSON, dùng chung), isoDateTime (ISO 8601), day (YYYY-MM-DD), reason (3..500 ký tự).
 const id = idParam;
-// ID trong body: nhận số hoặc chuỗi số, luôn chuyển về chuỗi.
-const bodyId = z.union([z.number().int().positive().max(Number.MAX_SAFE_INTEGER), id]).transform(String);
 // Thời điểm ISO; không ghi offset thì phải có đuôi Z (UTC).
 const isoDateTime = z.string().datetime({ offset: true }).or(z.string().datetime());
 // Ngày theo giờ Việt Nam (+07:00).

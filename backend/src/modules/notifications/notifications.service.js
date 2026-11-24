@@ -69,5 +69,33 @@ export function createNotificationsService({ repository = createNotificationsRep
       log.operation('UPDATE', 'notification', { action: 'read_all', updated: Number(updated) });
       return { updated: Number(updated), unread_count: 0 };
     },
+
+    // Xóa một thông báo của người nhận; 404 nếu ID sai hoặc không thuộc người này.
+    async deleteOne(userId, rawId) {
+      const { id } = parseOrThrow(idSchema, { id: String(rawId ?? '') }, 'Invalid notification ID.');
+      const repo = repository();
+      const deleted = await repo.deleteOne(id, userId);
+      if (!deleted) throw new AppError(404, 'NOTIFICATION_NOT_FOUND', 'Notification not found.');
+      const unreadCount = Number(await repo.countUnread(userId));
+      log.operation('DELETE', 'notification', { notificationId: id });
+      return { notification_id: toNum(id), deleted: true, unread_count: unreadCount };
+    },
+
+    // Xóa đã đọc cho nút dọn thông báo đã xử lý trên web.
+    async deleteRead(userId) {
+      const repo = repository();
+      const deleted = await repo.deleteMany(userId, { readOnly: true });
+      const unreadCount = Number(await repo.countUnread(userId));
+      log.operation('DELETE', 'notification', { action: 'delete_read', deleted: Number(deleted) });
+      return { deleted: Number(deleted), unread_count: unreadCount };
+    },
+
+    // Xóa toàn bộ thông báo của người nhận (dùng cho thao tác dọn sạch trong app).
+    async deleteAll(userId) {
+      const repo = repository();
+      const deleted = await repo.deleteMany(userId);
+      log.operation('DELETE', 'notification', { action: 'delete_all', deleted: Number(deleted) });
+      return { deleted: Number(deleted), unread_count: 0 };
+    },
   };
 }
