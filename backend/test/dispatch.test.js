@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { createApp } from '../src/app.js';
-import { rankCandidates, planTeam, INELIGIBLE } from '../src/modules/dispatch/dispatch.policy.js';
+import { rankCandidates, planTeam, INELIGIBLE, evaluateCandidate, LOCATION_FRESH_MS } from '../src/modules/dispatch/dispatch.policy.js';
 import { createDispatchOps, createDispatchService, noopDispatch } from '../src/modules/dispatch/dispatch.service.js';
 import { createTechnicianJobsService } from '../src/modules/technician-jobs/technician-jobs.service.js';
 import { noopNotifier } from '../src/modules/notifications/notifications.notifier.js';
@@ -42,6 +42,24 @@ test('Dispatch: thợ khách chỉ định được ưu tiên nếu đủ điề
   assert.equal(ranked[0].technician_id, 2);
   const busy = rankCandidates([row(1), row(2, { preferred: true, active_jobs: 3 })]);
   assert.equal(busy[0].technician_id, 1);
+});
+
+test('Dispatch: vị trí thợ càng cũ thì điểm khoảng cách càng về 0,5; quá 30 phút coi như không biết vị trí', () => {
+  // Thợ cách nhà khách ~2 km: điểm khoảng cách gốc = 1 - 2000/20000 = 0,9.
+  const at = (ageS) => evaluateCandidate(row(1, { tech_lat: '21.0465', tech_lng: '105.8542', tech_location_age_s: ageS }));
+  const distanceScore = (c) => (c.score - 0.4 * 1 - 0.25 * 0.5) / 0.35;
+  const fresh = at(0);
+  assert.ok(Math.abs(fresh.distance_m - 2002) <= 2);
+  assert.ok(Math.abs(distanceScore(fresh) - 0.9) < 0.01);
+  // 15 phút: độ mới 0,5 -> 0,5 + (0,9 - 0,5) × 0,5 = 0,7.
+  assert.ok(Math.abs(distanceScore(at(15 * 60)) - 0.7) < 0.01);
+  // Đúng 30 phút và cũ hơn: bỏ vị trí, không trả khoảng cách cho văn phòng, điểm trung bình 0,5.
+  for (const ageS of [30 * 60, 12 * 3600]) {
+    const stale = at(ageS);
+    assert.equal(stale.distance_m, null);
+    assert.ok(Math.abs(distanceScore(stale) - 0.5) < 0.01);
+  }
+  assert.equal(LOCATION_FRESH_MS, 30 * 60 * 1000);
 });
 
 // Repository giả cho phần tự gán.

@@ -93,6 +93,18 @@ test('chặn vòng lặp và quá 3 tầng khi sửa/kéo thả', async () => {
     { code: 'MENU_ORDER_DUPLICATE_ID' });
 });
 
+test('id menu trên URL: sai định dạng 400, không có 404 (đọc, sửa, kéo thả)', async () => {
+  const rows = [row(1, 'a')];
+  const actor = { userId: '1' };
+  for (const bad of ['abc', '0', '07']) {
+    await assert.rejects(service(rows).getById(bad), { status: 400, code: 'VALIDATION_ERROR' });
+    await assert.rejects(service(rows).update(actor, bad, { title: 'X' }), { status: 400, code: 'VALIDATION_ERROR' });
+  }
+  await assert.rejects(service(rows).update(actor, '9', { title: 'X' }), { status: 404, code: 'MENU_NOT_FOUND' });
+  await assert.rejects(service(rows).reorder(actor, { items: [{ id: '9', parent_id: null, sort_order: 1 }] }),
+    { status: 404, code: 'MENU_NOT_FOUND' });
+});
+
 test('luật hình dạng kiểm trên KẾT QUẢ sau khi trộn patch', async () => {
   const actor = { userId: '1' };
   const log = [];

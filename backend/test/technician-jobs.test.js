@@ -92,7 +92,9 @@ function fakeRepo() {
     },
     async findVisitPhotos(ids, visitId, by) { return ids.filter((id) => String(id) === '70' && visitId === '5' && String(by) === '54').map((id) => ({ attachment_id: id })); },
     async onTheWayRequestIds() { return []; },
+    locations: [],
     async upsertTechnicianLocation({ technicianId, latitude, longitude, accuracy, sharingEnabled }) {
+      this.locations.push({ technicianId: String(technicianId), latitude, longitude, accuracy, sharingEnabled });
       return {
         user_id: Number(technicianId),
         location_sharing_enabled: sharingEnabled,
@@ -178,8 +180,12 @@ test('Technician jobs: luồng check-in -> chẩn đoán -> ghi vật tư -> ho�
     assert.equal(matRes.body.data.job.material_usages.length, 1);
     assert.equal(matRes.body.data.job.material_usages[0].material_name, 'Gas điều hòa R32 chính hãng');
 
+    // Thợ đã check-in tại nhà khách: nộp biên bản thì ghi lại vị trí (tọa độ check-in) với thời điểm mới.
+    Object.assign(repo.job, { check_in_latitude: '21.0285000', check_in_longitude: '105.8542000', check_in_accuracy: '12.00' });
+    repo.locations.length = 0;
     const done = await call('/3/complete', { method: 'PATCH', body: { work_performed: 'Vệ sinh dàn lạnh, chạy thử ổn định' } });
     assert.equal(done.status, 200);
+    assert.deepEqual(repo.locations, [{ technicianId: '54', latitude: 21.0285, longitude: 105.8542, accuracy: '12.00', sharingEnabled: true }]);
     assert.equal(done.body.data.job.assignment_status, 'ENDED');
     assert.equal(done.body.data.job.visit.visit_status, 'WORK_COMPLETED');
     // Kiểm chứng Zero-Leakage PII: Sau khi đóng việc (ENDED), SĐT khách hàng phải được che tự động

@@ -5,6 +5,7 @@ import { AppError } from '../../shared/utils/app-error.js';
 import { parseOrThrow } from '../../shared/utils/validation.js';
 import { sanitizeRichText } from '../../shared/utils/security.js';
 import { withTransaction } from '../../db/transaction.js';
+import { createBaseService } from '../../shared/base.service.js';
 import { logger } from '../../shared/utils/logger.js';
 import { notifier as defaultNotifier } from '../notifications/notifications.notifier.js';
 import {
@@ -14,15 +15,14 @@ import {
 } from '../../shared/constants/permissions.js';
 import {
   createRoleSchema,
-  roleIdParamSchema,
   setRolePermissionsSchema,
   updateRoleSchema,
 } from './role.validator.js';
 
 const log = logger.child('RoleService');
 
-const parseRoleId = (id) => parseOrThrow(roleIdParamSchema, { id }, 'Invalid role ID.', 'id').id;
-const roleNotFound = () => new AppError(404, 'ROLE_NOT_FOUND', 'Role not found.');
+// Mã/câu lỗi 404 khi không có vai trò.
+const ROLE_NOT_FOUND = ['ROLE_NOT_FOUND', 'Role not found.'];
 const cleanText = (value) => (value === null || value === undefined ? value : sanitizeRichText(value));
 
 /**
@@ -50,11 +50,14 @@ export function createRoleService({
   accessControl = defaultAccessControl,
   notifier = defaultNotifier,
 } = {}) {
+  // Base gắn với roleRepository (repo ghi trong transaction); đọc chi tiết vẫn qua permissionRepository.
+  const base = createBaseService({ transaction, repository: roleRepository });
+  // Kiểm tra và trả về ID vai trò từ params (400 nếu sai).
+  const parseRoleId = (id) => base.parseIds({ id }, 'Invalid role ID.').id;
+
   // Đọc vai trò kèm quyền và số người giữ (ngoài transaction); không có thì 404.
   async function loadRole(roleId) {
-    const role = await permissionRepository().findRoleById(roleId);
-    if (!role) throw roleNotFound();
-    return role;
+    return base.orNotFound(await permissionRepository().findRoleById(roleId), ...ROLE_NOT_FOUND);
   }
 
   // Chặn thao tác (vd xóa) trên vai trò hệ thống, trả 409 ROLE_IS_SYSTEM.
@@ -154,8 +157,7 @@ export function createRoleService({
       const permissionIds = [...new Set(data.permission_ids ?? [])];
       let roleId;
       try {
-        roleId = await transaction(async (client) => {
-          const repo = roleRepository(client);
+        roleId = await base.inTransaction(async (repo) => {
           await assertPermissionsExist(repo, permissionIds);
           await assertNoEscalation(repo, actor, [], permissionIds);
           const id = await repo.insertRole({
@@ -182,7 +184,7 @@ export function createRoleService({
       const role = await loadRole(roleId);
       if (role.role_code === LOCKED_PERMISSION_ROLE)
         throw new AppError(409, 'ROLE_IS_SYSTEM', 'The ADMIN role cannot be changed via the API.');
-      await roleRepository().updateRole(roleId, {
+      await base.repository().updateRole(roleId, {
         roleName: data.role_name,
         description: data.description === undefined ? undefined : cleanText(data.description),
       });
@@ -203,10 +205,9 @@ export function createRoleService({
       assertPermissionsEditable(role, actor);
       const currentCodes = role.permissions.map((permission) => permission.code);
 
-      const changes = await transaction(async (client) => {
-        const repo = roleRepository(client);
+      const changes = await base.inTransaction(async (repo, client) => {
         // Khóa dòng role: hai người cùng lưu ma trận thì lần lượt, không trộn lẫn.
-        if (!(await repo.findRoleById(roleId, { forUpdate: true }))) throw roleNotFound();
+        base.orNotFound(await repo.findRoleById(roleId, { forUpdate: true }), ...ROLE_NOT_FOUND);
         await assertPermissionsExist(repo, permissionIds);
         await assertNotSelfLockout(repo, actor, role, permissionIds);
         await assertNoEscalation(repo, actor, currentCodes, permissionIds);
@@ -240,9 +241,8 @@ export function createRoleService({
       const roleId = parseRoleId(id);
       const role = await loadRole(roleId);
       assertNotSystem(role, 'delete');
-      await transaction(async (client) => {
-        const repo = roleRepository(client);
-        if (!(await repo.findRoleById(roleId, { forUpdate: true }))) throw roleNotFound();
+      await base.inTransaction(async (repo) => {
+        base.orNotFound(await repo.findRoleById(roleId, { forUpdate: true }), ...ROLE_NOT_FOUND);
         const holders = await repo.countUsers(roleId);
         if (holders > 0)
           throw new AppError(409, 'ROLE_HAS_USERS',

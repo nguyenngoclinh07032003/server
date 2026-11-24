@@ -6,6 +6,9 @@ export const DISPATCH_WEIGHTS = Object.freeze({ load: 0.4, distance: 0.35, ratin
 // Khoảng cách >= 20 km tính 0 điểm; thiếu tọa độ / chưa có đánh giá dùng điểm trung bình 0,5.
 const MAX_DISTANCE_M = 20000;
 const NEUTRAL = 0.5;
+// Vị trí thợ chỉ đáng tin trong 30 phút kể từ lần gửi gần nhất: càng cũ, điểm khoảng cách càng bị kéo
+// về mức trung bình 0,5 (thợ có thể đã đi chỗ khác); quá 30 phút coi như không biết vị trí.
+export const LOCATION_FRESH_MS = 30 * 60 * 1000;
 
 // Lý do thợ không đủ điều kiện (mã trả cho web văn phòng).
 export const INELIGIBLE = Object.freeze({
@@ -35,11 +38,17 @@ export function evaluateCandidate(row, { ignore = [] } = {}) {
     ? row.covered_category_ids.map(String)
     : (row.specialty_ok ? (row.request_category_ids ?? []).map(String) : []);
 
+  // Độ mới của vị trí: 1 khi vừa gửi, giảm đều về 0 sau LOCATION_FRESH_MS.
+  // Dòng không có cột tuổi (dữ liệu test cũ) coi như vừa gửi.
+  const ageMs = Number(row.tech_location_age_s ?? 0) * 1000;
+  const freshness = Math.max(0, 1 - ageMs / LOCATION_FRESH_MS);
   const home = toGeoPoint(row.request_lat, row.request_lng);
-  const tech = toGeoPoint(row.tech_lat, row.tech_lng);
+  const tech = freshness > 0 ? toGeoPoint(row.tech_lat, row.tech_lng) : null;
   const distanceM = home && tech ? Math.round(distanceMeters(home, tech)) : null;
   const load = Math.max(0, (TECH_POLICY.maxActiveJobs - Number(row.active_jobs)) / TECH_POLICY.maxActiveJobs);
-  const distance = distanceM == null ? NEUTRAL : Math.max(0, 1 - distanceM / MAX_DISTANCE_M);
+  const distance = distanceM == null
+    ? NEUTRAL
+    : NEUTRAL + (Math.max(0, 1 - distanceM / MAX_DISTANCE_M) - NEUTRAL) * freshness;
   const ratingAvg = row.rating_avg == null ? null : Number(row.rating_avg);
   const rating = ratingAvg == null ? NEUTRAL : ratingAvg / 5;
   const score = DISPATCH_WEIGHTS.load * load + DISPATCH_WEIGHTS.distance * distance + DISPATCH_WEIGHTS.rating * rating;

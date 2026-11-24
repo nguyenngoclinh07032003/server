@@ -63,8 +63,8 @@ BEGIN
   INSERT INTO hrmss.service_request_service (request_id, service_id, service_name_snapshot, selected_price)
   SELECT v_request_a, s.service_id, s.service_name, s.base_price FROM hrmss.service s WHERE s.service_id = v_service
   RETURNING request_service_id INTO v_request_service;
-  INSERT INTO hrmss.request_procedure_step (request_id, request_service_id, step_no, title, items, measures, require_photo)
-  VALUES (v_request_a, v_request_service, 1, 'Verify cleanup step', '[]'::jsonb, '[]'::jsonb, true)
+  INSERT INTO hrmss.request_procedure_step (request_id, request_service_id, step_no, title, items, require_photo)
+  VALUES (v_request_a, v_request_service, 1, 'Verify cleanup step', '[]'::jsonb, true)
   RETURNING step_id INTO v_step;
 
   INSERT INTO hrmss.repair_visit (request_id, visit_number, visit_status)

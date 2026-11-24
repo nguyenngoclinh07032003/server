@@ -2645,14 +2645,15 @@ CREATE UNIQUE INDEX IF NOT EXISTS ux_material_warranty_open_item
 CREATE INDEX IF NOT EXISTS ix_material_warranty_request ON hrmss.material_warranty (request_id);
 COMMIT;
 
--- ==============================================================================
--- KIỂM TRA SAU KHI CHẠY (mong đợi 57 bảng)
--- ==============================================================================
-SELECT count(*) AS so_bang FROM information_schema.tables WHERE table_schema = 'hrmss' AND table_type = 'BASE TABLE';
-
 -- Gỡ hoàn toàn chức năng ghi chỉ số đo khỏi checklist mẫu và checklist đơn.
+-- DB đang chạy: deploy BE mới TRƯỚC rồi mới chạy (BE cũ còn đọc các cột này); xem database/DROP_procedure_measurement_fields.sql.
 BEGIN;
 ALTER TABLE hrmss.service_procedure_step DROP COLUMN IF EXISTS measures;
 ALTER TABLE hrmss.request_procedure_step DROP COLUMN IF EXISTS measures;
 ALTER TABLE hrmss.request_procedure_step DROP COLUMN IF EXISTS measurements;
 COMMIT;
+
+-- ==============================================================================
+-- KIỂM TRA SAU KHI CHẠY (mong đợi 57 bảng)
+-- ==============================================================================
+SELECT count(*) AS so_bang FROM information_schema.tables WHERE table_schema = 'hrmss' AND table_type = 'BASE TABLE';

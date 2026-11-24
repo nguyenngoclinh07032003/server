@@ -2123,11 +2123,11 @@
                   "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
                   "const all = body.data.procedure.services.flatMap((s) => s.steps);",
                   "pm.test('4 bước, đều PENDING', () => pm.expect(all.map((s) => s.status)).to.eql(['PENDING', 'PENDING', 'PENDING', 'PENDING']));",
-                  "const q = all.map((s) => ({ step_id: s.step_id, step_no: s.step_no, items: s.items, measures: s.measures.map((m) => m.key), require_photo: s.require_photo }));",
+                  "const q = all.map((s) => ({ step_id: s.step_id, step_no: s.step_no, items: s.items, require_photo: s.require_photo }));",
                   "pm.collectionVariables.set('p_queue', JSON.stringify(q));",
                   "const photo = q.find((s) => s.require_photo);",
                   "pm.collectionVariables.set('p_photo_step', photo.step_id);",
-                  "pm.collectionVariables.set('p_photo_step_body', JSON.stringify({ status: 'DONE', checked_items: photo.items, measurements: Object.fromEntries(photo.measures.map((k) => [k, 10])) }));"
+                  "pm.collectionVariables.set('p_photo_step_body', JSON.stringify({ status: 'DONE', checked_items: photo.items }));"
                 ]
               }
             }
@@ -2261,7 +2261,6 @@
                   "const s = q[0];",
                   "pm.collectionVariables.set('p_step', s.step_id);",
                   "pm.collectionVariables.set('p_body', JSON.stringify({ status: 'DONE', checked_items: s.items,",
-                  "  measurements: Object.fromEntries(s.measures.map((k) => [k, k === 'dong_dien' ? 4.2 : 12])),",
                   "  ...(s.require_photo ? { photo_ids: [pm.collectionVariables.get('p_photo_id')] } : {}) }));"
                 ]
               }

@@ -209,6 +209,18 @@ export function createTechnicianJobsService({
     return distanceM;
   }
 
+  // Lúc báo xong việc, thợ đang ở nhà khách: ghi lại vị trí (tọa độ check-in, thiếu thì tọa độ nhà khách)
+  // với thời điểm hiện tại, để điều phối biết thợ vừa ở đâu (vị trí lúc check-in có thể đã cũ hơn 30 phút).
+  async function refreshLocationAtSite(repo, technicianId, job) {
+    const checkIn = toGeoPoint(job.check_in_latitude, job.check_in_longitude);
+    const point = checkIn ?? toGeoPoint(job.visit.request.service_latitude, job.visit.request.service_longitude);
+    if (!point) return;
+    await repo.upsertTechnicianLocation({
+      technicianId, latitude: point.latitude, longitude: point.longitude,
+      accuracy: checkIn ? job.check_in_accuracy : null, sharingEnabled: true,
+    });
+  }
+
   // Đọc việc (không khóa) và chặn IDOR: chỉ thợ được giao mới xem được.
   async function findOwnJob(technicianId, rawId) {
     const { id } = parseOrThrow(assignmentIdSchema, { id: rawId }, 'Invalid assignment ID.');
@@ -1080,6 +1092,7 @@ export function createTechnicianJobsService({
         await repo.updateAssignment(job.assignment_id, {
           assignment_status: 'ENDED', completed_at: job.completed_at || new Date(),
         });
+        await refreshLocationAtSite(repo, technicianId, job);
         // Thợ chính nộp biên bản = cả đội xong: thợ phụ chưa báo xong phần việc thì kết thúc luôn.
         await repo.endSupportsOfVisit(job.visit_id);
         // Sửa xong -> khách kiểm tra thiết bị hoạt động rồi thanh toán -> văn phòng nghiệm thu (điểm, bảo hành tính lúc nghiệm thu).
@@ -1123,6 +1136,7 @@ export function createTechnicianJobsService({
         await repo.updateAssignment(job.assignment_id, {
           assignment_status: 'ENDED', completed_at: new Date(), completion_note: clean(data.note) ?? null,
         });
+        await refreshLocationAtSite(repo, technicianId, job);
         const lead = await repo.findLeadOfVisit(job.visit_id);
         if (lead) await notifier(client).users([lead.technician_id], workNotices.supportPartDone(job.visit.request.request_code), job.visit.request_id);
         return { job: toTechnicianJob(await repo.findJob(job.assignment_id)) };

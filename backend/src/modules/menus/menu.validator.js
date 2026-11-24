@@ -6,8 +6,6 @@ import { isSafeHttpUrl } from '../../shared/utils/security.js';
 /** Sidebar vẽ được 3 tầng; tầng thứ 4 lọt khỏi khung. */
 export const MENU_MAX_DEPTH = 3;
 
-export const menuIdParamSchema = z.object({ id: bigintIdSchema }).strict();
-
 const keySchema = z.string().trim().toLowerCase().regex(/^[a-z0-9][a-z0-9_.-]{0,49}$/,
   'menu_key must contain lowercase letters, digits, ".", "-" or "_" (at most 50 characters).');
 const typeSchema = z.enum(['item', 'heading', 'separator']);

@@ -84,7 +84,9 @@ SELECT t.user_id, t.employee_code, t.full_name, t.accepting,
        rt.rating_avg,
        st.last_assigned_at,
        (t.employee_code IS NOT NULL AND t.employee_code = req.preferred_code) AS preferred,
-       req.lat AS request_lat, req.lng AS request_lng, l.latitude AS tech_lat, l.longitude AS tech_lng
+       req.lat AS request_lat, req.lng AS request_lng, l.latitude AS tech_lat, l.longitude AS tech_lng,
+       -- Tuổi vị trí (giây) để policy giảm dần độ tin cậy; các mốc thời gian lưu theo UTC.
+       EXTRACT(EPOCH FROM ((now() AT TIME ZONE 'UTC') - l.location_recorded_at)) AS tech_location_age_s
 FROM techs t
 CROSS JOIN req
 LEFT JOIN specialty sp    ON sp.technician_id = t.user_id
@@ -93,6 +95,7 @@ LEFT JOIN busy b          ON b.technician_id = t.user_id
 LEFT JOIN declines dc     ON dc.technician_id = t.user_id
 LEFT JOIN ratings rt      ON rt.technician_id = t.user_id
 LEFT JOIN hrmss.user_location_state l ON l.user_id = t.user_id AND l.location_sharing_enabled AND l.latitude IS NOT NULL
+  AND l.location_recorded_at IS NOT NULL
   AND (l.location_session_expires_at IS NULL OR l.location_session_expires_at > (now() AT TIME ZONE 'UTC'))`;
 
 // Truy vấn phân việc: ứng viên, khóa, tạo / kết thúc phân công, mở đơn cho thợ tự nhận.

@@ -76,9 +76,11 @@ test('Roles & Permissions: đọc theo role.read, sửa ma trận cần role.per
     assert.equal((await get(path, customerToken)).status, 403, path);
     assert.equal((await get(path, techToken)).status, 403, path);
   }
-  const badId = await get('/roles/abc');
-  assert.equal(badId.status, 400);
-  assert.equal((await badId.json()).code, 'VALIDATION_ERROR');
+  for (const bad of ['abc', '0', '07']) {
+    const badId = await get(`/roles/${bad}`);
+    assert.equal(badId.status, 400, bad);
+    assert.equal((await badId.json()).code, 'VALIDATION_ERROR', bad);
+  }
 
   // 1. GET /roles
   const resRoles = await get(`/roles`);

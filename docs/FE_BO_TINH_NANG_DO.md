@@ -11,8 +11,8 @@ Checklist vẫn giữ các phần: `items`, trạng thái bước, ghi chú, ả
 1. Xóa ô nhập số đo (ví dụ Điện áp, áp suất gas, nhiệt độ gió, dòng điện) khỏi màn checklist.
 2. Xóa dòng trạng thái “có chỉ số đo” nếu đang hiển thị trên thẻ bước.
 3. Không đọc `step.measures` / `step.measurements` từ response.
-4. Không gửi trường `measurements` khi cập nhật bước.
-5. Bỏ xử lý lỗi `MEASUREMENTS_REQUIRED`; hoàn thành bước chỉ còn phụ thuộc trạng thái hợp lệ, checklist bắt buộc và ảnh nếu bước `require_photo`.
+4. Không gửi trường `measurements` khi cập nhật bước: body còn trường này sẽ bị **400 `VALIDATION_ERROR`** (`Unrecognized key(s) in object: 'measurements'`).
+5. Bỏ xử lý lỗi `MEASUREMENTS_REQUIRED`; đặt `DONE` chỉ còn các điều kiện: bước bắt buộc không được `SKIPPED`, `checked_items` (nếu gửi) phải nằm trong `items` của bước — không bắt tick đủ, và có ảnh nếu bước `require_photo`.
 
 ## API sau khi cập nhật
 
@@ -61,7 +61,7 @@ PATCH /api/v1/technician/jobs/:id/procedure/:stepId
 }
 ```
 
-`checked_items`, `photo_ids`, `note` vẫn là tùy chọn theo quy tắc bước hiện tại. Không gửi `measurements`; schema request không còn nhận trường này. Nếu bước yêu cầu ảnh, vẫn phải gửi ảnh trước khi đặt `status: "DONE"`.
+`checked_items`, `photo_ids`, `note` vẫn là tùy chọn theo quy tắc bước hiện tại. Không gửi `measurements`; schema request không còn nhận trường này (gửi lên → 400 `VALIDATION_ERROR`). Nếu bước yêu cầu ảnh, vẫn phải gửi ảnh trước khi đặt `status: "DONE"`.
 
 ## Triển khai
 

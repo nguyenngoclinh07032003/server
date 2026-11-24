@@ -2,19 +2,13 @@ import { logger } from '../../shared/utils/logger.js';
 import { AppError } from '../../shared/utils/app-error.js';
 import { parseOrThrow } from '../../shared/utils/validation.js';
 import { withTransaction } from '../../db/transaction.js';
+import { createBaseService } from '../../shared/base.service.js';
 import { userIdSchema } from '../users/user-query.validator.js';
 import { createTechnicianSpecialtyRepository } from './technician-specialty.repository.js';
 import { toServiceTechnicians, toTechnicianSpecialties } from './technician-specialty.mapper.js';
-import { technicianIdParamSchema, replaceSpecialtiesSchema } from './technician-specialty.validator.js';
-import { serviceIdParamSchema } from '../service-catalog/service-catalog.validator.js';
+import { replaceSpecialtiesSchema } from './technician-specialty.validator.js';
 
 const log = logger.child('TechnicianSpecialty');
-
-// Kiểm tra và trả về ID thợ từ params (400 nếu sai).
-function parseTechnicianId(userId) {
-  const { user_id: id } = parseOrThrow(technicianIdParamSchema, { user_id: userId }, 'Invalid account ID.', 'user_id');
-  return id;
-}
 
 // Tài khoản phải tồn tại và có role TECHNICIAN; requireActive dùng khi gán chuyên môn.
 function ensureTechnician(account, { requireActive = false } = {}) {
@@ -50,11 +44,15 @@ export function createTechnicianSpecialtyService({
   transaction = withTransaction,
   repository = createTechnicianSpecialtyRepository,
 } = {}) {
+  const base = createBaseService({ transaction, repository });
+  // Kiểm tra và trả về ID thợ từ params (400 nếu sai).
+  const parseTechnicianId = (userId) => base.parseIds({ user_id: userId }, 'Invalid account ID.').user_id;
+
   return {
       // Chuyên môn hiện tại của một thợ (thợ đã khóa vẫn xem được).
       async getSpecialties(userId) {
         const technicianId = parseTechnicianId(userId);
-        const specialties = repository();
+        const specialties = base.repository();
         ensureTechnician(await specialties.findTechnicianAccount(technicianId));
         const rows = await specialties.listSpecialties(technicianId);
         return toTechnicianSpecialties(technicianId, rows);
@@ -63,11 +61,11 @@ export function createTechnicianSpecialtyService({
       // Thợ làm được dịch vụ: lấy category_id của dịch vụ rồi tìm thợ được nối với danh mục đó trong technician_specialty.
       // Dịch vụ hoặc danh mục đang tắt coi như không tồn tại (giống API dịch vụ công khai).
       async listTechniciansForService(serviceId) {
-        const { id } = parseOrThrow(serviceIdParamSchema, { id: serviceId }, 'Invalid service ID.', 'id');
-        const specialties = repository();
-        const service = await specialties.findServiceWithCategory(id);
-        if (!service?.is_active || !service.category.is_active)
-          throw new AppError(404, 'SERVICE_NOT_FOUND', 'Service not found.');
+        const { id } = base.parseIds({ id: serviceId }, 'Invalid service ID.');
+        const specialties = base.repository();
+        const found = await specialties.findServiceWithCategory(id);
+        const service = base.orNotFound(found?.is_active && found.category.is_active ? found : null,
+          'SERVICE_NOT_FOUND', 'Service not found.');
         const rows = await specialties.listTechniciansByCategory(service.category_id);
         return toServiceTechnicians(service, rows);
       },
@@ -81,8 +79,7 @@ export function createTechnicianSpecialtyService({
         const { category_ids } = parseOrThrow(replaceSpecialtiesSchema, input, 'Invalid specialty data.', 'body');
         const requested = [...new Set(category_ids)];
 
-        const result = await transaction(async (client) => {
-          const specialties = repository(client);
+        const result = await base.inTransaction(async (specialties) => {
           ensureTechnician(await specialties.findTechnicianAccount(technicianId, { forUpdate: true }), { requireActive: true });
           await syncSpecialties(specialties, technicianId, requested, maintainedBy);
           const rows = await specialties.listSpecialties(technicianId);

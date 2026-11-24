@@ -115,7 +115,11 @@ test('Chuyên môn thợ: ADMIN, MANAGER (specialty.manage theo ma trận VPS 17
     }] });
     assert.equal((await request('/99/specialties')).body.code, 'ACCOUNT_NOT_FOUND');
     assert.equal((await request('/13/specialties')).body.code, 'NOT_TECHNICIAN');
-    assert.equal((await request('/abc/specialties')).status, 400);
+    for (const bad of ['/abc', '/0', '/07']) {
+      const res = await request(`${bad}/specialties`);
+      assert.equal(res.status, 400, bad);
+      assert.equal(res.body.errors[0].field, 'user_id', bad);
+    }
   } finally {
     server.close();
   }
@@ -205,7 +209,7 @@ test('Thợ theo dịch vụ: lấy category_id của dịch vụ rồi tìm th�
     assert.deepEqual((await get('/8/technicians')).body.data.technicians, []);
     // Dịch vụ tắt, danh mục tắt, không tồn tại -> 404; ID sai -> 400.
     for (const id of ['6', '7', '99']) assert.equal((await get(`/${id}/technicians`)).body.code, 'SERVICE_NOT_FOUND', id);
-    assert.equal((await get('/abc/technicians')).status, 400);
+    for (const bad of ['/abc', '/0', '/07']) assert.equal((await get(`${bad}/technicians`)).status, 400, bad);
   } finally {
     server.close();
   }

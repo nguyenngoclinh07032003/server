@@ -278,7 +278,7 @@
       "headers": [],
       "authentication": {},
       "preRequestScript": "",
-      "afterResponseScript": "const b = insomnia.response.json();\ninsomnia.test('HTTP 200', () => insomnia.expect(insomnia.response.code).to.eql(200));\ninsomnia.test('Envelope thành công', () => { insomnia.expect(b.success).to.eql(true); insomnia.expect(b.code).to.be.a('string'); insomnia.expect(b.data).to.exist; });\ninsomnia.test('Mã SERVICE_PROCEDURE_RETRIEVED', () => insomnia.expect(b.code).to.eql('SERVICE_PROCEDURE_RETRIEVED'));\nconst d=b.data; const s=d.steps;\ninsomnia.test('service_id=80, có 3–4 bước tăng dần', () => { insomnia.expect(String(d.service_id)).to.eql('80'); insomnia.expect(s.length).to.be.within(3,4); insomnia.expect(s.map(x=>x.step_no)).to.eql(s.map((_,i)=>i+1)); });\ninsomnia.test('Bước 1 cần ảnh và bắt buộc; bước 3 có số đo và ảnh', () => { insomnia.expect(s[0].require_photo).to.eql(true); insomnia.expect(s[0].measures).to.be.an('array').that.is.empty; insomnia.expect(s[0].is_required).to.eql(true); insomnia.expect(s[2].require_photo).to.eql(true); insomnia.expect(s[2].measures.map(x=>x.key)).to.include.members(['nhiet_do_gio','dong_dien']); });",
+      "afterResponseScript": "const b = insomnia.response.json();\ninsomnia.test('HTTP 200', () => insomnia.expect(insomnia.response.code).to.eql(200));\ninsomnia.test('Envelope thành công', () => { insomnia.expect(b.success).to.eql(true); insomnia.expect(b.code).to.be.a('string'); insomnia.expect(b.data).to.exist; });\ninsomnia.test('Mã SERVICE_PROCEDURE_RETRIEVED', () => insomnia.expect(b.code).to.eql('SERVICE_PROCEDURE_RETRIEVED'));\nconst d=b.data; const s=d.steps;\ninsomnia.test('service_id=80, có 3–4 bước tăng dần', () => { insomnia.expect(String(d.service_id)).to.eql('80'); insomnia.expect(s.length).to.be.within(3,4); insomnia.expect(s.map(x=>x.step_no)).to.eql(s.map((_,i)=>i+1)); });\ninsomnia.test('Bước 1 cần ảnh và bắt buộc; bước 3 cần ảnh; không còn trường đo', () => { insomnia.expect(s[0].require_photo).to.eql(true); insomnia.expect(s[0].is_required).to.eql(true); insomnia.expect(s[2].require_photo).to.eql(true); s.forEach((x) => { insomnia.expect(x).to.not.have.property('measures'); insomnia.expect(x).to.not.have.property('measurements'); }); });",
       "settingStoreCookies": true,
       "settingSendCookies": true,
       "settingDisableRenderRequestBody": false,
@@ -810,7 +810,7 @@
       "_id": "req_app_060",
       "_type": "request",
       "parentId": "fld_06",
-      "name": "[LỖI] Gửi số đo không thuộc bước",
+      "name": "[LỖI] Gửi trường measurements đã bỏ",
       "method": "PATCH",
       "url": "{{ _.base_url }}/technician/jobs/{{ _.job_a_id }}/procedure/{{ _.step_3_id }}",
       "body": {
@@ -829,7 +829,7 @@
         "token": "{{ _.token_TECH }}"
       },
       "preRequestScript": "const missing = [\"token_TECH\",\"job_a_id\",\"step_3_id\"].filter((k) => !insomnia.environment.get(k));\nif (missing.length) { console.log('BỎ QUA request: thiếu ' + missing.join(', ') + ' do bước trước lỗi.'); insomnia.execution.skipRequest(); }",
-      "afterResponseScript": "const b = insomnia.response.json();\ninsomnia.test('HTTP 400', () => insomnia.expect(insomnia.response.code).to.eql(400));\ninsomnia.test('Envelope lỗi', () => { insomnia.expect(b.success).to.eql(false); insomnia.expect(b.data).to.eql(null); });\ninsomnia.test('Mã VALIDATION_ERROR', () => insomnia.expect(b.code).to.eql('VALIDATION_ERROR'));\ninsomnia.test('Lỗi gắn field measurements.khong_co',()=>insomnia.expect(b.errors.map(e=>e.field)).to.include('measurements.khong_co'));",
+      "afterResponseScript": "const b = insomnia.response.json();\ninsomnia.test('HTTP 400', () => insomnia.expect(insomnia.response.code).to.eql(400));\ninsomnia.test('Envelope lỗi', () => { insomnia.expect(b.success).to.eql(false); insomnia.expect(b.data).to.eql(null); });\ninsomnia.test('Mã VALIDATION_ERROR', () => insomnia.expect(b.code).to.eql('VALIDATION_ERROR'));\ninsomnia.test('Báo trường lạ measurements',()=>insomnia.expect(b.errors.map(e=>e.message).join(' ')).to.include('measurements'));",
       "settingStoreCookies": true,
       "settingSendCookies": true,
       "settingDisableRenderRequestBody": false,

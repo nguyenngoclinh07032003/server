@@ -3,13 +3,13 @@ import { toMenuNode } from './menu.mapper.js';
 import {
   MENU_MAX_DEPTH,
   createMenuSchema,
-  menuIdParamSchema,
   reorderMenuSchema,
   updateMenuSchema,
 } from './menu.validator.js';
 import { AppError } from '../../shared/utils/app-error.js';
 import { parseOrThrow } from '../../shared/utils/validation.js';
 import { withTransaction } from '../../db/transaction.js';
+import { createBaseService } from '../../shared/base.service.js';
 import { logger } from '../../shared/utils/logger.js';
 import { pagePermission } from './menu.policy.js';
 
@@ -22,8 +22,8 @@ const SMALLINT_MAX = 32767;
 const PENDING_ID = '-1';
 
 const rule = (code, message) => new AppError(422, code, message);
-const menuNotFound = () => new AppError(404, 'MENU_NOT_FOUND', 'Menu item not found.');
-const parseMenuId = (id) => parseOrThrow(menuIdParamSchema, { id }, 'Invalid menu ID.', 'id').id;
+// Mã/câu lỗi 404 khi không có mục menu.
+const MENU_NOT_FOUND = ['MENU_NOT_FOUND', 'Menu item not found.'];
 
 /**
  * Menu: cây cho sidebar, và toàn bộ phần sửa menu (trang /settings/menus).
@@ -44,11 +44,15 @@ const parseMenuId = (id) => parseOrThrow(menuIdParamSchema, { id }, 'Invalid men
  *                         tự tạo cửa sổ đua giữa lúc kiểm và lúc ghi.
  */
 export function createMenuService({ repository = createMenuRepository, transaction = withTransaction } = {}) {
+  const base = createBaseService({ transaction, repository });
+  // Kiểm tra và trả về ID mục menu từ params (400 nếu sai).
+  const parseMenuId = (id) => base.parseIds({ id }, 'Invalid menu ID.').id;
+
   // ===================================================== CÂY CHO SIDEBAR
 
   // Cây sidebar của một người, lọc theo danh sách mã quyền họ đang có.
   async function forUser(permissions) {
-    const rows = await repository().findActive();
+    const rows = await base.repository().findActive();
     return buildLevel(null, rows, new Set(permissions));
   }
 
@@ -132,9 +136,7 @@ export function createMenuService({ repository = createMenuRepository, transacti
 
   // Một dòng menu theo id (id đã parse); không có thì 404.
   async function getById(id) {
-    const row = await repository().findAdminById(id);
-    if (!row) throw menuNotFound();
-    return row;
+    return base.orNotFound(await base.repository().findAdminById(id), ...MENU_NOT_FOUND);
   }
 
   // ===================================================== KIỂM TRA TRƯỚC KHI GHI
@@ -207,8 +209,7 @@ export function createMenuService({ repository = createMenuRepository, transacti
 
   // Đọc cây, kiểm tra và ghi trong CÙNG transaction có khóa cây: hai thao tác đổi cha cùng lúc
   // (A vào dưới B, B vào dưới A) không cùng lọt qua kiểm tra vòng lặp / độ sâu.
-  const withTreeLock = (work) => tryWrite(() => transaction(async (client) => {
-    const repo = repository(client);
+  const withTreeLock = (work) => tryWrite(() => base.inTransaction(async (repo) => {
     await repo.lockTree();
     return work(repo, await repo.findAllAdmin());
   }));
@@ -218,12 +219,12 @@ export function createMenuService({ repository = createMenuRepository, transacti
 
     // Toàn bộ cây cho trang Quản lý menu.
     async tree() {
-      return buildAdminTree(await repository().findAllAdmin());
+      return buildAdminTree(await base.repository().findAllAdmin());
     },
 
     /** Danh sách quyền cho dropdown trong form. */
     permissions() {
-      return repository().findPermissions();
+      return base.repository().findPermissions();
     },
 
     // Một mục menu; kiểm tra định dạng id trước.
@@ -275,8 +276,7 @@ export function createMenuService({ repository = createMenuRepository, transacti
       const menuId = parseMenuId(id);
       const dto = parseOrThrow(updateMenuSchema, input, 'Invalid menu data.', 'body');
       const current = await withTreeLock(async (repo, rows) => {
-        const row = rows.find((r) => r.id === menuId);
-        if (!row) throw menuNotFound();
+        const row = base.orNotFound(rows.find((r) => r.id === menuId), ...MENU_NOT_FOUND);
 
         const pick = (key, fallback) => (dto[key] === undefined ? fallback : dto[key]);
         assertShape({
@@ -318,7 +318,7 @@ export function createMenuService({ repository = createMenuRepository, transacti
       const menuId = parseMenuId(id);
       const row = await getById(menuId);
       try {
-        await repository().deleteMenu(menuId);
+        await base.repository().deleteMenu(menuId);
       } catch (error) {
         const state = error?.parent?.code ?? error?.original?.code;
         if (error?.name === 'SequelizeForeignKeyConstraintError' || state === '23503')
@@ -340,7 +340,7 @@ export function createMenuService({ repository = createMenuRepository, transacti
 
       await withTreeLock(async (repo, rows) => {
         const known = new Set(rows.map((row) => row.id));
-        if (items.some((item) => !known.has(item.id))) throw menuNotFound();
+        if (items.some((item) => !known.has(item.id))) throw new AppError(404, ...MENU_NOT_FOUND);
         assertTree(rows, items);
         await repo.reorder(items, actor.userId);
       });

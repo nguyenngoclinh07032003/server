@@ -6,9 +6,6 @@ export const bigintIdSchema = z
   .transform(String)
   .refine((value) => BigInt(value) > 0n && BigInt(value) <= 9223372036854775807n, 'Invalid ID.');
 
-// Tham số :id của route vai trò.
-export const roleIdParamSchema = z.object({ id: bigintIdSchema }).strict();
-
 // Mã vai trò: CHỮ IN HOA, số, gạch dưới (vd KE_TOAN). Không sửa được sau khi tạo.
 const roleCodeSchema = z
   .string()
