@@ -192,6 +192,14 @@ export function createTechnicianJobsRepository(context) {
 
     // Danh sách đơn đang chờ thợ tự nhận (tối đa 200, mới nhất trước).
     // Có technicianId thì ẩn các đơn thợ này đã từ chối / trả lại. Việc lọc theo chuyên môn làm ở service.
+    // Ca AVAILABLE chưa kết thúc của thợ (để ẩn đơn mở có giờ hẹn ngoài ca).
+    listAvailableShifts(technicianId) {
+      return models.technician_shift.findAll({
+        ...options, attributes: ['starts_at', 'ends_at'], raw: true,
+        where: { technician_id: technicianId, shift_status: 'AVAILABLE', ends_at: { [Op.gt]: new Date() } },
+      });
+    },
+
     async listOpenRequests(technicianId = null) {
       // Chỉ lấy đơn đã "mở cho thợ" (opened_to_technicians_at có giá trị): hệ thống không tự gán được
       // hoặc văn phòng chưa gán, nên đẩy ra cho thợ tự nhận.
@@ -524,7 +532,7 @@ export function createTechnicianJobsRepository(context) {
     async acceptBlockers(technicianId, requestId) {
       const rows = await createDispatchRepository(context).candidateRows(requestId);
       const row = rows.find((r) => String(r.user_id) === String(technicianId));
-      return { declined: Boolean(row?.declined), timeConflict: Boolean(row?.time_conflict) };
+      return { declined: Boolean(row?.declined), timeConflict: Boolean(row?.time_conflict), noShift: row?.on_shift === false };
     },
 
     // Chỉ lấy id + trạng thái của đơn (truy vấn nhẹ); null = không có đơn.

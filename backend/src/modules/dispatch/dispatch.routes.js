@@ -21,6 +21,9 @@ export function createDispatchRoutes(service, sessionService) {
   // Gán thợ cho đơn chờ thợ, hoặc đổi thợ khi thợ cũ chưa xuất phát.
   router.post('/:id/assign', canDispatch, asyncHandler(async (req, res) =>
     success(res, { code: 'TECHNICIAN_ASSIGNED', message: 'Technician assigned.', data: await service.assignTechnician(req.auth.account.user_id, req.params.id, req.body) })));
+  // Gán cả đội (thợ chính + thợ phụ) cho đơn chờ thợ trong 1 lần.
+  router.post('/:id/assign-team', canDispatch, asyncHandler(async (req, res) =>
+    success(res, { code: 'TEAM_ASSIGNED', message: 'Technician team assigned.', data: await service.assignTeam(req.auth.account.user_id, req.params.id, req.body) })));
   // Thêm thợ phụ (phụ trách một số danh mục dịch vụ của đơn) khi đơn đã có thợ chính.
   router.post('/:id/support-technicians', canDispatch, asyncHandler(async (req, res) =>
     success(res, { code: 'SUPPORT_TECHNICIAN_ADDED', message: 'Support technician added.', data: await service.addSupportTechnician(req.auth.account.user_id, req.params.id, req.body) })));

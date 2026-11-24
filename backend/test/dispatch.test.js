@@ -240,6 +240,8 @@ test('Thợ tự nhận đơn: khóa đơn trước khóa thợ; chặn đơn đ
   assert.deepEqual(order, ['request', 'technician', 'blockers']);
   blockers = { declined: false, timeConflict: true };
   await assert.rejects(service.acceptOpenRequest('54', '9'), (e) => e.status === 409 && e.code === 'TIME_CONFLICT');
+  blockers = { declined: false, timeConflict: false, noShift: true };
+  await assert.rejects(service.acceptOpenRequest('54', '9'), (e) => e.status === 409 && e.code === 'NO_SHIFT');
 });
 
 test('Dispatch: eligibility khóa theo thợ trước khi tính trùng giờ; tự gán bỏ qua thợ trùng giờ phát hiện sau khi khóa', async () => {
@@ -429,4 +431,115 @@ test('Văn phòng gán thợ chính chỉ phủ một phần danh mục -> tự 
     assert.deepEqual(ok.body.data.supports, [{ technician_id: 62, assignment_id: 91, category_ids: [3] }]);
     assert.deepEqual(sent.map((s) => `${s[1]}:${s[2]}`), ['54:JOB_ASSIGNED', '9:TECH_ASSIGNED', '62:JOB_ASSIGNED']);
   } finally { server.close(); }
+});
+
+test('Văn phòng gán cả đội 1 lần (assign-team): kiểm tra hết rồi mới gán, không tự bù khi đã chọn thợ phụ', async () => {
+  // Đơn có danh mục 1, 2, 3. Thợ 54 phủ 1-2, 60 phủ 2-3, 62 phủ 3, 61 không phủ gì, 63 đang trùng giờ.
+  const rows = [teamRow(54, ['1', '2']), teamRow(60, ['2', '3']), teamRow(61, []), teamRow(62, ['3']), teamRow(63, ['3'], { time_conflict: true })];
+  const setup = (status = 'RECEIVED') => {
+    const repo = officeRepo({ status, rows });
+    const team = [];
+    repo.findActiveTeam = async () => team;
+    repo.dispatcherIds = async () => ['30'];
+    repo.locks = [];
+    repo.lockTechnician = async (id) => { repo.locks.push(String(id)); };
+    repo.createAssignment = async (a) => {
+      repo.state.assignments.push(a); repo.state.status = 'ASSIGNED';
+      team.push({ assignment_id: 88, technician_id: a.technicianId, assignment_role: 'LEAD', visit: { visit_status: 'SCHEDULED' } });
+      return 88;
+    };
+    repo.supports = [];
+    repo.addSupport = async (a) => {
+      repo.supports.push(a);
+      team.push({ assignment_id: 90 + repo.supports.length, technician_id: a.technicianId, assignment_role: 'SUPPORT', support_category_ids: a.categoryIds });
+      return 90 + repo.supports.length;
+    };
+    return repo;
+  };
+
+  const repo = setup();
+  const sent = [];
+  const { server, call } = await startOffice(repo, sent);
+  const assignTeam = (body, token) => call('/9/assign-team', { method: 'POST', body, token });
+  try {
+    assert.equal((await assignTeam({ lead_technician_id: 54 }, tokens.STAFF)).status, 403, 'cần quyền điều phối');
+    // Trùng thợ / trường lạ -> 400.
+    assert.equal((await assignTeam({ lead_technician_id: 54, supports: [{ technician_id: 54 }] })).status, 400);
+    assert.equal((await assignTeam({ lead_technician_id: 54, supports: [{ technician_id: 62 }, { technician_id: '62' }] })).status, 400);
+    assert.equal((await assignTeam({ technician_id: 54 })).status, 400);
+    // Một thợ phụ không hợp lệ -> không gán ai cả.
+    const conflict = await assignTeam({ lead_technician_id: 54, supports: [{ technician_id: 63 }] });
+    assert.deepEqual([conflict.status, conflict.body.code, conflict.body.errors[0].field], [409, 'TECHNICIAN_NOT_ELIGIBLE', 'supports.0.technician_id']);
+    const none = await assignTeam({ lead_technician_id: 54, supports: [{ technician_id: 61 }] });
+    assert.equal(none.body.code, 'TECHNICIAN_NOT_ELIGIBLE');
+    const outside = await assignTeam({ lead_technician_id: 54, supports: [{ technician_id: 62, category_ids: [1] }] });
+    assert.deepEqual([outside.body.code, outside.body.errors[0].field], ['TECHNICIAN_NOT_ELIGIBLE', 'supports.0.category_ids']);
+    assert.equal((await assignTeam({ lead_technician_id: 999 })).body.code, 'TECHNICIAN_NOT_FOUND');
+    assert.deepEqual([repo.state.assignments.length, repo.supports.length], [0, 0]);
+
+    // Hợp lệ: 54 chính (1-2), 60 phụ tự lấy phần còn hở (3); khóa thợ theo id tăng dần.
+    repo.locks.length = 0;
+    const ok = await assignTeam({ lead_technician_id: '54', supports: [{ technician_id: 60 }], note: 'Mang thêm thang' });
+    assert.equal(ok.status, 200);
+    assert.equal(ok.body.code, 'TEAM_ASSIGNED');
+    assert.deepEqual(ok.body.data, {
+      request_id: 9, request_status: 'ASSIGNED', assignment_id: 88, technician_id: 54, assignment_source: 'MANAGER',
+      supports: [{ technician_id: 60, assignment_id: 91, category_ids: [3] }], missing_category_ids: [],
+    });
+    assert.deepEqual(repo.locks.slice(0, 2), ['54', '60']);
+    assert.equal(repo.state.assignments[0].note, 'Mang thêm thang');
+    assert.deepEqual([repo.supports[0].source, repo.supports[0].assignedBy], ['MANAGER', '30']);
+    assert.deepEqual(sent.map((s) => `${s[1]}:${s[2]}`), ['54:JOB_ASSIGNED', '9:TECH_ASSIGNED', '60:JOB_ASSIGNED']);
+    // Đơn đã có đội -> không gán lại bằng assign-team.
+    assert.equal((await assignTeam({ lead_technician_id: 62 })).body.code, 'INVALID_REQUEST_STATE');
+  } finally { server.close(); }
+
+  // Chọn thợ phụ không phủ hết: không tự bù, báo thiếu. Chỉ chọn thợ chính: tự bù như /assign.
+  const partial = setup();
+  const s2 = await startOffice(partial);
+  try {
+    const r = await s2.call('/9/assign-team', { method: 'POST', body: { lead_technician_id: 62, supports: [{ technician_id: 54, category_ids: [1] }] } });
+    assert.equal(r.status, 200);
+    assert.deepEqual([r.body.data.supports.length, r.body.data.missing_category_ids], [1, [2]]);
+  } finally { s2.server.close(); }
+  const leadOnly = setup();
+  const s3 = await startOffice(leadOnly);
+  try {
+    const r = await s3.call('/9/assign-team', { method: 'POST', body: { lead_technician_id: 54 } });
+    assert.deepEqual([r.status, r.body.data.supports.map((s) => s.category_ids), r.body.data.missing_category_ids], [200, [[3]], []]);
+  } finally { s3.server.close(); }
+});
+
+test('Ca làm: thợ không có ca chứa giờ bắt đầu hẹn thì không được bắn đơn, văn phòng không bỏ qua được; đơn mở ẩn theo ca', async () => {
+  // Chấm điểm: NO_SHIFT chặn cả làm một mình lẫn vào đội; thợ có ca xếp trước.
+  const ranked = rankCandidates([row(1, { on_shift: false, rating_avg: 5 }), row(2, { on_shift: true })]);
+  assert.deepEqual(ranked.map((c) => c.technician_id), [2, 1]);
+  const noShift = ranked[1];
+  assert.deepEqual([noShift.eligible, noShift.team_eligible, noShift.reasons], [false, false, [INELIGIBLE.NO_SHIFT]]);
+
+  // Tự gán: không ai có ca -> mở cho thợ tự nhận nhưng không báo thợ không có ca.
+  const sent = [];
+  const auto = await createDispatchOps({ repo: fakeRepo({ rows: [row(1, { on_shift: false })] }), notify: fakeNotify(sent) }).autoAssign('9', { actorId: '57' });
+  assert.deepEqual(auto, { assigned: false, opened_to_market: true });
+  assert.deepEqual(sent.filter((s) => s[2] === 'NEW_OPEN_REQUEST'), [['users', '', 'NEW_OPEN_REQUEST']], 'không báo ai');
+
+  // Văn phòng gán tay thợ không có ca -> 409 kèm lý do NO_SHIFT.
+  const { server, call } = await startOffice(officeRepo({ rows: [row(54, { on_shift: false })] }));
+  try {
+    const r = await call('/9/assign', { method: 'POST', body: { technician_id: 54 } });
+    assert.deepEqual([r.status, r.body.code, r.body.errors[0].message], [409, 'TECHNICIAN_NOT_ELIGIBLE', 'NO_SHIFT']);
+  } finally { server.close(); }
+
+  // Đơn mở: chỉ hiện đơn có giờ bắt đầu trong ca AVAILABLE của thợ; đơn chưa có giờ hẹn vẫn hiện.
+  const at = (h) => new Date(Date.UTC(2030, 0, 1, h));
+  const open = (id, time) => ({ request_id: id, request_code: `R${id}`, request_status: 'RECEIVED', service_address_snapshot: 'A', preferred_time: time, items: [] });
+  const repo = {
+    async listOpenRequests() { return [open('1', at(2)), open('2', at(9)), open('3', at(8)), open('4', null)]; },
+    async technicianCategoryIds() { return []; },
+    async listAvailableShifts(t) { return String(t) === '54' ? [{ starts_at: at(1), ends_at: at(5) }] : []; },
+  };
+  const svc = createTechnicianJobsService({ dispatch: noopDispatch, transaction: (w) => w({}), repository: () => repo, notifier: noopNotifier });
+  // 02:00 trong ca 01-05; 09:00 ngoài ca; 05:00 (đúng giờ kết thúc ca) không tính; 08:00 ngoài ca.
+  assert.deepEqual((await svc.listOpenRequests('54')).items.map((r) => r.request_code), ['R1', 'R4']);
+  assert.deepEqual((await svc.listOpenRequests('55')).items.map((r) => r.request_code), ['R4']);
 });

@@ -968,6 +968,15 @@ export function createTechnicianJobsService({
         const ok = await filter(rows.map((r) => (r.items || []).map((it) => it.service_id)));
         rows = rows.filter((_r, i) => ok[i]);
       }
+      // Chỉ hiện đơn có giờ bắt đầu hẹn nằm trong một ca AVAILABLE của thợ (giống luật khi nhận đơn); đơn chưa có giờ hẹn vẫn hiện.
+      if (technicianId && rows.length && typeof repo.listAvailableShifts === 'function') {
+        const shifts = await repo.listAvailableShifts(technicianId);
+        rows = rows.filter((r) => {
+          if (!r.preferred_time) return true;
+          const t = new Date(r.preferred_time).getTime();
+          return shifts.some((s) => new Date(s.starts_at).getTime() <= t && new Date(s.ends_at).getTime() > t);
+        });
+      }
       rows = rows.slice(0, OPEN_REQUEST_LIMIT);
       return {
         items: rows.map((r) => ({
@@ -1021,6 +1030,9 @@ export function createTechnicianJobsService({
         }
         if (blockers?.timeConflict) {
           throw new AppError(409, 'TIME_CONFLICT', 'This request overlaps the time slot of another job you hold.');
+        }
+        if (blockers?.noShift) {
+          throw new AppError(409, 'NO_SHIFT', 'You have no available shift at the start time of this request.');
         }
         const assignmentId = await repo.acceptOpenRequest({ technicianId, requestId });
         if (!assignmentId) {

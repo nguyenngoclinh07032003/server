@@ -3,6 +3,7 @@ import { logger } from '../../shared/utils/logger.js';
 import { AppError } from '../../shared/utils/app-error.js';
 import { parseOrThrow, idParam } from '../../shared/utils/validation.js';
 import { toId } from '../../shared/utils/format.js';
+import { sanitizeRichText } from '../../shared/utils/security.js';
 import { withTransaction } from '../../db/transaction.js';
 import { TECH_POLICY } from '../technician-jobs/technician-jobs.policy.js';
 import { notifier as defaultNotifier } from '../notifications/notifications.notifier.js';
@@ -23,6 +24,20 @@ const supportSchema = z.object({
   technician_id: idValue,
   category_ids: z.array(idValue).min(1, 'Select at least 1 category.').max(20).optional(),
 }).strict();
+// Gán cả đội một lần: thợ chính + 0..10 thợ phụ (mỗi thợ một lần, không trùng thợ chính); note = ghi chú điều phối.
+const teamSchema = z.object({
+  lead_technician_id: idValue,
+  supports: z.array(supportSchema).max(10, 'At most 10 support technicians.').default([]),
+  note: z.string().trim().max(1000, 'Note must be at most 1000 characters.').optional().nullable(),
+}).strict().superRefine((data, ctx) => {
+  const seen = new Set([data.lead_technician_id]);
+  data.supports.forEach((s, i) => {
+    if (seen.has(s.technician_id)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['supports', i, 'technician_id'], message: 'Each technician can only appear once in the team.' });
+    }
+    seen.add(s.technician_id);
+  });
+});
 const supportParamsSchema = z.object({
   id: idParam,
   technicianId: z.string().regex(/^[1-9]\d{0,18}$/, 'Technician ID must be a valid positive integer.'),
@@ -142,7 +157,7 @@ export function createDispatchOps({ repo, notify, hub = realtimeHub, context, se
         };
       }
       await repo.openToMarket(requestId);
-      const market = ranked.filter((c) => !c.reasons.some((r) => [INELIGIBLE.NOT_ACCEPTING_JOBS, INELIGIBLE.SPECIALTY_MISMATCH, INELIGIBLE.DECLINED].includes(r)));
+      const market = ranked.filter((c) => !c.reasons.some((r) => [INELIGIBLE.NOT_ACCEPTING_JOBS, INELIGIBLE.SPECIALTY_MISMATCH, INELIGIBLE.DECLINED, INELIGIBLE.NO_SHIFT].includes(r)));
       await notify.users(market.map((c) => c.technician_id), {
         type: 'NEW_OPEN_REQUEST', icon: '📢', title: `Có đơn mới cần thợ · ${request.request_code}`,
         body: 'Đơn đang chờ thợ nhận. Mở danh sách việc mới để xem.',
@@ -384,6 +399,86 @@ export function createDispatchService({
         };
       });
       log.operation('CREATE', 'technician_assignment', { action: result.reassigned ? 'office_reassign' : 'office_assign', serviceRequestId: result.request_id, assignmentId: result.assignment_id });
+      return result;
+    },
+
+    // POST /office/requests/:id/assign-team — văn phòng chọn cả đội cho đơn chờ thợ (RECEIVED) trong 1 transaction:
+    // thợ nào không hợp lệ thì không gán ai. Có chọn thợ phụ thì KHÔNG tự bù thêm (trả missing_category_ids để FE cảnh báo);
+    // chỉ chọn thợ chính thì tự bù thợ phụ cho phần còn hở như /assign. Đổi đội của đơn đã có thợ: dùng /assign và /support-technicians.
+    async assignTeam(staffId, rawRequestId, input) {
+      const requestId = parseId(rawRequestId);
+      const data = parseOrThrow(teamSchema, input, 'Invalid team assignment data.', 'body');
+      const leadId = data.lead_technician_id;
+      const result = await transaction(async (client) => {
+        const repo = repository(client);
+        const dispatch = opsFor(client);
+        const request = await repo.findRequest(requestId, { forUpdate: true });
+        if (!request) throw new AppError(404, 'REQUEST_NOT_FOUND', 'Request not found.');
+        if (request.request_status !== 'RECEIVED') {
+          throw new AppError(409, 'INVALID_REQUEST_STATE', 'Only requests awaiting a technician can be assigned a team; use /assign and /support-technicians to change an existing team.');
+        }
+
+        // Khóa mọi thợ theo id tăng dần (cùng thứ tự với tự gán) rồi mới kiểm tra số việc / trùng giờ.
+        const ids = [leadId, ...data.supports.map((s) => s.technician_id)];
+        for (const id of [...ids].sort((a, b) => Number(a) - Number(b))) await repo.lockTechnician(id);
+        const checkOne = async (technicianId, field) => {
+          const checked = await dispatch.check(requestId, technicianId, { partial: true });
+          if (!checked) throw new AppError(404, 'TECHNICIAN_NOT_FOUND', 'Active technician not found.', [{ field, message: technicianId }]);
+          if (checked.reasons.length) {
+            throw new AppError(409, 'TECHNICIAN_NOT_ELIGIBLE', 'The technician cannot take this request.',
+              checked.reasons.map((r) => ({ field, message: r })));
+          }
+          return checked.candidate;
+        };
+
+        const lead = await checkOne(leadId, 'lead_technician_id');
+        const taken = new Set(lead.covered_category_ids);
+        const members = [];
+        for (const [i, s] of data.supports.entries()) {
+          const field = `supports.${i}`;
+          const covered = (await checkOne(s.technician_id, `${field}.technician_id`)).covered_category_ids;
+          let categoryIds;
+          if (s.category_ids) {
+            const outside = s.category_ids.filter((id) => !covered.includes(id));
+            if (outside.length) {
+              throw new AppError(409, 'TECHNICIAN_NOT_ELIGIBLE', 'The technician has no specialty for some selected categories.',
+                outside.map((id) => ({ field: `${field}.category_ids`, message: `SPECIALTY_MISMATCH:${id}` })));
+            }
+            categoryIds = [...new Set(s.category_ids)];
+          } else {
+            // Không chọn danh mục: phần thợ phủ được mà thợ chính / thợ phụ trước đó chưa giữ.
+            categoryIds = covered.filter((id) => !taken.has(id));
+            if (!categoryIds.length) {
+              throw new AppError(409, 'NO_CATEGORY_TO_SUPPORT', 'Every category this technician covers already has a technician; pass category_ids explicitly.',
+                [{ field: `${field}.technician_id`, message: s.technician_id }]);
+            }
+          }
+          categoryIds.forEach((id) => taken.add(id));
+          members.push({ candidate: { technician_id: s.technician_id }, category_ids: categoryIds });
+        }
+
+        const note = data.note ? sanitizeRichText(data.note) : null;
+        const assignmentId = await dispatch.assign(request, leadId, { staffId, ...(note ? { note } : {}) });
+        if (!assignmentId) throw new AppError(409, 'REQUEST_NOT_AVAILABLE', 'The request was just taken by another technician.');
+        let supports;
+        if (members.length) {
+          supports = await dispatch.addSupports(request, members, { source: 'MANAGER', staffId });
+          if (supports.length !== members.length) {
+            throw new AppError(409, 'REQUEST_NOT_AVAILABLE', 'The request team changed; please reload and try again.');
+          }
+        } else {
+          supports = await dispatch.refillMissing(request);
+        }
+        const categoryIds = ((await repo.candidateRows(requestId))[0]?.request_category_ids ?? []).map(String);
+        const covered = new Set([...lead.covered_category_ids, ...supports.flatMap((s) => s.category_ids.map(String))]);
+        const missing = categoryIds.filter((id) => !covered.has(id));
+        return {
+          request_id: toId(request.request_id), request_status: 'ASSIGNED', assignment_id: toId(assignmentId),
+          technician_id: toId(leadId), assignment_source: 'MANAGER', supports,
+          missing_category_ids: missing.map(toId),
+        };
+      });
+      log.operation('CREATE', 'technician_assignment', { action: 'office_assign_team', serviceRequestId: result.request_id, assignmentId: result.assignment_id, supports: result.supports.length });
       return result;
     },
 

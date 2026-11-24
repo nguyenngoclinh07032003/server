@@ -17,6 +17,7 @@ export const INELIGIBLE = Object.freeze({
   MAX_ACTIVE_JOBS: 'MAX_ACTIVE_JOBS',
   TIME_CONFLICT: 'TIME_CONFLICT',
   DECLINED: 'DECLINED',
+  NO_SHIFT: 'NO_SHIFT',
 });
 
 // Làm tròn đến d chữ số thập phân.
@@ -32,6 +33,8 @@ export function evaluateCandidate(row, { ignore = [] } = {}) {
   if (Number(row.active_jobs) >= TECH_POLICY.maxActiveJobs) reasons.push(INELIGIBLE.MAX_ACTIVE_JOBS);
   if (row.time_conflict) reasons.push(INELIGIBLE.TIME_CONFLICT);
   if (row.declined) reasons.push(INELIGIBLE.DECLINED);
+  // Không có ca AVAILABLE chứa giờ bắt đầu hẹn. Dòng không có cột này (dữ liệu test cũ) coi như có ca.
+  if (row.on_shift === false) reasons.push(INELIGIBLE.NO_SHIFT);
   const blocking = reasons.filter((r) => !ignore.includes(r));
   // Danh mục của đơn mà thợ phủ được. Dòng không có cột này (dữ liệu cũ / test): phủ đủ = mọi danh mục, không thì rỗng.
   const covered = row.covered_category_ids

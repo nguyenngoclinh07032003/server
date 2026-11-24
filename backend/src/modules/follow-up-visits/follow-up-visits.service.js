@@ -197,9 +197,10 @@ export function createFollowUpVisitsService({
         if (techChanged && current) {
           await repo.updateAssignment(current.assignment_id, { assignment_status: 'CANCELLED', ended_at: at, end_reason: `Văn phòng đổi thợ lượt tái khám: ${reason}` });
         }
-        // Thợ mới: đủ điều kiện như khi văn phòng giao thợ. Giữ thợ cũ: chỉ cần không trùng giờ ở khung mới.
+        // Thợ mới: đủ điều kiện như khi văn phòng giao thợ. Giữ thợ cũ: không trùng giờ và có ca chứa giờ bắt đầu khung mới.
         const reasons = await dispatch(client).eligibility(request.request_id, technicianId, { partial: true });
-        assertEligible(techChanged || !reasons ? reasons : reasons.filter((r) => r === INELIGIBLE.TIME_CONFLICT));
+        assertEligible(techChanged || !reasons ? reasons
+          : reasons.filter((r) => r === INELIGIBLE.TIME_CONFLICT || r === INELIGIBLE.NO_SHIFT));
 
         let assignmentId = current?.assignment_id ?? null;
         if (techChanged) {

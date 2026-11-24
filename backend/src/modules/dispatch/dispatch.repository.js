@@ -60,6 +60,14 @@ busy AS (
     AND v.scheduled_start < req.t_end
     AND COALESCE(v.scheduled_end, v.scheduled_start + interval '2 hours') > req.t_start
 ),
+-- Thợ có ca AVAILABLE chứa giờ bắt đầu hẹn của đơn (thợ không có ca thì không được bắn / nhận đơn).
+on_shift AS (
+  SELECT DISTINCT s.technician_id
+  FROM hrmss.technician_shift s
+  CROSS JOIN req
+  WHERE s.shift_status = 'AVAILABLE' AND req.t_start IS NOT NULL
+    AND s.starts_at <= req.t_start AND s.ends_at > req.t_start
+),
 -- Thợ đã từ chối / trả đơn này.
 declines AS (
   SELECT DISTINCT d.technician_id
@@ -81,6 +89,8 @@ SELECT t.user_id, t.employee_code, t.full_name, t.accepting,
        COALESCE(st.active_jobs, 0) AS active_jobs,
        (b.technician_id IS NOT NULL) AS time_conflict,
        (dc.technician_id IS NOT NULL) AS declined,
+       -- Đơn chưa có giờ hẹn thì không xét ca.
+       (sh.technician_id IS NOT NULL OR req.t_start IS NULL) AS on_shift,
        rt.rating_avg,
        st.last_assigned_at,
        (t.employee_code IS NOT NULL AND t.employee_code = req.preferred_code) AS preferred,
@@ -93,6 +103,7 @@ LEFT JOIN specialty sp    ON sp.technician_id = t.user_id
 LEFT JOIN assign_stats st ON st.technician_id = t.user_id
 LEFT JOIN busy b          ON b.technician_id = t.user_id
 LEFT JOIN declines dc     ON dc.technician_id = t.user_id
+LEFT JOIN on_shift sh     ON sh.technician_id = t.user_id
 LEFT JOIN ratings rt      ON rt.technician_id = t.user_id
 LEFT JOIN hrmss.user_location_state l ON l.user_id = t.user_id AND l.location_sharing_enabled AND l.latitude IS NOT NULL
   AND l.location_recorded_at IS NOT NULL

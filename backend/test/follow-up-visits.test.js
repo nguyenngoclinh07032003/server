@@ -186,3 +186,14 @@ test('Đổi lịch tái khám (SUC-077): đổi giờ ghi lịch sử + báo kh
     assert.equal((await call('MANAGER', 'PATCH', '/11/follow-up-visit', { scheduled_start: iso(60), scheduled_end: iso(62), reason: 'Khách bận' })).body.code, 'CANNOT_RESCHEDULE');
   } finally { server.close(); }
 });
+
+test('Đổi giờ tái khám, giữ thợ: thợ không có ca chứa giờ bắt đầu mới -> 409 NO_SHIFT (tắt nhận việc vẫn bỏ qua)', async () => {
+  const repo = fakeRepo();
+  const { server, call } = await start(repo, { 40: ['NOT_ACCEPTING_JOBS', 'NO_SHIFT'] });
+  try {
+    assert.equal((await call('MANAGER', 'POST', '/11/follow-up-visit', { scheduled_start: iso(24), scheduled_end: iso(26), technician_id: 42 })).status, 201);
+    repo.state.assignments.find((a) => a.technician_id === '42').technician_id = 40;
+    const moved = await call('MANAGER', 'PATCH', '/11/follow-up-visit', { scheduled_start: iso(48), scheduled_end: iso(50), reason: 'Khách đi công tác' });
+    assert.deepEqual([moved.status, moved.body.code, moved.body.errors.map((e) => e.message)], [409, 'TECHNICIAN_NOT_ELIGIBLE', ['NO_SHIFT']]);
+  } finally { server.close(); }
+});
