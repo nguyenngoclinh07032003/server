@@ -53,7 +53,8 @@ try {
   });
   child.stdout.on('data', chunk => { output += chunk.toString(); process.stdout.write(chunk); });
   child.stderr.on('data', chunk => process.stderr.write(chunk));
-  const timer = setTimeout(stopTests, 180000);
+  // Mặc định 3 phút; CI chậm hơn thì đặt TEST_FULL_TIMEOUT_MS.
+  const timer = setTimeout(stopTests, Number(process.env.TEST_FULL_TIMEOUT_MS) || 180000);
   let code;
   try {
     code = await new Promise((resolve, reject) => {
@@ -64,7 +65,9 @@ try {
     const matches = [...output.matchAll(new RegExp('^# ' + field + ' (\\d+)$', 'gm'))];
     report[field] = matches.length ? Number(matches.at(-1)[1]) : null;
   }
-  report.status = code === 0 && !interrupted && report.fail === 0 && report.skipped === 0
+  // Chỉ chấp nhận test bỏ qua vì không có repo appmobile (CI không checkout repo app); bỏ qua vì lý do khác vẫn là lỗi.
+  report.skippedNoApp = [...output.matchAll(/# SKIP không có thư mục appmobile/g)].length;
+  report.status = code === 0 && !interrupted && report.fail === 0 && report.skipped === report.skippedNoApp
     ? 'passed' : 'failed';
   if (report.status !== 'passed') process.exitCode = 1;
 } catch (error) {

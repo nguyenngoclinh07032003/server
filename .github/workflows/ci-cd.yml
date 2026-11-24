@@ -1,0 +1,120 @@
+# CI/CD backend HRMSS
+#  - test   : mọi push / pull request -> npm test (repository giả, không cần PostgreSQL / Redis).
+#  - test-db: mọi push / pull request -> npm run test:full trên PostgreSQL + Redis tạm của GitHub Actions.
+#  - deploy : push vào main và job test pass (test-db chưa chặn deploy) -> SSH vào VPS, git pull, build lại container backend (giống DEPLOY.md "Vận hành").
+#  - smoke  : sau deploy gọi thử API thật trên server.hrmss.cyou.
+# Secrets cần tạo (GitHub repo -> Settings -> Secrets and variables -> Actions):
+#   VPS_HOST, VPS_PORT, VPS_USER, VPS_SSH_KEY (khóa riêng dành cho CI, KHÔNG dùng khóa cá nhân).
+name: CI/CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# Hai lần push liên tiếp vào main: huỷ lần deploy cũ đang chờ, chỉ deploy bản mới nhất.
+concurrency:
+  group: ci-cd-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - name: Unit / API tests (mocked repositories)
+        run: npm test
+        env:
+          NODE_ENV: test
+          LOG_LEVEL: warn
+
+  # Chạy toàn bộ test trên PostgreSQL + Redis thật (DB tạm hrmss_test_<hex>, nạp schema.sql + seed.sql rồi xóa):
+  # bắt lỗi SQL / schema mà test dùng repository giả không thấy. Cùng phiên bản image với docker-compose.yml.
+  test-db:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 20
+      redis:
+        image: redis:7-alpine
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - name: Full tests on throwaway PostgreSQL + Redis
+        run: npm run test:full
+        env:
+          NODE_ENV: test
+          LOG_LEVEL: warn
+          DB_HOST: 127.0.0.1
+          DB_PORT: 5432
+          DB_USER: postgres
+          DB_PASSWORD: postgres
+          REDIS_URL: redis://127.0.0.1:6379
+          TEST_FULL_TIMEOUT_MS: 600000
+
+  deploy:
+    # TODO: test-db xanh ổn định thì đổi thành needs: [test, test-db] để lỗi SQL chặn deploy.
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: production
+    steps:
+      - name: Deploy backend on VPS
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          port: ${{ secrets.VPS_PORT }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          command_timeout: 15m
+          script: |
+            set -e
+            cd /opt/hrmss/server
+            git pull --ff-only
+            # --wait: chờ healthcheck của container backend "healthy", lỗi thì job đỏ.
+            docker compose up -d --build --wait --wait-timeout 180 backend
+            docker image prune -f >/dev/null
+            git log --oneline -1
+
+  smoke:
+    needs: deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Smoke test production API
+        run: |
+          set -e
+          BASE=https://server.hrmss.cyou/api/v1
+          expect() { # $1 = mã HTTP mong đợi, $2 = method, $3 = đường dẫn
+            code=$(curl -s -o /dev/null -w '%{http_code}' -X "$2" -H 'Content-Type: application/json' "$BASE$3")
+            if [ "$code" != "$1" ]; then echo "FAIL $2 $3 -> $code (expected $1)"; exit 1; fi
+            echo "PASS $2 $3 -> $code"
+          }
+          expect 200 GET /services
+          expect 200 GET /service-categories
+          expect 200 GET /config/public
+          expect 401 GET /customer/requests
+          expect 401 GET /technician/jobs
+          expect 401 GET /office/requests/all
+          expect 401 POST /technician/jobs/1/quotation
