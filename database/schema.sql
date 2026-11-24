@@ -1999,9 +1999,9 @@ COMMIT;
 -- ==============================================================================
 
 -- Quy trình mẫu theo dịch vụ (khách xem trước khi đặt) và bản chụp vào từng dòng dịch vụ của đơn
--- (thợ tick từng bước + ảnh + chỉ số; khách và văn phòng xem). Đơn chụp quy trình lúc đặt,
+-- (thợ tick từng bước + ảnh; khách và văn phòng xem). Đơn chụp quy trình lúc đặt,
 -- nên sửa quy trình mẫu sau này không đổi đơn cũ. Đơn tạo trước phần này không có bước nào -> giữ luồng cũ.
--- measures: mảng [{ key, label, unit }]; measurements: object { key: số đo }.
+-- Checklist lưu items đã xác nhận; tính năng ghi chỉ số đo đã được gỡ bỏ.
 -- Chạy lại nhiều lần không lỗi.
 BEGIN;
 
@@ -2011,7 +2011,6 @@ CREATE TABLE IF NOT EXISTS hrmss.service_procedure_step (
     step_no SMALLINT NOT NULL CHECK (step_no BETWEEN 1 AND 30),
     title VARCHAR(200) NOT NULL CHECK (length(btrim(title)) > 0),
     items JSONB NOT NULL DEFAULT '[]'::jsonb CHECK (jsonb_typeof(items) = 'array'),
-    measures JSONB NOT NULL DEFAULT '[]'::jsonb CHECK (jsonb_typeof(measures) = 'array'),
     require_photo BOOLEAN NOT NULL DEFAULT FALSE,
     is_required BOOLEAN NOT NULL DEFAULT TRUE,
     created_at TIMESTAMP(6) WITHOUT TIME ZONE NOT NULL DEFAULT (statement_timestamp() AT TIME ZONE 'UTC'),
@@ -2027,12 +2026,10 @@ CREATE TABLE IF NOT EXISTS hrmss.request_procedure_step (
     step_no SMALLINT NOT NULL CHECK (step_no BETWEEN 1 AND 30),
     title VARCHAR(200) NOT NULL CHECK (length(btrim(title)) > 0),
     items JSONB NOT NULL DEFAULT '[]'::jsonb CHECK (jsonb_typeof(items) = 'array'),
-    measures JSONB NOT NULL DEFAULT '[]'::jsonb CHECK (jsonb_typeof(measures) = 'array'),
     require_photo BOOLEAN NOT NULL DEFAULT FALSE,
     is_required BOOLEAN NOT NULL DEFAULT TRUE,
     step_status VARCHAR(20) NOT NULL DEFAULT 'PENDING' CHECK (step_status IN ('PENDING', 'DONE', 'SKIPPED')),
     checked_items JSONB NOT NULL DEFAULT '[]'::jsonb CHECK (jsonb_typeof(checked_items) = 'array'),
-    measurements JSONB NOT NULL DEFAULT '{}'::jsonb CHECK (jsonb_typeof(measurements) = 'object'),
     note TEXT,
     done_at TIMESTAMP(6) WITHOUT TIME ZONE,
     done_by BIGINT CHECK (done_by >= 0) REFERENCES hrmss.user_account(user_id),
@@ -2652,3 +2649,10 @@ COMMIT;
 -- KIỂM TRA SAU KHI CHẠY (mong đợi 57 bảng)
 -- ==============================================================================
 SELECT count(*) AS so_bang FROM information_schema.tables WHERE table_schema = 'hrmss' AND table_type = 'BASE TABLE';
+
+-- Gỡ hoàn toàn chức năng ghi chỉ số đo khỏi checklist mẫu và checklist đơn.
+BEGIN;
+ALTER TABLE hrmss.service_procedure_step DROP COLUMN IF EXISTS measures;
+ALTER TABLE hrmss.request_procedure_step DROP COLUMN IF EXISTS measures;
+ALTER TABLE hrmss.request_procedure_step DROP COLUMN IF EXISTS measurements;
+COMMIT;

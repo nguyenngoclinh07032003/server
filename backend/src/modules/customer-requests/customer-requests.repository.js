@@ -81,7 +81,6 @@ export function createCustomerRequestsRepository(context) {
       step_no: t.step_no,
       title: t.title,
       items: t.items,
-      measures: t.measures,
       require_photo: t.require_photo,
       is_required: t.is_required,
     })), { ...options });

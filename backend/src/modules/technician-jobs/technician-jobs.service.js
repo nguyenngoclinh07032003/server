@@ -123,9 +123,8 @@ async function issueRequestVoucher(repo, requestId, codePrefix, now = new Date()
 // Nhãn dòng tiến độ khi thợ đổi trạng thái một bước thực hiện.
 const STEP_STATUS_LABEL = Object.freeze({ DONE: 'Hoàn thành', SKIPPED: 'Bỏ qua', PENDING: 'Làm lại' });
 
-// Kiểm tra dữ liệu thợ gửi cho một bước và trả số đo sau khi gộp với số đã ghi:
-// bước bắt buộc không được bỏ qua; item / key đo phải thuộc bước; DONE thì đủ mọi số đo của bước.
-function mergeStepMeasurements(step, data) {
+// Kiểm tra dữ liệu thợ gửi cho một bước: bước bắt buộc không được bỏ qua và item phải thuộc bước.
+function validateProcedureStep(step, data) {
   if (data.status === 'SKIPPED' && step.is_required)
     throw new AppError(409, 'STEP_REQUIRED', 'Required steps cannot be skipped.');
   const items = step.items || [];
@@ -133,19 +132,6 @@ function mergeStepMeasurements(step, data) {
     throw new AppError(400, 'VALIDATION_ERROR', 'Invalid procedure step data.',
       [{ field: 'checked_items', message: 'Checklist items must match the items of this step.' }]);
   }
-  const keys = (step.measures || []).map((m) => m.key);
-  const unknownKey = Object.keys(data.measurements || {}).find((k) => !keys.includes(k));
-  if (unknownKey !== undefined) {
-    throw new AppError(400, 'VALIDATION_ERROR', 'Invalid procedure step data.',
-      [{ field: `measurements.${unknownKey}`, message: 'This step does not record that measurement.' }]);
-  }
-  const measurements = { ...(step.measurements || {}), ...(data.measurements || {}) };
-  const missing = data.status === 'DONE' ? keys.filter((k) => measurements[k] === undefined) : [];
-  if (missing.length) {
-    throw new AppError(400, 'MEASUREMENTS_REQUIRED', 'Record all measurements of this step before marking it done.',
-      missing.map((k) => ({ field: `measurements.${k}`, message: 'Measurement is required.' })));
-  }
-  return measurements;
 }
 
 // Nghiệp vụ hiện trường của Thợ: xem việc, bắt đầu, chẩn đoán, lập báo giá, ghi vật tư, cập nhật GPS, báo hoàn thành.
@@ -650,7 +636,7 @@ export function createTechnicianJobsService({
         const step = await repo.findProcedureStep(stepId, job.visit.request_id);
         if (!step) throw new AppError(404, 'PROCEDURE_STEP_NOT_FOUND', 'Procedure step not found for this job.');
         await assertStepInSupportScope(repo, job, step);
-        const measurements = mergeStepMeasurements(step, data);
+        validateProcedureStep(step, data);
 
         const photoIds = [...new Set(data.photo_ids || [])];
         if (photoIds.length) {
@@ -667,12 +653,11 @@ export function createTechnicianJobsService({
             [{ field: 'photo_ids', message: 'This step requires a photo.' }]);
         }
 
-        // Giữ thời điểm xong cũ khi chỉ sửa số đo / ghi chú của bước đã xong.
+        // Giữ thời điểm xong cũ khi chỉ sửa checklist / ghi chú của bước đã xong.
         const changed = step.step_status !== data.status;
         const resolved = data.status !== 'PENDING';
         await repo.updateProcedureStep(stepId, {
           step_status: data.status,
-          measurements,
           ...(data.checked_items !== undefined ? { checked_items: data.checked_items } : {}),
           ...(data.note !== undefined ? { note: clean(data.note) } : {}),
           done_at: resolved ? (changed ? new Date() : step.done_at) : null,

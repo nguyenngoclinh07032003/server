@@ -19,7 +19,6 @@ export function toProcedureTemplateStep(row) {
     step_no: Number(row.step_no),
     title: row.title,
     items: row.items ?? [],
-    measures: row.measures ?? [],
     require_photo: Boolean(row.require_photo),
     is_required: Boolean(row.is_required),
   };

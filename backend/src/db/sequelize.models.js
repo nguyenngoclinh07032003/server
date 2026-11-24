@@ -592,7 +592,6 @@ export function getModels(database = sequelize) {
     step_no: DataTypes.SMALLINT,
     title: DataTypes.STRING(200),
     items: DataTypes.JSONB,
-    measures: DataTypes.JSONB,
     require_photo: DataTypes.BOOLEAN,
     is_required: DataTypes.BOOLEAN,
   };
@@ -609,7 +608,6 @@ export function getModels(database = sequelize) {
     ...procedureFields,
     step_status: DataTypes.STRING(20),
     checked_items: DataTypes.JSONB,
-    measurements: DataTypes.JSONB,
     note: DataTypes.TEXT,
     done_at: DataTypes.DATE,
     done_by: DataTypes.BIGINT,

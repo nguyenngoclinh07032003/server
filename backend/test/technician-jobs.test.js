@@ -499,8 +499,8 @@ function supportRepo() {
   repo.job.visit.request.request_status = 'IN_PROGRESS';
   // Dịch vụ dòng 1 thuộc danh mục 1 (thợ chính), dòng 2 thuộc danh mục 2 (thợ phụ).
   repo.job.visit.request.items.push({ request_service_id: '2', service_id: '8', service_name_snapshot: 'Sửa điện', selected_price: '150000' });
-  const steps = { 11: { step_id: '11', request_service_id: '1', step_no: 1, title: 'Tháo máy', step_status: 'PENDING', measures: [] },
-    12: { step_id: '12', request_service_id: '2', step_no: 1, title: 'Đo dây', step_status: 'PENDING', measures: [] } };
+  const steps = { 11: { step_id: '11', request_service_id: '1', step_no: 1, title: 'Tháo máy', step_status: 'PENDING' },
+    12: { step_id: '12', request_service_id: '2', step_no: 1, title: 'Đo dây', step_status: 'PENDING' } };
   const progress = { 21: { progress_id: '21', visit_id: '5', recorded_by: '60' }, 22: { progress_id: '22', visit_id: '5', recorded_by: '54' } };
   Object.assign(repo, {
     async serviceCategoryMap(ids) { return new Map(ids.map((id) => [String(id), id === '8' ? '2' : '1'])); },

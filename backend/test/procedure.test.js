@@ -11,15 +11,15 @@ import { noopDispatch } from '../src/modules/dispatch/dispatch.service.js';
 const TECH = 'a1'.repeat(32);
 
 // Đơn 9 (việc 3 của thợ 54) có 1 dòng dịch vụ với 3 bước:
-//   bước 1 bắt buộc, cần 1 chỉ số đo + ảnh; bước 2 bắt buộc; bước 3 không bắt buộc.
+//   bước 1 bắt buộc, cần ảnh; bước 2 bắt buộc; bước 3 không bắt buộc.
 function fakeRepo() {
   const step = (step_id, step_no, extra = {}) => ({
     step_id, request_id: '9', request_service_id: '1', step_no, title: `Bước mẫu ${step_no}`,
-    items: [], measures: [], require_photo: false, is_required: true,
-    step_status: 'PENDING', checked_items: [], measurements: {}, note: null, done_at: null, photos: [], ...extra,
+    items: [], require_photo: false, is_required: true,
+    step_status: 'PENDING', checked_items: [], note: null, done_at: null, photos: [], ...extra,
   });
   const steps = [
-    step('11', 1, { items: ['Ghi nhận tình trạng'], measures: [{ key: 'nhiet_do_gio', label: 'Nhiệt độ gió', unit: '°C' }], require_photo: true }),
+    step('11', 1, { items: ['Ghi nhận tình trạng'], require_photo: true }),
     step('12', 2),
     step('13', 3, { is_required: false }),
   ];
@@ -96,19 +96,19 @@ test('Procedure: thợ tick từng bước, % tự tính, complete bị chặn k
     assert.equal((await call('/3/procedure/13', { method: 'PATCH', body: { status: 'SKIPPED' } })).status, 400);
     assert.equal((await call('/3/procedure/11', { method: 'PATCH', body: { status: 'DONE', checked_items: ['Không có'] } })).status, 400);
     assert.equal((await call('/3/procedure/11', { method: 'PATCH', body: { status: 'DONE', measurements: { ap_suat: 1 } } })).status, 400);
-    assert.equal((await call('/3/procedure/11', { method: 'PATCH', body: { status: 'DONE' } })).body.code, 'MEASUREMENTS_REQUIRED');
-    assert.equal((await call('/3/procedure/11', { method: 'PATCH', body: { status: 'DONE', measurements: { nhiet_do_gio: 12 } } })).body.code, 'PHOTO_REQUIRED');
-    assert.equal((await call('/3/procedure/11', { method: 'PATCH', body: { status: 'DONE', measurements: { nhiet_do_gio: 12 }, photo_ids: [71] } })).body.code, 'INVALID_PHOTO');
+    assert.equal((await call('/3/procedure/11', { method: 'PATCH', body: { status: 'DONE' } })).body.code, 'PHOTO_REQUIRED');
+    assert.equal((await call('/3/procedure/11', { method: 'PATCH', body: { status: 'DONE', photo_ids: [71] } })).body.code, 'INVALID_PHOTO');
 
     const done1 = await call('/3/procedure/11', {
-      method: 'PATCH', body: { status: 'DONE', checked_items: ['Ghi nhận tình trạng'], measurements: { nhiet_do_gio: 12 }, photo_ids: [70] },
+      method: 'PATCH', body: { status: 'DONE', checked_items: ['Ghi nhận tình trạng'], photo_ids: [70] },
     });
     assert.equal(done1.status, 200);
     const proc = done1.body.data.job.procedure;
     assert.equal(proc.progress_percent, 33);
     assert.equal(proc.current_step.step_no, 2);
     assert.deepEqual(proc.services[0].steps[0].photo_ids, [70]);
-    assert.deepEqual(proc.services[0].steps[0].measurements, { nhiet_do_gio: 12 });
+    assert.equal('measures' in proc.services[0].steps[0], false);
+    assert.equal('measurements' in proc.services[0].steps[0], false);
     // Màn theo dõi cũ của khách đọc repair_progress_update: có 1 dòng với % mới.
     assert.equal(repo.visit.progress_updates.length, 1);
     assert.equal(repo.visit.progress_updates[0].progress_percent, 33);
@@ -154,12 +154,12 @@ test('Procedure: GET quy trình mẫu công khai, dịch vụ ẩn/không tồn 
     repository: () => ({
       async findPublicServiceById(id) { return String(id) === '80' ? { service_id: '80' } : null; },
       async listProcedureSteps() {
-        return [{ step_no: 1, title: 'Kiểm tra', items: ['a'], measures: [], require_photo: true, is_required: true }];
+      return [{ step_no: 1, title: 'Kiểm tra', items: ['a'], require_photo: true, is_required: true }];
       },
     }),
   });
   const result = await service.getPublicProcedure('80');
   assert.equal(result.service_id, 80);
-  assert.deepEqual(result.steps, [{ step_no: 1, title: 'Kiểm tra', items: ['a'], measures: [], require_photo: true, is_required: true }]);
+  assert.deepEqual(result.steps, [{ step_no: 1, title: 'Kiểm tra', items: ['a'], require_photo: true, is_required: true }]);
   await assert.rejects(service.getPublicProcedure('81'), (e) => e.status === 404 && e.code === 'SERVICE_NOT_FOUND');
 });

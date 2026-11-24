@@ -199,10 +199,6 @@ export const procedureStepParamsSchema = z.object({ id: idSchema, stepId: idSche
 export const procedureStepUpdateSchema = z.object({
   status: z.enum(['DONE', 'SKIPPED', 'PENDING']),
   checked_items: z.array(text(200, 'Checklist item').min(1)).max(30, 'At most 30 checklist items.').optional(),
-  measurements: z.record(
-    z.string().regex(/^[a-z][a-z0-9_]{0,49}$/, 'Invalid measurement key.'),
-    z.coerce.number().finite('Measurement must be a number.').min(-1e6).max(1e6),
-  ).optional(),
   photo_ids: z.array(idSchema).max(10, 'At most 10 photos per step.').optional(),
   note: text(1000, 'Step note').optional().nullable(),
 // refine: bỏ qua bước (SKIPPED) thì phải có ghi chú giải thích lý do.

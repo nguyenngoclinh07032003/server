@@ -220,7 +220,6 @@ export function toProcedure(items = []) {
         ...toProcedureTemplateStep(s),
         status: s.step_status,
         checked_items: s.checked_items ?? [],
-        measurements: s.measurements ?? {},
         note: s.note ?? null,
         done_at: toIso(s.done_at),
         ...(s.photos ? { photo_ids: s.photos.map((p) => safeId(p.attachment_id)) } : {}),
