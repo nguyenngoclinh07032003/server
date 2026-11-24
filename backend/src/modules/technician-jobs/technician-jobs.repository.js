@@ -624,6 +624,28 @@ export function createTechnicianJobsRepository(context) {
       });
     },
 
+    // Khách của đơn có tài khoản app không (đơn hotline có thể là khách chưa có tài khoản, user_id NULL).
+    async customerHasAppAccount(requestId) {
+      const row = await Request.findOne({
+        ...options, attributes: ['request_id'], where: { request_id: requestId },
+        include: [{ model: models.customer, as: 'customer', required: false, attributes: ['user_id'] }],
+      });
+      return row?.customer?.user_id != null;
+    },
+
+    // Đánh dấu ảnh là giấy tờ (DOCUMENT), vd. ảnh báo giá có chữ ký khách. Phải gọi findVisitPhotos trước.
+    async markDocumentPhotos(attachmentIds) {
+      await Attachment.update({ evidence_type: 'DOCUMENT' }, { ...options, where: { attachment_id: { [Op.in]: attachmentIds } } });
+    },
+
+    // Ghi khách đồng ý báo giá tại chỗ bằng chữ ký (decision_method SIGNATURE), người ghi nhận là thợ.
+    async recordOnSiteApproval(quotationId, requestId, technicianId) {
+      await Quotation.update({
+        quotation_status: 'APPROVED', customer_decision: 'APPROVED', decided_at: new Date(),
+        decision_method: 'SIGNATURE', decision_recorded_by: technicianId, rejection_reason: null,
+      }, { ...options, where: { quotation_id: quotationId, request_id: requestId, quotation_status: 'SENT' } });
+    },
+
     // Gắn các ảnh vào 1 bước thực hiện. Lưu ý: hàm không tự kiểm tra quyền, phải gọi findVisitPhotos trước.
     async linkPhotosToStep(attachmentIds, stepId) {
       await Attachment.update({ procedure_step_id: stepId }, { ...options, where: { attachment_id: { [Op.in]: attachmentIds } } });

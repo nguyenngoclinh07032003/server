@@ -52,6 +52,9 @@ export function createTechnicianJobsRoutes(service, sessionService) {
   // Gửi báo giá cho khách.
   router.post('/:id/quotation', canWrite, asyncHandler(async (req, res) =>
     success(res, { status: 201, code: 'QUOTATION_SUBMITTED', message: 'Quotation sent to the customer.', data: await service.submitQuotation(me(req), req.params.id, req.body) })));
+  // Khách không có app đồng ý báo giá tại chỗ (ảnh báo giá có chữ ký khách).
+  router.post('/:id/quotation/onsite-approval', canWrite, asyncHandler(async (req, res) =>
+    success(res, { code: 'QUOTATION_APPROVED_ON_SITE', message: 'Customer approval recorded on site.', data: await service.approveQuotationOnSite(me(req), req.params.id, req.body) })));
   // Ghi vật tư đã dùng.
   router.post('/:id/materials', canWrite, asyncHandler(async (req, res) =>
     success(res, { status: 201, code: 'MATERIAL_USAGE_RECORDED', message: 'Material usage recorded.', data: await service.recordMaterialUsage(me(req), req.params.id, req.body) })));

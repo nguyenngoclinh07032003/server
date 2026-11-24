@@ -34,6 +34,7 @@ import {
   procedureStepParamsSchema,
   procedureStepUpdateSchema,
   finishPartSchema,
+  onSiteApprovalSchema,
 } from './technician-jobs.validator.js';
 import { TECH_POLICY, assessLateness, assessRelease, LATE_VOUCHER_PREFIX, RELEASE_VOUCHER_PREFIX } from './technician-jobs.policy.js';
 import { generateWalletCode } from '../../shared/utils/voucher-code.js';
@@ -801,6 +802,10 @@ export function createTechnicianJobsService({
           throw new AppError(409, 'QUOTATION_PENDING', 'A quotation is already awaiting customer approval.');
         if (isPreVisit && quotes.some((q) => q.quotation_status === 'APPROVED'))
           throw new AppError(409, 'QUOTATION_ALREADY_APPROVED', 'The customer has approved the quotation. Please head to the customer location.');
+        // Khách không có app (đơn hotline) không duyệt được báo giá từ xa: đến nơi kiểm tra rồi báo giá tại chỗ.
+        if (isPreVisit && !(await repo.customerHasAppAccount(job.visit.request_id)))
+          throw new AppError(409, 'PRE_VISIT_QUOTE_NEEDS_APP',
+            'This customer does not use the app. Go to the customer location and send the quotation on site.');
         // Loại báo giá do server quyết theo lượt đến (INITIAL thay giá đã đặt, SUPPLEMENTAL cộng thêm).
         // quotation_type của app chỉ để tham khảo: app cũ luôn gửi INITIAL, chặn 400 làm thợ không gửi được báo giá
         // phát sinh -> dùng loại của server và ghi log để biết app còn gửi sai.
@@ -1120,6 +1125,45 @@ export function createTechnicianJobsService({
         };
       });
       log.operation('UPDATE', 'repair_visit', { action: 'complete', assignmentId: Number(rawId) });
+      return result;
+    },
+
+    // POST /technician/jobs/:id/quotation/onsite-approval — khách KHÔNG có tài khoản app (đơn hotline) đồng ý báo giá
+    // ngay tại nhà: thợ chính gửi ảnh báo giá có chữ ký khách, báo giá -> APPROVED (decision_method SIGNATURE),
+    // đơn -> READY_FOR_REPAIR như khách duyệt trên app. Khách có app thì phải duyệt trên app (409 CUSTOMER_HAS_APP).
+    // Lưu ý: chỉ ghi nhận ĐỒNG Ý; khách từ chối thì văn phòng hủy đơn như hiện nay.
+    async approveQuotationOnSite(technicianId, rawId, input) {
+      const data = parseOrThrow(onSiteApprovalSchema, input, 'Invalid on-site approval.');
+      const result = await transaction(async (client) => {
+        const repo = repository(client);
+        const job = await lockOwnActiveJob(repo, technicianId, rawId, { lead: true });
+        const request = job.visit.request;
+        if (job.visit.visit_status !== 'IN_PROGRESS' || request.request_status !== 'DIAGNOSED_PENDING_QUOTATION')
+          throw new AppError(409, 'INVALID_VISIT_STATE', 'Check in and send the quotation on site before recording the customer approval.');
+        if (await repo.customerHasAppAccount(request.request_id))
+          throw new AppError(409, 'CUSTOMER_HAS_APP', 'This customer uses the app and must approve the quotation there.');
+        const quotation = (request.quotations || [])
+          .filter((q) => q.quotation_status === 'SENT')
+          .sort((a, b) => Number(b.quotation_id) - Number(a.quotation_id))[0];
+        if (!quotation) throw new AppError(404, 'QUOTATION_NOT_FOUND', 'No quotation is pending approval for this request.');
+
+        // Ảnh phải do chính thợ tải cho lượt đến này.
+        const photoIds = [...new Set(data.photo_ids)];
+        const owned = await repo.findVisitPhotos(photoIds, job.visit_id, technicianId);
+        if (owned.length !== photoIds.length)
+          throw new AppError(400, 'INVALID_PHOTO', 'Photos must be uploaded by you for this job.',
+            [{ field: 'photo_ids', message: 'Upload the signed quotation photo via POST /uploads with job_id first.' }]);
+        await repo.markDocumentPhotos(photoIds);
+
+        await repo.recordOnSiteApproval(quotation.quotation_id, request.request_id, technicianId);
+        const note = clean(data.note);
+        await repo.changeRequestStatus({
+          requestId: request.request_id, from: request.request_status, to: 'READY_FOR_REPAIR', changedBy: technicianId,
+          reason: `Khách đồng ý báo giá ${quotation.quotation_code} tại chỗ, có chữ ký (ảnh #${photoIds.join(', #')})${note ? `: ${note}` : ''}`,
+        });
+        return { job: toTechnicianJob(await repo.findJob(job.assignment_id)) };
+      });
+      log.operation('UPDATE', 'quotation', { action: 'onsite_approval', assignmentId: Number(rawId) });
       return result;
     },
 

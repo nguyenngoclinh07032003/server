@@ -140,6 +140,12 @@ export const finishPartSchema = z.object({
   note: text(1000, 'Completion note').optional().nullable(),
 }).strict();
 
+// Khách không có app đồng ý báo giá tại chỗ: 1..5 ảnh báo giá có chữ ký khách (tải qua POST /uploads kèm job_id).
+export const onSiteApprovalSchema = z.object({
+  photo_ids: z.array(idSchema).min(1, 'Attach at least one photo of the signed quotation.').max(5, 'At most 5 photos.'),
+  note: text(500, 'Note').optional().nullable(),
+}).strict();
+
 export const releaseSchema = z.object({
   reason: text(500, 'Release reason').min(3, 'Release reason must be at least 3 characters.'),
 }).strict();

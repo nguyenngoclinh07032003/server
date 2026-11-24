@@ -92,6 +92,16 @@ function fakeRepo() {
     },
     async findVisitPhotos(ids, visitId, by) { return ids.filter((id) => String(id) === '70' && visitId === '5' && String(by) === '54').map((id) => ({ attachment_id: id })); },
     async onTheWayRequestIds() { return []; },
+    // Khách có tài khoản app (mặc định); đơn hotline khách chưa có app thì đặt hasAppAccount = false.
+    hasAppAccount: true,
+    async customerHasAppAccount() { return this.hasAppAccount; },
+    documents: [],
+    async markDocumentPhotos(ids) { this.documents.push(...ids); },
+    async recordOnSiteApproval(quotationId, _requestId, technicianId) {
+      Object.assign(req.quotations.find((q) => q.quotation_id === String(quotationId)), {
+        quotation_status: 'APPROVED', customer_decision: 'APPROVED', decision_method: 'SIGNATURE', decision_recorded_by: String(technicianId),
+      });
+    },
     locations: [],
     async upsertTechnicianLocation({ technicianId, latitude, longitude, accuracy, sharingEnabled }) {
       this.locations.push({ technicianId: String(technicianId), latitude, longitude, accuracy, sharingEnabled });
@@ -585,4 +595,53 @@ test('Thợ phụ: xuất phát khi thợ chính đã bắt đầu (không báo 
   const lead = fakeRepo();
   lead.job.visit.visit_status = 'IN_PROGRESS';
   await assert.rejects(supportService(lead).service.finishSupportPart('54', '3', {}), (e) => e.code === 'NOT_SUPPORT_TECHNICIAN');
+});
+
+test('Khách không có app (hotline): không báo giá trước khi đi; thợ ghi nhận khách đồng ý tại chỗ bằng ảnh có chữ ký', async () => {
+  const gas = { item_type: 'MATERIAL', material_id: '1', description_snapshot: 'Gas R32 bổ sung', quantity: 1, unit_price: 250000 };
+
+  // Báo giá trước khi đi: khách không có app thì chặn, khách có app vẫn gửi được.
+  const before = fakeRepo();
+  before.hasAppAccount = false;
+  let srv = await start(before);
+  try {
+    const blocked = await srv.call('/3/quotation', { method: 'POST', body: { items: [gas] } });
+    assert.equal(blocked.status, 409);
+    assert.equal(blocked.body.code, 'PRE_VISIT_QUOTE_NEEDS_APP');
+    before.hasAppAccount = true;
+    assert.equal((await srv.call('/3/quotation', { method: 'POST', body: { items: [gas] } })).status, 201);
+  } finally { srv.server.close(); }
+
+  // Tại chỗ: check-in, gửi báo giá phát sinh, rồi ghi nhận khách đồng ý.
+  const repo = fakeRepo();
+  srv = await start(repo);
+  const { call } = srv;
+  try {
+    repo.job.arrived_at = new Date();
+    await call('/3/start', { method: 'PATCH' });
+    assert.equal((await call('/3/quotation', { method: 'POST', body: { items: [gas] } })).status, 201);
+    assert.equal(repo.job.visit.request.request_status, 'DIAGNOSED_PENDING_QUOTATION');
+    const approve = (body, token) => call('/3/quotation/onsite-approval', { method: 'POST', body, token });
+
+    // Khách có app thì phải tự duyệt trên app.
+    assert.equal((await approve({ photo_ids: [70] })).body.code, 'CUSTOMER_HAS_APP');
+    repo.hasAppAccount = false;
+    assert.equal((await approve({ photo_ids: [] })).status, 400, 'bắt buộc có ảnh');
+    assert.equal((await approve({ photo_ids: [70], extra: 1 })).status, 400, 'trường lạ');
+    assert.equal((await approve({ photo_ids: [71] })).body.code, 'INVALID_PHOTO', 'ảnh không phải của thợ cho việc này');
+    assert.equal((await approve({ photo_ids: [70] }, tokens.TECH_B)).status, 403, 'thợ khác không ghi nhận được');
+
+    const ok = await approve({ photo_ids: [70, '70'], note: 'Khách ký trên báo giá giấy' });
+    assert.equal(ok.status, 200);
+    assert.equal(ok.body.code, 'QUOTATION_APPROVED_ON_SITE');
+    const q = repo.job.visit.request.quotations[0];
+    assert.equal(q.quotation_status, 'APPROVED');
+    assert.equal(q.decision_method, 'SIGNATURE');
+    assert.equal(q.decision_recorded_by, '54');
+    assert.deepEqual(repo.documents, ['70']);
+    assert.equal(repo.job.visit.request.request_status, 'READY_FOR_REPAIR');
+    assert.deepEqual(repo.history.at(-1), ['DIAGNOSED_PENDING_QUOTATION', 'READY_FOR_REPAIR']);
+    // Đã duyệt rồi thì không ghi nhận lại.
+    assert.equal((await approve({ photo_ids: [70] })).body.code, 'INVALID_VISIT_STATE');
+  } finally { srv.server.close(); }
 });
