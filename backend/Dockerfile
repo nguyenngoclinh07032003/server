@@ -7,8 +7,12 @@ WORKDIR /app
 # Copy file quản lý thư viện trước để tận dụng Docker layer cache
 COPY package*.json ./
 
-# Cài đặt dependencies cho môi trường chạy thực tế
-RUN npm install --omit=dev && npm cache clean --force
+# Cài đặt dependencies cho môi trường chạy thực tế.
+# argon2 (băm mật khẩu) là thư viện native: nếu bản dựng sẵn không nạp được trên Alpine thì npm tự biên dịch,
+# cần python3 / make / g++. Cài tạm các công cụ này rồi gỡ ngay trong cùng bước để image chạy không nặng thêm.
+RUN apk add --no-cache --virtual .build-deps python3 make g++ \
+  && npm install --omit=dev && npm cache clean --force \
+  && apk del .build-deps
 
 # Copy toàn bộ mã nguồn backend vào container
 COPY . .
