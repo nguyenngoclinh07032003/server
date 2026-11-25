@@ -1,24 +1,36 @@
+import { Transaction, literal } from 'sequelize';
 import { ormContext } from './orm-context.js';
 
-// Repository CRUD dùng chung cho 1 bảng có model Sequelize: tìm theo khóa chính, thêm, sửa rồi đọc lại.
+// Kiểu khóa dòng được phép (SELECT ... FOR <kiểu>).
+const LOCKS = Object.freeze({ UPDATE: Transaction.LOCK.UPDATE, NO_KEY_UPDATE: Transaction.LOCK.NO_KEY_UPDATE, SHARE: Transaction.LOCK.SHARE });
+// Thời điểm hiện tại theo giờ DB (UTC), giống DEFAULT của cột updated_at trong schema.
+const DB_NOW_UTC = "statement_timestamp() AT TIME ZONE 'UTC'";
+
+// Repository CRUD dùng chung cho 1 bảng có model Sequelize: tìm theo khóa chính, thêm, sửa.
 // Repository của module gọi base cho phần CRUD đơn giản, còn truy vấn nghiệp vụ (include, raw SQL) vẫn tự viết.
 // model = tên model trong sequelize.models.js; idColumn = cột khóa chính; writable = cột được phép ghi
 // (chặn mass assignment: khóa khác bị bỏ qua). context = transaction hoặc client như mọi repository
 // (hoặc bộ { models, options } có sẵn, như read.repository.js — test dùng model giả).
-export function createBaseRepository(context, { model, idColumn, writable }) {
+// Tùy chọn (mặc định giữ hành vi cũ):
+//  - attributes: cột findById đọc ra (mặc định mọi cột) — tránh đọc thừa dữ liệu, nhất là PII.
+//  - lock: kiểu khóa khi findById(..., { forUpdate: true }): 'UPDATE' (mặc định) | 'NO_KEY_UPDATE' | 'SHARE'.
+//  - touchUpdatedAt: update tự ghi updated_at = giờ DB (bảng không có trigger updated_at).
+export function createBaseRepository(context, { model, idColumn, writable, attributes, lock = 'UPDATE', touchUpdatedAt = false }) {
   const { models, options } = context?.models ? context : ormContext(context);
   const Model = models[model];
-  if (!Model || !idColumn || !writable?.length) throw new TypeError(`Invalid base repository config for ${model}`);
+  if (!Model || !idColumn || !writable?.length || !LOCKS[lock]) throw new TypeError(`Invalid base repository config for ${model}`);
   const allowed = new Set(writable);
   // Chỉ giữ cột được phép ghi; undefined bị bỏ (null vẫn ghi NULL).
   const pick = (fields) => Object.fromEntries(Object.entries(fields).filter(([key, value]) => allowed.has(key) && value !== undefined));
 
-  // Tìm theo khóa chính; where thêm điều kiện phạm vi (vd. { request_id }). forUpdate = khóa dòng (chỉ có tác dụng trong transaction).
-  // Không thấy -> null.
+  // Tìm theo khóa chính; where thêm điều kiện phạm vi (vd. { request_id }). forUpdate = khóa dòng theo kiểu `lock`,
+  // bắt buộc đang trong transaction (không có thì báo lỗi lập trình thay vì âm thầm bỏ khóa). Không thấy -> null.
   async function findById(id, { where = {}, forUpdate = false } = {}) {
+    if (forUpdate && !options.transaction) throw new TypeError('Transaction required for row lock');
     return Model.findOne({
       ...options, where: { ...where, [idColumn]: id }, raw: true,
-      ...(forUpdate && options.transaction ? { lock: true } : {}),
+      ...(attributes ? { attributes } : {}),
+      ...(forUpdate ? { lock: LOCKS[lock] } : {}),
     });
   }
 
@@ -31,10 +43,15 @@ export function createBaseRepository(context, { model, idColumn, writable }) {
       return row.get({ plain: true });
     },
 
-    // Sửa theo khóa chính rồi đọc lại bản mới nhất.
-    async update(id, fields) {
-      await Model.update(pick(fields), { ...options, where: { [idColumn]: id } });
-      return findById(id);
+    // Sửa theo khóa chính; không có cột nào hợp lệ thì không ghi. reread = true (mặc định) đọc lại bản mới nhất,
+    // false thì không tốn thêm câu SELECT (trả undefined).
+    async update(id, fields, { reread = true } = {}) {
+      const values = pick(fields);
+      if (Object.keys(values).length) {
+        if (touchUpdatedAt) values.updated_at = literal(DB_NOW_UTC);
+        await Model.update(values, { ...options, where: { [idColumn]: id } });
+      }
+      return reread ? findById(id) : undefined;
     },
   };
 }

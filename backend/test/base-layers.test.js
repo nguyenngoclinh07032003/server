@@ -25,7 +25,7 @@ test('Base repository: chỉ ghi cột cho phép, tìm theo khóa + phạm vi, k
 
   await repo.findById(3, { where: { request_id: 7 }, forUpdate: true });
   assert.deepEqual(calls[1][1].where, { request_id: 7, item_id: 3 });
-  assert.equal(calls[1][1].lock, true);
+  assert.equal(calls[1][1].lock, 'UPDATE');
   assert.equal(calls[1][1].raw, true);
 
   const updated = await repo.update(3, { name: 'B', password_hash: 'x', note: null });
@@ -34,9 +34,10 @@ test('Base repository: chỉ ghi cột cho phép, tìm theo khóa + phạm vi, k
   assert.equal(updated.item_id, 3, 'đọc lại sau khi sửa');
 
   const noTx = [];
-  await createBaseRepository(fakeContext(noTx, { transaction: null }), { model: 'item', idColumn: 'item_id', writable: ['name'] })
-    .findById(1, { forUpdate: true });
-  assert.equal(noTx[0][1].lock, undefined, 'ngoài transaction không khóa');
+  const outside = createBaseRepository(fakeContext(noTx, { transaction: null }), { model: 'item', idColumn: 'item_id', writable: ['name'] });
+  await assert.rejects(outside.findById(1, { forUpdate: true }), TypeError, 'khóa dòng ngoài transaction là lỗi lập trình');
+  await outside.findById(1);
+  assert.equal(noTx[0][1].lock, undefined, 'không xin khóa thì đọc thường');
 
   assert.throws(() => createBaseRepository(fakeContext([]), { model: 'missing', idColumn: 'x', writable: ['a'] }), TypeError);
   assert.throws(() => createBaseRepository(fakeContext([]), { model: 'item', idColumn: 'item_id', writable: [] }), TypeError);
@@ -70,4 +71,29 @@ test('bodyId dùng chung: nhận số hoặc chuỗi số -> chuỗi, chặn id 
   for (const bad of [0, -1, 1.5, Number.MAX_SAFE_INTEGER + 2, '0', '01', 'abc', '', null]) {
     assert.equal(bodyId.safeParse(bad).success, false, `phải chặn ${String(bad)}`);
   }
+});
+
+test('Base repository (tùy chọn mới): chọn cột, kiểu khóa, tự ghi updated_at giờ DB, update không đọc lại / bỏ qua khi không có cột', async () => {
+  const calls = [];
+  const repo = createBaseRepository(fakeContext(calls), {
+    model: 'item', idColumn: 'item_id', writable: ['name'], attributes: ['item_id', 'name'], lock: 'NO_KEY_UPDATE', touchUpdatedAt: true,
+  });
+  await repo.findById(3, { forUpdate: true });
+  assert.deepEqual(calls[0][1].attributes, ['item_id', 'name'], 'chỉ đọc cột khai báo');
+  assert.equal(calls[0][1].lock, 'NO KEY UPDATE');
+
+  calls.length = 0;
+  assert.equal(await repo.update(3, { name: 'B' }, { reread: false }), undefined);
+  assert.equal(calls.length, 1, 'reread: false -> không SELECT lại');
+  const [, values] = calls[0];
+  assert.equal(values.name, 'B');
+  assert.match(values.updated_at.val, /statement_timestamp\(\) AT TIME ZONE 'UTC'/, 'updated_at theo giờ DB');
+
+  calls.length = 0;
+  await repo.update(3, { password_hash: 'x' }, { reread: false });
+  assert.equal(calls.length, 0, 'không có cột hợp lệ -> không ghi (kể cả updated_at)');
+
+  const plain = createBaseRepository(fakeContext([]), { model: 'item', idColumn: 'item_id', writable: ['name'] });
+  assert.ok(plain, 'mặc định: mọi cột, khóa UPDATE, không tự ghi updated_at');
+  assert.throws(() => createBaseRepository(fakeContext([]), { model: 'item', idColumn: 'item_id', writable: ['name'], lock: 'EXCLUSIVE' }), TypeError);
 });
