@@ -1,8 +1,6 @@
 import { z } from 'zod';
-import { bodyId } from '../../shared/utils/validation.js';
+import { bodyId, isoDateTime } from '../../shared/utils/validation.js';
 
-// Chuỗi ngày giờ ISO, có hoặc không có múi giờ.
-const isoDateTime = z.string().datetime({ offset: true }).or(z.string().datetime());
 
 // Khung giờ tái khám tối đa 12 giờ (như khung giờ hẹn của đơn).
 export const MAX_WINDOW_MS = 12 * 3600 * 1000;

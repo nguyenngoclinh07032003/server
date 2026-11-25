@@ -2,6 +2,7 @@ import { logger } from '../../shared/utils/logger.js';
 import { AppError } from '../../shared/utils/app-error.js';
 import { parseOrThrow } from '../../shared/utils/validation.js';
 import { toId, toIsoTimestamp } from '../../shared/utils/format.js';
+import { vnYmd } from '../../shared/utils/vn-date.js';
 import { STATUS_GROUPS } from '../office-requests/office-requests.validator.js';
 import { createReportsRepository } from './reports.repository.js';
 import { periodSchema, jobsQuerySchema, MAX_PERIOD_DAYS, DEFAULT_PERIOD_DAYS } from './reports.validator.js';
@@ -9,9 +10,8 @@ import { periodSchema, jobsQuerySchema, MAX_PERIOD_DAYS, DEFAULT_PERIOD_DAYS } f
 const log = logger.child('Reports');
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-const VN_OFFSET_MS = 7 * 60 * 60 * 1000;
-// Ngày theo giờ Việt Nam của một thời điểm, dạng YYYY-MM-DD.
-export const vnDay = (ms) => new Date(ms + VN_OFFSET_MS).toISOString().slice(0, 10);
+// Ngày theo giờ Việt Nam của một thời điểm (ms), dạng YYYY-MM-DD.
+export const vnDay = (ms) => vnYmd(new Date(ms));
 // 00:00 giờ Việt Nam của một ngày -> mốc UTC (ms).
 const vnMidnightUtc = (dayText) => Date.parse(`${dayText}T00:00:00+07:00`);
 // Chuỗi UTC không múi giờ để so với cột TIMESTAMP WITHOUT TIME ZONE.

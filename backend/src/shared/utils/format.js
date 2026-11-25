@@ -7,6 +7,10 @@ export function toIsoTimestamp(value) {
   return new Date(/(Z|[+-]\d{2}(:?\d{2})?)$/.test(text) ? text : text + 'Z').toISOString();
 }
 
+// Ngày giờ -> chuỗi ISO; giá trị rỗng -> null. Khác toIsoTimestamp: chuỗi không có múi giờ được hiểu theo giờ máy
+// (như new Date), giữ đúng hành vi của các mapper cũ.
+export const isoOrNull = (value) => (value ? new Date(value).toISOString() : null);
+
 // ID BIGINT trả dạng số khi nằm trong giới hạn an toàn, lớn hơn giữ chuỗi để không mất chính xác.
 export function toId(value) {
   const numericId = Number(value);

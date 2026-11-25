@@ -6,7 +6,8 @@ import { withTransaction } from '../../db/transaction.js';
 import { tierForPoints, nextTierForPoints } from '../../shared/constants/loyalty.js';
 import { createLoyaltyRepository } from './loyalty.repository.js';
 import { notifier as defaultNotifier } from '../notifications/notifications.notifier.js';
-import { parseOrThrow as sharedParse } from '../../shared/utils/validation.js';
+import { parseOrThrow as sharedParse, pageFields } from '../../shared/utils/validation.js';
+import { isoOrNull } from '../../shared/utils/format.js';
 
 // Logger con có nhãn 'Loyalty' để dễ lọc log của phân hệ này.
 const log = logger.child('Loyalty');
@@ -14,8 +15,7 @@ const log = logger.child('Loyalty');
 // Khuôn query của GET /customer/loyalty: trang (mặc định 1) và số dòng mỗi trang (1–50, mặc định 20).
 // .strict(): gửi thêm tham số lạ thì báo lỗi, không lặng lẽ bỏ qua.
 const historyQuerySchema = z.object({
-  page: z.coerce.number().int().min(1).default(1),
-  limit: z.coerce.number().int().min(1).max(50).default(20),
+  ...pageFields({ maxLimit: 50 }),
 }).strict();
 // Khuôn query của GET /customer/vouchers: lọc ví theo trạng thái, mặc định chỉ mã còn dùng được.
 const walletQuerySchema = z.object({
@@ -34,8 +34,6 @@ const parseOrThrow = (schema, input, message, field = 'body') => sharedParse(sch
 const toNum = (v) => (v == null ? null : (Number.isSafeInteger(Number(v)) ? Number(v) : String(v)));
 // Số tiền trả dạng chuỗi 2 chữ số thập phân (vd "50000.00"); null giữ null.
 const money = (v) => (v == null ? null : Number(v).toFixed(2));
-// iso: đổi ngày giờ sang chuỗi chuẩn ISO để app đọc thống nhất; không có thì null.
-const iso = (d) => (d ? new Date(d).toISOString() : null);
 
 // Thông tin mẫu voucher cho app hiển thị. Không tính số tiền giảm ở đây (công thức tiền: AIAS Mức 1).
 // Đổi tên cột DB sang tên trường gọn cho app (vd. voucher_source -> source).
@@ -50,7 +48,7 @@ const toVoucherDto = (v) => ({
   min_order_amount: money(v.min_order_amount),
   point_cost: v.point_cost == null ? null : Number(v.point_cost),
   valid_days: v.valid_days == null ? null : Number(v.valid_days),
-  valid_to: iso(v.valid_to),
+  valid_to: isoOrNull(v.valid_to),
 });
 
 // Một voucher trong ví. Lưu ý: AVAILABLE nhưng expires_at đã qua thì trả EXPIRED (DB không tự đổi trạng thái).
@@ -60,9 +58,9 @@ const toWalletDto = (w, now) => {
     customer_voucher_id: toNum(w.customer_voucher_id),
     code: w.voucher_code,
     status: expired ? 'EXPIRED' : w.voucher_status,
-    issued_at: iso(w.issued_at),
-    expires_at: iso(w.expires_at),
-    used_at: iso(w.used_at),
+    issued_at: isoOrNull(w.issued_at),
+    expires_at: isoOrNull(w.expires_at),
+    used_at: isoOrNull(w.used_at),
     source_request_id: toNum(w.source_request_id),
     used_request_id: toNum(w.used_request_id),
     voucher: toVoucherDto(w.voucher),
@@ -107,7 +105,7 @@ export function createLoyaltyService({
           title: h.title,
           request_id: toNum(h.request_id),
           customer_voucher_id: toNum(h.customer_voucher_id),
-          created_at: iso(h.created_at),
+          created_at: isoOrNull(h.created_at),
         })),
         pagination: { page: f.page, limit: f.limit, total, totalPages: Math.ceil(total / f.limit) || 1 },
       };

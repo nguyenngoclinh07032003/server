@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { idParam } from '../../shared/utils/validation.js';
+import { idParam, ymdDate } from '../../shared/utils/validation.js';
 import { ATTENDANCE_POLICY } from './attendance.policy.js';
 
 // Hợp đồng FE: docs/PROMPT_FE_CHAM_CONG_LUONG_V2.md mục 5 (tên trường camelCase như VietHaShop).
@@ -7,7 +7,7 @@ import { ATTENDANCE_POLICY } from './attendance.policy.js';
 const idText = idParam;
 // ID trong body: nhận số hoặc chuỗi số, luôn chuyển về chuỗi.
 const id = z.union([z.number().int().positive().max(Number.MAX_SAFE_INTEGER), idText]).transform(String);
-const day = z.string().date('Date must be in YYYY-MM-DD format.');
+const day = ymdDate;
 const clock = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Time must be in HH:mm format (24h).');
 const text = (min, max) => z.string().trim().min(min).max(max);
 const money = z.number().min(0).max(9_999_999_999.99)

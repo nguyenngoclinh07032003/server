@@ -1,10 +1,8 @@
-import { addDaysYmd, diffDaysYmd, vnYmd, ymdOf } from '../../shared/utils/vn-date.js';
+import { addDaysYmd, diffDaysYmd, vnParts, vnYmd, ymdOf } from '../../shared/utils/vn-date.js';
 
 // Xuất lại 2 hàm ngày để nơi khác import chung từ file luật bảo hành này.
 export { addDaysYmd, diffDaysYmd };
 
-// Việt Nam nhanh hơn giờ UTC 7 tiếng; đổi ra mili-giây để cộng vào thời điểm.
-const VN_OFFSET_MS = 7 * 60 * 60 * 1000;
 
 // Thời hạn bảo hành (tài liệu E-Warranty 22/11/2026, nhóm chốt 22/11): số ngày theo dịch vụ; dịch vụ không đặt số ngày
 // (vệ sinh, bơm ga...) thì không có bảo hành. Bắt đầu từ ngày sau ngày biên bản nghiệm thu PASSED (chốt 24/11); còn <= 7 ngày là "sắp hết hạn".
@@ -95,10 +93,8 @@ export const DONE_WARRANTY_STATUSES = ['COMPLETED', 'READY_FOR_ACCEPTANCE'];
 
 // Chuyển mốc UTC sang giờ Việt Nam (+07:00) để tách ngày YYYY-MM-DD và số phút trong ngày.
 export function toVnClock(date = new Date()) {
-  const vn = new Date(date.getTime() + VN_OFFSET_MS);
-  const ymd = vn.toISOString().slice(0, 10);
-  const minutes = vn.getUTCHours() * 60 + vn.getUTCMinutes();
-  return { ymd, minutes, hour: vn.getUTCHours() + vn.getUTCMinutes() / 60 };
+  const { ymd, hour, minute } = vnParts(date);
+  return { ymd, minutes: hour * 60 + minute, hour: hour + minute / 60 };
 }
 
 // Chuyển (YYYY-MM-DD, '16h00 - 18h00') theo giờ VN sang Date UTC để lưu service_request & repair_visit.

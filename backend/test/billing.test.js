@@ -946,3 +946,28 @@ test('Tra soát payOS (webhook mất): văn phòng bấm kiểm tra -> ghi nhậ
   assert.equal(asked, 1, 'link đã xử lý xong không còn chờ -> không hỏi lại');
   assert.equal(await createBillingService({ payos: { configured: false } }).reconcilePendingPayos(), 0, 'chưa cấu hình payOS -> bỏ qua');
 });
+
+test('Đang chờ xác nhận chuyển khoản: không ghi thêm tiền mặt (409 PAYMENT_IN_PROGRESS); văn phòng xác nhận đúng khoản đang chờ', async () => {
+  const repo = fakeRepo();
+  const { server, call } = await start(repo);
+  try {
+    assert.equal((await call('C1', 'POST', '/5/payments/vietqr')).status, 201);
+    const cashPayments = () => repo.state.payments.filter((p) => p.payment_method === 'CASH');
+
+    const officeCash = await call('S1', 'POST', '/office/requests/5/payments/confirm', { method: 'CASH' });
+    assert.equal(officeCash.status, 409);
+    assert.equal(officeCash.body.code, 'PAYMENT_IN_PROGRESS');
+
+    // Dữ liệu lệch (đơn ghi tiền mặt nhưng vẫn còn link QR chờ): thợ cũng không được thu thêm.
+    repo.state.requests[0].preferred_payment_method = 'CASH';
+    const techCash = await call('T1', 'POST', '/technician/jobs/500/payments/confirm-cash');
+    assert.equal(techCash.status, 409);
+    assert.equal(techCash.body.code, 'PAYMENT_IN_PROGRESS');
+    assert.equal(cashPayments().length, 0, 'không ghi khoản tiền mặt nào');
+
+    const office = await call('S1', 'POST', '/office/requests/5/payments/confirm', { method: 'BANK_TRANSFER' });
+    assert.equal(office.status, 200);
+    assert.equal(repo.state.payments.length, 1, 'xác nhận khoản đang chờ, không tạo khoản mới');
+    assert.equal(repo.state.payments[0].payment_status, 'CONFIRMED');
+  } finally { server.close(); }
+});

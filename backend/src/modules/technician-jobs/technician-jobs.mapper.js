@@ -1,11 +1,10 @@
 import { STATUS_DISPLAY_MAP, toProcedure, sortById } from '../customer-requests/customer-requests.mapper.js';
 import { toGeoPoint } from '../../shared/utils/geo.js';
 import { tierNameOf } from '../../shared/constants/loyalty.js';
+import { isoOrNull } from '../../shared/utils/format.js';
 
 // Id BIGINT -> number nếu nằm trong khoảng an toàn, ngược lại giữ chuỗi; null giữ null.
 const safeId = (v) => (v == null ? null : Number.isSafeInteger(Number(v)) ? Number(v) : String(v));
-// Ngày giờ -> chuỗi ISO; trống -> null.
-const iso = (d) => (d ? new Date(d).toISOString() : null);
 
 // SĐT che giữa: 0912345678 -> 091****678. Chuỗi ngắn hơn 7 ký tự trả nguyên (không che).
 export const maskPhone = (phone) => {
@@ -44,27 +43,27 @@ export function toTechnicianJob(row) {
     assignment_id: safeId(row.assignment_id),
     assignment_status: row.assignment_status,
     // Giữ tên trường API assigned_time cho App; cột DB là assigned_at (RP3).
-    assigned_time: iso(row.assigned_at),
-    started_at: iso(row.started_at),
-    completed_at: iso(row.completed_at),
+    assigned_time: isoOrNull(row.assigned_at),
+    started_at: isoOrNull(row.started_at),
+    completed_at: isoOrNull(row.completed_at),
     notes: row.notes ?? null,
     assignment_source: row.assignment_source ?? null,
     // Đội thợ: LEAD = thợ chính (báo giá, thu tiền, hoàn thành); SUPPORT = thợ phụ, chỉ làm các danh mục trong support_category_ids.
     assignment_role: row.assignment_role ?? 'LEAD',
     support_category_ids: (row.support_category_ids ?? []).map(safeId),
     // Hành trình: travel_started_at có giá trị và chưa arrived_at = app hiển thị "Đang đến".
-    travel_started_at: iso(row.travel_started_at),
-    arrived_at: iso(row.arrived_at),
+    travel_started_at: isoOrNull(row.travel_started_at),
+    arrived_at: isoOrNull(row.arrived_at),
     check_in: row.arrived_at && row.check_in_latitude != null
       ? { latitude: Number(row.check_in_latitude), longitude: Number(row.check_in_longitude), accuracy: row.check_in_accuracy == null ? null : Number(row.check_in_accuracy) }
       : null,
-    ended_at: iso(row.ended_at),
+    ended_at: isoOrNull(row.ended_at),
     end_reason: row.end_reason ?? null,
     visit: {
       visit_number: safeId(visit.visit_number),
       visit_status: visit.visit_status,
-      scheduled_start: iso(visit.scheduled_start),
-      scheduled_end: iso(visit.scheduled_end),
+      scheduled_start: isoOrNull(visit.scheduled_start),
+      scheduled_end: isoOrNull(visit.scheduled_end),
       work_performed: visit.work_performed ?? null,
       testing_result: visit.testing_result ?? null,
       handover_result: visit.handover_result ?? null,
@@ -76,9 +75,9 @@ export function toTechnicianJob(row) {
       extension: visit.extension_status ? {
         status: visit.extension_status,
         reason: visit.extension_reason ?? null,
-        proposed_end: iso(visit.proposed_end),
-        requested_at: iso(visit.extension_requested_at),
-        decided_at: iso(visit.extension_decided_at),
+        proposed_end: isoOrNull(visit.proposed_end),
+        requested_at: isoOrNull(visit.extension_requested_at),
+        decided_at: isoOrNull(visit.extension_decided_at),
         decision_notes: visit.extension_decision_notes ?? null,
       } : null,
     },
@@ -88,8 +87,8 @@ export function toTechnicianJob(row) {
       request_status: req.request_status,
       status_label: STATUS_DISPLAY_MAP[req.request_status] || req.request_status,
       problem_description: req.problem_description ?? null,
-      preferred_time: iso(req.preferred_time),
-      preferred_time_end: iso(req.preferred_time_end),
+      preferred_time: isoOrNull(req.preferred_time),
+      preferred_time_end: isoOrNull(req.preferred_time_end),
       site_condition: req.site_condition ?? null,
       preferred_payment_method: req.preferred_payment_method ?? null,
       late_minutes: req.late_minutes == null ? null : Number(req.late_minutes),
@@ -128,7 +127,7 @@ export function toTechnicianJob(row) {
         progress_id: safeId(p.progress_id),
         progress_percent: Number(p.progress_percent),
         note: p.note ?? null,
-        recorded_at: iso(p.recorded_at),
+        recorded_at: isoOrNull(p.recorded_at),
       })),
     // Include không ORDER BY -> sắp theo thứ tự tạo để phần tử cuối luôn là chẩn đoán mới nhất.
     diagnoses: sortById(visit.diagnoses, 'diagnosis_id').map((d) => ({
@@ -136,7 +135,7 @@ export function toTechnicianJob(row) {
       symptoms: d.symptoms,
       findings: d.findings,
       repair_recommendation: d.repair_recommendation,
-      recorded_at: iso(d.recorded_at),
+      recorded_at: isoOrNull(d.recorded_at),
     })),
     material_usages: (visit.material_usages || []).map((mu) => ({
       usage_id: safeId(mu.usage_id),
@@ -145,7 +144,7 @@ export function toTechnicianJob(row) {
       unit_of_measure: mu.material?.unit_of_measure ?? null,
       used_quantity: Number(mu.used_quantity),
       notes: mu.notes ?? null,
-      recorded_at: iso(mu.recorded_at),
+      recorded_at: isoOrNull(mu.recorded_at),
     })),
     quotations: sortById(req.quotations, 'quotation_id').map((q) => ({
       quotation_id: safeId(q.quotation_id),
@@ -153,7 +152,7 @@ export function toTechnicianJob(row) {
       quotation_type: q.quotation_type,
       quotation_status: q.quotation_status,
       total_amount: Number(q.total_amount || 0).toFixed(2),
-      sent_at: iso(q.sent_at),
+      sent_at: isoOrNull(q.sent_at),
       customer_decision: q.customer_decision ?? null,
       rejection_reason: q.rejection_reason ?? q.revision_note ?? null,
       revision_note: q.revision_note ?? null,

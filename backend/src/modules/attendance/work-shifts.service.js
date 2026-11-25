@@ -6,13 +6,10 @@ import { parseOrThrow } from '../../shared/utils/validation.js';
 import { createAttendanceRepository } from './attendance.repository.js';
 import { toShift } from './attendance.mapper.js';
 import { shiftCreateSchema, shiftUpdateSchema } from './attendance.validator.js';
+import { isUniqueViolation, isForeignKeyViolation } from '../../shared/utils/db-errors.js';
 
-// log: logger con 'WorkShifts'; isUnique (23505 = trùng mã ca); isFkBlocked (23503 = ca đang có lượt chấm).
+// log: logger con 'WorkShifts'.
 const log = logger.child('WorkShifts');
-// Lỗi UNIQUE của PostgreSQL (23505), ở đây là trùng mã ca.
-const isUnique = (error) => error?.parent?.code === '23505' || error?.original?.code === '23505';
-// Lỗi khóa ngoại (23503): ca đã được tham chiếu bởi lượt chấm.
-const isFkBlocked = (error) => error?.parent?.code === '23503' || error?.original?.code === '23503';
 
 /**
  * Danh mục ca văn phòng (/shifts), như VietHaShop. Ca đã có lượt chấm thì không xóa được (422 SHIFT_IN_USE),
@@ -50,7 +47,7 @@ export function createWorkShiftsService({ transaction = withTransaction, reposit
         log.operation('CREATE', 'work_shift', { shiftId: Number(shift.shift_id), code: shift.shift_code });
         return toShift(shift);
       } catch (error) {
-        if (isUnique(error)) throw new AppError(409, 'SHIFT_CODE_EXISTS', 'Shift code already exists.', [{ field: 'code', message: 'Shift code already exists.' }]);
+        if (isUniqueViolation(error)) throw new AppError(409, 'SHIFT_CODE_EXISTS', 'Shift code already exists.', [{ field: 'code', message: 'Shift code already exists.' }]);
         throw error;
       }
     },
@@ -74,7 +71,7 @@ export function createWorkShiftsService({ transaction = withTransaction, reposit
         log.operation('UPDATE', 'work_shift', { shiftId: Number(shiftId) });
         return toShift(shift);
       } catch (error) {
-        if (isUnique(error)) throw new AppError(409, 'SHIFT_CODE_EXISTS', 'Shift code already exists.', [{ field: 'code', message: 'Shift code already exists.' }]);
+        if (isUniqueViolation(error)) throw new AppError(409, 'SHIFT_CODE_EXISTS', 'Shift code already exists.', [{ field: 'code', message: 'Shift code already exists.' }]);
         throw error;
       }
     },
@@ -91,7 +88,7 @@ export function createWorkShiftsService({ transaction = withTransaction, reposit
         });
       } catch (error) {
         // Có lượt chấm vừa ghi song song: khóa ngoại RESTRICT chặn.
-        if (isFkBlocked(error)) throw new AppError(422, 'SHIFT_IN_USE', 'This shift already has attendance records. Deactivate it instead.');
+        if (isForeignKeyViolation(error)) throw new AppError(422, 'SHIFT_IN_USE', 'This shift already has attendance records. Deactivate it instead.');
         throw error;
       }
       log.operation('DELETE', 'work_shift', { shiftId: Number(shiftId) });

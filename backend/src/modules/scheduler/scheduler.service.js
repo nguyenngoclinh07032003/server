@@ -1,5 +1,6 @@
 import { withTransaction } from '../../db/transaction.js';
 import { logger } from '../../shared/utils/logger.js';
+import { vnParts } from '../../shared/utils/vn-date.js';
 import { notifier as defaultNotifier } from '../notifications/notifications.notifier.js';
 import { createOfficeRequestsRepository } from '../office-requests/office-requests.repository.js';
 import { createRequestLifecycleOps } from '../office-requests/request-lifecycle.js';
@@ -138,8 +139,8 @@ export function createSchedulerService({
     // Nhắc hạn bảo hành tự động theo mốc D-7, D-3, D-1 (chạy mỗi ngày sau 08:30 giờ VN, mỗi ngày tối đa 1 lần/đơn).
     // Lưu ý: trước 08:30 giờ VN, hoặc repository giả trong test không có expiringWarranties, thì trả 0 (không làm gì).
     async notifyExpiringWarranties(now = new Date()) {
-      const vn = new Date(now.getTime() + 7 * 60 * 60 * 1000);
-      const vnHour = vn.getUTCHours() + vn.getUTCMinutes() / 60;
+      const { hour, minute } = vnParts(now);
+      const vnHour = hour + minute / 60;
       if (vnHour < policy.warrantyReminderHourVn) return 0;
       const repo = repository();
       if (typeof repo.expiringWarranties !== 'function') return 0;

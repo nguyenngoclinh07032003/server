@@ -2,7 +2,7 @@ import { withTransaction } from '../../db/transaction.js';
 import { createBaseService } from '../../shared/base.service.js';
 import { AppError } from '../../shared/utils/app-error.js';
 import { logger } from '../../shared/utils/logger.js';
-import { sanitizeRichText } from '../../shared/utils/security.js';
+import { sanitizeOrNull } from '../../shared/utils/security.js';
 import { toId } from '../../shared/utils/format.js';
 import { parseOrThrow } from '../../shared/utils/validation.js';
 import { createBillingOps, AWAITING_PAYMENT_STATUSES } from '../billing/billing.service.js';
@@ -13,8 +13,6 @@ import { diffDaysYmd, vnYmd, ymdOf } from '../../shared/utils/vn-date.js';
 
 const log = logger.child('Receivables');
 
-// Làm sạch văn bản người dùng nhập; rỗng -> null.
-const clean = (v) => (v ? sanitizeRichText(v) : null);
 
 // Công nợ phải thu (SUC-099→103): đơn đã sửa xong còn thiếu tiền, hạn trả, nhật ký nhắc nợ.
 // Số tiền còn nợ lấy từ billing.outstanding (công thức tiền AIAS mức 1, không tính lại ở đây).
@@ -122,8 +120,8 @@ export function createReceivablesService({
         if (data.payment_due_date) await repo.updateRequest(request.request_id, { payment_due_date: data.payment_due_date });
         const created = await repo.insertFollowUp({
           request_id: request.request_id, recorded_by: staffId, follow_up_at: new Date(),
-          collection_outcome: clean(data.collection_outcome), payment_commitment: clean(data.payment_commitment),
-          promised_payment_date: data.promised_payment_date ?? null, notes: clean(data.notes),
+          collection_outcome: sanitizeOrNull(data.collection_outcome), payment_commitment: sanitizeOrNull(data.payment_commitment),
+          promised_payment_date: data.promised_payment_date ?? null, notes: sanitizeOrNull(data.notes),
         });
         return {
           follow_up_id: toId(created.follow_up_id), request_id: toId(request.request_id),

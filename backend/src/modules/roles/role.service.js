@@ -8,6 +8,7 @@ import { withTransaction } from '../../db/transaction.js';
 import { createBaseService } from '../../shared/base.service.js';
 import { logger } from '../../shared/utils/logger.js';
 import { notifier as defaultNotifier } from '../notifications/notifications.notifier.js';
+import { isUniqueViolation } from '../../shared/utils/db-errors.js';
 import {
   LOCKED_PERMISSION_ROLE,
   SELF_LOCKOUT_PERMISSIONS,
@@ -118,7 +119,7 @@ export function createRoleService({
 
   // Đổi lỗi trùng khóa (23505) khi tạo role thành 409 ROLE_CODE_EXISTS; lỗi khác giữ nguyên.
   function translateWrite(error) {
-    if (error?.name === 'SequelizeUniqueConstraintError' || error?.parent?.code === '23505')
+    if (isUniqueViolation(error))
       return new AppError(409, 'ROLE_CODE_EXISTS', 'Role code already exists.');
     return error;
   }

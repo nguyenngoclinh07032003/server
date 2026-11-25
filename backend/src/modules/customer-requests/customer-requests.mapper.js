@@ -4,6 +4,7 @@
 import { toProcedureTemplateStep } from '../service-catalog/service-catalog.mapper.js';
 import { toMaterialWarranty } from '../material-warranties/material-warranties.policy.js';
 import { tierNameOf } from '../../shared/constants/loyalty.js';
+import { isoOrNull } from '../../shared/utils/format.js';
 
 // Bảng đổi mã trạng thái đơn (tiếng Anh trong DB) sang chữ tiếng Việt để app hiện cho khách.
 // Được dùng lại ở technician-jobs.mapper và office-requests.service.
@@ -31,8 +32,6 @@ const safeId = (val) => {
   return Number.isSafeInteger(num) ? num : String(val);
 };
 
-// Đổi ngày giờ sang chuỗi ISO (vd. 2026-11-23T01:00:00.000Z) để app đọc thống nhất; không có -> null.
-const toIso = (date) => (date ? new Date(date).toISOString() : null);
 
 // Sắp tăng dần theo cột ID (BIGINT, có thể là chuỗi). Query include không ORDER BY nên Postgres trả thứ tự bất kỳ;
 // app lấy phần tử cuối làm báo giá mới nhất -> báo giá và dòng báo giá luôn trả theo thứ tự tạo.
@@ -78,8 +77,8 @@ export function toCustomerRequestSummary(row) {
       contact_name: row.contact_name_snapshot,
       contact_phone: maskPhone(row.contact_phone_snapshot),
     },
-    preferred_time: toIso(row.preferred_time),
-    preferred_time_end: toIso(row.preferred_time_end),
+    preferred_time: isoOrNull(row.preferred_time),
+    preferred_time_end: isoOrNull(row.preferred_time_end),
     site_condition: row.site_condition ?? null,
     preferred_payment_method: row.preferred_payment_method ?? null,
     preferred_technician_code: row.preferred_technician_code ?? null,
@@ -110,8 +109,8 @@ export function toCustomerRequestSummary(row) {
     // Thợ check-in trễ (ghi lúc /arrive): app khách hiện "Thợ check-in trễ X phút" cạnh khoản bồi thường trên hóa đơn.
     late_minutes: row.late_minutes == null ? null : Number(row.late_minutes),
     late_tier: row.late_tier ?? null,
-    created_at: toIso(row.created_at),
-    updated_at: toIso(row.updated_at),
+    created_at: isoOrNull(row.created_at),
+    updated_at: isoOrNull(row.updated_at),
     items: items.map((it) => ({
       service_id: safeId(it.service_id),
       service_name: it.service_name_snapshot,
@@ -122,8 +121,8 @@ export function toCustomerRequestSummary(row) {
     visits: (row.visits || []).map((v) => ({
       visit_number: safeId(v.visit_number),
       visit_status: v.visit_status,
-      scheduled_start: toIso(v.scheduled_start),
-      scheduled_end: toIso(v.scheduled_end),
+      scheduled_start: isoOrNull(v.scheduled_start),
+      scheduled_end: isoOrNull(v.scheduled_end),
       work_performed: v.work_performed,
       customer_signature: v.customer_signature ?? null,
       follow_up_reason: v.follow_up_reason ?? null,
@@ -134,10 +133,10 @@ export function toCustomerRequestSummary(row) {
       quotation_type: q.quotation_type,
       quotation_status: q.quotation_status,
       total_amount: Number(q.total_amount || 0).toFixed(2),
-      sent_at: toIso(q.sent_at),
+      sent_at: isoOrNull(q.sent_at),
       customer_decision: q.customer_decision ?? null,
       // Giữ tên trường API decision_time cho App; cột DB là decided_at (RP3).
-      decision_time: toIso(q.decided_at),
+      decision_time: isoOrNull(q.decided_at),
       rejection_reason: q.rejection_reason ?? q.revision_note ?? null,
       revision_note: q.revision_note ?? null,
       items: sortById(q.items, 'quotation_item_id').map((qi) => ({
@@ -161,7 +160,7 @@ export function toCustomerRequestSummary(row) {
           punctuality_rating: row.review.punctuality_rating ? Number(row.review.punctuality_rating) : null,
           attitude_rating: row.review.attitude_rating ? Number(row.review.attitude_rating) : null,
           expertise_rating: row.review.expertise_rating ? Number(row.review.expertise_rating) : null,
-          created_at: toIso(row.review.created_at),
+          created_at: isoOrNull(row.review.created_at),
         }
       : null,
     timeline: (row.status_history || []).map((h) => ({
@@ -169,7 +168,7 @@ export function toCustomerRequestSummary(row) {
       new_status: h.new_status,
       status_label: STATUS_DISPLAY_MAP[h.new_status] || h.new_status,
       reason: h.reason,
-      changed_at: toIso(h.changed_at || h.created_at),
+      changed_at: isoOrNull(h.changed_at || h.created_at),
     })),
   };
 }
@@ -183,7 +182,7 @@ export function toCustomerDiagnosis(d) {
     symptoms: d.symptoms ?? null,
     findings: d.findings ?? null,
     repair_recommendation: d.repair_recommendation ?? null,
-    recorded_at: toIso(d.recorded_at),
+    recorded_at: isoOrNull(d.recorded_at),
   };
 }
 
@@ -221,7 +220,7 @@ export function toProcedure(items = []) {
         status: s.step_status,
         checked_items: s.checked_items ?? [],
         note: s.note ?? null,
-        done_at: toIso(s.done_at),
+        done_at: isoOrNull(s.done_at),
         ...(s.photos ? { photo_ids: s.photos.map((p) => safeId(p.attachment_id)) } : {}),
       })),
     }));

@@ -3,14 +3,15 @@ import { withTransaction } from '../../db/transaction.js';
 import { createBaseService } from '../../shared/base.service.js';
 import { AppError } from '../../shared/utils/app-error.js';
 import { logger } from '../../shared/utils/logger.js';
-import { sanitizeRichText } from '../../shared/utils/security.js';
+import { sanitizeOrNull } from '../../shared/utils/security.js';
 import { notifier as defaultNotifier } from '../notifications/notifications.notifier.js';
 import { createBillingOps, AWAITING_PAYMENT_STATUSES } from '../billing/billing.service.js';
 import { createBillingRepository } from '../billing/billing.repository.js';
 import { createOfficeReviewsRepository } from './office-reviews.repository.js';
 import { defaultDispatch } from '../dispatch/dispatch.service.js';
 import { warrantyInfo } from '../customer-requests/warranty-policy.js';
-import { parseOrThrow as sharedParse } from '../../shared/utils/validation.js';
+import { parseOrThrow as sharedParse, isoDateTime, pageFields } from '../../shared/utils/validation.js';
+import { isoOrNull } from '../../shared/utils/format.js';
 
 const log = logger.child('OfficeReviews');
 
@@ -27,33 +28,27 @@ const warrantySchema = z.object({
 const QUEUE_DEFAULT = ['READY_FOR_ACCEPTANCE', 'PENDING_REVIEW', 'WARRANTY_PENDING'];
 const queueSchema = z.object({
   status: z.enum([...QUEUE_DEFAULT, 'PENDING_PAYMENT', 'PARTIALLY_PAID_RECEIVABLE']).optional(),
-  page: z.coerce.number().int().min(1).default(1),
-  limit: z.coerce.number().int().min(1).max(100).default(20),
+  ...pageFields(),
 });
 
 // Gia hạn lượt đến: mặc định chỉ đề nghị đang chờ duyệt.
 const extensionListSchema = z.object({
   status: z.enum(['PENDING', 'APPROVED', 'REJECTED', 'ALL']).default('PENDING'),
-  page: z.coerce.number().int().min(1).default(1),
-  limit: z.coerce.number().int().min(1).max(100).default(20),
+  ...pageFields(),
 }).strict();
 const extensionDecisionSchema = z.object({
   decision: z.enum(['APPROVED', 'REJECTED']),
   // Duyệt: giờ kết thúc mới; bỏ trống = theo proposed_end của thợ.
-  scheduled_end: z.string().datetime({ offset: true }).or(z.string().datetime()).optional(),
+  scheduled_end: isoDateTime.optional(),
   note: note.optional().nullable(),
 }).strict()
   .refine((d) => d.decision === 'APPROVED' || (d.note && d.note.length >= 5),
     { message: 'Rejecting an extension requires a reason (at least 5 characters).', path: ['note'] })
   .refine((d) => d.decision === 'APPROVED' || d.scheduled_end === undefined,
     { message: 'scheduled_end is only allowed when approving.', path: ['scheduled_end'] });
-// Đổi ngày giờ sang chuỗi ISO; trống -> null.
-const iso = (v) => (v ? new Date(v).toISOString() : null);
 
 // Parse body theo schema (input trống coi như {}); sai thì ném 400.
 const parse = (schema, input, message) => sharedParse(schema, input ?? {}, message, 'body');
-// Làm sạch HTML của ghi chú; chuỗi rỗng -> null.
-const clean = (v) => (v ? sanitizeRichText(v) : null);
 
 // Bước văn phòng của app mới: nghiệm thu biên bản thợ nộp (WF2) và thẩm định yêu cầu bảo hành (WF4).
 export function createOfficeReviewsService({
@@ -107,10 +102,10 @@ export function createOfficeReviewsService({
         const visit = await repo.latestVisit(request.request_id);
         if (visit) {
           await repo.insertResultReview({ visit_id: visit.visit_id, reviewed_by: staffId, review_outcome: 'APPROVED',
-            review_notes: clean(data.note), reviewed_at: new Date() });
+            review_notes: sanitizeOrNull(data.note), reviewed_at: new Date() });
         }
         await repo.changeStatus({ requestId: request.request_id, from: request.request_status, to: 'COMPLETED',
-          changedBy: staffId, reason: 'Văn phòng nghiệm thu đạt' + (data.note ? `: ${clean(data.note)}` : '') });
+          changedBy: staffId, reason: 'Văn phòng nghiệm thu đạt' + (data.note ? `: ${sanitizeOrNull(data.note)}` : '') });
         const completion = await ops.onCompleted(request.request_id, staffId);
         const notify = notifier(client);
         await notify.requestCustomer(request.request_id, {
@@ -142,7 +137,7 @@ export function createOfficeReviewsService({
         if (request.request_status !== 'WARRANTY_PENDING') {
           throw new AppError(409, 'NOT_WARRANTY_PENDING', 'The request is not awaiting warranty review.');
         }
-        const reason = clean(data.note);
+        const reason = sanitizeOrNull(data.note);
         // Đơn gốc đã hết hạn bảo hành mà văn phòng vẫn duyệt: duyệt ngoại lệ, ghi vào nhật ký thao tác.
         const original = data.decision === 'APPROVED' && request.original_request_id
           ? await repo.findRequest(request.original_request_id) : null;
@@ -187,12 +182,12 @@ export function createOfficeReviewsService({
           return {
             request_id: Number(v.request.request_id), request_code: v.request.request_code, request_status: v.request.request_status,
             visit_id: Number(v.visit_id), visit_number: Number(v.visit_number), visit_status: v.visit_status,
-            scheduled_start: iso(v.scheduled_start), scheduled_end: iso(v.scheduled_end),
+            scheduled_start: isoOrNull(v.scheduled_start), scheduled_end: isoOrNull(v.scheduled_end),
             technician: tech ? { technician_id: Number(tech.user_id), full_name: tech.profile?.full_name ?? tech.username,
               employee_code: tech.employee_code ?? null } : null,
             extension: {
-              status: v.extension_status, reason: v.extension_reason, proposed_end: iso(v.proposed_end),
-              requested_at: iso(v.extension_requested_at), decided_at: iso(v.extension_decided_at),
+              status: v.extension_status, reason: v.extension_reason, proposed_end: isoOrNull(v.proposed_end),
+              requested_at: isoOrNull(v.extension_requested_at), decided_at: isoOrNull(v.extension_decided_at),
               decision_notes: v.extension_decision_notes ?? null,
             },
           };
@@ -210,7 +205,7 @@ export function createOfficeReviewsService({
         const visit = await repo.pendingExtensionVisit(request.request_id);
         if (!visit) throw new AppError(409, 'NO_PENDING_EXTENSION', 'The request has no extension awaiting a decision.');
         const now = new Date();
-        const notes = clean(data.note);
+        const notes = sanitizeOrNull(data.note);
         const assignment = await repo.activeAssignmentOfVisit(visit.visit_id);
         const notify = notifier(client);
         let newEnd = null;
@@ -252,7 +247,7 @@ export function createOfficeReviewsService({
           });
         }
         return { request_id: Number(request.request_id), visit_id: Number(visit.visit_id), extension_status: data.decision,
-          scheduled_end: iso(newEnd ?? visit.scheduled_end) };
+          scheduled_end: isoOrNull(newEnd ?? visit.scheduled_end) };
       });
       log.operation('UPDATE', 'repair_visit', { action: `extension_${data.decision.toLowerCase()}`,
         serviceRequestId: result.request_id, visitId: result.visit_id });

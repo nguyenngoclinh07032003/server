@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { userIdSchema } from "../users/user-query.validator.js";
+import { pageFields } from '../../shared/utils/validation.js';
 
 // Cho phép gửi ID dạng chuỗi ("1") hoặc số nguyên dương (1), chuẩn hóa về chuỗi.
 export const idInputSchema = z.preprocess(
@@ -35,8 +36,7 @@ export const serviceIdParamSchema = z.object({ id: userIdSchema }).strict();
 // Tìm kiếm theo tên/mô tả, lọc theo danh mục và trạng thái; từ chối trường query ngoài danh sách.
 export const serviceListQuerySchema = z
   .object({
-    page: z.coerce.number().int().min(1).max(1000000).default(1),
-    limit: z.coerce.number().int().min(1).max(100).default(20),
+    ...pageFields({ maxPage: 1000000 }),
     search: z.string().trim().max(200).default(""),
     category_id: userIdSchema.optional(),
     is_active: z.enum(["true", "false"]).transform((value) => value === "true").optional(),

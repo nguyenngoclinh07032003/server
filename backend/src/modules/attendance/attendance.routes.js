@@ -2,8 +2,7 @@ import { Router } from 'express';
 import { authenticate } from '../../shared/middlewares/authenticate.js';
 import { requireAnyPermission, requirePermission } from '../../shared/middlewares/authorize.js';
 import { PERMISSIONS } from '../../shared/constants/permissions.js';
-import { asyncHandler } from '../../shared/utils/async-handler.js';
-import { success } from '../../shared/utils/response.js';
+import { ok } from '../../shared/utils/response.js';
 
 // Hợp đồng: docs/PROMPT_FE_CHAM_CONG_LUONG_V2.md mục 5. Người thao tác lấy từ phiên đăng nhập, không từ body.
 // actorOf: rút gọn thông tin người gọi API (userId, roleCode, tập permissions) từ req.auth để truyền xuống service kiểm tra phạm vi.
@@ -12,9 +11,6 @@ const actorOf = (req) => ({
   roleCode: req.auth.account.role?.role_code,
   permissions: req.auth.permissions ?? new Set(),
 });
-// Bọc hàm xử lý: chạy run(req) rồi trả envelope success với mã / thông điệp cho trước.
-const ok = (code, message, run, status = 200) => asyncHandler(async (req, res) =>
-  success(res, { status, code, message, data: await run(req) }));
 // P: viết tắt cho PERMISSIONS để các dòng requirePermission ngắn gọn, dễ đọc.
 const P = PERMISSIONS;
 

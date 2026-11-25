@@ -1,7 +1,7 @@
 import { z } from 'zod';
+import { isoDateTime } from '../../shared/utils/validation.js';
 
 const notes = z.string().trim().max(1000, 'Notes must be at most 1000 characters.');
-const isoDateTime = z.string().datetime({ offset: true }).or(z.string().datetime());
 // Ngày YYYY-MM-DD có thật (không nhận 2026-02-30).
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date must be in YYYY-MM-DD format.')
   .refine((v) => new Date(`${v}T00:00:00Z`).toISOString().slice(0, 10) === v, 'Date is not valid.');

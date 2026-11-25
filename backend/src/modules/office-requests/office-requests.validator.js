@@ -1,7 +1,6 @@
 import { z } from 'zod';
+import { isoDateTime, pageFields } from '../../shared/utils/validation.js';
 
-// Chuỗi ngày giờ ISO, có hoặc không có múi giờ.
-const isoDateTime = z.string().datetime({ offset: true }).or(z.string().datetime());
 
 // Nhóm trạng thái cho danh sách đơn của văn phòng (ngoài các mã trạng thái cụ thể).
 export const STATUS_GROUPS = Object.freeze({
@@ -29,8 +28,7 @@ export const officeListQuerySchema = z.object({
   // Sắp xếp danh sách (SUC-025); mặc định mới tạo trước.
   sort: z.enum(['created_at', 'updated_at', 'preferred_time', 'request_code']).default('created_at'),
   order: z.enum(['asc', 'desc']).default('desc'),
-  page: z.coerce.number().int().min(1).default(1),
-  limit: z.coerce.number().int().min(1).max(100).default(20),
+  ...pageFields(),
 }).strict();
 
 // Body hủy đơn: lý do 5–500 ký tự.

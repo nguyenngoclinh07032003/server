@@ -3,7 +3,7 @@ import { createBaseService } from '../../shared/base.service.js';
 import { env } from '../../config/env.js';
 import { AppError } from '../../shared/utils/app-error.js';
 import { logger } from '../../shared/utils/logger.js';
-import { sanitizeRichText } from '../../shared/utils/security.js';
+import { sanitizeOrNull } from '../../shared/utils/security.js';
 import { toId } from '../../shared/utils/format.js';
 import { parseOrThrow } from '../../shared/utils/validation.js';
 import { createAccountScope } from '../roles/account-scope.js';
@@ -17,17 +17,14 @@ import {
 } from './attendance.policy.js';
 import { createHolidaysRepository } from '../holidays/holidays.repository.js';
 import { createWorkingDays } from '../holidays/holidays.service.js';
+import { isUniqueViolation } from '../../shared/utils/db-errors.js';
 import {
   checkInSchema, dayUpdateSchema, gridQuerySchema, myGridQuerySchema, pendingQuerySchema,
   recordSchema, rejectSchema, shiftOptionsQuerySchema,
 } from './attendance.validator.js';
 
-// log: logger con 'Attendance'; clean: lọc XSS ghi chú; isUnique: nhận biết lỗi trùng khóa PostgreSQL 23505.
+// log: logger con 'Attendance'.
 const log = logger.child('Attendance');
-// Làm sạch văn bản người dùng nhập; rỗng / null -> null.
-const clean = (value) => (value ? sanitizeRichText(value) : null);
-// Lỗi UNIQUE của PostgreSQL (23505): ca đã được chấm (do ghi song song).
-const isUnique = (error) => error?.parent?.code === '23505' || error?.original?.code === '23505';
 
 /** Toạ độ văn phòng từ env; thiếu -> null (không xét vùng). */
 export function officeFromEnv(config = env) {
@@ -241,7 +238,7 @@ export function createAttendanceService({
             shift_code: shift.code, shift_name: shift.name, start_time: shift.startTime, end_time: shift.endTime,
             source: 'self', status: 'pending', checked_in_at: at,
             check_in_latitude: data.latitude, check_in_longitude: data.longitude, check_in_accuracy_m: data.accuracyM ?? null,
-            check_in_distance_m: distanceM, outside_office_area: outside, employee_note: clean(data.note),
+            check_in_distance_m: distanceM, outside_office_area: outside, employee_note: sanitizeOrNull(data.note),
           });
           // Chỉ ca ngoài văn phòng mới báo người duyệt (ca bình thường không làm phiền).
           if (outside) await notifier(client).permission(PERMISSIONS.ATTENDANCE_REVIEW,
@@ -251,7 +248,7 @@ export function createAttendanceService({
         log.operation('CREATE', 'attendance_entry', { entryId: result.entryId, action: 'check_in', outside: result.outsideOfficeArea });
         return result;
       } catch (error) {
-        if (isUnique(error)) throw duplicate();
+        if (isUniqueViolation(error)) throw duplicate();
         throw error;
       }
     },
@@ -310,13 +307,13 @@ export function createAttendanceService({
               source: 'manager', status: 'pending', recorded_by: actor.userId,
             });
           }
-          if (data.note) await repo.updateDay(dayRow.attendance_id, { note: clean(data.note) });
+          if (data.note) await repo.updateDay(dayRow.attendance_id, { note: sanitizeOrNull(data.note) });
           return { attendanceId: toId(dayRow.attendance_id), count: shifts.length };
         });
         log.operation('CREATE', 'attendance_entry', { attendanceId: result.attendanceId, action: 'record', count: result.count });
         return { attendanceId: result.attendanceId };
       } catch (error) {
-        if (isUnique(error)) throw duplicate();
+        if (isUniqueViolation(error)) throw duplicate();
         throw error;
       }
     },
@@ -332,7 +329,7 @@ export function createAttendanceService({
         // Không cho đánh dấu nghỉ khi ngày còn ca chưa bị từ chối (VietHaShop cho phép -> ngày nghỉ vẫn được trả lương).
         if (data.isDayOff === true && (await repo.countEntries(id, { excludeRejected: true })) > 0)
           throw new AppError(409, 'ATTENDANCE_DAY_HAS_SHIFTS', 'Remove or reject the shifts of this day before marking it as a day off.');
-        await repo.updateDay(id, { is_day_off: data.isDayOff, note: data.note === undefined ? undefined : clean(data.note) });
+        await repo.updateDay(id, { is_day_off: data.isDayOff, note: data.note === undefined ? undefined : sanitizeOrNull(data.note) });
       });
       log.operation('UPDATE', 'attendance_day', { attendanceId: Number(id) });
       return null;
@@ -372,9 +369,9 @@ export function createAttendanceService({
         await assertScope(actor, dayRow.role_code);
         if (dayRow.is_locked) throw locked();
         const entry = entryFound(await repo.findEntry(id, entryId));
-        await repo.updateEntry(entryId, { status: decision, approved_by: actor.userId, approved_at: now(), reject_reason: clean(reason) });
+        await repo.updateEntry(entryId, { status: decision, approved_by: actor.userId, approved_at: now(), reject_reason: sanitizeOrNull(reason) });
         await notifier(client).users([dayRow.user_id], decision === 'rejected'
-          ? workNotices.attendanceRejected(dayRow.work_date, entry.shift_name, clean(reason))
+          ? workNotices.attendanceRejected(dayRow.work_date, entry.shift_name, sanitizeOrNull(reason))
           : workNotices.attendanceApproved(dayRow.work_date, entry.shift_name));
       });
       log.operation('UPDATE', 'attendance_entry', { entryId: Number(entryId), action: decision });

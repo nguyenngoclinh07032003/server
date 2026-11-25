@@ -2,7 +2,7 @@ import { withTransaction } from '../../db/transaction.js';
 import { createBaseService } from '../../shared/base.service.js';
 import { AppError } from '../../shared/utils/app-error.js';
 import { logger } from '../../shared/utils/logger.js';
-import { sanitizeRichText } from '../../shared/utils/security.js';
+import { sanitizeOrNull } from '../../shared/utils/security.js';
 import { toId, toIsoTimestamp } from '../../shared/utils/format.js';
 import { parseOrThrow } from '../../shared/utils/validation.js';
 import { createOfficeRecordsRepository } from './office-records.repository.js';
@@ -17,11 +17,9 @@ const log = logger.child('OfficeRecords');
 // Chỉ lập biên bản / hóa đơn khi thợ đã sửa xong (chờ thanh toán, chờ nghiệm thu hoặc đã hoàn thành).
 const FINISHED_STATUSES = Object.freeze(['PENDING_PAYMENT', 'PARTIALLY_PAID_RECEIVABLE', 'PENDING_REVIEW', 'READY_FOR_ACCEPTANCE', 'COMPLETED']);
 
-// Làm sạch HTML của ghi chú; chuỗi rỗng -> null.
-const clean = (v) => (v ? sanitizeRichText(v) : null);
 // Chỉ giữ các trường client gửi lên (PATCH); notes đã làm sạch.
 const pickDefined = (data) => Object.fromEntries(Object.entries(data).filter(([, v]) => v !== undefined)
-  .map(([k, v]) => [k, k === 'notes' ? clean(v) : v]));
+  .map(([k, v]) => [k, k === 'notes' ? sanitizeOrNull(v) : v]));
 
 // Chuyển dòng acceptance_record thành dữ liệu trả về cho FE.
 const toAcceptance = (r) => ({
@@ -136,7 +134,7 @@ export function createOfficeRecordsService({
           acceptance_outcome: data.acceptance_outcome,
           customer_confirmation_method: data.customer_confirmation_method,
           ...(data.acceptance_date ? { acceptance_date: new Date(data.acceptance_date) } : {}),
-          notes: clean(data.notes),
+          notes: sanitizeOrNull(data.notes),
         });
         return { record: inserted, started: await startWarranty(repo, request, inserted) };
       });
@@ -191,7 +189,7 @@ export function createOfficeRecordsService({
           invoice_reference: data.invoice_reference,
           invoice_amount: data.invoice_amount,
           ...(data.issued_date ? { issued_date: data.issued_date } : {}),
-          notes: clean(data.notes),
+          notes: sanitizeOrNull(data.notes),
         });
       });
       log.operation('CREATE', 'invoice_record', { invoiceId: toId(invoice.invoice_id), serviceRequestId: toId(id) });

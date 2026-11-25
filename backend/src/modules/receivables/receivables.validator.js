@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import { AWAITING_PAYMENT_STATUSES } from '../billing/billing.service.js';
+import { ymdDate, pageFields } from '../../shared/utils/validation.js';
 
-const day = z.string().date('Date must be in YYYY-MM-DD format.');
+const day = ymdDate;
 const text = (max) => z.string().trim().max(max, `Must be at most ${max} characters.`);
 
 // GET /office/receivables
@@ -9,8 +10,7 @@ export const listReceivablesSchema = z.object({
   search: text(100).optional(),
   status: z.enum(AWAITING_PAYMENT_STATUSES).optional(),
   overdue: z.enum(['true', 'false']).optional(),
-  page: z.coerce.number().int().min(1).default(1),
-  limit: z.coerce.number().int().min(1).max(100).default(20),
+  ...pageFields(),
 }).strict();
 
 // POST /office/receivables/:id/follow-ups — payment_due_date: sửa hạn trả cùng lúc ghi nhắc nợ.

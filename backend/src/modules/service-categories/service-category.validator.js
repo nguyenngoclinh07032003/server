@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { descriptionSchema } from '../service-catalog/service-catalog.validator.js';
 import { isLucideIconName } from '../../shared/utils/lucide-icon.js';
+import { pageFields } from '../../shared/utils/validation.js';
 
 // categoryNameSchema: tên danh mục 1..200 ký tự, tự cắt khoảng trắng hai đầu.
 const categoryNameSchema = z.string().trim().min(1).max(200);
@@ -43,8 +44,7 @@ const colorIconSchema = z.preprocess(
 // Tìm theo tên/mô tả, lọc trạng thái; không truyền is_active thì trả cả danh mục bật và tắt.
 export const categoryListQuerySchema = z
   .object({
-    page: z.coerce.number().int().min(1).max(1000000).default(1),
-    limit: z.coerce.number().int().min(1).max(100).default(20),
+    ...pageFields({ maxPage: 1000000 }),
     search: z.string().trim().max(200).default(''),
     is_active: z.enum(['true', 'false']).transform((value) => value === 'true').optional(),
   })

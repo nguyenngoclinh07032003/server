@@ -10,6 +10,7 @@ import { createBaseService } from '../../shared/base.service.js';
 import { detectImageMime, cleanFileName } from '../uploads/uploads.validator.js';
 import { createServiceCatalogRepository } from './service-catalog.repository.js';
 import { buildServiceWorkbook, readServiceWorkbook } from './service-catalog.excel.js';
+import { isUniqueViolation } from '../../shared/utils/db-errors.js';
 import {
   toAdminService,
   toAdminServiceListItem,
@@ -70,7 +71,7 @@ export function createServiceCatalogService({
     try {
       return await work();
     } catch (error) {
-      if (error.name === 'SequelizeUniqueConstraintError' || error.code === '23505')
+      if (isUniqueViolation(error))
         throw new AppError(409, 'SERVICE_NAME_CONFLICT', 'A service with this name already exists in this category.');
       throw error;
     }

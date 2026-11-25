@@ -35,6 +35,9 @@ export function sanitizeRichText(str) {
   return out.trim();
 }
 
+// Văn bản tùy chọn (ghi chú, lý do): rỗng / null / undefined -> null, có nội dung thì lọc như sanitizeRichText.
+export const sanitizeOrNull = (value) => (value ? sanitizeRichText(value) : null);
+
 /**
  * 2. KIỂM TRA URL AN TOÀN (ANTI-OPEN REDIRECT & SSRF)
  * Chỉ chấp nhận protocol https: hoặc http: (mọi host, kể cả ngoài localhost; không chặn IP nội bộ).

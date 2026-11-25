@@ -2,7 +2,7 @@ import { randomInt } from 'node:crypto';
 import { logger } from '../../shared/utils/logger.js';
 import { AppError } from '../../shared/utils/app-error.js';
 import { withTransaction } from '../../db/transaction.js';
-import { sanitizeRichText } from '../../shared/utils/security.js';
+import { sanitizeOrNull } from '../../shared/utils/security.js';
 import { createTechnicianJobsRepository } from './technician-jobs.repository.js';
 import { toTechnicianJob, maskPhone, areaOnlyAddress } from './technician-jobs.mapper.js';
 import { toProcedure } from '../customer-requests/customer-requests.mapper.js';
@@ -65,11 +65,9 @@ const isSupport = (job) => job.assignment_role === 'SUPPORT';
 // Parse theo schema (input trống coi như {}); sai thì ném 400. Lưu ý: luôn gắn lỗi vào 'body', kể cả khi parse id / query.
 const parseOrThrow = (schema, input, message) => sharedParse(schema, input ?? {}, message, 'body');
 
-// Làm sạch HTML của chữ thợ nhập; chuỗi rỗng -> null.
-const clean = (v) => (v ? sanitizeRichText(v) : null);
 
 // Bản chẩn đoán mới nhất (diagnosis_id lớn nhất) của lượt đến có phải của chính thợ này và trùng hệt nội dung
-// sắp ghi không. Giá trị so sánh đã qua clean() như lúc lưu nên khớp với dữ liệu trong DB.
+// sắp ghi không. Giá trị so sánh đã qua sanitizeOrNull() như lúc lưu nên khớp với dữ liệu trong DB.
 export function isSameAsLatestDiagnosis(diagnoses, technicianId, { symptoms, findings, recommendation }) {
   const latest = (diagnoses || []).reduce(
     (best, d) => (!best || BigInt(d.diagnosis_id) > BigInt(best.diagnosis_id) ? d : best),
@@ -331,7 +329,7 @@ export function createTechnicianJobsService({
       if (!request) throw new AppError(404, 'REQUEST_NOT_FOUND', 'Request not found.');
       if (request.request_status !== 'RECEIVED')
         throw new AppError(409, 'REQUEST_NOT_AVAILABLE', 'The request is no longer awaiting acceptance.');
-      await repo.insertDecline({ requestId, technicianId, reason: clean(data.reason) });
+      await repo.insertDecline({ requestId, technicianId, reason: sanitizeOrNull(data.reason) });
       log.operation('CREATE', 'open_request_decline', { serviceRequestId: requestId });
       return { request_id: Number(requestId), declined: true };
     },
@@ -441,7 +439,7 @@ export function createTechnicianJobsService({
         if (job.visit.visit_status === 'WORK_COMPLETED')
           throw new AppError(409, 'INVALID_VISIT_STATE', 'The job is already completed and cannot be released.');
         const now = new Date();
-        const cleanReason = clean(reason);
+        const cleanReason = sanitizeOrNull(reason);
         // Thợ phụ trả việc: chỉ rời đội; đơn, lượt đến, báo giá giữ nguyên; hệ thống tìm thợ phụ khác cho phần của họ.
         if (isSupport(job)) {
           await repo.updateAssignment(job.assignment_id, {
@@ -525,7 +523,7 @@ export function createTechnicianJobsService({
     // PATCH /technician/profile — sửa khu vực làm việc của thợ.
     async updateWorkArea(technicianId, input) {
       const { work_area: workArea } = parseOrThrow(workAreaSchema, input, 'Invalid data.');
-      const value = clean(workArea);
+      const value = sanitizeOrNull(workArea);
       if (!await repository().updateWorkArea(technicianId, value))
         throw new AppError(404, 'PROFILE_NOT_FOUND', 'Technician profile not found.');
       return { work_area: value };
@@ -591,13 +589,13 @@ export function createTechnicianJobsService({
         const percent = data.progress_percent ?? await repo.lastProgressPercent(job.visit_id);
         await repo.insertProgress({
           visitId: job.visit_id, assignmentId: job.assignment_id, recordedBy: technicianId,
-          percent, note: clean(data.note),
+          percent, note: sanitizeOrNull(data.note),
         });
         // Ghi chú sửa chữa: báo khách như app (addRepairNote).
         if (data.progress_percent === undefined) {
           await notifier(client).requestCustomer(job.visit.request_id, {
             type: 'REPAIR_NOTE', icon: '📝', title: `Thợ cập nhật ghi chú · ${job.visit.request.request_code}`,
-            body: clean(data.note).slice(0, 200),
+            body: sanitizeOrNull(data.note).slice(0, 200),
           });
         }
         return { job: toTechnicianJob(await repo.findJob(job.assignment_id)) };
@@ -613,7 +611,7 @@ export function createTechnicianJobsService({
       const result = await transaction(async (client) => {
         const repo = repository(client);
         const { job, row } = await lockOwnProgress(repo, technicianId, rawId, progressId);
-        await repo.updateProgress(row.progress_id, { note: clean(data.note) });
+        await repo.updateProgress(row.progress_id, { note: sanitizeOrNull(data.note) });
         return { job: toTechnicianJob(await repo.findJob(job.assignment_id)) };
       });
       log.operation('UPDATE', 'repair_progress_update', { assignmentId: Number(rawId), progressId: Number(rawProgressId) });
@@ -674,7 +672,7 @@ export function createTechnicianJobsService({
         await repo.updateProcedureStep(stepId, {
           step_status: data.status,
           ...(data.checked_items !== undefined ? { checked_items: data.checked_items } : {}),
-          ...(data.note !== undefined ? { note: clean(data.note) } : {}),
+          ...(data.note !== undefined ? { note: sanitizeOrNull(data.note) } : {}),
           done_at: resolved ? (changed ? new Date() : step.done_at) : null,
           done_by: resolved ? technicianId : null,
         });
@@ -705,7 +703,7 @@ export function createTechnicianJobsService({
         const job = await lockOwnActiveJob(repo, technicianId, rawId);
         await ownUsageInProgress(repo, job, usageId, technicianId);
         await repo.updateMaterialUsage(usageId, {
-          used_quantity: data.used_quantity, ...(data.notes !== undefined ? { notes: clean(data.notes) } : {}),
+          used_quantity: data.used_quantity, ...(data.notes !== undefined ? { notes: sanitizeOrNull(data.notes) } : {}),
         });
         return { job: toTechnicianJob(await repo.findJob(job.assignment_id)) };
       });
@@ -737,9 +735,9 @@ export function createTechnicianJobsService({
         if (job.visit.visit_status !== 'IN_PROGRESS')
           throw new AppError(409, 'INVALID_VISIT_STATE', 'Check in before recording a diagnosis.');
         const entry = {
-          symptoms: clean(data.symptoms),
-          findings: clean(data.findings),
-          recommendation: clean(data.repair_recommendation),
+          symptoms: sanitizeOrNull(data.symptoms),
+          findings: sanitizeOrNull(data.findings),
+          recommendation: sanitizeOrNull(data.repair_recommendation),
         };
         // App gửi lại đúng nội dung bản mới nhất của chính thợ (bấm lặp, gửi báo giá bổ sung kèm chẩn đoán cũ)
         // -> không ghi thêm bản trùng (khách sẽ thấy 2 dòng giống hệt); trạng thái đơn vẫn xử lý như dưới.
@@ -777,9 +775,9 @@ export function createTechnicianJobsService({
         const row = await repo.findDiagnosis(diagnosisId, job.visit_id, technicianId);
         if (!row) throw new AppError(404, 'DIAGNOSIS_NOT_FOUND', 'Diagnosis not found for this job.');
         const fields = {};
-        if ('symptoms' in data) fields.symptoms = clean(data.symptoms);
-        if ('findings' in data) fields.findings = clean(data.findings);
-        if ('repair_recommendation' in data) fields.repair_recommendation = clean(data.repair_recommendation);
+        if ('symptoms' in data) fields.symptoms = sanitizeOrNull(data.symptoms);
+        if ('findings' in data) fields.findings = sanitizeOrNull(data.findings);
+        if ('repair_recommendation' in data) fields.repair_recommendation = sanitizeOrNull(data.repair_recommendation);
         await repo.updateDiagnosis(row.diagnosis_id, fields);
         return { job: toTechnicianJob(await repo.findJob(job.assignment_id)) };
       });
@@ -836,7 +834,7 @@ export function createTechnicianJobsService({
 
         const sanitizedItems = data.items.map((it) => ({
           ...it,
-          description_snapshot: clean(it.description_snapshot),
+          description_snapshot: sanitizeOrNull(it.description_snapshot),
         }));
         const totalAmount = sanitizedItems.reduce(
           (sum, it) => sum + Number(it.quantity) * Number(it.unit_price),
@@ -939,7 +937,7 @@ export function createTechnicianJobsService({
           materialId: data.material_id,
           recordedBy: technicianId,
           usedQuantity: data.used_quantity,
-          notes: clean(data.notes),
+          notes: sanitizeOrNull(data.notes),
         });
 
         return { job: toTechnicianJob(await repo.findJob(job.assignment_id)) };
@@ -1122,10 +1120,10 @@ export function createTechnicianJobsService({
           throw new AppError(409, 'QUOTATION_REQUIRED', 'An out-of-warranty repair needs a customer-approved quotation before the report can be submitted.');
         }
         await repo.updateVisit(job.visit_id, {
-          visit_status: 'WORK_COMPLETED', work_performed: clean(data.work_performed),
-          testing_result: clean(data.testing_result), handover_result: clean(data.handover_result),
-          ...(data.safety_checklist ? { safety_checklist: data.safety_checklist.map(clean) } : {}),
-          ...(data.customer_signature ? { customer_signature: clean(data.customer_signature) } : {}),
+          visit_status: 'WORK_COMPLETED', work_performed: sanitizeOrNull(data.work_performed),
+          testing_result: sanitizeOrNull(data.testing_result), handover_result: sanitizeOrNull(data.handover_result),
+          ...(data.safety_checklist ? { safety_checklist: data.safety_checklist.map(sanitizeOrNull) } : {}),
+          ...(data.customer_signature ? { customer_signature: sanitizeOrNull(data.customer_signature) } : {}),
         });
         // Thợ tự xác nhận xong: ghi completed_at lần đầu; ended_at chỉ dành cho kết thúc hành chính (RP3).
         await repo.updateAssignment(job.assignment_id, {
@@ -1190,7 +1188,7 @@ export function createTechnicianJobsService({
         await repo.markDocumentPhotos(photoIds);
 
         await repo.recordOnSiteApproval(quotation.quotation_id, request.request_id, technicianId);
-        const note = clean(data.note);
+        const note = sanitizeOrNull(data.note);
         await repo.changeRequestStatus({
           requestId: request.request_id, from: request.request_status, to: 'READY_FOR_REPAIR', changedBy: technicianId,
           reason: `Khách đồng ý báo giá ${quotation.quotation_code} tại chỗ, có chữ ký (ảnh #${photoIds.join(', #')})${note ? `: ${note}` : ''}`,
@@ -1212,7 +1210,7 @@ export function createTechnicianJobsService({
         if (job.visit.visit_status !== 'IN_PROGRESS')
           throw new AppError(409, 'INVALID_VISIT_STATE', 'Check in before finishing your part of the job.');
         await repo.updateAssignment(job.assignment_id, {
-          assignment_status: 'ENDED', completed_at: new Date(), completion_note: clean(data.note) ?? null,
+          assignment_status: 'ENDED', completed_at: new Date(), completion_note: sanitizeOrNull(data.note) ?? null,
         });
         await refreshLocationAtSite(repo, technicianId, job);
         const lead = await repo.findLeadOfVisit(job.visit_id);
@@ -1237,7 +1235,7 @@ export function createTechnicianJobsService({
           throw new AppError(409, 'ALREADY_OUT_OF_WARRANTY', 'This request is already marked out of warranty.');
         if (job.visit.visit_status !== 'IN_PROGRESS' || req.request_status !== 'IN_PROGRESS')
           throw new AppError(409, 'INVALID_VISIT_STATE', 'Check in and inspect the device before marking it out of warranty.');
-        const reason = clean(data.reason);
+        const reason = sanitizeOrNull(data.reason);
         await repo.updateRequest(job.visit.request_id, { out_of_warranty_at: new Date(), out_of_warranty_reason: reason });
         await repo.changeRequestStatus({
           requestId: job.visit.request_id, from: req.request_status, to: 'OUT_OF_WARRANTY',
@@ -1262,8 +1260,8 @@ export function createTechnicianJobsService({
         const job = await lockOwnActiveJob(repo, technicianId, rawId, { lead: true });
         if (job.visit.visit_status !== 'IN_PROGRESS')
           throw new AppError(409, 'INVALID_VISIT_STATE', 'Check in before requesting a follow-up visit.');
-        const reason = clean(data.reason);
-        await repo.updateVisit(job.visit_id, { follow_up_reason: reason, remaining_work: clean(data.remaining_work) });
+        const reason = sanitizeOrNull(data.reason);
+        await repo.updateVisit(job.visit_id, { follow_up_reason: reason, remaining_work: sanitizeOrNull(data.remaining_work) });
         await notifier(client).requestCustomer(job.visit.request_id, {
           type: 'FOLLOW_UP_REQUESTED', icon: '📅', title: `Hẹn lịch tái khám đơn ${job.visit.request.request_code}`,
           body: `Kỹ thuật viên ghi nhận: "${reason}". Quản lý đang xếp lịch hẹn tiếp theo cho bạn.`,
@@ -1286,7 +1284,7 @@ export function createTechnicianJobsService({
           throw new AppError(409, 'INVALID_VISIT_STATE', 'Extensions can only be requested while the job is in progress.');
         if (visit.extension_status === 'PENDING')
           throw new AppError(409, 'EXTENSION_ALREADY_PENDING', 'An extension request is already awaiting a decision.');
-        const reason = clean(data.reason);
+        const reason = sanitizeOrNull(data.reason);
         if (!reason) throw new AppError(400, 'VALIDATION_ERROR', 'Invalid extension request.', [{ field: 'reason', message: 'Reason must not be empty.' }]);
         const now = new Date();
         const proposedEnd = data.proposed_end ? new Date(data.proposed_end) : null;

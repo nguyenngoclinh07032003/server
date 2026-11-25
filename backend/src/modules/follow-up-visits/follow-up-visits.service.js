@@ -2,7 +2,7 @@ import { withTransaction } from '../../db/transaction.js';
 import { createBaseService } from '../../shared/base.service.js';
 import { AppError } from '../../shared/utils/app-error.js';
 import { logger } from '../../shared/utils/logger.js';
-import { sanitizeRichText } from '../../shared/utils/security.js';
+import { sanitizeOrNull } from '../../shared/utils/security.js';
 import { toId, toIsoTimestamp } from '../../shared/utils/format.js';
 import { parseOrThrow } from '../../shared/utils/validation.js';
 import { realtimeHub } from '../../shared/realtime/realtime-hub.js';
@@ -19,8 +19,6 @@ const log = logger.child('FollowUpVisits');
 // Trạng thái đơn GIỮ NGUYÊN trong lúc chờ tái khám (không về ASSIGNED, để khách không hủy / sửa đơn như đơn chưa làm).
 const FOLLOW_UP_STATUSES = Object.freeze(['IN_PROGRESS', 'READY_FOR_REPAIR']);
 
-// Làm sạch HTML của ghi chú / lý do; chuỗi rỗng -> null.
-const clean = (v) => (v ? sanitizeRichText(v) : null);
 // Định dạng thời điểm theo giờ VN để ghép vào nội dung thông báo.
 const formatVnTime = (d) => new Date(d).toLocaleString('vi-VN', {
   timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', year: 'numeric',
@@ -120,7 +118,7 @@ export function createFollowUpVisitsService({
         assertEligible(await dispatch(client).eligibility(request.request_id, technicianId, { partial: true }));
         const assignment = await repo.insertAssignment({
           visit_id: next.visit_id, technician_id: technicianId, assigned_by: staffId, assigned_at: at,
-          assignment_source: 'MANAGER', assignment_status: 'ACTIVE', notes: clean(data.note) ?? 'Văn phòng xếp lịch tái khám',
+          assignment_source: 'MANAGER', assignment_status: 'ACTIVE', notes: sanitizeOrNull(data.note) ?? 'Văn phòng xếp lịch tái khám',
         });
         await repo.insertScheduleChange({
           visit_id: next.visit_id, assignment_id: assignment.assignment_id, changed_by: staffId,
@@ -188,7 +186,7 @@ export function createFollowUpVisitsService({
           await workingDays(client).assertBookable(start, { allowOverride: data.allow_non_working_day === true, field: 'scheduled_start' });
         }
 
-        const reason = clean(data.reason);
+        const reason = sanitizeOrNull(data.reason);
         const old = { start: visit.scheduled_start, end: visit.scheduled_end };
         if (timeChanged) {
           await repo.updateVisit(visit.visit_id, { scheduled_start: start, scheduled_end: end });

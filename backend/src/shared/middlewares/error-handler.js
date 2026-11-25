@@ -1,5 +1,6 @@
 import { logger } from '../utils/logger.js';
 import { AppError } from '../utils/app-error.js';
+import { isForeignKeyViolation, isUniqueViolation, sqlState } from '../utils/db-errors.js';
 
 // log: logger con mang nhãn 'ErrorHandler'.
 const log = logger.child('ErrorHandler');
@@ -9,11 +10,6 @@ const log = logger.child('ErrorHandler');
 export function notFound(_req, _res, next) {
   next(new AppError(404, 'NOT_FOUND', 'API not found.'));
 }
-
-/** SQLSTATE PostgreSQL của lỗi Sequelize/pg, nếu lấy được. */
-// sqlState: lấy mã lỗi 5 ký tự của PostgreSQL (vd. 23505 = trùng dữ liệu) từ error.parent / error.original / error.code.
-// Regex /^[0-9A-Z]{5}$/ (mẫu kiểm tra chuỗi) đảm bảo error.code đúng dạng mã SQLSTATE; không khớp thì undefined.
-const sqlState = (error) => error.parent?.code ?? error.original?.code ?? (/^[0-9A-Z]{5}$/.test(error.code ?? '') ? error.code : undefined);
 
 /**
  * Ánh xạ mọi lỗi về một AppError an toàn để trả client, kèm `tag`/`sourceCode` để ghi log.
@@ -30,10 +26,10 @@ function resolve(error) {
   if (error.type === 'entity.too.large') {
     return { safe: new AppError(413, 'PAYLOAD_TOO_LARGE', 'Payload too large.'), tag: 'HTTP', sourceCode: '413' };
   }
-  if (error.name === 'SequelizeUniqueConstraintError' || sqlState(error) === '23505') {
+  if (isUniqueViolation(error)) {
     return { safe: new AppError(409, 'RESOURCE_CONFLICT', 'Data already exists.'), tag: 'DB', sourceCode: '23505', dbError: true };
   }
-  if (error.name === 'SequelizeForeignKeyConstraintError' || sqlState(error) === '23503') {
+  if (isForeignKeyViolation(error)) {
     return {
       safe: new AppError(409, 'FOREIGN_KEY_VIOLATION', 'Foreign key reference is invalid or the data is still referenced.'),
       tag: 'DB', sourceCode: '23503', dbError: true,

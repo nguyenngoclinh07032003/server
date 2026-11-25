@@ -4,9 +4,19 @@ const VN_OFFSET_MS = 7 * 3_600_000;
 // DAY_MS: số mili giây trong một ngày.
 const DAY_MS = 86_400_000;
 
-// vnYmd: cộng 7 giờ vào thời điểm (giờ UTC) rồi lấy 10 ký tự đầu của chuỗi ISO -> ngày theo giờ VN.
+// vnParts: cộng 7 giờ vào thời điểm (giờ UTC) rồi đọc các thành phần theo UTC -> ngày giờ theo giờ VN.
+// Mọi nơi cần ngày / giờ VN dùng hàm này (hoặc vnYmd), không tự cộng 7 giờ.
+/** Ngày giờ VN của một thời điểm: ymd 'YYYY-MM-DD', hour 0-23, minute 0-59, day 1-31, month 1-12. */
+export function vnParts(at = new Date()) {
+  const vn = new Date(at.getTime() + VN_OFFSET_MS);
+  return {
+    ymd: vn.toISOString().slice(0, 10), hour: vn.getUTCHours(), minute: vn.getUTCMinutes(),
+    day: vn.getUTCDate(), month: vn.getUTCMonth() + 1,
+  };
+}
+
 /** Ngày VN (YYYY-MM-DD) của một thời điểm. */
-export const vnYmd = (at = new Date()) => new Date(at.getTime() + VN_OFFSET_MS).toISOString().slice(0, 10);
+export const vnYmd = (at = new Date()) => vnParts(at).ymd;
 
 // ymdOf: null/chuỗi rỗng -> null; Date -> chuỗi ISO; còn lại -> chuỗi; rồi lấy 10 ký tự đầu (YYYY-MM-DD).
 /** Giá trị cột DATE (chuỗi hoặc Date) -> YYYY-MM-DD; rỗng -> null. */

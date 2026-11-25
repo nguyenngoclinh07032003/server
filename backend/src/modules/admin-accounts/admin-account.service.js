@@ -16,6 +16,7 @@ import { createPermissionRepository } from '../roles/permission.repository.js';
 import { toPublicAccount, toPublicProfile, toAccountListItem, toAdminAccount } from '../users/user.mapper.js';
 import { notifier as defaultNotifier } from '../notifications/notifications.notifier.js';
 import { accountNotices } from '../notifications/account-notices.js';
+import { isUniqueViolation, isForeignKeyViolation } from '../../shared/utils/db-errors.js';
 
 const log = logger.child('AdminAccountService');
 // Quản trị tài khoản (/admin/accounts): tạo tài khoản khách hàng, xem danh sách/chi tiết, đổi trạng thái, xóa.
@@ -63,7 +64,7 @@ export function createAdminAccountService({
             { meta: { actor: id.data, role: 'CUSTOMER', customerId: created.customer.customer_id, linkedExisting: created.customer.linked_existing } });
           return created;
         } catch (error) {
-          if (error.name === 'SequelizeUniqueConstraintError' || error.code === '23505')
+          if (isUniqueViolation(error))
             throw new AppError(409, 'ACCOUNT_ALREADY_EXISTS', 'Username or email is already in use.');
           throw error;
         }
@@ -221,7 +222,7 @@ export function createAdminAccountService({
             await sessionService.logoutAll(targetParsed.data);
           });
         } catch (error) {
-          if (error.name === 'SequelizeForeignKeyConstraintError' || error.code === '23503')
+          if (isForeignKeyViolation(error))
             throw new AppError(
               409,
               'ACCOUNT_IN_USE',

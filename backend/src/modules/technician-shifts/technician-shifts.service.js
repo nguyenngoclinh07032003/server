@@ -2,8 +2,9 @@ import { withTransaction } from '../../db/transaction.js';
 import { createBaseService } from '../../shared/base.service.js';
 import { AppError } from '../../shared/utils/app-error.js';
 import { logger } from '../../shared/utils/logger.js';
-import { sanitizeRichText } from '../../shared/utils/security.js';
+import { sanitizeOrNull } from '../../shared/utils/security.js';
 import { toId, toIsoTimestamp } from '../../shared/utils/format.js';
+import { vnYmd } from '../../shared/utils/vn-date.js';
 import { parseOrThrow } from '../../shared/utils/validation.js';
 import { createTechnicianShiftsRepository } from './technician-shifts.repository.js';
 import {
@@ -16,13 +17,8 @@ import { workNotices } from '../notifications/work-notices.js';
 // log: logger con gắn nhãn 'TechnicianShifts'.
 const log = logger.child('TechnicianShifts');
 
-// DAY_MS: 1 ngày tính theo ms; VN_OFFSET_MS: độ lệch múi giờ Việt Nam (+7 giờ).
+// DAY_MS: 1 ngày tính theo ms.
 const DAY_MS = 86_400_000;
-const VN_OFFSET_MS = 7 * 3600_000;
-// Làm sạch văn bản người dùng nhập; rỗng -> null.
-const clean = (v) => (v ? sanitizeRichText(v) : null);
-// Ngày hôm nay theo giờ VN, dạng YYYY-MM-DD.
-const vnToday = (now) => new Date(now.getTime() + VN_OFFSET_MS).toISOString().slice(0, 10);
 // [00:00 ngày from, 00:00 ngày sau to) theo giờ VN, dạng UTC — dùng làm khoảng lọc truy vấn DB.
 const vnRange = (from, to = from) => ({
   start: new Date(`${from}T00:00:00+07:00`),
@@ -123,7 +119,7 @@ export function createTechnicianShiftsService({
         await assertNoOverlap(repo, data.technician_id, start, end);
         const created = await repo.insertShift({
           technician_id: data.technician_id, starts_at: start, ends_at: end, shift_status: data.shift_status,
-          status_reason: data.shift_status === 'AVAILABLE' ? null : clean(data.status_reason),
+          status_reason: data.shift_status === 'AVAILABLE' ? null : sanitizeOrNull(data.status_reason),
           created_by: actorId, updated_by: actorId,
         });
         await notifier(client).users([data.technician_id], workNotices.shiftAssigned(start, end));
@@ -144,7 +140,7 @@ export function createTechnicianShiftsService({
         if (shift.shift_status === 'CANCELLED') throw new AppError(409, 'SHIFT_CANCELLED', 'A cancelled shift cannot be changed.');
         const status = data.shift_status ?? shift.shift_status;
         // Đổi sang trạng thái cần lý do mà không gửi lý do: dùng lại lý do cũ nếu có.
-        const reason = status === 'AVAILABLE' ? null : (('status_reason' in data) ? clean(data.status_reason) : shift.status_reason);
+        const reason = status === 'AVAILABLE' ? null : (('status_reason' in data) ? sanitizeOrNull(data.status_reason) : shift.status_reason);
         if (status !== 'AVAILABLE' && !reason) {
           throw new AppError(400, 'VALIDATION_ERROR', 'Invalid shift.', [{ field: 'status_reason', message: 'A reason is required when the shift is not AVAILABLE.' }]);
         }
@@ -165,7 +161,7 @@ export function createTechnicianShiftsService({
     // GET /office/shifts/schedule?date=&technician_id= — lịch theo ngày của đội thợ: ca + việc đã hẹn (SUC-038).
     async officeSchedule(query) {
       const q = parseOrThrow(officeScheduleQuerySchema, query ?? {}, 'Invalid parameters.', 'query');
-      const date = q.date ?? vnToday(now());
+      const date = q.date ?? vnYmd(now());
       const { start, end } = vnRange(date);
       const technicianIds = q.technician_id ? [q.technician_id] : null;
       const repo = base.repository();
@@ -176,7 +172,7 @@ export function createTechnicianShiftsService({
     // GET /technician/schedule?date= — lịch trong ngày của chính thợ.
     async technicianSchedule(technicianId, query) {
       const q = parseOrThrow(technicianScheduleQuerySchema, query ?? {}, 'Invalid parameters.', 'query');
-      const date = q.date ?? vnToday(now());
+      const date = q.date ?? vnYmd(now());
       const { start, end } = vnRange(date);
       const repo = base.repository();
       const ids = [String(technicianId)];

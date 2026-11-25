@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { idParam } from '../../shared/utils/validation.js';
+import { idParam, isoDateTime, pageFields } from '../../shared/utils/validation.js';
 import { historyFilterFields, checkDateRange } from '../../shared/utils/history-filter.js';
 
 // Id nhận số nguyên dương hoặc chuỗi số, luôn chuyển về chuỗi.
@@ -20,8 +20,7 @@ export const assignmentIdSchema = z.object({ id: idSchema });
 export const jobListQuerySchema = z.object({
   status: z.enum(['ACTIVE', 'ENDED', 'CANCELLED', 'ALL']).default('ACTIVE'),
   ...historyFilterFields,
-  page: z.coerce.number().int().min(1).default(1),
-  limit: z.coerce.number().int().min(1).max(50).default(20),
+  ...pageFields({ maxLimit: 50 }),
 // .strict(): gửi ô lạ không có trong danh sách -> báo lỗi; superRefine: kiểm tra from không sau to.
 }).strict().superRefine(checkDateRange);
 
@@ -132,7 +131,7 @@ export const followUpSchema = z.object({
 // Thợ đề nghị gia hạn khi đang sửa; proposed_end có thể chưa biết (văn phòng chốt giờ khi duyệt).
 export const extensionRequestSchema = z.object({
   reason: text(500, 'Extension reason').min(5, 'Reason must be at least 5 characters.'),
-  proposed_end: z.string().datetime({ offset: true }).or(z.string().datetime()).optional().nullable(),
+  proposed_end: isoDateTime.optional().nullable(),
 }).strict();
 
 // Thợ phụ báo xong phần việc (ghi chú tùy chọn).
@@ -190,8 +189,7 @@ export const availabilitySchema = z.object({
 
 // Luật cho query GET /technician/jobs/reviews (phân trang danh sách đánh giá).
 export const reviewListQuerySchema = z.object({
-  page: z.coerce.number().int().min(1).default(1),
-  limit: z.coerce.number().int().min(1).max(50).default(20),
+  ...pageFields({ maxLimit: 50 }),
 }).strict();
 
 // Kiểm tra 2 mã trên URL: mã phân công (id) và mã dòng vật tư (usageId).

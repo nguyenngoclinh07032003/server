@@ -2,6 +2,7 @@ import { asyncHandler } from '../../shared/utils/async-handler.js';
 import { success } from '../../shared/utils/response.js';
 import { hasPermission } from '../../shared/middlewares/authorize.js';
 import { PERMISSIONS } from '../../shared/constants/permissions.js';
+import { vnYmd } from '../../shared/utils/vn-date.js';
 
 // Điều phối các thao tác dịch vụ từ HTTP sang service.
 export function createServiceCatalogController(service) {
@@ -116,7 +117,7 @@ export function createServiceCatalogController(service) {
     // Trả file .xlsx; link ảnh trong file dùng đúng domain người dùng đang gọi API.
     exportExcel: asyncHandler(async (req, res) => {
       const buffer = await service.exportServices({ baseUrl: `${req.protocol}://${req.get('host')}` });
-      const date = new Date().toISOString().slice(0, 10).replaceAll('-', '');
+      const date = vnYmd().replaceAll('-', '');
       res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
       res.setHeader('Content-Disposition', `attachment; filename="services-${date}.xlsx"`);
       res.status(200).send(buffer);

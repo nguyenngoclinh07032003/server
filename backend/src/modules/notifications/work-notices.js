@@ -1,13 +1,13 @@
 // Nội dung thông báo về ca làm, chấm công, vi phạm, kỳ công, bàn giao tiền và điều phối.
 // Giờ hiển thị theo giờ Việt Nam (+07:00); chỉ đưa mã / thời gian / số tiền, không đưa dữ liệu cá nhân.
-// VN_OFFSET_MS: 7 giờ tính bằng mili-giây, cộng vào giờ UTC để ra giờ Việt Nam.
-const VN_OFFSET_MS = 7 * 3600_000;
+import { vnParts } from '../../shared/utils/vn-date.js';
+
 // pad: thêm số 0 phía trước cho đủ 2 chữ số (vd. 8 -> "08").
 const pad = (n) => String(n).padStart(2, '0');
 // "08:00 21/11" theo giờ VN.
 export function vnTime(value) {
-  const d = new Date(new Date(value).getTime() + VN_OFFSET_MS);
-  return `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())} ${pad(d.getUTCDate())}/${pad(d.getUTCMonth() + 1)}`;
+  const { hour, minute, day, month } = vnParts(new Date(value));
+  return `${pad(hour)}:${pad(minute)} ${pad(day)}/${pad(month)}`;
 }
 // "21/11/2026" từ chuỗi ngày YYYY-MM-DD.
 // Lưu ý: chỉ đảo chuỗi, không đổi múi giờ (nếu truyền Date/ISO UTC thì có thể lệch 1 ngày).

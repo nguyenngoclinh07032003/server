@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { idParam } from '../../shared/utils/validation.js';
+import { idParam, isoDateTime } from '../../shared/utils/validation.js';
 import { historyFilterFields, checkDateRange } from '../../shared/utils/history-filter.js';
 
 // Ánh xạ 1-1 mã slug dịch vụ trên App Mobile sang service_id chuẩn trong bảng hrmss.service (1..28)
@@ -102,8 +102,6 @@ export const requestItemSchema = z.object({
 // transform: gộp qty và quantity thành một trường quantity (ưu tiên quantity, rồi qty, không có thì 1).
 }).transform(({ qty, quantity, ...rest }) => ({ ...rest, quantity: quantity ?? qty ?? 1 }));
 
-// Khuôn ngày giờ dạng ISO (vd. 2026-11-23T08:00:00+07:00); chấp nhận có hoặc không có múi giờ.
-const isoDateTimeSchema = z.string().datetime({ offset: true }).or(z.string().datetime());
 
 // Loại nhà / vị trí thi công (appmobile data.js SITE_CONDITIONS).
 export const SITE_CONDITIONS = ['nha-pho', 'chung-cu', 'vi-tri-cao', 'van-phong'];
@@ -132,9 +130,9 @@ export const quotePreviewSchema = z.object({
 const bookingFields = {
   service_address_id: positiveBigIntSchema.optional().nullable(),
   new_address: newAddressSchema.optional().nullable(),
-  preferred_time: isoDateTimeSchema.optional().nullable(),
+  preferred_time: isoDateTime.optional().nullable(),
   // Cuối khung giờ hẹn (vd 08:00 -> 10:00).
-  preferred_time_end: isoDateTimeSchema.optional().nullable(),
+  preferred_time_end: isoDateTime.optional().nullable(),
   problem_description: z.string().trim().max(1000, 'Problem description must be at most 1000 characters.').optional().nullable(),
   site_condition: z.enum(SITE_CONDITIONS, { message: 'Invalid house type.' }).optional().nullable(),
   preferred_payment_method: z.enum(PAYMENT_METHODS, { message: 'Invalid payment method.' }).optional().nullable(),
@@ -211,8 +209,8 @@ export const addressIdParamSchema = z.object({ id: positiveBigIntSchema });
 
 // Sửa đơn khi còn chờ tiếp nhận (app: updatePendingRequest).
 export const updatePendingRequestSchema = z.object({
-  preferred_time: isoDateTimeSchema.optional(),
-  preferred_time_end: isoDateTimeSchema.optional().nullable(),
+  preferred_time: isoDateTime.optional(),
+  preferred_time_end: isoDateTime.optional().nullable(),
   problem_description: z.string().trim().max(1000, 'Problem description must be at most 1000 characters.').optional().nullable(),
   site_condition: z.enum(SITE_CONDITIONS, { message: 'Invalid house type.' }).optional().nullable(),
   preferred_payment_method: z.enum(PAYMENT_METHODS, { message: 'Invalid payment method.' }).optional().nullable(),

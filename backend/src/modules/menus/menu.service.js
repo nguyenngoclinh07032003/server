@@ -12,6 +12,7 @@ import { withTransaction } from '../../db/transaction.js';
 import { createBaseService } from '../../shared/base.service.js';
 import { logger } from '../../shared/utils/logger.js';
 import { pagePermission } from './menu.policy.js';
+import { isForeignKeyViolation, isUniqueViolation, sqlState } from '../../shared/utils/db-errors.js';
 
 const log = logger.child('MenuService');
 
@@ -187,14 +188,13 @@ export function createMenuService({ repository = createMenuRepository, transacti
 
   // Dịch lỗi ràng buộc DB (trùng 23505, khóa ngoại 23503, CHECK 23514) sang 409/422; lỗi khác giữ nguyên.
   function translateWrite(error) {
-    const state = error?.parent?.code ?? error?.original?.code;
-    if (error?.name === 'SequelizeUniqueConstraintError' || state === '23505') {
+    if (isUniqueViolation(error)) {
       // Chỉ menu_key và path là UNIQUE; KHÔNG trả tên constraint/cột thật ra ngoài.
       return new AppError(409, 'MENU_DUPLICATE', 'menu_key or path is already used by another item.');
     }
-    if (error?.name === 'SequelizeForeignKeyConstraintError' || state === '23503')
+    if (isForeignKeyViolation(error))
       return new AppError(422, 'MENU_REFERENCE_INVALID', 'The selected parent item or permission does not exist.');
-    if (state === '23514') return rule('MENU_RULE_VIOLATION', 'Menu data violates a constraint.');
+    if (sqlState(error) === '23514') return rule('MENU_RULE_VIOLATION', 'Menu data violates a constraint.');
     return error;
   }
 
@@ -320,8 +320,7 @@ export function createMenuService({ repository = createMenuRepository, transacti
       try {
         await base.repository().deleteMenu(menuId);
       } catch (error) {
-        const state = error?.parent?.code ?? error?.original?.code;
-        if (error?.name === 'SequelizeForeignKeyConstraintError' || state === '23503')
+        if (isForeignKeyViolation(error))
           throw rule('MENU_HAS_CHILDREN',
             'This item still has child items and cannot be deleted. Delete or move the child items first, or disable this item to hide the whole branch.');
         throw error;

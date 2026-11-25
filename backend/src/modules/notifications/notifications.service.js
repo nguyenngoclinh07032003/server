@@ -2,7 +2,8 @@ import { z } from 'zod';
 import { logger } from '../../shared/utils/logger.js';
 import { AppError } from '../../shared/utils/app-error.js';
 import { createNotificationsRepository } from './notifications.repository.js';
-import { parseOrThrow as sharedParse } from '../../shared/utils/validation.js';
+import { parseOrThrow as sharedParse, pageFields } from '../../shared/utils/validation.js';
+import { isoOrNull } from '../../shared/utils/format.js';
 
 // Logger con có nhãn 'Notifications' để dễ lọc log.
 const log = logger.child('Notifications');
@@ -10,8 +11,7 @@ const log = logger.child('Notifications');
 // Khuôn query của GET /notifications; .strict() = gửi tham số lạ thì báo lỗi.
 const listSchema = z.object({
   unread_only: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
-  page: z.coerce.number().int().min(1).default(1),
-  limit: z.coerce.number().int().min(1).max(50).default(20),
+  ...pageFields({ maxLimit: 50 }),
 }).strict();
 // Khuôn mã thông báo trên URL: chuỗi số dương (tối đa 19 chữ số, không bắt đầu bằng 0).
 const idSchema = z.object({ id: z.string().regex(/^[1-9]\d{0,18}$/, 'Invalid ID.') });
@@ -21,8 +21,6 @@ const parseOrThrow = (schema, input, message) => sharedParse(schema, input ?? {}
 
 // ID dạng số nếu nằm trong safe integer, ngược lại giữ chuỗi.
 const toNum = (v) => (v == null ? null : (Number.isSafeInteger(Number(v)) ? Number(v) : String(v)));
-// iso: đổi ngày giờ sang chuỗi chuẩn ISO; không có thì null.
-const iso = (d) => (d ? new Date(d).toISOString() : null);
 // Dòng notification -> object trả về app (notification_type đổi tên thành type).
 const toDto = (r) => ({
   notification_id: toNum(r.notification_id),
@@ -32,8 +30,8 @@ const toDto = (r) => ({
   icon: r.icon ?? null,
   request_id: toNum(r.request_id),
   is_read: Boolean(r.is_read),
-  created_at: iso(r.created_at),
-  read_at: iso(r.read_at),
+  created_at: isoOrNull(r.created_at),
+  read_at: isoOrNull(r.read_at),
 });
 
 // Hộp thông báo của chính người dùng đang đăng nhập (mọi vai trò: khách, thợ, nhân viên...).

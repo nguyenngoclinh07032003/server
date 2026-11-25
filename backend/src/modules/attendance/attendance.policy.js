@@ -1,4 +1,5 @@
 import { distanceMeters } from '../../shared/utils/geo.js';
+import { vnParts, vnYmd } from '../../shared/utils/vn-date.js';
 
 /**
  * Quy tắc chấm công không đụng DB (test riêng được). Mô hình VietHaShop: chọn ca -> Vào ca (kèm GPS) -> duyệt từng ca.
@@ -27,12 +28,13 @@ export const CLOCKING_ROLES = Object.freeze(['MANAGER', 'OFFICE_STAFF', 'TECHNIC
 /** Role chấm theo danh mục ca + vùng văn phòng. TECHNICIAN chấm theo lịch ca thợ. */
 export const OFFICE_ROLES = Object.freeze(['MANAGER', 'OFFICE_STAFF']);
 
-const VN_OFFSET_MS = 7 * 3_600_000;
-
 /** Ngày (YYYY-MM-DD) theo giờ VN của một thời điểm. */
-export const vnDate = (at) => new Date(at.getTime() + VN_OFFSET_MS).toISOString().slice(0, 10);
+export const vnDate = (at) => vnYmd(at);
 /** Giờ 'HH:mm' theo giờ VN của một thời điểm. */
-export const vnClock = (at) => new Date(at.getTime() + VN_OFFSET_MS).toISOString().slice(11, 16);
+export const vnClock = (at) => {
+  const { hour, minute } = vnParts(at);
+  return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+};
 /** Thứ ISO của ngày: 1 = Thứ 2 ... 7 = Chủ nhật. */
 export const isoWeekday = (day) => new Date(`${day}T00:00:00Z`).getUTCDay() || 7;
 /** Loại ngày tính lương: Chủ nhật hay ngày thường. */

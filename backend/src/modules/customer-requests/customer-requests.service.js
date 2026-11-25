@@ -41,6 +41,7 @@ import {
   updatePendingRequestSchema,
 } from './customer-requests.validator.js';
 import { parseOrThrow } from '../../shared/utils/validation.js';
+import { isoOrNull } from '../../shared/utils/format.js';
 
 // log = bộ ghi log riêng của module này (gắn nhãn "CustomerRequests" để dễ lọc).
 const log = logger.child('CustomerRequests');
@@ -875,11 +876,11 @@ export function createCustomerRequestsService({
           })),
           journey: {
             assignment_status: a.assignment_status,
-            assigned_at: toIsoOut(a.assigned_at),
-            travel_started_at: toIsoOut(a.travel_started_at),
-            arrived_at: toIsoOut(a.arrived_at),
-            started_at: toIsoOut(a.started_at),
-            completed_at: toIsoOut(a.completed_at),
+            assigned_at: isoOrNull(a.assigned_at),
+            travel_started_at: isoOrNull(a.travel_started_at),
+            arrived_at: isoOrNull(a.arrived_at),
+            started_at: isoOrNull(a.started_at),
+            completed_at: isoOrNull(a.completed_at),
             on_the_way: onTheWay,
           },
           // Vị trí trực tiếp chỉ trả khi thợ đang trên đường tới nhà khách.
@@ -887,10 +888,10 @@ export function createCustomerRequestsService({
             latitude: Number(loc.latitude),
             longitude: Number(loc.longitude),
             accuracy: loc.location_accuracy == null ? null : Number(loc.location_accuracy),
-            recorded_at: toIsoOut(loc.location_recorded_at),
+            recorded_at: isoOrNull(loc.location_recorded_at),
           } : null,
           progress: (t.progress || []).map((p) => ({
-            progress_percent: Number(p.progress_percent), note: p.note ?? null, recorded_at: toIsoOut(p.recorded_at),
+            progress_percent: Number(p.progress_percent), note: p.note ?? null, recorded_at: isoOrNull(p.recorded_at),
           })),
         };
       },
@@ -1017,5 +1018,3 @@ export function createCustomerRequestsService({
 
 // ID ra API: number nếu an toàn, ngược lại chuỗi; ngày -> ISO hoặc null.
 const safeIdOut = (v) => (v == null ? null : (Number.isSafeInteger(Number(v)) ? Number(v) : String(v)));
-// Đổi ngày giờ sang chuỗi ISO; không có -> null.
-const toIsoOut = (d) => (d ? new Date(d).toISOString() : null);

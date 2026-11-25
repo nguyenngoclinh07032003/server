@@ -8,6 +8,7 @@ import { withTransaction } from '../../db/transaction.js';
 import { createUserRepository } from '../users/user.repository.js';
 import { toLoginAccount, toPublicProfile } from '../users/user.mapper.js';
 import { sendVerificationEmail } from '../../shared/utils/mailer.js';
+import { isUniqueViolation } from '../../shared/utils/db-errors.js';
 
 // log: logger con gắn nhãn 'AuthService' để biết dòng log đến từ file này.
 const log = logger.child('AuthService');
@@ -24,7 +25,10 @@ const hashOtp = (userId, otp) =>
 
 // Điều phối nghiệp vụ đăng ký tài khoản khách hàng và xác thực Email OTP.
 // transaction / repository có giá trị mặc định là bản thật; khi test có thể truyền bản giả vào.
-export function createAuthService({ transaction = withTransaction, repository = createUserRepository } = {}) {
+// sendEmail: hàm gửi mail OTP xác thực (test truyền hàm giả để không gửi mail thật).
+export function createAuthService({
+  transaction = withTransaction, repository = createUserRepository, sendEmail = sendVerificationEmail,
+} = {}) {
   return {
       // Cập nhật hồ sơ của chính mình; tài khoản không còn ACTIVE thì trả 401.
       async updateProfile(userId, input) {
@@ -124,7 +128,7 @@ export function createAuthService({ transaction = withTransaction, repository = 
           log.auth('SIGNUP', result.account?.user_id ?? '-', 'CUSTOMER');
           return result;
         } catch (error) {
-          if (error.name === 'SequelizeUniqueConstraintError' || error.code === '23505')
+          if (isUniqueViolation(error))
             throw new AppError(409, 'ACCOUNT_ALREADY_EXISTS', 'Username or email is already in use.');
           throw error;
         }
@@ -167,7 +171,7 @@ export function createAuthService({ transaction = withTransaction, repository = 
           expiresAt: Date.now() + OTP_TTL_MS,
           attempts: 0,
         });
-        await sendVerificationEmail({
+        await sendEmail({
           to: status.email,
           otp,
           fullName: status.full_name || status.username,

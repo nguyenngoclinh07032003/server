@@ -5,6 +5,7 @@ import { logger } from '../../shared/utils/logger.js';
 import { parseOrThrow } from '../../shared/utils/validation.js';
 import { vnDate } from '../attendance/attendance.policy.js';
 import { createSalaryConfigRepository, USER_TABLES } from './salary-config.repository.js';
+import { isUniqueViolation } from '../../shared/utils/db-errors.js';
 import {
   toAllowance, toAttendanceBonus, toPosition, toPositionPolicy, toSalaryUser, toShiftRate,
 } from './salary-config.mapper.js';
@@ -15,8 +16,6 @@ import {
 } from './salary-config.validator.js';
 
 const log = logger.child('SalaryConfig');
-// Lỗi vi phạm UNIQUE của PostgreSQL (23505), ở đây là trùng ngày hiệu lực.
-const isUnique = (error) => error?.parent?.code === '23505' || error?.original?.code === '23505';
 // Chuyển NUMERIC sang số; null giữ null.
 const num = (value) => (value == null ? null : Number(value));
 
@@ -112,7 +111,7 @@ export function createSalaryConfigService({
           log.operation('CREATE', r.table, { id: Number(row[USER_TABLES[resource].id]), userId: Number(data.userId) });
           return r.map(row);
         } catch (error) {
-          if (isUnique(error)) throw exists();
+          if (isUniqueViolation(error)) throw exists();
           throw error;
         }
       },
@@ -132,7 +131,7 @@ export function createSalaryConfigService({
           log.operation('UPDATE', r.table, { id: Number(rowId) });
           return r.map(row);
         } catch (error) {
-          if (isUnique(error)) throw exists();
+          if (isUniqueViolation(error)) throw exists();
           throw error;
         }
       },
@@ -262,7 +261,7 @@ export function createSalaryConfigService({
         log.operation('CREATE', 'salary_position_policy', { id: Number(row.policy_id), positionId: Number(data.positionId) });
         return toPositionPolicy(row);
       } catch (error) {
-        if (isUnique(error)) throw policyExists();
+        if (isUniqueViolation(error)) throw policyExists();
         throw error;
       }
     },
@@ -283,7 +282,7 @@ export function createSalaryConfigService({
         log.operation('UPDATE', 'salary_position_policy', { id: Number(rowId) });
         return toPositionPolicy(row);
       } catch (error) {
-        if (isUnique(error)) throw policyExists();
+        if (isUniqueViolation(error)) throw policyExists();
         throw error;
       }
     },

@@ -2,7 +2,7 @@ import { withTransaction } from '../../db/transaction.js';
 import { createBaseService } from '../../shared/base.service.js';
 import { AppError } from '../../shared/utils/app-error.js';
 import { logger } from '../../shared/utils/logger.js';
-import { sanitizeRichText } from '../../shared/utils/security.js';
+import { sanitizeOrNull } from '../../shared/utils/security.js';
 import { toId, toIsoTimestamp } from '../../shared/utils/format.js';
 import { parseOrThrow } from '../../shared/utils/validation.js';
 import { realtimeHub } from '../../shared/realtime/realtime-hub.js';
@@ -18,8 +18,6 @@ import {
 // log: logger con gắn nhãn 'CashHandovers'.
 const log = logger.child('CashHandovers');
 
-// Làm sạch văn bản người dùng nhập; rỗng -> null.
-const clean = (v) => (v ? sanitizeRichText(v) : null);
 // Định dạng số tiền kiểu "1.500.000đ" cho nội dung thông báo.
 const vnd = (n) => `${Math.round(n).toLocaleString('vi-VN')}đ`;
 // Tổng tiền của đợt = cộng các khoản tiền mặt đã ghi nhận (không phải công thức giá).
@@ -108,7 +106,7 @@ export function createCashHandoversService({
             taken.map((i) => ({ field: 'payment_ids', message: String(i.payment_id) })));
         }
         await repo.releaseItems(existing);
-        const created = await repo.insertHandover({ technician_id: technicianId, handover_status: 'SUBMITTED', notes: clean(data.notes) }, ids);
+        const created = await repo.insertHandover({ technician_id: technicianId, handover_status: 'SUBMITTED', notes: sanitizeOrNull(data.notes) }, ids);
         realtime.toOffice('handover:updated', { handover_id: toId(created.handover_id), handover_status: 'SUBMITTED' }, client);
         const detail = await repo.findHandoverDetail(created.handover_id);
         // Báo văn phòng (người có request.manage) có phiếu mới chờ xác nhận.
@@ -143,7 +141,7 @@ export function createCashHandoversService({
         const found = await lockSubmitted(repo, rawId);
         await repo.updateHandover(found.handover_id, {
           handover_status: 'CONFIRMED', confirmed_by: staffId, confirmed_at: new Date(),
-          notes: data.note ? appendNote(found.notes, `Văn phòng xác nhận: ${clean(data.note)}`) : found.notes,
+          notes: data.note ? appendNote(found.notes, `Văn phòng xác nhận: ${sanitizeOrNull(data.note)}`) : found.notes,
         });
         const detail = await repo.findHandoverDetail(found.handover_id);
         await notifier(client).users([found.technician_id], {
@@ -162,7 +160,7 @@ export function createCashHandoversService({
       const data = parseOrThrow(rejectHandoverSchema, input ?? {}, 'Invalid rejection.', 'body');
       const handover = await base.inTransaction(async (repo, client) => {
         const found = await lockSubmitted(repo, rawId);
-        const reason = clean(data.reason);
+        const reason = sanitizeOrNull(data.reason);
         await repo.updateHandover(found.handover_id, {
           handover_status: 'REJECTED', confirmed_by: staffId, confirmed_at: new Date(),
           notes: appendNote(found.notes, `Văn phòng từ chối: ${reason}`),

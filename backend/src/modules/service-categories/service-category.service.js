@@ -5,6 +5,7 @@ import { withTransaction } from '../../db/transaction.js';
 import { createBaseService } from '../../shared/base.service.js';
 import { createServiceCategoryRepository } from './service-category.repository.js';
 import { toCategory, toCategoryDetail, toCategoryListItem } from './service-category.mapper.js';
+import { isUniqueViolation } from '../../shared/utils/db-errors.js';
 import {
   categoryListQuerySchema,
   createCategorySchema,
@@ -26,7 +27,7 @@ async function withNameConflict(work) {
     const result = await work();
     return result;
   } catch (error) {
-    if (error.name === 'SequelizeUniqueConstraintError' || error.code === '23505') throw nameConflict();
+    if (isUniqueViolation(error)) throw nameConflict();
     throw error;
   }
 }

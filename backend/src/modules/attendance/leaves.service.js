@@ -2,7 +2,7 @@ import { withTransaction } from '../../db/transaction.js';
 import { createBaseService } from '../../shared/base.service.js';
 import { AppError } from '../../shared/utils/app-error.js';
 import { logger } from '../../shared/utils/logger.js';
-import { sanitizeRichText } from '../../shared/utils/security.js';
+import { sanitizeOrNull } from '../../shared/utils/security.js';
 import { toId } from '../../shared/utils/format.js';
 import { parseOrThrow } from '../../shared/utils/validation.js';
 import { createAccountScope } from '../roles/account-scope.js';
@@ -18,7 +18,6 @@ import {
 } from './attendance.validator.js';
 
 const log = logger.child('Leaves');
-const clean = (value) => (value ? sanitizeRichText(value) : null);
 // Repository ngày lễ rỗng: dùng khi chạy với repository chấm công giả (test) — không có ngày lễ nào.
 const noHolidays = () => ({ async list() { return []; }, async find() { return null; } });
 
@@ -112,7 +111,7 @@ export function createLeavesService({
         }
 
         const { from, to } = monthOf(data.leaveDate);
-        const reason = clean(data.reason);
+        const reason = sanitizeOrNull(data.reason);
         const items = [];
         for (const s of shifts) {
           // Đếm lại sau mỗi ca vừa ghi (cùng transaction) để ca thứ 4 trong tháng thành không lương.
@@ -138,8 +137,8 @@ export function createLeavesService({
         const leave = base.orNotFound(await repo.findLeave(id), 'LEAVE_NOT_FOUND', 'Leave record not found.');
         await assertCanEdit(actor, leave);
         if (leave.status !== 'ACTIVE') throw new AppError(409, 'LEAVE_NOT_ACTIVE', 'This leave has already been cancelled.');
-        await repo.updateLeave(id, { status: 'CANCELLED', cancelled_by: actor.userId, cancelled_at: now(), cancel_reason: clean(reason) });
-        await notifier(client).users([leave.user_id], workNotices.leaveCancelled(leave.leave_date, leave.shift_name, clean(reason)));
+        await repo.updateLeave(id, { status: 'CANCELLED', cancelled_by: actor.userId, cancelled_at: now(), cancel_reason: sanitizeOrNull(reason) });
+        await notifier(client).users([leave.user_id], workNotices.leaveCancelled(leave.leave_date, leave.shift_name, sanitizeOrNull(reason)));
       });
       log.operation('UPDATE', 'leave_request', { leaveId: Number(id), action: 'cancel' });
       return { leaveId: toId(id), status: 'CANCELLED' };

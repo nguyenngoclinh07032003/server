@@ -7,6 +7,7 @@ import { withTransaction } from '../../db/transaction.js';
 import { createUploadsRepository } from './uploads.repository.js';
 import { uploadFieldsSchema, attachmentIdParamSchema, updateAttachmentSchema, detectImageMime, cleanFileName } from './uploads.validator.js';
 import { parseOrThrow as sharedParse } from '../../shared/utils/validation.js';
+import { isoOrNull } from '../../shared/utils/format.js';
 
 // Logger con có nhãn 'Uploads' để dễ lọc log.
 const log = logger.child('Uploads');
@@ -16,8 +17,6 @@ export const MAX_ATTACHMENTS_PER_OWNER = 20;
 
 // ID trả về dạng số nếu nằm trong safe integer, ngược lại giữ chuỗi; null giữ null.
 const safeId = (v) => (v == null ? null : (Number.isSafeInteger(Number(v)) ? Number(v) : String(v)));
-// toIso: đổi ngày giờ sang chuỗi chuẩn ISO; không có thì null.
-const toIso = (d) => (d ? new Date(d).toISOString() : null);
 
 // Parse Zod, lỗi trả 400 với vị trí 'body'.
 const parseOrThrow = (schema, input, message) => sharedParse(schema, input, message, 'body');
@@ -44,7 +43,7 @@ export function createUploadsService({
     mime_type: row.mime_type,
     file_size: row.file_size == null ? null : Number(row.file_size),
     description: row.description ?? null,
-    uploaded_at: toIso(row.uploaded_at),
+    uploaded_at: isoOrNull(row.uploaded_at),
   });
 
   // Báo 409 nếu đơn / lần sửa đã đủ MAX_ATTACHMENTS_PER_OWNER ảnh.

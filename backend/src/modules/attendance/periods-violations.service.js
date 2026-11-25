@@ -2,7 +2,7 @@ import { withTransaction } from '../../db/transaction.js';
 import { createBaseService } from '../../shared/base.service.js';
 import { AppError } from '../../shared/utils/app-error.js';
 import { logger } from '../../shared/utils/logger.js';
-import { sanitizeRichText } from '../../shared/utils/security.js';
+import { sanitizeOrNull } from '../../shared/utils/security.js';
 import { parseOrThrow } from '../../shared/utils/validation.js';
 import { createAccountScope } from '../roles/account-scope.js';
 import { createAttendanceRepository } from './attendance.repository.js';
@@ -10,17 +10,14 @@ import { toPeriod, toViolation } from './attendance.mapper.js';
 import { CLOCKING_ROLES } from './attendance.policy.js';
 import { notifier as defaultNotifier } from '../notifications/notifications.notifier.js';
 import { workNotices } from '../notifications/work-notices.js';
+import { isUniqueViolation } from '../../shared/utils/db-errors.js';
 import {
   myViolationsQuerySchema, periodCreateSchema, periodListQuerySchema, periodUpdateSchema,
   violationCreateSchema, violationsQuerySchema, violationUpdateSchema,
 } from './attendance.validator.js';
 
-// log: logger con 'AttendanceConfig'; clean: lọc XSS; isUnique: bắt mã lỗi PostgreSQL 23505.
+// log: logger con 'AttendanceConfig'.
 const log = logger.child('AttendanceConfig');
-// Làm sạch văn bản người dùng nhập; rỗng / null -> null.
-const clean = (value) => (value ? sanitizeRichText(value) : null);
-// Lỗi UNIQUE của PostgreSQL (23505), ở đây là trùng tháng / năm của kỳ công.
-const isUnique = (error) => error?.parent?.code === '23505' || error?.original?.code === '23505';
 
 /**
  * Kỳ công (/attendance/periods) và vi phạm (/violations), như VietHaShop. Khác VietHaShop:
@@ -74,14 +71,14 @@ export function createPeriodsViolationsService({
           const id = await repo.insertPeriod({
             pay_month: d.payMonth, pay_year: d.payYear, period_start: d.periodStart, period_end: d.periodEnd,
             min_shifts_for_bonus: d.minShiftsForBonus, bonus_amount: d.bonusAmount, max_errors_for_allowance: d.maxErrorsForAllowance,
-            count_sunday_in_bonus: d.countSundayInBonus, note: clean(d.note), created_by: actorId, updated_by: actorId,
+            count_sunday_in_bonus: d.countSundayInBonus, note: sanitizeOrNull(d.note), created_by: actorId, updated_by: actorId,
           });
           return repo.findPeriod(id);
         });
         log.operation('CREATE', 'attendance_period', { periodId: Number(period.period_id), month: d.payMonth, year: d.payYear });
         return toPeriod(period);
       } catch (error) {
-        if (isUnique(error)) throw new AppError(409, 'PERIOD_EXISTS', `A period for ${d.payMonth}/${d.payYear} already exists.`);
+        if (isUniqueViolation(error)) throw new AppError(409, 'PERIOD_EXISTS', `A period for ${d.payMonth}/${d.payYear} already exists.`);
         throw error;
       }
     },
@@ -102,7 +99,7 @@ export function createPeriodsViolationsService({
         await repo.updatePeriod(periodId, {
           period_start: d.periodStart, period_end: d.periodEnd, min_shifts_for_bonus: d.minShiftsForBonus,
           bonus_amount: d.bonusAmount, max_errors_for_allowance: d.maxErrorsForAllowance,
-          count_sunday_in_bonus: d.countSundayInBonus, note: d.note === undefined ? undefined : clean(d.note), updated_by: actorId,
+          count_sunday_in_bonus: d.countSundayInBonus, note: d.note === undefined ? undefined : sanitizeOrNull(d.note), updated_by: actorId,
         });
         return repo.findPeriod(periodId);
       });
@@ -145,7 +142,7 @@ export function createPeriodsViolationsService({
         await assertScope(actor, user.role_code);
         const violationId = await repo.insertViolation({
           user_id: d.userId, violation_date: d.violationDate, fine_amount: d.fineAmount,
-          description: clean(d.description), recorded_by: actor.userId,
+          description: sanitizeOrNull(d.description), recorded_by: actor.userId,
         });
         await notifier(client).users([d.userId], workNotices.violationRecorded(d.violationDate, d.fineAmount));
         return violationId;
@@ -163,7 +160,7 @@ export function createPeriodsViolationsService({
         await assertScope(actor, current.role_code);
         await repo.updateViolation(violationId, {
           violation_date: d.violationDate, fine_amount: d.fineAmount,
-          description: d.description === undefined ? undefined : clean(d.description),
+          description: d.description === undefined ? undefined : sanitizeOrNull(d.description),
         });
       });
       log.operation('UPDATE', 'employee_violation', { violationId: Number(violationId) });
