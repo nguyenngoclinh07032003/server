@@ -1,6 +1,7 @@
 import { Op } from 'sequelize';
 import { Transaction } from 'sequelize';
 import { ormContext } from '../../db/orm-context.js';
+import { createBaseRepository } from '../../db/base.repository.js';
 
 // Danh sách cột của bảng voucher được phép đọc ra (chỉ lấy cột cần dùng, không lấy toàn bộ bảng).
 const VOUCHER_FIELDS = [
@@ -18,6 +19,8 @@ export function createLoyaltyRepository(context) {
     customer_voucher: CustomerVoucher,
     loyalty_point_transaction: PointTxn,
   } = models;
+  // Sổ điểm: chỉ đọc qua base (ghi đi qua insertPointTransaction, có trigger cộng điểm).
+  const pointHistory = createBaseRepository(context, { model: 'loyalty_point_transaction', idColumn: 'point_transaction_id' });
 
   // Mẫu voucher còn hiệu lực tại thời điểm now.
   const activeWhere = (now) => ({
@@ -43,14 +46,12 @@ export function createLoyaltyRepository(context) {
 
     // Sổ điểm của khách (mới nhất trước), có phân trang.
     async listPointHistory(customerId, { page, limit }) {
-      const { rows, count } = await PointTxn.findAndCountAll({
-        ...options,
+      return pointHistory.findPage({
         attributes: ['point_transaction_id', 'reason_type', 'points_delta', 'title', 'request_id', 'customer_voucher_id', 'created_at'],
         where: { customer_id: customerId },
         order: [['created_at', 'DESC'], ['point_transaction_id', 'DESC']],
-        limit, offset: (page - 1) * limit, raw: true,
+        page, limit, raw: true,
       });
-      return { rows, count };
     },
 
     // Mẫu voucher đang hiệu lực thuộc các nguồn (PUBLIC, REDEEM...), xếp theo số điểm cần đổi tăng dần.

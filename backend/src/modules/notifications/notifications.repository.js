@@ -1,5 +1,6 @@
 import { Op, QueryTypes } from 'sequelize';
 import { ormContext } from '../../db/orm-context.js';
+import { createBaseRepository } from '../../db/base.repository.js';
 
 // Các cột của bảng notification được đọc ra cho app (mã, loại, tiêu đề, nội dung, biểu tượng, đơn, đã đọc, thời gian tạo/đọc).
 const FIELDS = ['notification_id', 'notification_type', 'title', 'body', 'icon', 'request_id', 'is_read', 'created_at', 'read_at'];
@@ -15,6 +16,7 @@ export function createNotificationsRepository(context) {
     repair_visit: RepairVisit,
     technician_assignment: Assignment,
   } = models;
+  const notifications = createBaseRepository(context, { model: 'notification', idColumn: 'notification_id' });
 
   // Mọi visit_id (lượt đến) của một đơn.
   const visitIdsOf = async (requestId) => (await RepairVisit.findAll({
@@ -89,12 +91,11 @@ export function createNotificationsRepository(context) {
     // Hộp thông báo của một người, mới nhất trước, có phân trang; unreadOnly = chỉ thông báo chưa đọc.
     async list({ recipientId, unreadOnly, page, limit }) {
       const where = { recipient_id: recipientId, ...(unreadOnly ? { is_read: false } : {}) };
-      const { rows, count } = await Notification.findAndCountAll({
-        ...options, attributes: FIELDS, where,
+      return notifications.findPage({
+        attributes: FIELDS, where,
         order: [['created_at', 'DESC'], ['notification_id', 'DESC']],
-        limit, offset: (page - 1) * limit, raw: true,
+        page, limit, raw: true,
       });
-      return { rows, count };
     },
 
     // Số thông báo chưa đọc của một người.

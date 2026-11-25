@@ -101,11 +101,10 @@ export function createCashHandoversRepository(context) {
       const where = {};
       if (technicianId) where.technician_id = technicianId;
       if (status) where.handover_status = status;
-      const { rows, count } = await Handover.findAndCountAll({
-        ...options, where, include: detailInclude, distinct: true,
+      return handovers.findPage({
+        where, include: detailInclude, distinct: true,
         order: [['submitted_at', 'DESC'], ['handover_id', 'DESC']], limit, offset,
       });
-      return { rows: rows.map((r) => r.get({ plain: true })), count };
     },
   };
 }

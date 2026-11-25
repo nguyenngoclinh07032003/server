@@ -107,3 +107,19 @@ test('Base repository chỉ đọc: không khai writable thì findById được,
   await assert.rejects(repo.update(1, { name: 'A' }), TypeError);
   assert.equal(calls.length, 1, 'không ghi gì');
 });
+
+test('Base repository findPage: tính offset từ page (hoặc nhận offset), truyền nguyên truy vấn, raw / object thường, trả { rows, count }', async () => {
+  const calls = [];
+  const instances = [{ get: ({ plain }) => (plain ? { item_id: 1, tags: [{ tag: 'a' }] } : null) }];
+  const Model = { async findAndCountAll(o) { calls.push(o); return { rows: o.raw ? [{ item_id: 2 }] : instances, count: 7 }; } };
+  const repo = createBaseRepository({ models: { item: Model }, options: { transaction: 'tx' } }, { model: 'item', idColumn: 'item_id' });
+
+  const raw = await repo.findPage({ page: 3, limit: 10, where: { a: 1 }, order: [['item_id', 'DESC']], raw: true });
+  assert.deepEqual(calls[0], { transaction: 'tx', where: { a: 1 }, order: [['item_id', 'DESC']], raw: true, limit: 10, offset: 20 });
+  assert.deepEqual(raw, { rows: [{ item_id: 2 }], count: 7 });
+
+  const plain = await repo.findPage({ limit: 5, offset: 15, include: ['x'], distinct: true });
+  assert.equal(calls[1].offset, 15, 'nhận offset có sẵn');
+  assert.equal(calls[1].distinct, true);
+  assert.deepEqual(plain.rows, [{ item_id: 1, tags: [{ tag: 'a' }] }], 'object thường, giữ mảng hasMany');
+});

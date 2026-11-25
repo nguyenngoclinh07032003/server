@@ -63,8 +63,7 @@ export function createOfficeReviewsRepository(context) {
 
     // Hàng chờ của văn phòng: đơn thuộc các trạng thái truyền vào, cập nhật lâu nhất trước (updated_at tăng dần).
     async listQueue(statuses, { limit, offset }) {
-      const { rows, count } = await Request.findAndCountAll({
-        ...options,
+      return requests.findPage({
         where: { request_status: { [Op.in]: statuses } },
         attributes: ['request_id', 'request_code', 'request_type', 'request_status', 'original_request_id',
           'contact_name_snapshot', 'service_address_snapshot', 'problem_description', 'created_at', 'updated_at'],
@@ -72,7 +71,6 @@ export function createOfficeReviewsRepository(context) {
         order: [['updated_at', 'ASC']],
         limit, offset,
       });
-      return { rows: rows.map((r) => r.get({ plain: true })), count };
     },
 
     // ---- Gia hạn lượt đến ----
@@ -100,8 +98,7 @@ export function createOfficeReviewsRepository(context) {
 
     // Danh sách đề nghị gia hạn (statuses = null: mọi trạng thái); kèm đơn và thợ chính đang làm.
     async listExtensions(statuses, { limit, offset }) {
-      const { rows, count } = await Visit.findAndCountAll({
-        ...options,
+      return visits.findPage({
         where: { extension_status: statuses ? { [Op.in]: statuses } : { [Op.ne]: null } },
         attributes: EXTENSION_ATTRIBUTES,
         include: [
@@ -116,7 +113,6 @@ export function createOfficeReviewsRepository(context) {
         order: [['extension_requested_at', 'DESC'], ['visit_id', 'DESC']],
         limit, offset, distinct: true,
       });
-      return { rows: rows.map((r) => r.get({ plain: true })), count };
     },
   };
 }

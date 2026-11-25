@@ -23,14 +23,11 @@ export function createServiceCategoryRepository(context) {
         const pattern = likePattern(search);
         filter[Op.or] = ['category_name', 'description'].map((column) => ({ [column]: { [Op.iLike]: pattern } }));
       }
-      const result = await Category.findAndCountAll({
-        ...options,
+      const result = await categories.findPage({
         attributes: ['category_id', 'category_name', 'type_icon', 'icon', 'color_icon', 'is_active', 'updated_at'],
         where: filter,
         order: [['category_id', 'DESC']],
-        limit,
-        offset: (page - 1) * limit,
-        raw: true,
+        page, limit, raw: true,
       });
       return { items: result.rows, total: result.count };
     },

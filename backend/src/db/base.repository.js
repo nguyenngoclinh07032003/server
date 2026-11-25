@@ -41,6 +41,14 @@ export function createBaseRepository(context, { model, idColumn, writable, attri
   return {
     findById,
 
+    // Một trang danh sách + tổng số dòng: { rows, count }. page (từ 1) hoặc offset; còn lại (where, attributes, include,
+    // order, distinct, raw, nest) truyền thẳng xuống findAndCountAll. raw -> dòng thô; không raw -> object thường
+    // (get({ plain: true }), giữ đúng mảng của quan hệ hasMany). Có include hasMany thì phải truyền distinct: true để đếm đúng.
+    async findPage({ page, limit, offset = (page - 1) * limit, ...query }) {
+      const { rows, count } = await Model.findAndCountAll({ ...options, ...query, limit, offset });
+      return { rows: query.raw ? rows : rows.map((row) => row.get({ plain: true })), count };
+    },
+
     // Thêm 1 dòng, trả object thường (có khóa chính DB vừa sinh).
     async insert(fields) {
       assertWritable();

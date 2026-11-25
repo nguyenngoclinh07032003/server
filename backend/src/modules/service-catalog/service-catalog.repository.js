@@ -1,5 +1,6 @@
 import { Op, Transaction, fn, col, literal, where } from 'sequelize';
 import { ormContext } from '../../db/orm-context.js';
+import { createBaseRepository } from '../../db/base.repository.js';
 import { likePattern } from '../../shared/utils/sql-like.js';
 
 // serviceFields: danh sách trắng các cột của bảng hrmss.service được phép INSERT/UPDATE.
@@ -11,6 +12,7 @@ export function createServiceCatalogRepository(context) {
   const {
     service: Service, service_category: Category, service_image: Image, service_procedure_step: ProcedureTemplate,
   } = models;
+  const services = createBaseRepository(context, { model: 'service', idColumn: 'service_id' });
   const includeCategory = {
     model: Category, as: 'category', attributes: ['category_id', 'category_name', 'is_active'], required: true,
   };
@@ -58,16 +60,12 @@ export function createServiceCatalogRepository(context) {
         const pattern = likePattern(search);
         filter[Op.or] = ['service_name', 'description'].map((column) => ({ [column]: { [Op.iLike]: pattern } }));
       }
-      const result = await Service.findAndCountAll({
-        ...options,
+      const result = await services.findPage({
         attributes: ['service_id', 'service_name', 'base_price', 'is_active', 'warranty_days', 'updated_at'],
         where: filter,
         include: [includeCategory],
         order: [['service_id', 'DESC']],
-        limit,
-        offset: (page - 1) * limit,
-        raw: true,
-        nest: true,
+        page, limit, raw: true, nest: true,
       });
       return { items: result.rows, total: result.count };
     },

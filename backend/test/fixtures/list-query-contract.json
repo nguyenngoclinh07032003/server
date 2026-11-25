@@ -1,0 +1,1122 @@
+{
+  "cash-handovers.listHandovers": {
+    "calls": [
+      {
+        "model": "collection_handover",
+        "options": {
+          "distinct": true,
+          "include": [
+            {
+              "as": "technician",
+              "attributes": [
+                "user_id",
+                "username"
+              ],
+              "include": [
+                {
+                  "as": "profile",
+                  "attributes": [
+                    "full_name"
+                  ],
+                  "model": "Model:user_information",
+                  "required": false
+                }
+              ],
+              "model": "Model:user_account",
+              "required": false
+            },
+            {
+              "as": "items",
+              "attributes": [
+                "payment_id"
+              ],
+              "include": [
+                {
+                  "as": "payment",
+                  "attributes": [
+                    "payment_id",
+                    "request_id",
+                    "amount",
+                    "paid_at"
+                  ],
+                  "include": [
+                    {
+                      "as": "request",
+                      "attributes": [
+                        "request_code"
+                      ],
+                      "model": "Model:service_request",
+                      "required": false
+                    }
+                  ],
+                  "model": "Model:payment",
+                  "required": false
+                }
+              ],
+              "model": "Model:collection_handover_item",
+              "required": false
+            }
+          ],
+          "limit": 20,
+          "offset": 0,
+          "order": [
+            [
+              "submitted_at",
+              "DESC"
+            ],
+            [
+              "handover_id",
+              "DESC"
+            ]
+          ],
+          "where": {}
+        }
+      },
+      {
+        "model": "collection_handover",
+        "options": {
+          "distinct": true,
+          "include": [
+            {
+              "as": "technician",
+              "attributes": [
+                "user_id",
+                "username"
+              ],
+              "include": [
+                {
+                  "as": "profile",
+                  "attributes": [
+                    "full_name"
+                  ],
+                  "model": "Model:user_information",
+                  "required": false
+                }
+              ],
+              "model": "Model:user_account",
+              "required": false
+            },
+            {
+              "as": "items",
+              "attributes": [
+                "payment_id"
+              ],
+              "include": [
+                {
+                  "as": "payment",
+                  "attributes": [
+                    "payment_id",
+                    "request_id",
+                    "amount",
+                    "paid_at"
+                  ],
+                  "include": [
+                    {
+                      "as": "request",
+                      "attributes": [
+                        "request_code"
+                      ],
+                      "model": "Model:service_request",
+                      "required": false
+                    }
+                  ],
+                  "model": "Model:payment",
+                  "required": false
+                }
+              ],
+              "model": "Model:collection_handover_item",
+              "required": false
+            }
+          ],
+          "limit": 10,
+          "offset": 20,
+          "order": [
+            [
+              "submitted_at",
+              "DESC"
+            ],
+            [
+              "handover_id",
+              "DESC"
+            ]
+          ],
+          "where": {
+            "handover_status": "SUBMITTED",
+            "technician_id": "40"
+          }
+        }
+      }
+    ],
+    "results": [
+      {
+        "count": 2,
+        "rows": [
+          {
+            "id": 1,
+            "nested": {
+              "a": 1
+            }
+          },
+          {
+            "id": 2,
+            "nested": {
+              "a": 2
+            }
+          }
+        ]
+      },
+      {
+        "count": 2,
+        "rows": [
+          {
+            "id": 1,
+            "nested": {
+              "a": 1
+            }
+          },
+          {
+            "id": 2,
+            "nested": {
+              "a": 2
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "loyalty.listPointHistory": {
+    "calls": [
+      {
+        "model": "loyalty_point_transaction",
+        "options": {
+          "attributes": [
+            "point_transaction_id",
+            "reason_type",
+            "points_delta",
+            "title",
+            "request_id",
+            "customer_voucher_id",
+            "created_at"
+          ],
+          "limit": 20,
+          "offset": 0,
+          "order": [
+            [
+              "created_at",
+              "DESC"
+            ],
+            [
+              "point_transaction_id",
+              "DESC"
+            ]
+          ],
+          "raw": true,
+          "where": {
+            "customer_id": "7"
+          }
+        }
+      },
+      {
+        "model": "loyalty_point_transaction",
+        "options": {
+          "attributes": [
+            "point_transaction_id",
+            "reason_type",
+            "points_delta",
+            "title",
+            "request_id",
+            "customer_voucher_id",
+            "created_at"
+          ],
+          "limit": 10,
+          "offset": 20,
+          "order": [
+            [
+              "created_at",
+              "DESC"
+            ],
+            [
+              "point_transaction_id",
+              "DESC"
+            ]
+          ],
+          "raw": true,
+          "where": {
+            "customer_id": "7"
+          }
+        }
+      }
+    ],
+    "results": [
+      {
+        "count": 2,
+        "rows": [
+          {
+            "id": 1,
+            "nested": {
+              "a": 1
+            }
+          },
+          {
+            "id": 2,
+            "nested": {
+              "a": 2
+            }
+          }
+        ]
+      },
+      {
+        "count": 2,
+        "rows": [
+          {
+            "id": 1,
+            "nested": {
+              "a": 1
+            }
+          },
+          {
+            "id": 2,
+            "nested": {
+              "a": 2
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "notifications.list": {
+    "calls": [
+      {
+        "model": "notification",
+        "options": {
+          "attributes": [
+            "notification_id",
+            "notification_type",
+            "title",
+            "body",
+            "icon",
+            "request_id",
+            "is_read",
+            "created_at",
+            "read_at"
+          ],
+          "limit": 20,
+          "offset": 0,
+          "order": [
+            [
+              "created_at",
+              "DESC"
+            ],
+            [
+              "notification_id",
+              "DESC"
+            ]
+          ],
+          "raw": true,
+          "where": {
+            "recipient_id": "5"
+          }
+        }
+      },
+      {
+        "model": "notification",
+        "options": {
+          "attributes": [
+            "notification_id",
+            "notification_type",
+            "title",
+            "body",
+            "icon",
+            "request_id",
+            "is_read",
+            "created_at",
+            "read_at"
+          ],
+          "limit": 50,
+          "offset": 50,
+          "order": [
+            [
+              "created_at",
+              "DESC"
+            ],
+            [
+              "notification_id",
+              "DESC"
+            ]
+          ],
+          "raw": true,
+          "where": {
+            "is_read": false,
+            "recipient_id": "5"
+          }
+        }
+      }
+    ],
+    "results": [
+      {
+        "count": 2,
+        "rows": [
+          {
+            "id": 1,
+            "nested": {
+              "a": 1
+            }
+          },
+          {
+            "id": 2,
+            "nested": {
+              "a": 2
+            }
+          }
+        ]
+      },
+      {
+        "count": 2,
+        "rows": [
+          {
+            "id": 1,
+            "nested": {
+              "a": 1
+            }
+          },
+          {
+            "id": 2,
+            "nested": {
+              "a": 2
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "office-requests.listRequests": {
+    "calls": [
+      {
+        "model": "service_request",
+        "options": {
+          "attributes": [
+            "request_id",
+            "request_code",
+            "request_type",
+            "request_source",
+            "request_status",
+            "original_request_id",
+            "contact_name_snapshot",
+            "contact_phone_snapshot",
+            "service_address_snapshot",
+            "preferred_time",
+            "preferred_time_end",
+            "estimated_total",
+            "created_at",
+            "updated_at"
+          ],
+          "include": [
+            {
+              "as": "customer",
+              "attributes": [
+                "customer_id",
+                "customer_name",
+                "user_id"
+              ],
+              "model": "Model:customer",
+              "required": false
+            }
+          ],
+          "limit": 20,
+          "offset": 0,
+          "order": [
+            [
+              "created_at",
+              "DESC NULLS LAST"
+            ],
+            [
+              "request_id",
+              "DESC"
+            ]
+          ],
+          "where": {}
+        }
+      },
+      {
+        "model": "service_request",
+        "options": {
+          "attributes": [
+            "request_id",
+            "request_code",
+            "request_type",
+            "request_source",
+            "request_status",
+            "original_request_id",
+            "contact_name_snapshot",
+            "contact_phone_snapshot",
+            "service_address_snapshot",
+            "preferred_time",
+            "preferred_time_end",
+            "estimated_total",
+            "created_at",
+            "updated_at"
+          ],
+          "include": [
+            {
+              "as": "customer",
+              "attributes": [
+                "customer_id",
+                "customer_name",
+                "user_id"
+              ],
+              "model": "Model:customer",
+              "required": false
+            }
+          ],
+          "limit": 10,
+          "offset": 30,
+          "order": [
+            [
+              "preferred_time",
+              "ASC NULLS LAST"
+            ],
+            [
+              "request_id",
+              "ASC"
+            ]
+          ],
+          "where": {
+            "Op.or": [
+              {
+                "request_code": {
+                  "Op.iLike": "%REQ%"
+                }
+              },
+              {
+                "contact_name_snapshot": {
+                  "Op.iLike": "%REQ%"
+                }
+              },
+              {
+                "contact_phone_snapshot": {
+                  "Op.iLike": "%REQ%"
+                }
+              }
+            ],
+            "customer_id": "3",
+            "request_source": "HOTLINE",
+            "request_status": {
+              "Op.in": [
+                "RECEIVED",
+                "ASSIGNED"
+              ]
+            },
+            "request_type": "STANDARD"
+          }
+        }
+      },
+      {
+        "model": "service_request",
+        "options": {
+          "attributes": [
+            "request_id",
+            "request_code",
+            "request_type",
+            "request_source",
+            "request_status",
+            "original_request_id",
+            "contact_name_snapshot",
+            "contact_phone_snapshot",
+            "service_address_snapshot",
+            "preferred_time",
+            "preferred_time_end",
+            "estimated_total",
+            "created_at",
+            "updated_at"
+          ],
+          "include": [
+            {
+              "as": "customer",
+              "attributes": [
+                "customer_id",
+                "customer_name",
+                "user_id"
+              ],
+              "model": "Model:customer",
+              "required": true,
+              "where": {
+                "user_id": "10"
+              }
+            }
+          ],
+          "limit": 20,
+          "offset": 0,
+          "order": [
+            [
+              "created_at",
+              "DESC NULLS LAST"
+            ],
+            [
+              "request_id",
+              "DESC"
+            ]
+          ],
+          "where": {}
+        }
+      }
+    ],
+    "results": [
+      {
+        "count": 2,
+        "rows": [
+          {
+            "id": 1,
+            "nested": {
+              "a": 1
+            }
+          },
+          {
+            "id": 2,
+            "nested": {
+              "a": 2
+            }
+          }
+        ]
+      },
+      {
+        "count": 2,
+        "rows": [
+          {
+            "id": 1,
+            "nested": {
+              "a": 1
+            }
+          },
+          {
+            "id": 2,
+            "nested": {
+              "a": 2
+            }
+          }
+        ]
+      },
+      {
+        "count": 2,
+        "rows": [
+          {
+            "id": 1,
+            "nested": {
+              "a": 1
+            }
+          },
+          {
+            "id": 2,
+            "nested": {
+              "a": 2
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "office-reviews.listQueue": {
+    "calls": [
+      {
+        "model": "service_request",
+        "options": {
+          "attributes": [
+            "request_id",
+            "request_code",
+            "request_type",
+            "request_status",
+            "original_request_id",
+            "contact_name_snapshot",
+            "service_address_snapshot",
+            "problem_description",
+            "created_at",
+            "updated_at"
+          ],
+          "include": [
+            {
+              "as": "customer",
+              "attributes": [
+                "customer_name"
+              ],
+              "model": "Model:customer",
+              "required": false
+            }
+          ],
+          "limit": 20,
+          "offset": 40,
+          "order": [
+            [
+              "updated_at",
+              "ASC"
+            ]
+          ],
+          "where": {
+            "request_status": {
+              "Op.in": [
+                "READY_FOR_ACCEPTANCE",
+                "WARRANTY_PENDING"
+              ]
+            }
+          }
+        }
+      }
+    ],
+    "results": [
+      {
+        "count": 2,
+        "rows": [
+          {
+            "id": 1,
+            "nested": {
+              "a": 1
+            }
+          },
+          {
+            "id": 2,
+            "nested": {
+              "a": 2
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "office-reviews.listExtensions": {
+    "calls": [
+      {
+        "model": "repair_visit",
+        "options": {
+          "attributes": [
+            "visit_id",
+            "request_id",
+            "visit_number",
+            "visit_status",
+            "scheduled_start",
+            "scheduled_end",
+            "extension_status",
+            "extension_requested_at",
+            "proposed_end",
+            "extension_reason",
+            "extension_decided_at",
+            "extension_decision_notes"
+          ],
+          "distinct": true,
+          "include": [
+            {
+              "as": "request",
+              "attributes": [
+                "request_id",
+                "request_code",
+                "request_status"
+              ],
+              "model": "Model:service_request",
+              "required": true
+            },
+            {
+              "as": "assignments",
+              "attributes": [
+                "assignment_id",
+                "technician_id"
+              ],
+              "include": [
+                {
+                  "as": "technician",
+                  "attributes": [
+                    "user_id",
+                    "username",
+                    "employee_code"
+                  ],
+                  "include": [
+                    {
+                      "as": "profile",
+                      "attributes": [
+                        "full_name"
+                      ],
+                      "model": "Model:user_information",
+                      "required": false
+                    }
+                  ],
+                  "model": "Model:user_account",
+                  "required": false
+                }
+              ],
+              "model": "Model:technician_assignment",
+              "required": false,
+              "where": {
+                "assignment_role": "LEAD",
+                "assignment_status": "ACTIVE"
+              }
+            }
+          ],
+          "limit": 20,
+          "offset": 0,
+          "order": [
+            [
+              "extension_requested_at",
+              "DESC"
+            ],
+            [
+              "visit_id",
+              "DESC"
+            ]
+          ],
+          "where": {
+            "extension_status": {
+              "Op.in": [
+                "PENDING"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "model": "repair_visit",
+        "options": {
+          "attributes": [
+            "visit_id",
+            "request_id",
+            "visit_number",
+            "visit_status",
+            "scheduled_start",
+            "scheduled_end",
+            "extension_status",
+            "extension_requested_at",
+            "proposed_end",
+            "extension_reason",
+            "extension_decided_at",
+            "extension_decision_notes"
+          ],
+          "distinct": true,
+          "include": [
+            {
+              "as": "request",
+              "attributes": [
+                "request_id",
+                "request_code",
+                "request_status"
+              ],
+              "model": "Model:service_request",
+              "required": true
+            },
+            {
+              "as": "assignments",
+              "attributes": [
+                "assignment_id",
+                "technician_id"
+              ],
+              "include": [
+                {
+                  "as": "technician",
+                  "attributes": [
+                    "user_id",
+                    "username",
+                    "employee_code"
+                  ],
+                  "include": [
+                    {
+                      "as": "profile",
+                      "attributes": [
+                        "full_name"
+                      ],
+                      "model": "Model:user_information",
+                      "required": false
+                    }
+                  ],
+                  "model": "Model:user_account",
+                  "required": false
+                }
+              ],
+              "model": "Model:technician_assignment",
+              "required": false,
+              "where": {
+                "assignment_role": "LEAD",
+                "assignment_status": "ACTIVE"
+              }
+            }
+          ],
+          "limit": 5,
+          "offset": 5,
+          "order": [
+            [
+              "extension_requested_at",
+              "DESC"
+            ],
+            [
+              "visit_id",
+              "DESC"
+            ]
+          ],
+          "where": {
+            "extension_status": {
+              "Op.ne": null
+            }
+          }
+        }
+      }
+    ],
+    "results": [
+      {
+        "count": 2,
+        "rows": [
+          {
+            "id": 1,
+            "nested": {
+              "a": 1
+            }
+          },
+          {
+            "id": 2,
+            "nested": {
+              "a": 2
+            }
+          }
+        ]
+      },
+      {
+        "count": 2,
+        "rows": [
+          {
+            "id": 1,
+            "nested": {
+              "a": 1
+            }
+          },
+          {
+            "id": 2,
+            "nested": {
+              "a": 2
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "service-catalog.listServices": {
+    "calls": [
+      {
+        "model": "service",
+        "options": {
+          "attributes": [
+            "service_id",
+            "service_name",
+            "base_price",
+            "is_active",
+            "warranty_days",
+            "updated_at"
+          ],
+          "include": [
+            {
+              "as": "category",
+              "attributes": [
+                "category_id",
+                "category_name",
+                "is_active"
+              ],
+              "model": "Model:service_category",
+              "required": true
+            }
+          ],
+          "limit": 20,
+          "nest": true,
+          "offset": 0,
+          "order": [
+            [
+              "service_id",
+              "DESC"
+            ]
+          ],
+          "raw": true,
+          "where": {}
+        }
+      },
+      {
+        "model": "service",
+        "options": {
+          "attributes": [
+            "service_id",
+            "service_name",
+            "base_price",
+            "is_active",
+            "warranty_days",
+            "updated_at"
+          ],
+          "include": [
+            {
+              "as": "category",
+              "attributes": [
+                "category_id",
+                "category_name",
+                "is_active"
+              ],
+              "model": "Model:service_category",
+              "required": true
+            }
+          ],
+          "limit": 10,
+          "nest": true,
+          "offset": 10,
+          "order": [
+            [
+              "service_id",
+              "DESC"
+            ]
+          ],
+          "raw": true,
+          "where": {
+            "Op.or": [
+              {
+                "service_name": {
+                  "Op.iLike": "%điều hòa%"
+                }
+              },
+              {
+                "description": {
+                  "Op.iLike": "%điều hòa%"
+                }
+              }
+            ],
+            "category_id": "4",
+            "is_active": false
+          }
+        }
+      }
+    ],
+    "results": [
+      {
+        "items": [
+          {
+            "id": 1,
+            "nested": {
+              "a": 1
+            }
+          },
+          {
+            "id": 2,
+            "nested": {
+              "a": 2
+            }
+          }
+        ],
+        "total": 2
+      },
+      {
+        "items": [
+          {
+            "id": 1,
+            "nested": {
+              "a": 1
+            }
+          },
+          {
+            "id": 2,
+            "nested": {
+              "a": 2
+            }
+          }
+        ],
+        "total": 2
+      }
+    ]
+  },
+  "service-categories.listCategories": {
+    "calls": [
+      {
+        "model": "service_category",
+        "options": {
+          "attributes": [
+            "category_id",
+            "category_name",
+            "type_icon",
+            "icon",
+            "color_icon",
+            "is_active",
+            "updated_at"
+          ],
+          "limit": 20,
+          "offset": 0,
+          "order": [
+            [
+              "category_id",
+              "DESC"
+            ]
+          ],
+          "raw": true,
+          "where": {}
+        }
+      },
+      {
+        "model": "service_category",
+        "options": {
+          "attributes": [
+            "category_id",
+            "category_name",
+            "type_icon",
+            "icon",
+            "color_icon",
+            "is_active",
+            "updated_at"
+          ],
+          "limit": 5,
+          "offset": 10,
+          "order": [
+            [
+              "category_id",
+              "DESC"
+            ]
+          ],
+          "raw": true,
+          "where": {
+            "Op.or": [
+              {
+                "category_name": {
+                  "Op.iLike": "%điện%"
+                }
+              },
+              {
+                "description": {
+                  "Op.iLike": "%điện%"
+                }
+              }
+            ],
+            "is_active": true
+          }
+        }
+      }
+    ],
+    "results": [
+      {
+        "items": [
+          {
+            "id": 1,
+            "nested": {
+              "a": 1
+            }
+          },
+          {
+            "id": 2,
+            "nested": {
+              "a": 2
+            }
+          }
+        ],
+        "total": 2
+      },
+      {
+        "items": [
+          {
+            "id": 1,
+            "nested": {
+              "a": 1
+            }
+          },
+          {
+            "id": 2,
+            "nested": {
+              "a": 2
+            }
+          }
+        ],
+        "total": 2
+      }
+    ]
+  }
+}

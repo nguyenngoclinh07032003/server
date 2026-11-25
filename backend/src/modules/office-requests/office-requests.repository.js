@@ -1,5 +1,6 @@
 import { Op } from 'sequelize';
 import { ormContext } from '../../db/orm-context.js';
+import { createBaseRepository } from '../../db/base.repository.js';
 import { containsLike } from '../../shared/utils/sql-like.js';
 
 // Các cột của đơn cần cho danh sách văn phòng.
@@ -15,6 +16,7 @@ export function createOfficeRequestsRepository(context) {
     technician_assignment: Assignment, quotation: Quotation,
     user_account: UserAccount, user_information: UserInformation,
   } = models;
+  const requests = createBaseRepository(context, { model: 'service_request', idColumn: 'request_id' });
 
   return {
     // Thợ CHÍNH của các đơn trong trang danh sách (1 query cho cả trang): phân công không bị hủy mới nhất mỗi đơn
@@ -61,15 +63,14 @@ export function createOfficeRequestsRepository(context) {
         const like = containsLike(search);
         where[Op.or] = [{ request_code: like }, { contact_name_snapshot: like }, { contact_phone_snapshot: like }];
       }
-      const { rows, count } = await Request.findAndCountAll({
-        ...options, where, attributes: LIST_ATTRIBUTES,
+      return requests.findPage({
+        where, attributes: LIST_ATTRIBUTES,
         // customerUserId: chỉ lấy đơn của hồ sơ khách gắn với tài khoản đó (INNER JOIN).
         include: [{ model: Customer, as: 'customer', attributes: ['customer_id', 'customer_name', 'user_id'],
           ...(customerUserId ? { required: true, where: { user_id: customerUserId } } : { required: false }) }],
         order: [[sort, `${dir} NULLS LAST`], ['request_id', dir]],
         limit, offset,
       });
-      return { rows: rows.map((r) => r.get({ plain: true })), count };
     },
 
     // Thông tin cơ bản của đơn; forUpdate = true thì khóa dòng. Null nếu không có.
