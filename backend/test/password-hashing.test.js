@@ -36,13 +36,18 @@ test('needsRehash: hash scrypt cũ hoặc Argon2id khác tham số -> true; Argo
   assert.equal(needsRehash('!'), false, 'không phải hash mật khẩu thì không đụng');
 });
 
+// Việc nâng cấp hash chạy nền sau khi login trả kết quả: chờ tối đa ~2 s cho tới khi điều kiện đúng.
+const settle = async (done) => { for (let i = 0; i < 100 && !done(); i += 1) await new Promise((r) => setTimeout(r, 20)); };
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+
 // Dịch vụ phiên với Redis / DB giả: đủ để chạy login.
-function loginService(user, { failUpdate = false } = {}) {
+function loginService(user, { failUpdate = false, slowUpdateMs = 0 } = {}) {
   const updates = [];
   const users = {
     async findCredentialsByIdentifier(id) { return id === user.username ? user : null; },
     async updateLastLogin() {},
     async updatePassword(userId, hash) {
+      if (slowUpdateMs) await pause(slowUpdateMs);
       if (failUpdate) throw new Error('db down');
       updates.push([String(userId), hash]); user.password_hash = hash;
     },
@@ -61,12 +66,14 @@ test('Đăng nhập đúng với hash scrypt cũ: tự nâng cấp sang Argon2id
 
   const first = await service.login({ identifier: 'khach1', password: 'LegacyPass123!' });
   assert.ok(first.accessToken ?? first.access_token);
+  await settle(() => updates.length === 1);
   assert.equal(updates.length, 1);
   assert.equal(updates[0][0], '7');
   assert.match(updates[0][1], /^\$argon2id\$/);
   assert.equal(await verifyPassword('LegacyPass123!', updates[0][1]), true, 'hash mới đúng mật khẩu cũ');
 
   await service.login({ identifier: 'khach1', password: 'LegacyPass123!' });
+  await pause(200);
   assert.equal(updates.length, 1, 'đã là Argon2id thì không băm lại');
 });
 
@@ -74,9 +81,20 @@ test('Nâng cấp hash lỗi (DB) thì vẫn cho đăng nhập; tài khoản kh�
   const user = { user_id: 8, username: 'khach2', password_hash: LEGACY, account_status: 'ACTIVE', role_code: 'CUSTOMER' };
   const failing = loginService(user, { failUpdate: true });
   assert.ok(await failing.service.login({ identifier: 'khach2', password: 'LegacyPass123!' }));
+  await pause(200); // lỗi nền chỉ ghi log, không thành lỗi chưa bắt
 
   const locked = { user_id: 9, username: 'khach3', password_hash: LEGACY, account_status: 'LOCKED', role_code: 'CUSTOMER' };
   const { service, updates } = loginService(locked);
   await assert.rejects(service.login({ identifier: 'khach3', password: 'LegacyPass123!' }), { status: 401 });
   assert.equal(updates.length, 0);
+});
+
+test('Nâng cấp hash chạy nền: đăng nhập trả kết quả trước khi ghi hash mới xong', async () => {
+  const user = { user_id: 10, username: 'khach4', password_hash: LEGACY, account_status: 'ACTIVE', role_code: 'CUSTOMER' };
+  const { service, updates } = loginService(user, { slowUpdateMs: 300 });
+  const result = await service.login({ identifier: 'khach4', password: 'LegacyPass123!' });
+  assert.ok(result.accessToken ?? result.access_token);
+  assert.equal(updates.length, 0, 'login đã xong trong khi hash mới chưa ghi');
+  await settle(() => updates.length === 1);
+  assert.match(updates[0][1], /^\$argon2id\$/);
 });

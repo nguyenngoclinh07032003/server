@@ -119,15 +119,13 @@ export function createSessionService({
             { level: 'warn' });
           throw unauthorized();
         }
-        // Hash cũ (scrypt) hoặc khác tham số hiện tại: băm lại bằng Argon2id ngay lúc biết mật khẩu đúng.
-        // Lỗi ở bước này không được chặn đăng nhập (lần sau thử lại).
+        // Hash cũ (scrypt) hoặc khác tham số hiện tại: băm lại bằng Argon2id lúc biết mật khẩu đúng, chạy NỀN
+        // (không await) để người dùng không phải chờ thêm. Lỗi chỉ ghi log, lần đăng nhập sau thử lại.
         if (needsRehash(user.password_hash)) {
-          try {
-            await users.updatePassword(user.user_id, await hashPassword(password));
-            log.auth('PASSWORD_REHASHED', user.user_id);
-          } catch (error) {
-            log.warn(`Failed to rehash password for user ${user.user_id}`, error);
-          }
+          hashPassword(password)
+            .then((hash) => users.updatePassword(user.user_id, hash))
+            .then(() => log.auth('PASSWORD_REHASHED', user.user_id))
+            .catch((error) => log.warn(`Failed to rehash password for user ${user.user_id}`, error));
         }
         const pair = tokens(user);
         const familyId = randomBytes(32).toString('hex');
