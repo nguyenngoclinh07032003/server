@@ -89,7 +89,7 @@ export function createUploadsRepository(context) {
 
     // Xóa bản ghi ảnh trong DB (file trên Cloudinary do service xóa riêng).
     async deleteAttachment(attachmentId) {
-      await Attachment.destroy({ ...options, where: { attachment_id: attachmentId } });
+      await attachments.deleteById(attachmentId);
     },
 
     // Khóa theo đơn / lượt sửa (advisory lock, nhả khi transaction kết thúc): tải ảnh song song vẫn đếm đúng giới hạn.
@@ -102,7 +102,7 @@ export function createUploadsRepository(context) {
 
     // Đếm số ảnh gắn thẳng vào đơn (requestId) hoặc vào lần sửa (visitId).
     countAttachments({ requestId, visitId }) {
-      return Attachment.count({ ...options, where: requestId ? { request_id: requestId } : { visit_id: visitId } });
+      return attachments.count(requestId ? { request_id: requestId } : { visit_id: visitId });
     },
 
     // Thêm bản ghi ảnh, trả về object thuần chỉ gồm các cột ATTACHMENT_FIELDS (thiếu thì null).

@@ -49,14 +49,10 @@ export function createServiceCategoryRepository(context) {
     },
 
     async existsCategoryName(categoryName, excludeCategoryId = null) {
-      const count = await Category.count({
-        ...options,
-        where: {
-          ...(excludeCategoryId ? { category_id: { [Op.ne]: excludeCategoryId } } : {}),
-          [Op.and]: [where(fn('lower', fn('btrim', col('category_name'))), fn('lower', categoryName.trim()))],
-        },
+      return categories.exists({
+        ...(excludeCategoryId ? { category_id: { [Op.ne]: excludeCategoryId } } : {}),
+        [Op.and]: [where(fn('lower', fn('btrim', col('category_name'))), fn('lower', categoryName.trim()))],
       });
-      return count > 0;
     },
 
     // Tạo danh mục, trả về category_id dạng chuỗi.

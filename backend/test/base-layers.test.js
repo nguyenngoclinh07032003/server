@@ -123,3 +123,42 @@ test('Base repository findPage: tính offset từ page (hoặc nhận offset), t
   assert.equal(calls[1].distinct, true);
   assert.deepEqual(plain.rows, [{ item_id: 1, tags: [{ tag: 'a' }] }], 'object thường, giữ mảng hasMany');
 });
+
+test('Base repository count / exists / deleteById / deleteWhere / softDelete / restore', async () => {
+  const calls = [];
+  const Model = {
+    async count(o) { calls.push(['count', o]); return o.where.empty ? 0 : 3; },
+    async destroy(o) { calls.push(['destroy', o]); return 1; },
+    async update(v, o) { calls.push(['update', v, o]); return [1]; },
+  };
+  const ctx = { models: { item: Model }, options: { transaction: 'tx' } };
+  const repo = createBaseRepository(ctx, { model: 'item', idColumn: 'item_id', writable: ['name'], activeColumn: 'is_active', touchUpdatedAt: true });
+
+  assert.equal(await repo.count({ owner_id: 5 }), 3);
+  assert.deepEqual(calls[0][1], { transaction: 'tx', where: { owner_id: 5 } });
+  await repo.count({ a: 1 }, { include: ['x'], distinct: true });
+  assert.deepEqual([calls[1][1].include, calls[1][1].distinct], [['x'], true], 'truyền include / distinct');
+  assert.equal(await repo.exists({ a: 1 }), true);
+  assert.equal(await repo.exists({ empty: true }), false);
+
+  calls.length = 0;
+  assert.equal(await repo.deleteById(9, { where: { owner_id: 5 } }), 1);
+  assert.deepEqual(calls[0][1], { transaction: 'tx', where: { owner_id: 5, item_id: 9 } }, 'xóa theo id + phạm vi');
+  assert.equal(await repo.deleteWhere({ owner_id: 5 }), 1);
+  await assert.rejects(repo.deleteWhere({}), TypeError, 'không cho xóa cả bảng');
+  await assert.rejects(repo.deleteWhere(undefined), TypeError);
+
+  calls.length = 0;
+  assert.equal(await repo.softDelete(9), 1);
+  assert.equal(calls[0][1].is_active, false);
+  assert.match(calls[0][1].updated_at.val, /statement_timestamp/);
+  assert.deepEqual(calls[0][2].where, { item_id: 9 });
+  await repo.restore(9);
+  assert.equal(calls[1][1].is_active, true);
+
+  const noFlag = createBaseRepository(ctx, { model: 'item', idColumn: 'item_id', writable: ['name'] });
+  await assert.rejects(noFlag.softDelete(1), TypeError, 'chưa khai activeColumn');
+  const readOnly = createBaseRepository(ctx, { model: 'item', idColumn: 'item_id' });
+  assert.equal(await readOnly.count({ a: 1 }), 3, 'repo chỉ đọc vẫn đếm được');
+  await assert.rejects(readOnly.deleteById(1), TypeError, 'repo chỉ đọc không được xóa');
+});

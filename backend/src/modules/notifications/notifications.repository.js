@@ -16,7 +16,8 @@ export function createNotificationsRepository(context) {
     repair_visit: RepairVisit,
     technician_assignment: Assignment,
   } = models;
-  const notifications = createBaseRepository(context, { model: 'notification', idColumn: 'notification_id' });
+  // writable = cột repo này ghi (đánh dấu đã đọc); cần khai để base cho phép xóa.
+  const notifications = createBaseRepository(context, { model: 'notification', idColumn: 'notification_id', writable: ['is_read', 'read_at'] });
 
   // Mọi visit_id (lượt đến) của một đơn.
   const visitIdsOf = async (requestId) => (await RepairVisit.findAll({
@@ -100,14 +101,13 @@ export function createNotificationsRepository(context) {
 
     // Số thông báo chưa đọc của một người.
     countUnread(recipientId) {
-      return Notification.count({ ...options, where: { recipient_id: recipientId, is_read: false } });
+      return notifications.count({ recipient_id: recipientId, is_read: false });
     },
 
     // Chỉ đánh dấu thông báo của chính người nhận (chống IDOR).
     // Trả 1 nếu thông báo thuộc người này (kể cả khi đã đọc từ trước, giữ nguyên read_at cũ), 0 nếu không có.
     async markRead(notificationId, recipientId) {
-      const exists = await Notification.count({ ...options, where: { notification_id: notificationId, recipient_id: recipientId } });
-      if (!exists) return 0;
+      if (!(await notifications.exists({ notification_id: notificationId, recipient_id: recipientId }))) return 0;
       await Notification.update(
         { is_read: true, read_at: new Date() },
         { ...options, where: { notification_id: notificationId, recipient_id: recipientId, is_read: false } },
@@ -126,18 +126,12 @@ export function createNotificationsRepository(context) {
 
     // Xóa một thông báo chỉ khi thuộc người nhận đang đăng nhập.
     async deleteOne(notificationId, recipientId) {
-      const count = await Notification.destroy({
-        ...options, where: { notification_id: notificationId, recipient_id: recipientId },
-      });
-      return count;
+      return notifications.deleteById(notificationId, { where: { recipient_id: recipientId } });
     },
 
     // Xóa thông báo đã đọc hoặc toàn bộ thông báo của riêng người nhận.
     async deleteMany(recipientId, { readOnly = false } = {}) {
-      return Notification.destroy({
-        ...options,
-        where: { recipient_id: recipientId, ...(readOnly ? { is_read: true } : {}) },
-      });
+      return notifications.deleteWhere({ recipient_id: recipientId, ...(readOnly ? { is_read: true } : {}) });
     },
   };
 }

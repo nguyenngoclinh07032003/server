@@ -37,7 +37,7 @@ export function createRoleRepository(context) {
 
     // Xóa dòng role, trả số dòng đã xóa.
     deleteRole(roleId) {
-      return Role.destroy({ ...options, where: { role_id: roleId } });
+      return roles.deleteById(roleId);
     },
 
     // Đếm tài khoản đang giữ role (mọi trạng thái).

@@ -1,0 +1,399 @@
+{
+  "notifications.countUnread": {
+    "calls": [
+      {
+        "model": "notification",
+        "op": "count",
+        "options": {
+          "_type": "Object",
+          "where": {
+            "_type": "Object",
+            "is_read": false,
+            "recipient_id": "5"
+          }
+        }
+      }
+    ],
+    "results": [
+      4
+    ]
+  },
+  "notifications.markRead": {
+    "calls": [
+      {
+        "model": "notification",
+        "op": "count",
+        "options": {
+          "_type": "Object",
+          "where": {
+            "_type": "Object",
+            "notification_id": "9",
+            "recipient_id": "5"
+          }
+        }
+      },
+      {
+        "model": "notification",
+        "op": "update",
+        "values": {
+          "_type": "Object",
+          "is_read": true,
+          "read_at": "<Date>"
+        },
+        "options": {
+          "_type": "Object",
+          "where": {
+            "_type": "Object",
+            "is_read": false,
+            "notification_id": "9",
+            "recipient_id": "5"
+          }
+        }
+      },
+      {
+        "model": "notification",
+        "op": "count",
+        "options": {
+          "_type": "Object",
+          "where": {
+            "_type": "Object",
+            "notification_id": "9",
+            "recipient_id": "6"
+          }
+        }
+      }
+    ],
+    "results": [
+      1,
+      0
+    ]
+  },
+  "notifications.deleteOne": {
+    "calls": [
+      {
+        "model": "notification",
+        "op": "destroy",
+        "options": {
+          "_type": "Object",
+          "where": {
+            "_type": "Object",
+            "notification_id": "9",
+            "recipient_id": "5"
+          }
+        }
+      }
+    ],
+    "results": [
+      2
+    ]
+  },
+  "notifications.deleteMany": {
+    "calls": [
+      {
+        "model": "notification",
+        "op": "destroy",
+        "options": {
+          "_type": "Object",
+          "where": {
+            "_type": "Object",
+            "recipient_id": "5"
+          }
+        }
+      },
+      {
+        "model": "notification",
+        "op": "destroy",
+        "options": {
+          "_type": "Object",
+          "where": {
+            "_type": "Object",
+            "is_read": true,
+            "recipient_id": "5"
+          }
+        }
+      }
+    ],
+    "results": [
+      2,
+      2
+    ]
+  },
+  "uploads.countAttachments": {
+    "calls": [
+      {
+        "model": "attachment",
+        "op": "count",
+        "options": {
+          "_type": "Object",
+          "where": {
+            "_type": "Object",
+            "request_id": "7"
+          }
+        }
+      },
+      {
+        "model": "attachment",
+        "op": "count",
+        "options": {
+          "_type": "Object",
+          "where": {
+            "_type": "Object",
+            "visit_id": "8"
+          }
+        }
+      }
+    ],
+    "results": [
+      3,
+      3
+    ]
+  },
+  "uploads.deleteAttachment": {
+    "calls": [
+      {
+        "model": "attachment",
+        "op": "destroy",
+        "options": {
+          "_type": "Object",
+          "where": {
+            "_type": "Object",
+            "attachment_id": "4"
+          }
+        }
+      }
+    ],
+    "results": [
+      "<undefined>"
+    ]
+  },
+  "roles.deleteRole": {
+    "calls": [
+      {
+        "model": "role",
+        "op": "destroy",
+        "options": {
+          "_type": "Object",
+          "where": {
+            "_type": "Object",
+            "role_id": "2"
+          }
+        }
+      }
+    ],
+    "results": [
+      2
+    ]
+  },
+  "service-catalog.existsServiceName": {
+    "calls": [
+      {
+        "model": "service",
+        "op": "count",
+        "options": {
+          "_type": "Object",
+          "where": {
+            "_type": "Object",
+            "Op.and": [
+              {
+                "_type": "Where",
+                "attribute": {
+                  "_type": "Fn",
+                  "args": [
+                    {
+                      "_type": "Fn",
+                      "args": [
+                        {
+                          "_type": "Col",
+                          "col": "service_name"
+                        }
+                      ],
+                      "fn": "btrim"
+                    }
+                  ],
+                  "fn": "lower"
+                },
+                "comparator": "=",
+                "logic": {
+                  "_type": "Fn",
+                  "args": [
+                    "Sửa Tivi"
+                  ],
+                  "fn": "lower"
+                }
+              }
+            ],
+            "category_id": "4"
+          }
+        }
+      },
+      {
+        "model": "service",
+        "op": "count",
+        "options": {
+          "_type": "Object",
+          "where": {
+            "_type": "Object",
+            "Op.and": [
+              {
+                "_type": "Where",
+                "attribute": {
+                  "_type": "Fn",
+                  "args": [
+                    {
+                      "_type": "Fn",
+                      "args": [
+                        {
+                          "_type": "Col",
+                          "col": "service_name"
+                        }
+                      ],
+                      "fn": "btrim"
+                    }
+                  ],
+                  "fn": "lower"
+                },
+                "comparator": "=",
+                "logic": {
+                  "_type": "Fn",
+                  "args": [
+                    "Sửa tivi"
+                  ],
+                  "fn": "lower"
+                }
+              }
+            ],
+            "category_id": "4",
+            "service_id": {
+              "_type": "Object",
+              "Op.ne": "9"
+            }
+          }
+        }
+      }
+    ],
+    "results": [
+      true,
+      false
+    ]
+  },
+  "service-categories.existsCategoryName": {
+    "calls": [
+      {
+        "model": "service_category",
+        "op": "count",
+        "options": {
+          "_type": "Object",
+          "where": {
+            "_type": "Object",
+            "Op.and": [
+              {
+                "_type": "Where",
+                "attribute": {
+                  "_type": "Fn",
+                  "args": [
+                    {
+                      "_type": "Fn",
+                      "args": [
+                        {
+                          "_type": "Col",
+                          "col": "category_name"
+                        }
+                      ],
+                      "fn": "btrim"
+                    }
+                  ],
+                  "fn": "lower"
+                },
+                "comparator": "=",
+                "logic": {
+                  "_type": "Fn",
+                  "args": [
+                    "Điện"
+                  ],
+                  "fn": "lower"
+                }
+              }
+            ]
+          }
+        }
+      },
+      {
+        "model": "service_category",
+        "op": "count",
+        "options": {
+          "_type": "Object",
+          "where": {
+            "_type": "Object",
+            "Op.and": [
+              {
+                "_type": "Where",
+                "attribute": {
+                  "_type": "Fn",
+                  "args": [
+                    {
+                      "_type": "Fn",
+                      "args": [
+                        {
+                          "_type": "Col",
+                          "col": "category_name"
+                        }
+                      ],
+                      "fn": "btrim"
+                    }
+                  ],
+                  "fn": "lower"
+                },
+                "comparator": "=",
+                "logic": {
+                  "_type": "Fn",
+                  "args": [
+                    "Điện"
+                  ],
+                  "fn": "lower"
+                }
+              }
+            ],
+            "category_id": {
+              "_type": "Object",
+              "Op.ne": "3"
+            }
+          }
+        }
+      }
+    ],
+    "results": [
+      true,
+      false
+    ]
+  },
+  "loyalty.walletCodeExists": {
+    "calls": [
+      {
+        "model": "customer_voucher",
+        "op": "count",
+        "options": {
+          "_type": "Object",
+          "where": {
+            "_type": "Object",
+            "voucher_code": "DIEM20KAAA"
+          }
+        }
+      },
+      {
+        "model": "customer_voucher",
+        "op": "count",
+        "options": {
+          "_type": "Object",
+          "where": {
+            "_type": "Object",
+            "voucher_code": "DIEM20KBBB"
+          }
+        }
+      }
+    ],
+    "results": [
+      true,
+      false
+    ]
+  }
+}

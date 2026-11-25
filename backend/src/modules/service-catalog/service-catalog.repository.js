@@ -95,15 +95,11 @@ export function createServiceCatalogRepository(context) {
 
     // So sánh tên không phân biệt hoa thường và bỏ khoảng trắng hai đầu, trong cùng danh mục.
     async existsServiceName(categoryId, serviceName, excludeServiceId = null) {
-      const count = await Service.count({
-        ...options,
-        where: {
-          category_id: categoryId,
-          ...(excludeServiceId ? { service_id: { [Op.ne]: excludeServiceId } } : {}),
-          [Op.and]: [where(fn('lower', fn('btrim', col('service_name'))), fn('lower', serviceName.trim()))],
-        },
+      return services.exists({
+        category_id: categoryId,
+        ...(excludeServiceId ? { service_id: { [Op.ne]: excludeServiceId } } : {}),
+        [Op.and]: [where(fn('lower', fn('btrim', col('service_name'))), fn('lower', serviceName.trim()))],
       });
-      return count > 0;
     },
 
     // Thêm dịch vụ (chỉ các cột trong serviceFields), trả ID dạng chuỗi.

@@ -21,6 +21,8 @@ export function createLoyaltyRepository(context) {
   } = models;
   // Sổ điểm: chỉ đọc qua base (ghi đi qua insertPointTransaction, có trigger cộng điểm).
   const pointHistory = createBaseRepository(context, { model: 'loyalty_point_transaction', idColumn: 'point_transaction_id' });
+  // Ví voucher: chỉ đọc qua base (kiểm mã trùng); ghi vẫn qua insertWalletVoucher.
+  const wallet = createBaseRepository(context, { model: 'customer_voucher', idColumn: 'customer_voucher_id' });
 
   // Mẫu voucher còn hiệu lực tại thời điểm now.
   const activeWhere = (now) => ({
@@ -89,7 +91,7 @@ export function createLoyaltyRepository(context) {
 
     // Mã voucher trong ví đã có ai dùng chưa (để sinh mã không trùng).
     async walletCodeExists(code) {
-      return (await CustomerVoucher.count({ ...options, where: { voucher_code: code } })) > 0;
+      return wallet.exists({ voucher_code: code });
     },
 
     // Thêm voucher vào ví khách, trả object thuần.
