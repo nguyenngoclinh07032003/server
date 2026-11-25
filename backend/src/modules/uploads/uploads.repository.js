@@ -1,5 +1,6 @@
 import { Op } from 'sequelize';
 import { ormContext } from '../../db/orm-context.js';
+import { createBaseRepository } from '../../db/base.repository.js';
 
 // Các cột của bảng attachment được đọc ra / trả về.
 const ATTACHMENT_FIELDS = [
@@ -18,6 +19,12 @@ export function createUploadsRepository(context) {
     repair_visit: RepairVisit,
     technician_assignment: Assignment,
   } = models;
+  // Cột ghi được = đúng các cột uploads.service truyền khi tải ảnh (+ description khi sửa ghi chú).
+  const attachments = createBaseRepository(context, {
+    model: 'attachment', idColumn: 'attachment_id', attributes: ATTACHMENT_FIELDS,
+    writable: ['request_id', 'visit_id', 'evidence_type', 'uploaded_by', 'original_file_name', 'storage_reference',
+      'mime_type', 'file_size', 'description'],
+  });
 
   return {
     // Đơn thuộc khách có user_id này; null nếu không có hoặc của người khác.
@@ -77,7 +84,7 @@ export function createUploadsRepository(context) {
 
     // Cập nhật ghi chú của ảnh.
     async updateDescription(attachmentId, description) {
-      await Attachment.update({ description }, { ...options, where: { attachment_id: attachmentId } });
+      await attachments.update(attachmentId, { description }, { reread: false });
     },
 
     // Xóa bản ghi ảnh trong DB (file trên Cloudinary do service xóa riêng).
@@ -100,14 +107,13 @@ export function createUploadsRepository(context) {
 
     // Thêm bản ghi ảnh, trả về object thuần chỉ gồm các cột ATTACHMENT_FIELDS (thiếu thì null).
     async insertAttachment(fields) {
-      const created = await Attachment.create(fields, { ...options });
-      const row = created.get({ plain: true });
+      const row = await attachments.insert(fields);
       return Object.fromEntries(ATTACHMENT_FIELDS.map((k) => [k, row[k] ?? null]));
     },
 
     // Lấy 1 ảnh theo ID; null nếu không có.
     findAttachmentById(attachmentId) {
-      return Attachment.findOne({ ...options, attributes: ATTACHMENT_FIELDS, where: { attachment_id: attachmentId }, raw: true });
+      return attachments.findById(attachmentId);
     },
 
     // Theo đơn: ảnh khách gửi kèm đơn + ảnh thợ chụp ở mọi lần sửa của đơn đó. Theo lần sửa: chỉ ảnh lần sửa.
