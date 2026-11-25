@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { AppError } from '../../shared/utils/app-error.js';
 import { createMaterialsRepository } from './materials.repository.js';
+import { toId } from '../../shared/utils/format.js';
 
 // ?q= tìm theo tên, không phân biệt hoa thường và dấu (vd. "gas", "ong dong").
 // querySchema: chỉ cho phép tham số q (tối đa 100 ký tự), .strict() chặn tham số lạ.
@@ -8,8 +9,6 @@ const querySchema = z.object({ q: z.string().trim().max(100).optional() }).stric
 
 // Bỏ dấu tiếng Việt + chữ thường để so khớp tên.
 const fold = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase();
-// ID dạng số nếu nằm trong safe integer, ngược lại giữ chuỗi.
-const toId = (v) => (Number.isSafeInteger(Number(v)) ? Number(v) : String(v));
 // toPrice: ép đơn giá NUMERIC về Number (giữ null nếu vật tư chưa niêm yết giá).
 const toPrice = (v) => (v == null ? null : Number(v));
 

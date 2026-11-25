@@ -951,7 +951,7 @@ export function createTechnicianJobsService({
       const rows = await repository().listMaterials();
       return {
         items: rows.map((m) => ({
-          material_id: Number.isSafeInteger(Number(m.material_id)) ? Number(m.material_id) : String(m.material_id),
+          material_id: toId(m.material_id),
           material_name: m.material_name,
           unit_of_measure: m.unit_of_measure,
           unit_price: m.unit_price == null ? null : Number(m.unit_price),
@@ -994,7 +994,7 @@ export function createTechnicianJobsService({
       rows = rows.slice(0, OPEN_REQUEST_LIMIT);
       return {
         items: rows.map((r) => ({
-          request_id: Number.isSafeInteger(Number(r.request_id)) ? Number(r.request_id) : String(r.request_id),
+          request_id: toId(r.request_id),
           request_code: r.request_code,
           request_status: r.request_status,
           problem_description: r.problem_description ?? null,
@@ -1006,8 +1006,8 @@ export function createTechnicianJobsService({
           contact_phone: maskPhone(r.contact_phone_snapshot),
           created_at: r.created_at ? new Date(r.created_at).toISOString() : null,
           services: (r.items || []).map((it) => ({
-            request_service_id: Number.isSafeInteger(Number(it.request_service_id)) ? Number(it.request_service_id) : String(it.request_service_id),
-            service_id: Number.isSafeInteger(Number(it.service_id)) ? Number(it.service_id) : String(it.service_id),
+            request_service_id: toId(it.request_service_id),
+            service_id: toId(it.service_id),
             service_name: it.service_name_snapshot,
             selected_price: Number(it.selected_price || 0).toFixed(2),
           })),

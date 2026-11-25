@@ -41,14 +41,14 @@ import {
   updatePendingRequestSchema,
 } from './customer-requests.validator.js';
 import { parseOrThrow } from '../../shared/utils/validation.js';
-import { isoOrNull } from '../../shared/utils/format.js';
+import { isoOrNull, toId } from '../../shared/utils/format.js';
 
 // log = bộ ghi log riêng của module này (gắn nhãn "CustomerRequests" để dễ lọc).
 const log = logger.child('CustomerRequests');
 
 // Địa chỉ trong sổ -> DTO cho app (kèm tên phường/xã Hà Nội tra theo ward_code).
 const toAddressDto = (a) => ({
-  address_id: Number.isSafeInteger(Number(a.address_id)) ? Number(a.address_id) : String(a.address_id),
+  address_id: toId(a.address_id),
   address_text: a.address_text,
   contact_name: a.contact_name,
   contact_phone: a.contact_phone,
@@ -330,7 +330,7 @@ export function createCustomerRequestsService({
           const amounts = pricing.amounts ?? {};
           return {
             lines: lines.map((l) => ({
-              service_id: safeIdOut(l.service_id),
+              service_id: toId(l.service_id),
               service_name: l.service_name_snapshot,
               unit_price: Number(l.selected_price),
               quantity: l.quantity,
@@ -837,7 +837,7 @@ export function createCustomerRequestsService({
         const request = await ownRequest(repo, userId, requestId);
         const t = await repo.findTracking(requestId);
         const base = {
-          request_id: safeIdOut(request.request_id),
+          request_id: toId(request.request_id),
           request_status: request.request_status,
           // Tọa độ nhà khách chụp lúc đặt (null = địa chỉ chưa có tọa độ), để app vẽ điểm đến / tính quãng đường.
           destination: toGeoPoint(request.service_latitude, request.service_longitude),
@@ -857,7 +857,7 @@ export function createCustomerRequestsService({
         return {
           ...base,
           technician: {
-            technician_id: safeIdOut(a.technician_id),
+            technician_id: toId(a.technician_id),
             full_name: t.profile?.full_name ?? null,
             // Chỉ lộ SĐT thợ khi thợ còn đang phục vụ đơn này.
             phone: active ? (t.profile?.phone ?? null) : null,
@@ -869,10 +869,10 @@ export function createCustomerRequestsService({
           },
           // Thợ phụ đang làm cùng (đơn nhiều loại dịch vụ): không trả SĐT, khách liên hệ qua thợ chính.
           support_technicians: (t.supports || []).map((s) => ({
-            technician_id: safeIdOut(s.technician_id),
+            technician_id: toId(s.technician_id),
             full_name: s.full_name,
             rating_average: s.rating_avg != null ? Math.round(Number(s.rating_avg) * 10) / 10 : null,
-            category_ids: s.category_ids.map(safeIdOut),
+            category_ids: s.category_ids.map(toId),
           })),
           journey: {
             assignment_status: a.assignment_status,
@@ -997,7 +997,7 @@ export function createCustomerRequestsService({
           const customer = await repo.findCustomerByUserId(userId);
           const deleted = customer ? await repo.deleteAddress(addressId, customer.customer_id) : 0;
           if (!deleted) throw new AppError(404, 'ADDRESS_NOT_FOUND', 'Address not found.');
-          return { address_id: safeIdOut(addressId), deleted: true };
+          return { address_id: toId(addressId), deleted: true };
         });
         log.operation('DELETE', 'service_address', { addressId });
         return result;
@@ -1016,5 +1016,3 @@ export function createCustomerRequestsService({
   }
 }
 
-// ID ra API: number nếu an toàn, ngược lại chuỗi; ngày -> ISO hoặc null.
-const safeIdOut = (v) => (v == null ? null : (Number.isSafeInteger(Number(v)) ? Number(v) : String(v)));

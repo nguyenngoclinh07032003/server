@@ -222,3 +222,19 @@ test('Đơn khắc phục trong 3 ngày: tạo đơn WARRANTY nguồn REWORK mi�
     assert.equal((await call('STAFF', 'POST', '/3/rework', { preferred_time: future(30), note: 'x' })).status, 400);
   } finally { server.close(); }
 });
+
+test('Id không có giá trị trả null, không phải 0: đơn thường không có đơn gốc; không tìm được thợ cũ khi tạo đơn khắc phục', async () => {
+  const { state, service } = fixture();
+  state.requests[0].original_request_id = null; // DB trả NULL cho đơn thường
+  const { server, call } = await start(service);
+  try {
+    const list = await call('STAFF', 'GET', '/all');
+    assert.equal(list.status, 200);
+    assert.deepEqual(list.body.data.items.map((i) => i.original_request_id), [null, null], 'web hiện "Đơn gốc: #0" nếu trả 0');
+
+    state.latestTechnician = null;
+    const rework = await call('STAFF', 'POST', '/3/rework', { preferred_time: future(30), note: 'Tivi lại mất hình sau 1 ngày' });
+    assert.equal(rework.status, 201);
+    assert.deepEqual(rework.body.data.original_technician, { technician_id: null, assigned: false, reasons: ['NOT_AVAILABLE'] });
+  } finally { server.close(); }
+});

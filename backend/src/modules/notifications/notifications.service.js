@@ -3,7 +3,7 @@ import { logger } from '../../shared/utils/logger.js';
 import { AppError } from '../../shared/utils/app-error.js';
 import { createNotificationsRepository } from './notifications.repository.js';
 import { parseOrThrow as sharedParse, pageFields } from '../../shared/utils/validation.js';
-import { isoOrNull } from '../../shared/utils/format.js';
+import { isoOrNull, toId } from '../../shared/utils/format.js';
 
 // Logger con có nhãn 'Notifications' để dễ lọc log.
 const log = logger.child('Notifications');
@@ -19,16 +19,14 @@ const idSchema = z.object({ id: z.string().regex(/^[1-9]\d{0,18}$/, 'Invalid ID.
 // Parse Zod (input thiếu thì coi là {}); lỗi trả 400 với vị trí 'query'.
 const parseOrThrow = (schema, input, message) => sharedParse(schema, input ?? {}, message, 'query');
 
-// ID dạng số nếu nằm trong safe integer, ngược lại giữ chuỗi.
-const toNum = (v) => (v == null ? null : (Number.isSafeInteger(Number(v)) ? Number(v) : String(v)));
 // Dòng notification -> object trả về app (notification_type đổi tên thành type).
 const toDto = (r) => ({
-  notification_id: toNum(r.notification_id),
+  notification_id: toId(r.notification_id),
   type: r.notification_type,
   title: r.title,
   body: r.body ?? null,
   icon: r.icon ?? null,
-  request_id: toNum(r.request_id),
+  request_id: toId(r.request_id),
   is_read: Boolean(r.is_read),
   created_at: isoOrNull(r.created_at),
   read_at: isoOrNull(r.read_at),
@@ -57,7 +55,7 @@ export function createNotificationsService({ repository = createNotificationsRep
       const { id } = parseOrThrow(idSchema, { id: String(rawId ?? '') }, 'Invalid notification ID.');
       const repo = repository();
       if (!await repo.markRead(id, userId)) throw new AppError(404, 'NOTIFICATION_NOT_FOUND', 'Notification not found.');
-      return { notification_id: toNum(id), is_read: true, unread_count: Number(await repo.countUnread(userId)) };
+      return { notification_id: toId(id), is_read: true, unread_count: Number(await repo.countUnread(userId)) };
     },
 
     // Đánh dấu đã đọc tất cả; trả số dòng đã đổi.
@@ -76,7 +74,7 @@ export function createNotificationsService({ repository = createNotificationsRep
       if (!deleted) throw new AppError(404, 'NOTIFICATION_NOT_FOUND', 'Notification not found.');
       const unreadCount = Number(await repo.countUnread(userId));
       log.operation('DELETE', 'notification', { notificationId: id });
-      return { notification_id: toNum(id), deleted: true, unread_count: unreadCount };
+      return { notification_id: toId(id), deleted: true, unread_count: unreadCount };
     },
 
     // Xóa đã đọc cho nút dọn thông báo đã xử lý trên web.

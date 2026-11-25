@@ -7,7 +7,7 @@ import { withTransaction } from '../../db/transaction.js';
 import { createUploadsRepository } from './uploads.repository.js';
 import { uploadFieldsSchema, attachmentIdParamSchema, updateAttachmentSchema, detectImageMime, cleanFileName } from './uploads.validator.js';
 import { parseOrThrow as sharedParse } from '../../shared/utils/validation.js';
-import { isoOrNull } from '../../shared/utils/format.js';
+import { isoOrNull, toId } from '../../shared/utils/format.js';
 
 // Logger con có nhãn 'Uploads' để dễ lọc log.
 const log = logger.child('Uploads');
@@ -15,8 +15,6 @@ const log = logger.child('Uploads');
 // Số ảnh tối đa cho một đơn hoặc một lần sửa.
 export const MAX_ATTACHMENTS_PER_OWNER = 20;
 
-// ID trả về dạng số nếu nằm trong safe integer, ngược lại giữ chuỗi; null giữ null.
-const safeId = (v) => (v == null ? null : (Number.isSafeInteger(Number(v)) ? Number(v) : String(v)));
 
 // Parse Zod, lỗi trả 400 với vị trí 'body'.
 const parseOrThrow = (schema, input, message) => sharedParse(schema, input, message, 'body');
@@ -32,12 +30,12 @@ export function createUploadsService({
 } = {}) {
   // DTO trả ra app: không lộ storage_reference nội bộ, chỉ URL xem ảnh có chữ ký.
   const toDto = (row) => ({
-    attachment_id: safeId(row.attachment_id),
-    request_id: safeId(row.request_id),
-    visit_id: safeId(row.visit_id),
+    attachment_id: toId(row.attachment_id),
+    request_id: toId(row.request_id),
+    visit_id: toId(row.visit_id),
     evidence_type: row.evidence_type ?? null,
     // Bước thực hiện mà ảnh được gắn vào (PATCH /technician/jobs/:id/procedure/:stepId); null = chưa gắn.
-    procedure_step_id: safeId(row.procedure_step_id),
+    procedure_step_id: toId(row.procedure_step_id),
     image_url: storage.deliveryUrl(row.storage_reference),
     original_file_name: row.original_file_name,
     mime_type: row.mime_type,
@@ -151,7 +149,7 @@ export function createUploadsService({
       await repo.deleteAttachment(id);
       log.operation('DELETE', 'attachment', { attachmentId: id });
       await destroyStored(parseStorageReference(row.storage_reference)?.publicId);
-      return { attachment_id: safeId(id), deleted: true };
+      return { attachment_id: toId(id), deleted: true };
     },
 
     // Tải 1 ảnh: kiểm tra file + quyền gắn, đẩy lên Cloudinary rồi ghi bản ghi attachment.

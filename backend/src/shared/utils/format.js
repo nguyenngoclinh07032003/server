@@ -12,7 +12,9 @@ export function toIsoTimestamp(value) {
 export const isoOrNull = (value) => (value ? new Date(value).toISOString() : null);
 
 // ID BIGINT trả dạng số khi nằm trong giới hạn an toàn, lớn hơn giữ chuỗi để không mất chính xác.
+// Không có giá trị (null / undefined) -> null (trước đây ra 0 / "undefined", làm web hiện "Đơn gốc: #0").
 export function toId(value) {
+  if (value == null) return null;
   const numericId = Number(value);
   return Number.isSafeInteger(numericId) ? numericId : String(value);
 }

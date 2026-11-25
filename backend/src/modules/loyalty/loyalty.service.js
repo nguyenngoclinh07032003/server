@@ -7,7 +7,7 @@ import { tierForPoints, nextTierForPoints } from '../../shared/constants/loyalty
 import { createLoyaltyRepository } from './loyalty.repository.js';
 import { notifier as defaultNotifier } from '../notifications/notifications.notifier.js';
 import { parseOrThrow as sharedParse, pageFields } from '../../shared/utils/validation.js';
-import { isoOrNull } from '../../shared/utils/format.js';
+import { isoOrNull, toId } from '../../shared/utils/format.js';
 
 // Logger con có nhãn 'Loyalty' để dễ lọc log của phân hệ này.
 const log = logger.child('Loyalty');
@@ -30,15 +30,13 @@ const redeemSchema = z.object({
 // Parse Zod (input thiếu thì coi là {}); lỗi trả 400 kèm vị trí field (mặc định 'body').
 const parseOrThrow = (schema, input, message, field = 'body') => sharedParse(schema, input ?? {}, message, field);
 
-// ID dạng số nếu nằm trong safe integer, ngược lại giữ chuỗi.
-const toNum = (v) => (v == null ? null : (Number.isSafeInteger(Number(v)) ? Number(v) : String(v)));
 // Số tiền trả dạng chuỗi 2 chữ số thập phân (vd "50000.00"); null giữ null.
 const money = (v) => (v == null ? null : Number(v).toFixed(2));
 
 // Thông tin mẫu voucher cho app hiển thị. Không tính số tiền giảm ở đây (công thức tiền: AIAS Mức 1).
 // Đổi tên cột DB sang tên trường gọn cho app (vd. voucher_source -> source).
 const toVoucherDto = (v) => ({
-  voucher_id: toNum(v.voucher_id),
+  voucher_id: toId(v.voucher_id),
   source: v.voucher_source,
   code: v.voucher_code ?? null,
   label: v.label,
@@ -55,14 +53,14 @@ const toVoucherDto = (v) => ({
 const toWalletDto = (w, now) => {
   const expired = w.voucher_status === 'EXPIRED' || (w.voucher_status === 'AVAILABLE' && w.expires_at && new Date(w.expires_at) <= now);
   return {
-    customer_voucher_id: toNum(w.customer_voucher_id),
+    customer_voucher_id: toId(w.customer_voucher_id),
     code: w.voucher_code,
     status: expired ? 'EXPIRED' : w.voucher_status,
     issued_at: isoOrNull(w.issued_at),
     expires_at: isoOrNull(w.expires_at),
     used_at: isoOrNull(w.used_at),
-    source_request_id: toNum(w.source_request_id),
-    used_request_id: toNum(w.used_request_id),
+    source_request_id: toId(w.source_request_id),
+    used_request_id: toId(w.used_request_id),
     voucher: toVoucherDto(w.voucher),
   };
 };
@@ -99,12 +97,12 @@ export function createLoyaltyService({
         tier: toTierDto(tierForPoints(lifetime)),
         next_tier: next ? { ...toTierDto(next), points_needed: next.min_lifetime_points - lifetime } : null,
         history: history.rows.map((h) => ({
-          point_transaction_id: toNum(h.point_transaction_id),
+          point_transaction_id: toId(h.point_transaction_id),
           reason_type: h.reason_type,
           points_delta: Number(h.points_delta),
           title: h.title,
-          request_id: toNum(h.request_id),
-          customer_voucher_id: toNum(h.customer_voucher_id),
+          request_id: toId(h.request_id),
+          customer_voucher_id: toId(h.customer_voucher_id),
           created_at: isoOrNull(h.created_at),
         })),
         pagination: { page: f.page, limit: f.limit, total, totalPages: Math.ceil(total / f.limit) || 1 },

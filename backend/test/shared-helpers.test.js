@@ -94,3 +94,13 @@ test('ok: trả envelope success với status / code / message; lỗi chuyển s
     server.close();
   }
 });
+
+test('toId: số an toàn -> number, BIGINT lớn -> chuỗi, không có giá trị -> null', async () => {
+  const { toId } = await import('../src/shared/utils/format.js');
+  assert.equal(toId(5), 5);
+  assert.equal(toId('42'), 42);
+  assert.equal(toId('9223372036854775807'), '9223372036854775807', 'không mất chính xác');
+  assert.equal(toId(null), null);
+  assert.equal(toId(undefined), null);
+  assert.deepEqual([1, null, '2'].map(toId), [1, null, 2], 'dùng được với .map');
+});
