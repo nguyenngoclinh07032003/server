@@ -8,6 +8,7 @@ import { createLoyaltyRepository } from './loyalty.repository.js';
 import { notifier as defaultNotifier } from '../notifications/notifications.notifier.js';
 import { parseOrThrow as sharedParse, pageFields, ID_PATTERN } from '../../shared/utils/validation.js';
 import { isoOrNull, toId } from '../../shared/utils/format.js';
+import { pageMeta } from '../../shared/utils/response.js';
 
 // Logger con có nhãn 'Loyalty' để dễ lọc log của phân hệ này.
 const log = logger.child('Loyalty');
@@ -105,7 +106,7 @@ export function createLoyaltyService({
           customer_voucher_id: toId(h.customer_voucher_id),
           created_at: isoOrNull(h.created_at),
         })),
-        pagination: { page: f.page, limit: f.limit, total, totalPages: Math.ceil(total / f.limit) || 1 },
+        pagination: pageMeta(f, total),
       };
     },
 

@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { AppError } from '../../shared/utils/app-error.js';
 import { createServiceReviewsRepository } from './service-reviews.repository.js';
 import { parseOrThrow as sharedParse, pageFields, ID_PATTERN } from '../../shared/utils/validation.js';
+import { pageMeta } from '../../shared/utils/response.js';
 
 // paramsSchema: kiểm tra id dịch vụ phải là số nguyên dương (1..19 chữ số).
 const paramsSchema = z.object({ id: z.string().regex(ID_PATTERN, 'Invalid ID.') });
@@ -51,7 +52,7 @@ export function createServiceReviewsService({ repository = createServiceReviewsR
           review_text: r.review_text ?? null,
           created_at: r.created_at ? new Date(r.created_at).toISOString() : null,
         })),
-        pagination: { page: f.page, limit: f.limit, total, totalPages: Math.ceil(total / f.limit) || 1 },
+        pagination: pageMeta(f, total),
       };
     },
   };

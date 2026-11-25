@@ -4,6 +4,7 @@ import { parseOrThrow, idParam, pageFields } from '../../shared/utils/validation
 import { toId } from '../../shared/utils/format.js';
 import { ActivitySink } from '../../shared/logger/activity-sink.js';
 import { createActivityLogRepository } from './activity-log.repository.js';
+import { pageMeta } from '../../shared/utils/response.js';
 
 const log = logger.child('ActivityLog');
 
@@ -131,7 +132,7 @@ export function createActivityLogService({
           meta: e.meta ?? null,
           request_id: e.request_id ?? null,
         })),
-        pagination: { page: q.page, limit: q.limit, total: Number(total), totalPages: Math.ceil(Number(total) / q.limit) || 1 },
+        pagination: pageMeta(q, Number(total)),
         retention: { max_entries: maxEntries },
       };
     },

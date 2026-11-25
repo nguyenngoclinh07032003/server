@@ -12,6 +12,7 @@ import { defaultDispatch } from '../dispatch/dispatch.service.js';
 import { warrantyInfo } from '../customer-requests/warranty-policy.js';
 import { parseOrThrow as sharedParse, isoDateTime, pageFields } from '../../shared/utils/validation.js';
 import { isoOrNull } from '../../shared/utils/format.js';
+import { pageMeta } from '../../shared/utils/response.js';
 
 const log = logger.child('OfficeReviews');
 
@@ -79,7 +80,7 @@ export function createOfficeReviewsService({
           customer_name: r.customer?.customer_name ?? r.contact_name_snapshot, address_text: r.service_address_snapshot,
           problem_description: r.problem_description, created_at: r.created_at, updated_at: r.updated_at,
         })),
-        pagination: { page: q.page, limit: q.limit, total: count },
+        pagination: pageMeta(q, count),
       };
     },
 
@@ -192,7 +193,7 @@ export function createOfficeReviewsService({
             },
           };
         }),
-        pagination: { page: q.page, limit: q.limit, total: count, totalPages: Math.ceil(count / q.limit) || 1 },
+        pagination: pageMeta(q, count),
       };
     },
 

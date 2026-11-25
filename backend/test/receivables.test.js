@@ -99,7 +99,7 @@ test('Danh sách công nợ: chỉ đơn còn nợ, quá hạn lên đầu, có 
     assert.equal(batchCalls.at(-1), 4, 'số tiền cả danh sách tính một lượt');
     const { items, summary, pagination } = res.body.data;
     assert.deepEqual(items.map((i) => i.request_id), [1, 2, 4], 'đơn đã trả đủ / COMPLETED không có trong danh sách');
-    assert.deepEqual(pagination, { page: 1, limit: 20, total: 3 });
+    assert.deepEqual(pagination, { page: 1, limit: 20, total: 3, totalPages: 1 });
     assert.equal(summary.overdue_count, 1);
     const first = items[0];
     assert.equal(first.remaining_amount, 200000);

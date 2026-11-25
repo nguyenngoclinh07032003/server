@@ -51,6 +51,7 @@ import { workNotices } from '../notifications/work-notices.js';
 import { createBillingOps } from '../billing/billing.service.js';
 import { createBillingRepository } from '../billing/billing.repository.js';
 import { parseOrThrow as sharedParse } from '../../shared/utils/validation.js';
+import { pageMeta } from '../../shared/utils/response.js';
 
 // Nghiệp vụ hóa đơn dùng trong transaction của thợ (hoàn thành đơn, thu tiền mặt).
 const defaultBilling = (client) => createBillingOps(createBillingRepository(client));
@@ -285,7 +286,7 @@ export function createTechnicianJobsService({
       const total = Number(result.total);
       return {
         items: result.items.map(toTechnicianJob),
-        pagination: { page: f.page, limit: f.limit, total, totalPages: Math.ceil(total / f.limit) || 1 },
+        pagination: pageMeta(f, total),
       };
     },
 
@@ -555,7 +556,7 @@ export function createTechnicianJobsService({
           expertise_rating: n(r.expertise_rating),
           created_at: r.created_at ? new Date(r.created_at).toISOString() : null,
         })),
-        pagination: { page: f.page, limit: f.limit, total: Number(count), totalPages: Math.ceil(Number(count) / f.limit) || 1 },
+        pagination: pageMeta(f, Number(count)),
       };
     },
 

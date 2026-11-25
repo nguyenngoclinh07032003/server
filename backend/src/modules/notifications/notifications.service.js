@@ -4,6 +4,7 @@ import { AppError } from '../../shared/utils/app-error.js';
 import { createNotificationsRepository } from './notifications.repository.js';
 import { parseOrThrow as sharedParse, pageFields, ID_PATTERN } from '../../shared/utils/validation.js';
 import { isoOrNull, toId } from '../../shared/utils/format.js';
+import { pageMeta } from '../../shared/utils/response.js';
 
 // Logger con có nhãn 'Notifications' để dễ lọc log.
 const log = logger.child('Notifications');
@@ -46,7 +47,7 @@ export function createNotificationsService({ repository = createNotificationsRep
       return {
         items: rows.map(toDto),
         unread_count: Number(unread),
-        pagination: { page: f.page, limit: f.limit, total: Number(count), totalPages: Math.ceil(Number(count) / f.limit) || 1 },
+        pagination: pageMeta(f, Number(count)),
       };
     },
 

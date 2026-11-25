@@ -8,6 +8,7 @@ import {
 } from './user-query.validator.js';
 import { AppError } from '../../shared/utils/app-error.js';
 import { parseOrThrow } from '../../shared/utils/validation.js';
+import { pageMeta } from '../../shared/utils/response.js';
 
 // Kiểm tra đầu vào bằng schema và chuyển lỗi thành định dạng thống nhất của API.
 function parse(schema, input) {
@@ -46,12 +47,7 @@ export function createUserQueryService({
           full_name: row.full_name,
           phone: row.phone,
         })),
-        pagination: {
-          page: input.page,
-          limit: input.limit,
-          total: Number(result.total),
-          totalPages: Math.ceil(Number(result.total) / input.limit),
-        },
+        pagination: pageMeta(input, result.total),
       };
     },
     // Lấy danh sách quyền của tài khoản theo ID hợp lệ.

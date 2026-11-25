@@ -117,3 +117,10 @@ test('ID_PATTERN / parseOrThrow: một định dạng id; lỗi ở gốc schema
   assert.deepEqual(fieldOf(''), [400, 'VALIDATION_ERROR', 'Invalid data.', ''], 'giữ field "" như parse tự viết cũ');
   assert.deepEqual(fieldOf('query')[3], 'query');
 });
+
+test('pageMeta: luôn đủ page / limit / total / totalPages; rỗng vẫn là 1 trang; total chuỗi (COUNT của Postgres) đổi sang số', async () => {
+  const { pageMeta } = await import('../src/shared/utils/response.js');
+  assert.deepEqual(pageMeta({ page: 1, limit: 20 }, 0), { page: 1, limit: 20, total: 0, totalPages: 1 });
+  assert.deepEqual(pageMeta({ page: 2, limit: 20 }, 21), { page: 2, limit: 20, total: 21, totalPages: 2 });
+  assert.deepEqual(pageMeta({ page: 1, limit: 20, status: 'X' }, '40'), { page: 1, limit: 20, total: 40, totalPages: 2 }, 'bỏ trường lọc khác');
+});

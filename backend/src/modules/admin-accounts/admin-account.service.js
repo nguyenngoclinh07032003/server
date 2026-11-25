@@ -18,6 +18,7 @@ import { notifier as defaultNotifier } from '../notifications/notifications.noti
 import { accountNotices } from '../notifications/account-notices.js';
 import { isUniqueViolation, isForeignKeyViolation } from '../../shared/utils/db-errors.js';
 import { parseOrThrow } from '../../shared/utils/validation.js';
+import { pageMeta } from '../../shared/utils/response.js';
 
 const log = logger.child('AdminAccountService');
 // Quản trị tài khoản (/admin/accounts): tạo tài khoản khách hàng, xem danh sách/chi tiết, đổi trạng thái, xóa.
@@ -79,12 +80,7 @@ export function createAdminAccountService({
         const result = await users.listAccounts(filters);
         return {
           items: result.items.map(toAccountListItem),
-          pagination: {
-            page: filters.page,
-            limit: filters.limit,
-            total: Number(result.total),
-            totalPages: Math.ceil(Number(result.total) / filters.limit),
-          },
+          pagination: pageMeta(filters, result.total),
         };
       },
 

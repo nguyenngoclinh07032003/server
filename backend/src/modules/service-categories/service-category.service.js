@@ -6,6 +6,7 @@ import { createBaseService } from '../../shared/base.service.js';
 import { createServiceCategoryRepository } from './service-category.repository.js';
 import { toCategory, toCategoryDetail, toCategoryListItem } from './service-category.mapper.js';
 import { isUniqueViolation } from '../../shared/utils/db-errors.js';
+import { pageMeta } from '../../shared/utils/response.js';
 import {
   categoryListQuerySchema,
   createCategorySchema,
@@ -68,7 +69,7 @@ export function createServiceCategoryService({
         const total = Number(result.total);
         return {
           items: result.items.map(toCategoryListItem),
-          pagination: { page: filters.page, limit: filters.limit, total, totalPages: Math.ceil(total / filters.limit) },
+          pagination: pageMeta(filters, total),
         };
       },
 

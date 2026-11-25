@@ -11,6 +11,7 @@ import { detectImageMime, cleanFileName } from '../uploads/uploads.validator.js'
 import { createServiceCatalogRepository } from './service-catalog.repository.js';
 import { buildServiceWorkbook, readServiceWorkbook } from './service-catalog.excel.js';
 import { isUniqueViolation } from '../../shared/utils/db-errors.js';
+import { pageMeta } from '../../shared/utils/response.js';
 import {
   toAdminService,
   toAdminServiceListItem,
@@ -211,12 +212,7 @@ export function createServiceCatalogService({
         const total = Number(result.total);
         return {
           items: result.items.map(toAdminServiceListItem),
-          pagination: {
-            page: filters.page,
-            limit: filters.limit,
-            total,
-            totalPages: Math.ceil(total / filters.limit),
-          },
+          pagination: pageMeta(filters, total),
         };
       },
 

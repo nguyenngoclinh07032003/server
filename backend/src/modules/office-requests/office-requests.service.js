@@ -20,6 +20,7 @@ import { createBillingOps } from '../billing/billing.service.js';
 import { defaultWorkingDays, noopWorkingDays } from '../holidays/holidays.service.js';
 import { createBillingRepository } from '../billing/billing.repository.js';
 import { officeListQuerySchema, officeCancelSchema, reworkSchema, STATUS_GROUPS } from './office-requests.validator.js';
+import { pageMeta } from '../../shared/utils/response.js';
 
 const log = logger.child('OfficeRequests');
 
@@ -109,7 +110,7 @@ export function createOfficeRequestsService({
             payment_summary: payments.get(String(r.request_id)) ?? null,
           };
         }),
-        pagination: { page: q.page, limit: q.limit, total: count, totalPages: Math.ceil(count / q.limit) || 1 },
+        pagination: pageMeta(q, count),
       };
     },
 

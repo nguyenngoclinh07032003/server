@@ -42,6 +42,7 @@ import {
 } from './customer-requests.validator.js';
 import { parseOrThrow } from '../../shared/utils/validation.js';
 import { isoOrNull, toId } from '../../shared/utils/format.js';
+import { pageMeta } from '../../shared/utils/response.js';
 
 // log = bộ ghi log riêng của module này (gắn nhãn "CustomerRequests" để dễ lọc).
 const log = logger.child('CustomerRequests');
@@ -526,12 +527,7 @@ export function createCustomerRequestsService({
         if (!customer) {
           return {
             items: [],
-            pagination: {
-              page: filters.page,
-              limit: filters.limit,
-              total: 0,
-              totalPages: 1,
-            },
+            pagination: pageMeta(filters, 0),
           };
         }
         const result = await repo.listCustomerRequests({
@@ -547,12 +543,7 @@ export function createCustomerRequestsService({
         const total = Number(result.total);
         return {
           items: result.items.map(toCustomerRequestSummary),
-          pagination: {
-            page: filters.page,
-            limit: filters.limit,
-            total,
-            totalPages: Math.ceil(total / filters.limit) || 1,
-          },
+          pagination: pageMeta(filters, total),
         };
       },
 

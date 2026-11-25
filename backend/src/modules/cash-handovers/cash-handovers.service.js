@@ -10,6 +10,7 @@ import { notifier as defaultNotifier } from '../notifications/notifications.noti
 import { workNotices } from '../notifications/work-notices.js';
 import { PERMISSIONS } from '../../shared/constants/permissions.js';
 import { createCashHandoversRepository, ACTIVE_HANDOVER_STATUSES } from './cash-handovers.repository.js';
+import { pageMeta } from '../../shared/utils/response.js';
 import {
   submitHandoverSchema, confirmHandoverSchema, rejectHandoverSchema,
   technicianListQuerySchema, officeListQuerySchema,
@@ -84,7 +85,7 @@ export function createCashHandoversService({
     async listMine(technicianId, query) {
       const q = parseOrThrow(technicianListQuerySchema, query ?? {}, 'Invalid parameters.', 'query');
       const { rows, count } = await base.repository().listHandovers({ technicianId, status: q.status, limit: q.limit, offset: (q.page - 1) * q.limit });
-      return { items: rows.map(toHandover), pagination: { page: q.page, limit: q.limit, total: count } };
+      return { items: rows.map(toHandover), pagination: pageMeta(q, count) };
     },
 
     // POST /technician/handovers — chỉ nộp khoản tiền mặt CHÍNH THỢ đã xác nhận nhận, chưa nằm trong đợt còn hiệu lực.
@@ -124,7 +125,7 @@ export function createCashHandoversService({
       const { rows, count } = await base.repository().listHandovers({
         technicianId: q.technician_id, status: q.status, limit: q.limit, offset: (q.page - 1) * q.limit,
       });
-      return { items: rows.map(toHandover), pagination: { page: q.page, limit: q.limit, total: count } };
+      return { items: rows.map(toHandover), pagination: pageMeta(q, count) };
     },
 
     // GET /office/handovers/:id — chi tiết một đợt bàn giao.

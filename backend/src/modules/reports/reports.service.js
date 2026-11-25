@@ -6,6 +6,7 @@ import { vnYmd } from '../../shared/utils/vn-date.js';
 import { STATUS_GROUPS } from '../office-requests/office-requests.validator.js';
 import { createReportsRepository } from './reports.repository.js';
 import { periodSchema, jobsQuerySchema, MAX_PERIOD_DAYS, DEFAULT_PERIOD_DAYS } from './reports.validator.js';
+import { pageMeta } from '../../shared/utils/response.js';
 
 const log = logger.child('Reports');
 
@@ -159,7 +160,7 @@ export function createReportsService({ repository = createReportsRepository, now
             updated_at: toIsoTimestamp(r.updated_at),
           };
         }),
-        pagination: { page: q.page, limit: q.limit, total: Number(total), totalPages: Math.ceil(Number(total) / q.limit) || 1 },
+        pagination: pageMeta(q, Number(total)),
       };
     },
   };

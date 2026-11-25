@@ -10,6 +10,7 @@ import { createBillingRepository } from '../billing/billing.repository.js';
 import { createReceivablesRepository } from './receivables.repository.js';
 import { listReceivablesSchema, followUpSchema } from './receivables.validator.js';
 import { diffDaysYmd, vnYmd, ymdOf } from '../../shared/utils/vn-date.js';
+import { pageMeta } from '../../shared/utils/response.js';
 
 const log = logger.child('Receivables');
 
@@ -94,7 +95,7 @@ export function createReceivablesService({
       return {
         items: page.map((o) => toItem(o.row, o.amounts, latest.get(String(o.row.request_id)), o.due)),
         summary: { overdue_count: owing.filter((o) => o.due.is_overdue).length },
-        pagination: { page: q.page, limit: q.limit, total: filtered.length },
+        pagination: pageMeta(q, filtered.length),
       };
     },
 
