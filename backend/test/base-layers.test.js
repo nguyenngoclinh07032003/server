@@ -97,3 +97,13 @@ test('Base repository (tùy chọn mới): chọn cột, kiểu khóa, tự ghi 
   assert.ok(plain, 'mặc định: mọi cột, khóa UPDATE, không tự ghi updated_at');
   assert.throws(() => createBaseRepository(fakeContext([]), { model: 'item', idColumn: 'item_id', writable: ['name'], lock: 'EXCLUSIVE' }), TypeError);
 });
+
+test('Base repository chỉ đọc: không khai writable thì findById được, insert / update báo lỗi', async () => {
+  const calls = [];
+  const repo = createBaseRepository(fakeContext(calls), { model: 'item', idColumn: 'item_id', attributes: ['item_id'] });
+  await repo.findById(1);
+  assert.equal(calls.length, 1);
+  await assert.rejects(repo.insert({ name: 'A' }), TypeError);
+  await assert.rejects(repo.update(1, { name: 'A' }), TypeError);
+  assert.equal(calls.length, 1, 'không ghi gì');
+});

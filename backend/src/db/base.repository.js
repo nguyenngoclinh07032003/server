@@ -9,7 +9,7 @@ const DB_NOW_UTC = "statement_timestamp() AT TIME ZONE 'UTC'";
 // Repository CRUD dùng chung cho 1 bảng có model Sequelize: tìm theo khóa chính, thêm, sửa.
 // Repository của module gọi base cho phần CRUD đơn giản, còn truy vấn nghiệp vụ (include, raw SQL) vẫn tự viết.
 // model = tên model trong sequelize.models.js; idColumn = cột khóa chính; writable = cột được phép ghi
-// (chặn mass assignment: khóa khác bị bỏ qua). context = transaction hoặc client như mọi repository
+// (chặn mass assignment: khóa khác bị bỏ qua; bỏ trống = chỉ đọc). context = transaction hoặc client như mọi repository
 // (hoặc bộ { models, options } có sẵn, như read.repository.js — test dùng model giả).
 // Tùy chọn (mặc định giữ hành vi cũ):
 //  - attributes: cột findById đọc ra (mặc định mọi cột) — tránh đọc thừa dữ liệu, nhất là PII.
@@ -18,8 +18,12 @@ const DB_NOW_UTC = "statement_timestamp() AT TIME ZONE 'UTC'";
 export function createBaseRepository(context, { model, idColumn, writable, attributes, lock = 'UPDATE', touchUpdatedAt = false }) {
   const { models, options } = context?.models ? context : ormContext(context);
   const Model = models[model];
-  if (!Model || !idColumn || !writable?.length || !LOCKS[lock]) throw new TypeError(`Invalid base repository config for ${model}`);
-  const allowed = new Set(writable);
+  // Không khai writable = repository chỉ đọc (insert / update báo lỗi); khai mảng rỗng là cấu hình sai.
+  if (!Model || !idColumn || (writable && !writable.length) || !LOCKS[lock]) throw new TypeError(`Invalid base repository config for ${model}`);
+  const allowed = new Set(writable ?? []);
+  const assertWritable = () => {
+    if (!writable) throw new TypeError(`Base repository for ${model} is read-only`);
+  };
   // Chỉ giữ cột được phép ghi; undefined bị bỏ (null vẫn ghi NULL).
   const pick = (fields) => Object.fromEntries(Object.entries(fields).filter(([key, value]) => allowed.has(key) && value !== undefined));
 
@@ -39,6 +43,7 @@ export function createBaseRepository(context, { model, idColumn, writable, attri
 
     // Thêm 1 dòng, trả object thường (có khóa chính DB vừa sinh).
     async insert(fields) {
+      assertWritable();
       const row = await Model.create(pick(fields), { ...options });
       return row.get({ plain: true });
     },
@@ -46,6 +51,7 @@ export function createBaseRepository(context, { model, idColumn, writable, attri
     // Sửa theo khóa chính; không có cột nào hợp lệ thì không ghi. reread = true (mặc định) đọc lại bản mới nhất,
     // false thì không tốn thêm câu SELECT (trả undefined).
     async update(id, fields, { reread = true } = {}) {
+      assertWritable();
       const values = pick(fields);
       if (Object.keys(values).length) {
         if (touchUpdatedAt) values.updated_at = literal(DB_NOW_UTC);

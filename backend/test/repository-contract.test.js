@@ -75,7 +75,8 @@ test('service-categories: findCategoryById khóa NO KEY UPDATE (cần transactio
   assert.equal(calls[0][2].attributes, undefined, 'đọc mọi cột');
   await repo.findCategoryById(3);
   assert.equal(lockOf(calls[1][2]), null);
-  assert.throws(() => createServiceCategoryRepository(noTx).findCategoryById(3, { forUpdate: true }), TypeError);
+  // Bên gọi luôn await: lỗi đồng bộ hay promise bị từ chối đều là "await thì ném TypeError".
+  await assert.rejects(async () => createServiceCategoryRepository(noTx).findCategoryById(3, { forUpdate: true }), TypeError);
 
   calls.length = 0;
   const id = await repo.insertCategory({ category_name: 'Điện', is_active: true, category_id: 99, extra: 1 });
@@ -130,11 +131,15 @@ test('uploads: findAttachmentById đọc đúng 12 cột; insertAttachment trả
   assert.equal(lockOf(calls[0][2]), null);
 
   calls.length = 0;
-  const created = await repo.insertAttachment({ request_id: 7, uploaded_by: 3, storage_reference: 'a/b.webp', mime_type: 'image/webp' });
+  // Đúng 9 cột mà uploads.service truyền khi tải ảnh (có cả giá trị null).
+  const input = { request_id: 7, visit_id: null, evidence_type: null, uploaded_by: 3, original_file_name: 'a.jpg',
+    storage_reference: 'a/b.webp', mime_type: 'image/webp', file_size: 1024, description: null };
+  const created = await repo.insertAttachment(input);
   assert.deepEqual(Object.keys(created), ATTACHMENT_FIELDS);
   assert.equal(created.attachment_id, 9);
   assert.equal(created.visit_id, null);
-  assert.deepEqual(written(calls[0][2], calls[0][3]), ['mime_type', 'request_id', 'storage_reference', 'uploaded_by']);
+  assert.equal(created.procedure_step_id, null, 'cột không truyền -> null');
+  assert.deepEqual(written(calls[0][2], calls[0][3]), Object.keys(input).sort(), 'không làm rơi cột nào khi thêm ảnh');
 
   calls.length = 0;
   assert.equal(await repo.updateDescription(4, 'Ảnh mặt trước'), undefined);
