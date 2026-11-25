@@ -1,5 +1,6 @@
-import { Op, Transaction } from 'sequelize';
+import { Op } from 'sequelize';
 import { ormContext } from '../../db/orm-context.js';
+import { createBaseRepository } from '../../db/base.repository.js';
 
 const ROLE_FIELDS = ['role_id', 'role_code', 'role_name', 'description', 'is_internal'];
 
@@ -7,17 +8,15 @@ const ROLE_FIELDS = ['role_id', 'role_code', 'role_name', 'description', 'is_int
 export function createRoleRepository(context) {
   const { models, options } = ormContext(context);
   const { role: Role, permission: Permission, role_permission: RolePermission, user_account: Account } = models;
+  // role_code chỉ ghi lúc tạo; updateRole không bao giờ truyền cột này.
+  const roles = createBaseRepository(context, {
+    model: 'role', idColumn: 'role_id', attributes: ROLE_FIELDS, writable: ['role_code', 'role_name', 'description', 'is_internal'],
+  });
 
   return {
     // Đọc một dòng role (không kèm quyền); forUpdate = true thì khóa dòng (SELECT ... FOR UPDATE), cần transaction.
     findRoleById(roleId, { forUpdate = false } = {}) {
-      return Role.findOne({
-        ...options,
-        where: { role_id: roleId },
-        attributes: ROLE_FIELDS,
-        ...(forUpdate ? { lock: Transaction.LOCK.UPDATE } : {}),
-        raw: true,
-      });
+      return roles.findById(roleId, { forUpdate });
     },
 
     // Tìm role theo role_code; không có thì null.
@@ -27,19 +26,13 @@ export function createRoleRepository(context) {
 
     // Thêm role mới (luôn is_internal = true), trả role_id dạng chuỗi.
     async insertRole({ roleCode, roleName, description }) {
-      const role = await Role.create(
-        { role_code: roleCode, role_name: roleName, description, is_internal: true },
-        { ...options, fields: ['role_code', 'role_name', 'description', 'is_internal'] },
-      );
+      const role = await roles.insert({ role_code: roleCode, role_name: roleName, description, is_internal: true });
       return String(role.role_id);
     },
 
     // Chỉ ghi các cột có mặt trong patch; role_code không bao giờ được sửa.
     async updateRole(roleId, { roleName, description }) {
-      const data = {};
-      if (roleName !== undefined) data.role_name = roleName;
-      if (description !== undefined) data.description = description;
-      await Role.update(data, { ...options, where: { role_id: roleId }, fields: Object.keys(data) });
+      await roles.update(roleId, { role_name: roleName, description }, { reread: false });
     },
 
     // Xóa dòng role, trả số dòng đã xóa.
