@@ -1,5 +1,6 @@
 import { Op } from 'sequelize';
 import { ormContext } from '../../db/orm-context.js';
+import { createBaseRepository } from '../../db/base.repository.js';
 
 // Truy vấn cho bước văn phòng: nghiệm thu (WF2) và thẩm định bảo hành (WF4). Chỉ SQL qua ORM, không có nghiệp vụ.
 export function createOfficeReviewsRepository(context) {
@@ -13,15 +14,22 @@ export function createOfficeReviewsRepository(context) {
   const EXTENSION_ATTRIBUTES = ['visit_id', 'request_id', 'visit_number', 'visit_status', 'scheduled_start', 'scheduled_end',
     'extension_status', 'extension_requested_at', 'proposed_end', 'extension_reason', 'extension_decided_at', 'extension_decision_notes'];
 
+  // Đơn: chỉ đọc (đổi trạng thái đi qua changeStatus); chỉ lấy cột cần cho duyệt, không lấy SĐT / địa chỉ.
+  const requests = createBaseRepository(context, {
+    model: 'service_request', idColumn: 'request_id',
+    attributes: ['request_id', 'request_code', 'customer_id', 'request_type', 'request_status', 'original_request_id',
+      'warranty_days', 'warranty_start_date', 'warranty_end_date'],
+  });
+  // Lượt đến: chỉ các cột của quyết định gia hạn (office-reviews.service.decideExtension).
+  const visits = createBaseRepository(context, {
+    model: 'repair_visit', idColumn: 'visit_id',
+    writable: ['scheduled_end', 'extension_status', 'extension_decided_by', 'extension_decided_at', 'extension_decision_notes'],
+  });
+
   return {
     // Thông tin đơn (kèm cột bảo hành); forUpdate = true thì khóa dòng.
     async findRequest(requestId, { forUpdate = false } = {}) {
-      return Request.findOne({
-        ...options, where: { request_id: requestId }, raw: true,
-        attributes: ['request_id', 'request_code', 'customer_id', 'request_type', 'request_status', 'original_request_id',
-          'warranty_days', 'warranty_start_date', 'warranty_end_date'],
-        ...(forUpdate ? { lock: true } : {}),
-      });
+      return requests.findById(requestId, { forUpdate });
     },
 
     // Đổi trạng thái đơn (kèm các cột fields nếu có) và ghi một dòng request_status_history.
@@ -82,7 +90,7 @@ export function createOfficeReviewsRepository(context) {
 
     // Cập nhật các cột truyền vào của lượt đến.
     async updateVisit(visitId, fields) {
-      await Visit.update(fields, { ...options, where: { visit_id: visitId } });
+      await visits.update(visitId, fields, { reread: false });
     },
 
     // Ghi một dòng lịch sử đổi lịch.
