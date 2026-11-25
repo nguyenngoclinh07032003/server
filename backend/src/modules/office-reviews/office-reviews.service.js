@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { withTransaction } from '../../db/transaction.js';
+import { createBaseService } from '../../shared/base.service.js';
 import { AppError } from '../../shared/utils/app-error.js';
 import { logger } from '../../shared/utils/logger.js';
 import { sanitizeRichText } from '../../shared/utils/security.js';
@@ -63,12 +64,11 @@ export function createOfficeReviewsService({
   // Duyệt bảo hành xong thì tự gán thợ (module dispatch).
   dispatch = defaultDispatch,
 } = {}) {
+  const base = createBaseService({ transaction, repository });
   // Kiểm tra id, khóa dòng đơn (FOR UPDATE); không có thì 404. Phải gọi trong transaction.
   async function lockRequest(repo, rawId) {
     const { id } = parse(idSchema, { id: rawId }, 'Invalid request ID.');
-    const request = await repo.findRequest(id, { forUpdate: true });
-    if (!request) throw new AppError(404, 'REQUEST_NOT_FOUND', 'Request not found.');
-    return request;
+    return base.orNotFound(await repo.findRequest(id, { forUpdate: true }), 'REQUEST_NOT_FOUND', 'Request not found.');
   }
 
   return {
@@ -93,8 +93,7 @@ export function createOfficeReviewsService({
     // Lưu ý: nhận cả đơn còn ở trạng thái chờ thanh toán, miễn số tiền còn lại (billing.outstanding) = 0.
     async decideAcceptance(staffId, rawId, input) {
       const data = parse(acceptanceSchema, input, 'Invalid acceptance decision.');
-      const result = await transaction(async (client) => {
-        const repo = repository(client);
+      const result = await base.inTransaction(async (repo, client) => {
         const request = await lockRequest(repo, rawId);
         if (!['READY_FOR_ACCEPTANCE', ...AWAITING_PAYMENT_STATUSES].includes(request.request_status)) {
           throw new AppError(409, 'NOT_PENDING_REVIEW', 'The request is not awaiting acceptance.');
@@ -138,8 +137,7 @@ export function createOfficeReviewsService({
     // Lưu ý: đơn gốc đã hết bảo hành vẫn duyệt được; kết quả có warning APPROVED_OUT_OF_WARRANTY.
     async decideWarranty(staffId, rawId, input) {
       const data = parse(warrantySchema, input, 'Invalid warranty decision.');
-      const result = await transaction(async (client) => {
-        const repo = repository(client);
+      const result = await base.inTransaction(async (repo, client) => {
         const request = await lockRequest(repo, rawId);
         if (request.request_status !== 'WARRANTY_PENDING') {
           throw new AppError(409, 'NOT_WARRANTY_PENDING', 'The request is not awaiting warranty review.');
@@ -207,8 +205,7 @@ export function createOfficeReviewsService({
     // Duyệt: dời giờ kết thúc lượt đến (theo scheduled_end gửi lên hoặc proposed_end của thợ), ghi schedule_change_history.
     async decideExtension(staffId, rawId, input) {
       const data = parse(extensionDecisionSchema, input, 'Invalid extension decision.');
-      const result = await transaction(async (client) => {
-        const repo = repository(client);
+      const result = await base.inTransaction(async (repo, client) => {
         const request = await lockRequest(repo, rawId);
         const visit = await repo.pendingExtensionVisit(request.request_id);
         if (!visit) throw new AppError(409, 'NO_PENDING_EXTENSION', 'The request has no extension awaiting a decision.');

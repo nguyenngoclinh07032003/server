@@ -1,8 +1,8 @@
-import { z } from 'zod';
 import { withTransaction } from '../../db/transaction.js';
+import { createBaseService } from '../../shared/base.service.js';
 import { AppError } from '../../shared/utils/app-error.js';
 import { logger } from '../../shared/utils/logger.js';
-import { parseOrThrow, idParam } from '../../shared/utils/validation.js';
+import { parseOrThrow } from '../../shared/utils/validation.js';
 import { sanitizeRichText } from '../../shared/utils/security.js';
 import { toId } from '../../shared/utils/format.js';
 import { phoneVariants } from '../../shared/utils/phone.js';
@@ -25,9 +25,6 @@ const log = logger.child('OfficeRequests');
 
 // Khách phản hồi lỗi trong 3 ngày sau khi đơn hoàn thành -> văn phòng tạo đơn khắc phục (miễn phí), cử lại thợ cũ.
 export const REWORK_WINDOW_DAYS = 3;
-const idSchema = z.object({ id: idParam });
-// Kiểm tra id đơn trên URL, trả về chuỗi id; sai thì ném 400.
-const parseId = (raw) => parseOrThrow(idSchema, { id: String(raw ?? '') }, 'Invalid request ID.', 'params').id;
 // Chuyển một dòng đơn thành phần tử danh sách cho web văn phòng (kèm nhãn trạng thái tiếng Việt).
 const toListItem = (r) => ({
   request_id: toId(r.request_id), request_code: r.request_code, request_type: r.request_type,
@@ -56,6 +53,11 @@ export function createOfficeRequestsService({
   // Chặn đặt lịch Chủ nhật / ngày lễ (văn phòng được vượt bằng allow_non_working_day); repository giả (test) -> không chặn.
   workingDays = repository === createOfficeRequestsRepository ? defaultWorkingDays : noopWorkingDays,
 } = {}) {
+  const base = createBaseService({ transaction, repository });
+  // Kiểm tra id đơn trên URL, trả về chuỗi id; sai thì ném 400.
+  const parseId = (raw) => base.parseIds({ id: raw }, 'Invalid request ID.').id;
+  // Đơn không có -> 404.
+  const requestFound = (row) => base.orNotFound(row, 'REQUEST_NOT_FOUND', 'Request not found.');
   // Khách đã có (customer_id) hoặc theo SĐT; chưa có thì tạo hồ sơ khách không tài khoản.
   // Trả { customer, created } — created = true khi vừa tạo hồ sơ mới.
   async function resolveCustomer(repo, data) {
@@ -115,8 +117,7 @@ export function createOfficeRequestsService({
     // warranty: thẻ bảo hành điện tử của đơn thường; đơn bảo hành / khắc phục kèm original_warranty của đơn gốc
     // để văn phòng đối soát hạn khi duyệt.
     async getRequest(rawId) {
-      const row = await customerRepository().findRequestById(parseId(rawId));
-      if (!row) throw new AppError(404, 'REQUEST_NOT_FOUND', 'Request not found.');
+      const row = requestFound(await customerRepository().findRequestById(parseId(rawId)));
       const original = row.original_request_id ? await repository().findWarrantyFields(row.original_request_id) : null;
       return {
         request: {
@@ -131,8 +132,8 @@ export function createOfficeRequestsService({
     // Lưu ý: khách không có tài khoản app (user_id null) thì thông báo trong app bị bỏ qua lặng lẽ.
     async createForCustomer(staffId, input) {
       const data = parseOrThrow(officeCreateRequestSchema, input, 'Invalid booking data.', 'body');
-      const result = await transaction(async (client) => {
-        const { customer, created } = await resolveCustomer(repository(client), data);
+      const result = await base.inTransaction(async (repo, client) => {
+        const { customer, created } = await resolveCustomer(repo, data);
         const booked = await booking.book(client, {
           customer, actorId: staffId, data, source: 'HOTLINE', historyReason: 'Văn phòng tạo đơn hộ khách qua hotline',
         });
@@ -155,9 +156,8 @@ export function createOfficeRequestsService({
     async cancelRequest(staffId, rawId, input) {
       const requestId = parseId(rawId);
       const { reason } = parseOrThrow(officeCancelSchema, input, 'Invalid cancellation reason.', 'body');
-      const result = await transaction(async (client) => {
-        const request = await repository(client).findRequest(requestId, { forUpdate: true });
-        if (!request) throw new AppError(404, 'REQUEST_NOT_FOUND', 'Request not found.');
+      const result = await base.inTransaction(async (repo, client) => {
+        const request = requestFound(await repo.findRequest(requestId, { forUpdate: true }));
         if (!STAFF_CANCELLABLE_STATUSES.includes(request.request_status)) {
           throw new AppError(409, 'CANNOT_CANCEL', 'Only requests that have not started repair can be cancelled.');
         }
@@ -177,11 +177,9 @@ export function createOfficeRequestsService({
     async createRework(staffId, rawId, input) {
       const originalId = parseId(rawId);
       const data = parseOrThrow(reworkSchema, input, 'Invalid rework data.', 'body');
-      const result = await transaction(async (client) => {
-        const repo = repository(client);
+      const result = await base.inTransaction(async (repo, client) => {
         const customerRepo = customerRepository(client);
-        const original = await repo.findRequest(originalId, { forUpdate: true });
-        if (!original) throw new AppError(404, 'REQUEST_NOT_FOUND', 'Request not found.');
+        const original = requestFound(await repo.findRequest(originalId, { forUpdate: true }));
         if (original.request_type !== 'STANDARD') {
           throw new AppError(409, 'NOT_REWORKABLE', 'Create the rework on the original (standard) request.');
         }

@@ -6,6 +6,7 @@ import { createImageStorage } from '../../shared/utils/image-storage.js';
 import { toMediaUrl } from '../../shared/utils/media-url.js';
 import { env } from '../../config/env.js';
 import { withTransaction } from '../../db/transaction.js';
+import { createBaseService } from '../../shared/base.service.js';
 import { detectImageMime, cleanFileName } from '../uploads/uploads.validator.js';
 import { createServiceCatalogRepository } from './service-catalog.repository.js';
 import { buildServiceWorkbook, readServiceWorkbook } from './service-catalog.excel.js';
@@ -40,18 +41,19 @@ function parseServiceId(serviceId) {
   return parsed.data.id;
 }
 
-const serviceNotFound = () => new AppError(404, 'SERVICE_NOT_FOUND', 'Service not found.');
-
 // Quản trị dịch vụ (ADMIN, MANAGER): tạo, sửa, bật/tắt, ảnh, import/export Excel; không xóa cứng.
 export function createServiceCatalogService({
   transaction = withTransaction,
   repository = createServiceCatalogRepository,
   storage = createImageStorage({ rootDir: env.UPLOAD_DIR }),
 } = {}) {
+  const base = createBaseService({ transaction, repository });
+  // Dịch vụ / ảnh không có -> 404.
+  const serviceFound = (row) => base.orNotFound(row, 'SERVICE_NOT_FOUND', 'Service not found.');
+  const imageFound = (row) => base.orNotFound(row, 'IMAGE_NOT_FOUND', 'Image not found.');
   // Khóa danh mục; requireActive dùng khi tạo, chuyển danh mục hoặc bật lại dịch vụ.
   async function lockCategory(services, categoryId, { requireActive }) {
-    const category = await services.findCategoryById(categoryId, { forUpdate: true });
-    if (!category) throw new AppError(404, 'CATEGORY_NOT_FOUND', 'Service category not found.');
+    const category = base.orNotFound(await services.findCategoryById(categoryId, { forUpdate: true }), 'CATEGORY_NOT_FOUND', 'Service category not found.');
     if (requireActive && !category.is_active)
       throw new AppError(409, 'CATEGORY_INACTIVE', 'The service category is inactive.');
     return category;
@@ -76,9 +78,7 @@ export function createServiceCatalogService({
 
   // Khóa dòng dịch vụ (cần transaction); không có -> 404.
   async function lockService(services, id) {
-    const current = await services.findServiceById(id, { forUpdate: true });
-    if (!current) throw serviceNotFound();
-    return current;
+    return serviceFound(await services.findServiceById(id, { forUpdate: true }));
   }
 
   // Tạo/sửa trong transaction có sẵn: dùng chung cho API tạo/sửa và import Excel.
@@ -161,8 +161,7 @@ export function createServiceCatalogService({
     assertImageFiles(files);
     const saved = [];
     try {
-      return await withNameConflict(() => transaction(async (client) => {
-        const services = repository(client);
+      return await withNameConflict(() => base.inTransaction(async (services) => {
         const serviceId = await work(services);
         if (files.length > 0) await attachImages(services, serviceId, files, account.user_id, saved);
         const [row, images] = await Promise.all([services.findServiceById(serviceId), services.listImages(serviceId)]);
@@ -191,8 +190,7 @@ export function createServiceCatalogService({
       // Dịch vụ bị tắt hoặc thuộc danh mục bị tắt trả 404 như không tồn tại.
       async getPublicServiceDetail(serviceId) {
         const id = parseServiceId(serviceId);
-        const row = await repository().findPublicServiceById(id);
-        if (!row) throw serviceNotFound();
+        const row = serviceFound(await repository().findPublicServiceById(id));
         return { service: { ...toPublicService(row), ...(await detailExtras(id)) } };
       },
 
@@ -200,7 +198,7 @@ export function createServiceCatalogService({
       async getPublicProcedure(serviceId) {
         const id = parseServiceId(serviceId);
         const services = repository();
-        if (!await services.findPublicServiceById(id)) throw serviceNotFound();
+        serviceFound(await services.findPublicServiceById(id));
         const steps = await services.listProcedureSteps(id);
         return { service_id: toId(id), steps: steps.map(toProcedureTemplateStep) };
       },
@@ -224,8 +222,7 @@ export function createServiceCatalogService({
       // Chi tiết quản trị (xem được cả dịch vụ đã ẩn).
       async getServiceDetail(serviceId) {
         const id = parseServiceId(serviceId);
-        const row = await repository().findServiceById(id);
-        if (!row) throw serviceNotFound();
+        const row = serviceFound(await repository().findServiceById(id));
         return { service: { ...toAdminService(row), ...(await detailExtras(id)) } };
       },
 
@@ -258,8 +255,7 @@ export function createServiceCatalogService({
       async updateServiceStatus(serviceId, input) {
         const id = parseServiceId(serviceId);
         const { is_active } = parseOrThrow(serviceStatusSchema, input, 'Invalid status.', 'body');
-        const result = await transaction(async (client) => {
-          const services = repository(client);
+        const result = await base.inTransaction(async (services) => {
           const current = await lockService(services, id);
           if (is_active && !current.is_active)
             await lockCategory(services, String(current.category_id), { requireActive: true });
@@ -276,14 +272,13 @@ export function createServiceCatalogService({
         if (!files?.length) {
           throw new AppError(400, 'VALIDATION_ERROR', 'No image selected.', [{ field: 'files', message: 'Send images in the "files" field.' }]);
         }
-        if (!(await repository().findServiceById(id))) throw serviceNotFound();
+        serviceFound(await repository().findServiceById(id));
         assertImageFiles(files);
         // Nén ảnh trước transaction để không giữ khóa dịch vụ trong lúc sharp xử lý.
         const saved = [];
         try {
           await saveImageFiles(id, files, saved);
-          const rows = await transaction(async (client) => {
-            const services = repository(client);
+          const rows = await base.inTransaction(async (services) => {
             await lockService(services, id);
             return insertImagesInTransaction(services, id, saved, account.user_id);
           });
@@ -299,10 +294,9 @@ export function createServiceCatalogService({
       async updateServiceImage(serviceId, imageId, input) {
         const ids = parseOrThrow(serviceImageParamSchema, { id: serviceId, imageId }, 'Invalid ID.', 'id');
         const data = parseOrThrow(updateServiceImageSchema, input, 'Invalid image data.', 'body');
-        const images = await transaction(async (client) => {
-          const services = repository(client);
+        const images = await base.inTransaction(async (services) => {
           await lockService(services, ids.id);
-          if (!(await services.findImage(ids.id, ids.imageId))) throw new AppError(404, 'IMAGE_NOT_FOUND', 'Image not found.');
+          imageFound(await services.findImage(ids.id, ids.imageId));
           if (data.is_primary) await services.clearPrimaryImage(ids.id);
           await services.updateImage(ids.imageId, data);
           return services.listImages(ids.id);
@@ -314,11 +308,9 @@ export function createServiceCatalogService({
       // Xóa dòng DB trong transaction rồi mới xóa file; xóa ảnh đại diện thì ảnh kế tiếp làm đại diện.
       async deleteServiceImage(serviceId, imageId) {
         const ids = parseOrThrow(serviceImageParamSchema, { id: serviceId, imageId }, 'Invalid ID.', 'id');
-        const { removed, images } = await transaction(async (client) => {
-          const services = repository(client);
+        const { removed, images } = await base.inTransaction(async (services) => {
           await lockService(services, ids.id);
-          const image = await services.findImage(ids.id, ids.imageId);
-          if (!image) throw new AppError(404, 'IMAGE_NOT_FOUND', 'Image not found.');
+          const image = imageFound(await services.findImage(ids.id, ids.imageId));
           await services.deleteImage(ids.imageId);
           let rest = await services.listImages(ids.id);
           if (image.is_primary && rest.length > 0) {
@@ -388,8 +380,7 @@ export function createServiceCatalogService({
         const saved = [];
         const summary = { created: 0, updated: 0, images: 0 };
         try {
-          await withNameConflict(() => transaction(async (client) => {
-            const services = repository(client);
+          await withNameConflict(() => base.inTransaction(async (services) => {
             for (const plan of plans) {
               try {
                 let serviceId = plan.id;

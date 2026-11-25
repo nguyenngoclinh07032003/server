@@ -8,6 +8,9 @@ import { createLeavesService } from '../src/modules/attendance/leaves.service.js
 import { createAttendanceService } from '../src/modules/attendance/attendance.service.js';
 import { createSalaryConfigService } from '../src/modules/salaries/salary-config.service.js';
 import { createHolidaysService } from '../src/modules/holidays/holidays.service.js';
+import { createOfficeRequestsService } from '../src/modules/office-requests/office-requests.service.js';
+import { createOfficeReviewsService } from '../src/modules/office-reviews/office-reviews.service.js';
+import { createServiceCatalogService } from '../src/modules/service-catalog/service-catalog.service.js';
 
 // Repository giả: mọi hàm trả null (không thấy dòng nào), trừ các hàm ghi đè trong overrides.
 const fakeRepo = (overrides = {}) => () => new Proxy(overrides, {
@@ -88,4 +91,34 @@ test('Ngày lễ: xóa ngày không có -> 404 HOLIDAY_NOT_FOUND, thêm trùng -
   const svc = createHolidaysService({ transaction, repository: fakeRepo({ async remove() { return 0; }, async insert() { return false; } }) });
   await rejects404(svc.remove('2026-12-25'), 'HOLIDAY_NOT_FOUND', 'Public holiday not found.');
   await assert.rejects(svc.create(1, { date: '2026-12-25', name: 'Giáng sinh' }), { status: 409, code: 'HOLIDAY_EXISTS' });
+});
+
+test('Văn phòng xử lý đơn: id sai -> 400, không thấy đơn -> 404', async () => {
+  const svc = createOfficeRequestsService({ transaction, repository: fakeRepo(), customerRepository: fakeRepo() });
+  const rework = { preferred_time: '2026-12-01T09:00:00+07:00', note: 'Máy vẫn chảy nước' };
+  await rejects400(svc.getRequest('x'), 'Invalid request ID.');
+  await rejects400(svc.cancelRequest(1, 'x', { reason: 'Khách đổi ý' }), 'Invalid request ID.');
+  await rejects400(svc.createRework(1, 'x', rework), 'Invalid request ID.');
+  await rejects404(svc.getRequest('5'), 'REQUEST_NOT_FOUND', 'Request not found.');
+  await rejects404(svc.cancelRequest(1, '5', { reason: 'Khách đổi ý' }), 'REQUEST_NOT_FOUND', 'Request not found.');
+  await rejects404(svc.createRework(1, '5', rework), 'REQUEST_NOT_FOUND', 'Request not found.');
+});
+
+test('Văn phòng duyệt: không thấy đơn -> 404 REQUEST_NOT_FOUND', async () => {
+  const svc = createOfficeReviewsService({ transaction, repository: fakeRepo() });
+  await rejects404(svc.decideAcceptance(1, '5', { decision: 'APPROVED' }), 'REQUEST_NOT_FOUND', 'Request not found.');
+  await rejects404(svc.decideWarranty(1, '5', { decision: 'APPROVED' }), 'REQUEST_NOT_FOUND', 'Request not found.');
+  await rejects404(svc.decideExtension(1, '5', { decision: 'APPROVED' }), 'REQUEST_NOT_FOUND', 'Request not found.');
+});
+
+test('Dịch vụ: không thấy dịch vụ / ảnh -> 404', async () => {
+  const none = createServiceCatalogService({ transaction, repository: fakeRepo(), storage: {} });
+  await rejects404(none.getServiceDetail('5'), 'SERVICE_NOT_FOUND', 'Service not found.');
+  await rejects404(none.updateServiceStatus('5', { is_active: false }), 'SERVICE_NOT_FOUND', 'Service not found.');
+  await rejects404(none.updateServiceImage('5', '6', { sort_order: 1 }), 'SERVICE_NOT_FOUND', 'Service not found.');
+
+  const service = { service_id: '5', category_id: '1', is_active: true };
+  const noImage = createServiceCatalogService({ transaction, repository: fakeRepo({ async findServiceById() { return service; } }), storage: {} });
+  await rejects404(noImage.updateServiceImage('5', '6', { sort_order: 1 }), 'IMAGE_NOT_FOUND', 'Image not found.');
+  await rejects404(noImage.deleteServiceImage('5', '6'), 'IMAGE_NOT_FOUND', 'Image not found.');
 });
