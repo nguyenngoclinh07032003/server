@@ -1,6 +1,6 @@
 import { logger } from '../../shared/utils/logger.js';
 import { AppError } from '../../shared/utils/app-error.js';
-import { parseOrThrow } from '../../shared/utils/validation.js';
+import { parseQuery } from '../../shared/utils/validation.js';
 import { toId, toIsoTimestamp } from '../../shared/utils/format.js';
 import { vnYmd } from '../../shared/utils/vn-date.js';
 import { STATUS_GROUPS } from '../office-requests/office-requests.validator.js';
@@ -38,7 +38,7 @@ export function createReportsService({ repository = createReportsRepository, now
   // from/to (ngày Việt Nam, gồm cả hai đầu) -> mốc UTC [from, to) cho truy vấn.
   // Thiếu to = hôm nay (giờ VN); thiếu from = lùi DEFAULT_PERIOD_DAYS ngày tính cả ngày to.
   function resolvePeriod(query) {
-    const q = parseOrThrow(periodSchema, query ?? {}, 'Invalid report period.', 'query');
+    const q = parseQuery(periodSchema, query, 'Invalid report period.');
     const to = q.to ?? vnDay(now());
     const from = q.from ?? vnDay(vnMidnightUtc(to) - (DEFAULT_PERIOD_DAYS - 1) * DAY_MS);
     const days = Math.round((vnMidnightUtc(to) - vnMidnightUtc(from)) / DAY_MS) + 1;
@@ -123,7 +123,7 @@ export function createReportsService({ repository = createReportsRepository, now
     // Lưu ý: số phút trễ tính theo now() của DB (now_utc), không theo đồng hồ của server Node.
     // Chi tiết một việc (SUC-113): GET /office/requests/:id.
     async jobs(query) {
-      const q = parseOrThrow(jobsQuerySchema, query ?? {}, 'Invalid parameters.', 'query');
+      const q = parseQuery(jobsQuerySchema, query);
       const { items, total } = await repository().listJobs({
         view: q.view, status: q.status ?? null, technicianId: q.technician_id ?? null,
         limit: q.limit, offset: (q.page - 1) * q.limit,

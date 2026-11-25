@@ -12,3 +12,14 @@ export const isUniqueViolation = (error) => error?.name === 'SequelizeUniqueCons
 
 // Vướng khóa ngoại (23503): dữ liệu tham chiếu không tồn tại, hoặc dòng còn được bảng khác tham chiếu.
 export const isForeignKeyViolation = (error) => error?.name === 'SequelizeForeignKeyConstraintError' || sqlState(error) === '23503';
+
+// Chạy work; lỗi trùng UNIQUE (23505) thì ném toError(error) (thường là AppError 409 có mã riêng), lỗi khác giữ nguyên.
+// Thay cho khối try { ... } catch (e) { if (isUniqueViolation(e)) throw ...; throw e; } lặp ở các service.
+export async function onUniqueViolation(work, toError) {
+  try {
+    return await work();
+  } catch (error) {
+    if (isUniqueViolation(error)) throw toError(error);
+    throw error;
+  }
+}

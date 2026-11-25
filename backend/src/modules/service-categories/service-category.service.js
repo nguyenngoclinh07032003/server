@@ -5,7 +5,7 @@ import { withTransaction } from '../../db/transaction.js';
 import { createBaseService } from '../../shared/base.service.js';
 import { createServiceCategoryRepository } from './service-category.repository.js';
 import { toCategory, toCategoryDetail, toCategoryListItem } from './service-category.mapper.js';
-import { isUniqueViolation } from '../../shared/utils/db-errors.js';
+import { onUniqueViolation } from '../../shared/utils/db-errors.js';
 import { pageMeta } from '../../shared/utils/response.js';
 import {
   categoryListQuerySchema,
@@ -23,15 +23,7 @@ const nameConflict = () => new AppError(409, 'CATEGORY_NAME_CONFLICT', 'A catego
 
 // Chạy work, đổi lỗi trùng UNIQUE thành 409 CATEGORY_NAME_CONFLICT.
 // Ràng buộc UNIQUE(category_name) ở DB là lớp chặn cuối khi hai request cùng tạo/sửa trùng tên.
-async function withNameConflict(work) {
-  try {
-    const result = await work();
-    return result;
-  } catch (error) {
-    if (isUniqueViolation(error)) throw nameConflict();
-    throw error;
-  }
-}
+const withNameConflict = (work) => onUniqueViolation(work, nameConflict);
 
 // Quản trị danh mục dịch vụ (ADMIN, MANAGER): tạo, sửa, bật/tắt; không xóa cứng.
 // Tắt danh mục ẩn dịch vụ của nó khỏi API công khai nhưng không đổi is_active của từng dịch vụ

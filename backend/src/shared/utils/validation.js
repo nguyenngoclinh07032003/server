@@ -17,6 +17,10 @@ export const pageFields = ({ maxLimit = 100, defaultLimit = 20, maxPage } = {}) 
   limit: z.coerce.number().int().min(1).max(maxLimit).default(defaultLimit),
 });
 
+// Đọc tham số query (?page&status...) theo schema; sai thì 400 'Invalid parameters.' với trường dự phòng 'query'.
+// Thay cho parseOrThrow(schema, query ?? {}, 'Invalid parameters.', 'query') lặp ở các service.
+export const parseQuery = (schema, query, message = 'Invalid parameters.') => parseOrThrow(schema, query ?? {}, message, 'query');
+
 // Parse bằng Zod; sai thì ném 400 VALIDATION_ERROR kèm danh sách trường lỗi theo hợp đồng API.
 // schema: luật kiểm tra (Zod); input: dữ liệu cần kiểm (req.body, req.query...); message: câu lỗi chung;
 // fallbackField: tên trường dùng khi lỗi không gắn với trường cụ thể nào.

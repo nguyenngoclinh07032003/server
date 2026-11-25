@@ -75,13 +75,13 @@ export function createLeavesService({
   return {
     // GET /attendance/me/schedule?month&year — lịch ca tháng của chính mình.
     mySchedule(actor, query) {
-      const q = parseOrThrow(myScheduleQuerySchema, query ?? {}, 'Invalid parameters.', 'query');
+      const q = base.parseQuery(myScheduleQuerySchema, query);
       return schedule(String(actor.userId), q.month, q.year);
     },
 
     // GET /attendance/schedule?userId&month&year — lịch ca của một nhân viên (bỏ userId = của mình).
     scheduleFor(actor, query) {
-      const q = parseOrThrow(scheduleQuerySchema, query ?? {}, 'Invalid parameters.', 'query');
+      const q = base.parseQuery(scheduleQuerySchema, query);
       return schedule(q.userId ?? String(actor.userId), q.month, q.year);
     },
 
@@ -146,14 +146,14 @@ export function createLeavesService({
 
     // GET /attendance/leaves/me?month&year — các lần nghỉ của chính mình.
     async listMine(actor, query) {
-      const q = parseOrThrow(myLeaveQuerySchema, query ?? {}, 'Invalid parameters.', 'query');
+      const q = base.parseQuery(myLeaveQuerySchema, query);
       const range = q.month ? gridRange(q.month, q.year, null) : {};
       return (await repository().listLeaves({ ...range, userId: String(actor.userId) })).map(toLeave);
     },
 
     // GET /attendance/leaves?status&month&year&userId — danh sách cho văn phòng (tối đa 500 dòng).
     async list(query) {
-      const q = parseOrThrow(leaveListQuerySchema, query ?? {}, 'Invalid parameters.', 'query');
+      const q = base.parseQuery(leaveListQuerySchema, query);
       const range = q.month ? gridRange(q.month, q.year, null) : {};
       return (await repository().listLeaves({ ...range, status: q.status ?? null, userId: q.userId ?? null })).map(toLeave);
     },

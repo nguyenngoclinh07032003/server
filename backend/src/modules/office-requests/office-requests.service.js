@@ -80,7 +80,7 @@ export function createOfficeRequestsService({
   return {
     // GET /office/requests/all — mọi đơn, lọc theo nhóm / trạng thái, loại, nguồn, khách; tìm theo mã đơn, tên, SĐT.
     async listRequests(query) {
-      const q = parseOrThrow(officeListQuerySchema, query ?? {}, 'Invalid parameters.', 'query');
+      const q = base.parseQuery(officeListQuerySchema, query);
       const statuses = q.status === 'ALL' ? null : (STATUS_GROUPS[q.status] ?? [q.status]);
       const repo = repository();
       const { rows, count } = await repo.listRequests({

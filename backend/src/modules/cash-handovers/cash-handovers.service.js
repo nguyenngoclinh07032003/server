@@ -83,7 +83,7 @@ export function createCashHandoversService({
 
     // GET /technician/handovers — các đợt bàn giao của chính thợ.
     async listMine(technicianId, query) {
-      const q = parseOrThrow(technicianListQuerySchema, query ?? {}, 'Invalid parameters.', 'query');
+      const q = base.parseQuery(technicianListQuerySchema, query);
       const { rows, count } = await base.repository().listHandovers({ technicianId, status: q.status, limit: q.limit, offset: (q.page - 1) * q.limit });
       return { items: rows.map(toHandover), pagination: pageMeta(q, count) };
     },
@@ -121,7 +121,7 @@ export function createCashHandoversService({
 
     // GET /office/handovers — văn phòng xem các đợt bàn giao (mặc định mọi trạng thái, mới nhất trước).
     async listForOffice(query) {
-      const q = parseOrThrow(officeListQuerySchema, query ?? {}, 'Invalid parameters.', 'query');
+      const q = base.parseQuery(officeListQuerySchema, query);
       const { rows, count } = await base.repository().listHandovers({
         technicianId: q.technician_id, status: q.status, limit: q.limit, offset: (q.page - 1) * q.limit,
       });

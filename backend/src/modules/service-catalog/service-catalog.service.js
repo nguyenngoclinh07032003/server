@@ -10,7 +10,6 @@ import { createBaseService } from '../../shared/base.service.js';
 import { detectImageMime, cleanFileName } from '../uploads/uploads.validator.js';
 import { createServiceCatalogRepository } from './service-catalog.repository.js';
 import { buildServiceWorkbook, readServiceWorkbook } from './service-catalog.excel.js';
-import { isUniqueViolation } from '../../shared/utils/db-errors.js';
 import { pageMeta } from '../../shared/utils/response.js';
 import {
   toAdminService,
@@ -68,15 +67,8 @@ export function createServiceCatalogService({
   }
 
   // Ràng buộc UNIQUE (category_id, service_name) ở DB là lớp chặn cuối khi kiểm tra ở service bị vượt qua.
-  async function withNameConflict(work) {
-    try {
-      return await work();
-    } catch (error) {
-      if (isUniqueViolation(error))
-        throw new AppError(409, 'SERVICE_NAME_CONFLICT', 'A service with this name already exists in this category.');
-      throw error;
-    }
-  }
+  const withNameConflict = (work) => base.onUnique(work,
+    () => new AppError(409, 'SERVICE_NAME_CONFLICT', 'A service with this name already exists in this category.'));
 
   // Khóa dòng dịch vụ (cần transaction); không có -> 404.
   async function lockService(services, id) {

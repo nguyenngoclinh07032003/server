@@ -5,7 +5,6 @@ import { logger } from '../../shared/utils/logger.js';
 import { parseOrThrow } from '../../shared/utils/validation.js';
 import { vnDate } from '../attendance/attendance.policy.js';
 import { createSalaryConfigRepository, USER_TABLES } from './salary-config.repository.js';
-import { isUniqueViolation } from '../../shared/utils/db-errors.js';
 import {
   toAllowance, toAttendanceBonus, toPosition, toPositionPolicy, toSalaryUser, toShiftRate,
 } from './salary-config.mapper.js';
@@ -98,42 +97,32 @@ export function createSalaryConfigService({
       // Lưu ý: trùng ngày hiệu lực bị DB chặn (UNIQUE) và đổi thành 409 *_EXISTS.
       async create(actorId, input) {
         const data = parseOrThrow(r.create, input ?? {}, `Invalid ${r.label.toLowerCase()}.`);
-        try {
-          const row = await base.inTransaction(async (repo) => {
-            if (!(await repo.findEmployee(data.userId)))
-              throw new AppError(404, 'EMPLOYEE_NOT_FOUND', 'Employee not found.', [{ field: 'userId', message: 'Employee not found.' }]);
-            const rowId = await repo.insertUserItem(resource, {
-              user_id: data.userId, ...r.fields(data), effective_date: data.effectiveDate, note: data.note ?? null,
-              created_by: actorId, updated_by: actorId,
-            });
-            return repo.findUserItem(resource, rowId);
+        const row = await base.onUnique(() => base.inTransaction(async (repo) => {
+          if (!(await repo.findEmployee(data.userId)))
+            throw new AppError(404, 'EMPLOYEE_NOT_FOUND', 'Employee not found.', [{ field: 'userId', message: 'Employee not found.' }]);
+          const rowId = await repo.insertUserItem(resource, {
+            user_id: data.userId, ...r.fields(data), effective_date: data.effectiveDate, note: data.note ?? null,
+            created_by: actorId, updated_by: actorId,
           });
-          log.operation('CREATE', r.table, { id: Number(row[USER_TABLES[resource].id]), userId: Number(data.userId) });
-          return r.map(row);
-        } catch (error) {
-          if (isUniqueViolation(error)) throw exists();
-          throw error;
-        }
+          return repo.findUserItem(resource, rowId);
+        }), exists);
+        log.operation('CREATE', r.table, { id: Number(row[USER_TABLES[resource].id]), userId: Number(data.userId) });
+        return r.map(row);
       },
 
       // Sửa ghi đè (tiền / ngày hiệu lực / ghi chú); không đổi được nhân viên hay loại ngày.
       async update(actorId, rawId, input) {
         const rowId = parseId(rawId, r.label.toLowerCase());
         const data = parseOrThrow(r.update, input ?? {}, `Invalid ${r.label.toLowerCase()}.`);
-        try {
-          const row = await base.inTransaction(async (repo) => {
-            found(await repo.findUserItem(resource, rowId));
-            await repo.updateUserItem(resource, rowId, {
-              ...r.fields(data), effective_date: data.effectiveDate, note: data.note, updated_by: actorId,
-            });
-            return repo.findUserItem(resource, rowId);
+        const row = await base.onUnique(() => base.inTransaction(async (repo) => {
+          found(await repo.findUserItem(resource, rowId));
+          await repo.updateUserItem(resource, rowId, {
+            ...r.fields(data), effective_date: data.effectiveDate, note: data.note, updated_by: actorId,
           });
-          log.operation('UPDATE', r.table, { id: Number(rowId) });
-          return r.map(row);
-        } catch (error) {
-          if (isUniqueViolation(error)) throw exists();
-          throw error;
-        }
+          return repo.findUserItem(resource, rowId);
+        }), exists);
+        log.operation('UPDATE', r.table, { id: Number(rowId) });
+        return r.map(row);
       },
 
       // Xóa cứng một dòng ghi đè.
@@ -247,44 +236,34 @@ export function createSalaryConfigService({
     // Thêm chính sách cho chức vụ; trùng ngày hiệu lực -> 409 POSITION_POLICY_EXISTS.
     async createPositionPolicy(actorId, input) {
       const data = parseOrThrow(positionPolicyCreateSchema, input ?? {}, 'Invalid position policy.');
-      try {
-        const row = await base.inTransaction(async (repo) => {
-          if (!(await repo.findPosition(data.positionId)))
-            throw new AppError(404, 'POSITION_NOT_FOUND', 'Position not found.', [{ field: 'positionId', message: 'Position not found.' }]);
-          const rowId = await repo.insertPolicy({
-            position_id: data.positionId, weekday_rate: data.weekdayRate, sunday_rate: data.sundayRate,
-            allowance: data.allowance, attendance_bonus: data.attendanceBonus, effective_date: data.effectiveDate,
-            note: data.note ?? null, created_by: actorId, updated_by: actorId,
-          });
-          return repo.findPolicy(rowId);
+      const row = await base.onUnique(() => base.inTransaction(async (repo) => {
+        if (!(await repo.findPosition(data.positionId)))
+          throw new AppError(404, 'POSITION_NOT_FOUND', 'Position not found.', [{ field: 'positionId', message: 'Position not found.' }]);
+        const rowId = await repo.insertPolicy({
+          position_id: data.positionId, weekday_rate: data.weekdayRate, sunday_rate: data.sundayRate,
+          allowance: data.allowance, attendance_bonus: data.attendanceBonus, effective_date: data.effectiveDate,
+          note: data.note ?? null, created_by: actorId, updated_by: actorId,
         });
-        log.operation('CREATE', 'salary_position_policy', { id: Number(row.policy_id), positionId: Number(data.positionId) });
-        return toPositionPolicy(row);
-      } catch (error) {
-        if (isUniqueViolation(error)) throw policyExists();
-        throw error;
-      }
+        return repo.findPolicy(rowId);
+      }), policyExists);
+      log.operation('CREATE', 'salary_position_policy', { id: Number(row.policy_id), positionId: Number(data.positionId) });
+      return toPositionPolicy(row);
     },
 
     // Sửa chính sách chức vụ (không đổi được chức vụ); trùng ngày hiệu lực -> 409.
     async updatePositionPolicy(actorId, rawId, input) {
       const rowId = parseId(rawId, 'position policy');
       const data = parseOrThrow(positionPolicyUpdateSchema, input ?? {}, 'Invalid position policy.');
-      try {
-        const row = await base.inTransaction(async (repo) => {
-          policyFound(await repo.findPolicy(rowId));
-          await repo.updatePolicy(rowId, {
-            weekday_rate: data.weekdayRate, sunday_rate: data.sundayRate, allowance: data.allowance,
-            attendance_bonus: data.attendanceBonus, effective_date: data.effectiveDate, note: data.note, updated_by: actorId,
-          });
-          return repo.findPolicy(rowId);
+      const row = await base.onUnique(() => base.inTransaction(async (repo) => {
+        policyFound(await repo.findPolicy(rowId));
+        await repo.updatePolicy(rowId, {
+          weekday_rate: data.weekdayRate, sunday_rate: data.sundayRate, allowance: data.allowance,
+          attendance_bonus: data.attendanceBonus, effective_date: data.effectiveDate, note: data.note, updated_by: actorId,
         });
-        log.operation('UPDATE', 'salary_position_policy', { id: Number(rowId) });
-        return toPositionPolicy(row);
-      } catch (error) {
-        if (isUniqueViolation(error)) throw policyExists();
-        throw error;
-      }
+        return repo.findPolicy(rowId);
+      }), policyExists);
+      log.operation('UPDATE', 'salary_position_policy', { id: Number(rowId) });
+      return toPositionPolicy(row);
     },
 
     // Xóa cứng một chính sách chức vụ.

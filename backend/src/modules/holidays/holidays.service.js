@@ -50,7 +50,7 @@ export function createHolidaysService({ transaction = withTransaction, repositor
   return {
     // GET /config/holidays, GET /attendance/holidays?from&to — tối đa 400 ngày; kèm luật Chủ nhật để app tô lịch.
     async list(query) {
-      const q = parseOrThrow(holidayRangeSchema, query ?? {}, 'Invalid parameters.', 'query');
+      const q = base.parseQuery(holidayRangeSchema, query);
       const rows = await repository().list(q);
       return {
         from: q.from, to: q.to, sundays_closed: true,

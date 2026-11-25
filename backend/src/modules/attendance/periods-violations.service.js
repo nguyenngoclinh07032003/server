@@ -10,7 +10,6 @@ import { toPeriod, toViolation } from './attendance.mapper.js';
 import { CLOCKING_ROLES } from './attendance.policy.js';
 import { notifier as defaultNotifier } from '../notifications/notifications.notifier.js';
 import { workNotices } from '../notifications/work-notices.js';
-import { isUniqueViolation } from '../../shared/utils/db-errors.js';
 import {
   myViolationsQuerySchema, periodCreateSchema, periodListQuerySchema, periodUpdateSchema,
   violationCreateSchema, violationsQuerySchema, violationUpdateSchema,
@@ -52,7 +51,7 @@ export function createPeriodsViolationsService({
     // ------------------------------------------------------------- kỳ công
     // Danh sách kỳ công, lọc theo năm nếu có.
     async listPeriods(query) {
-      const q = parseOrThrow(periodListQuerySchema, query ?? {}, 'Invalid parameters.', 'query');
+      const q = base.parseQuery(periodListQuerySchema, query);
       return (await repository().listPeriods(q.year ?? null)).map(toPeriod);
     },
 
@@ -64,23 +63,18 @@ export function createPeriodsViolationsService({
     // Tạo kỳ công; khóa bảng kỳ công để kiểm tra chồng ngày tuần tự. Trùng tháng / năm -> 409 PERIOD_EXISTS.
     async createPeriod(actorId, input) {
       const d = parseOrThrow(periodCreateSchema, input ?? {}, 'Invalid attendance period.');
-      try {
-        const period = await base.inTransaction(async (repo) => {
-          await repo.lockPeriods();
-          await assertNoOverlap(repo, d.periodStart, d.periodEnd);
-          const id = await repo.insertPeriod({
-            pay_month: d.payMonth, pay_year: d.payYear, period_start: d.periodStart, period_end: d.periodEnd,
-            min_shifts_for_bonus: d.minShiftsForBonus, bonus_amount: d.bonusAmount, max_errors_for_allowance: d.maxErrorsForAllowance,
-            count_sunday_in_bonus: d.countSundayInBonus, note: sanitizeOrNull(d.note), created_by: actorId, updated_by: actorId,
-          });
-          return repo.findPeriod(id);
+      const period = await base.onUnique(() => base.inTransaction(async (repo) => {
+        await repo.lockPeriods();
+        await assertNoOverlap(repo, d.periodStart, d.periodEnd);
+        const id = await repo.insertPeriod({
+          pay_month: d.payMonth, pay_year: d.payYear, period_start: d.periodStart, period_end: d.periodEnd,
+          min_shifts_for_bonus: d.minShiftsForBonus, bonus_amount: d.bonusAmount, max_errors_for_allowance: d.maxErrorsForAllowance,
+          count_sunday_in_bonus: d.countSundayInBonus, note: sanitizeOrNull(d.note), created_by: actorId, updated_by: actorId,
         });
-        log.operation('CREATE', 'attendance_period', { periodId: Number(period.period_id), month: d.payMonth, year: d.payYear });
-        return toPeriod(period);
-      } catch (error) {
-        if (isUniqueViolation(error)) throw new AppError(409, 'PERIOD_EXISTS', `A period for ${d.payMonth}/${d.payYear} already exists.`);
-        throw error;
-      }
+        return repo.findPeriod(id);
+      }), () => new AppError(409, 'PERIOD_EXISTS', `A period for ${d.payMonth}/${d.payYear} already exists.`));
+      log.operation('CREATE', 'attendance_period', { periodId: Number(period.period_id), month: d.payMonth, year: d.payYear });
+      return toPeriod(period);
     },
 
     // Sửa kỳ công (không đổi tháng / năm); ghép ngày mới với ngày cũ rồi kiểm tra 0–62 ngày và chồng kỳ.
@@ -121,13 +115,13 @@ export function createPeriodsViolationsService({
     // ------------------------------------------------------------- vi phạm
     // Vi phạm của chính người đang đăng nhập, kèm tổng số và tổng tiền phạt.
     async myViolations(actor, query) {
-      const q = parseOrThrow(myViolationsQuerySchema, query ?? {}, 'Invalid parameters.', 'query');
+      const q = base.parseQuery(myViolationsQuerySchema, query);
       return summarize(await repository().listViolations({ from: q.from ?? null, to: q.to ?? null, userId: String(actor.userId) }));
     },
 
     // Vi phạm của mọi người (lọc theo khoảng ngày / người).
     async listViolations(query) {
-      const q = parseOrThrow(violationsQuerySchema, query ?? {}, 'Invalid parameters.', 'query');
+      const q = base.parseQuery(violationsQuerySchema, query);
       return summarize(await repository().listViolations({ from: q.from ?? null, to: q.to ?? null, userId: q.userId ?? null }));
     },
 

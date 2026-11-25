@@ -72,7 +72,7 @@ export function createReceivablesService({
   return {
     // GET /office/receivables — đơn chờ thanh toán còn nợ; quá hạn lên đầu, rồi hạn gần nhất.
     async list(query) {
-      const q = parseOrThrow(listReceivablesSchema, query ?? {}, 'Invalid parameters.', 'query');
+      const q = base.parseQuery(listReceivablesSchema, query);
       const repo = base.repository();
       const rows = await repo.listRequests({ statuses: q.status ? [q.status] : AWAITING_PAYMENT_STATUSES, search: q.search });
       // Số tiền của cả danh sách tính một lượt (3 truy vấn), không truy vấn riêng từng đơn.

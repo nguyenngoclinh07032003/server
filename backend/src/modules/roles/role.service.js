@@ -8,7 +8,6 @@ import { withTransaction } from '../../db/transaction.js';
 import { createBaseService } from '../../shared/base.service.js';
 import { logger } from '../../shared/utils/logger.js';
 import { notifier as defaultNotifier } from '../notifications/notifications.notifier.js';
-import { isUniqueViolation } from '../../shared/utils/db-errors.js';
 import {
   LOCKED_PERMISSION_ROLE,
   SELF_LOCKOUT_PERMISSIONS,
@@ -117,12 +116,6 @@ export function createRoleService({
     }
   }
 
-  // Đổi lỗi trùng khóa (23505) khi tạo role thành 409 ROLE_CODE_EXISTS; lỗi khác giữ nguyên.
-  function translateWrite(error) {
-    if (isUniqueViolation(error))
-      return new AppError(409, 'ROLE_CODE_EXISTS', 'Role code already exists.');
-    return error;
-  }
 
   return {
     // ------------------------------------------------------------------ đọc
@@ -156,22 +149,17 @@ export function createRoleService({
     async createRole(actor, input) {
       const data = parseOrThrow(createRoleSchema, input, 'Invalid role data.', 'body');
       const permissionIds = [...new Set(data.permission_ids ?? [])];
-      let roleId;
-      try {
-        roleId = await base.inTransaction(async (repo) => {
-          await assertPermissionsExist(repo, permissionIds);
-          await assertNoEscalation(repo, actor, [], permissionIds);
-          const id = await repo.insertRole({
-            roleCode: data.role_code,
-            roleName: data.role_name,
-            description: cleanText(data.description ?? null),
-          });
-          await repo.replacePermissions(id, permissionIds);
-          return id;
+      const roleId = await base.onUnique(() => base.inTransaction(async (repo) => {
+        await assertPermissionsExist(repo, permissionIds);
+        await assertNoEscalation(repo, actor, [], permissionIds);
+        const id = await repo.insertRole({
+          roleCode: data.role_code,
+          roleName: data.role_name,
+          description: cleanText(data.description ?? null),
         });
-      } catch (error) {
-        throw translateWrite(error);
-      }
+        await repo.replacePermissions(id, permissionIds);
+        return id;
+      }), () => new AppError(409, 'ROLE_CODE_EXISTS', 'Role code already exists.'));
       // Không cần xóa cache: role vừa tạo chưa ai giữ và chưa có key cache.
       log.auth('ROLE_CREATED', actor.userId, `${data.role_code} with ${permissionIds.length} permission(s)`,
         { meta: { roleId, roleCode: data.role_code } });

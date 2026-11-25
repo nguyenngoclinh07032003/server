@@ -99,7 +99,7 @@ export function createTechnicianShiftsService({
   return {
     // GET /office/shifts?from=&to=&technician_id=&include_cancelled= — ca trong khoảng ngày (giờ VN).
     async listShifts(query) {
-      const q = parseOrThrow(shiftListQuerySchema, query ?? {}, 'Invalid parameters.', 'query');
+      const q = base.parseQuery(shiftListQuerySchema, query);
       const { start, end } = vnRange(q.from, q.to);
       const rows = await base.repository().listShifts({
         start, end, technicianIds: q.technician_id ? [q.technician_id] : null, includeCancelled: q.include_cancelled === 'true',
@@ -160,7 +160,7 @@ export function createTechnicianShiftsService({
 
     // GET /office/shifts/schedule?date=&technician_id= — lịch theo ngày của đội thợ: ca + việc đã hẹn (SUC-038).
     async officeSchedule(query) {
-      const q = parseOrThrow(officeScheduleQuerySchema, query ?? {}, 'Invalid parameters.', 'query');
+      const q = base.parseQuery(officeScheduleQuerySchema, query);
       const date = q.date ?? vnYmd(now());
       const { start, end } = vnRange(date);
       const technicianIds = q.technician_id ? [q.technician_id] : null;
@@ -171,7 +171,7 @@ export function createTechnicianShiftsService({
 
     // GET /technician/schedule?date= — lịch trong ngày của chính thợ.
     async technicianSchedule(technicianId, query) {
-      const q = parseOrThrow(technicianScheduleQuerySchema, query ?? {}, 'Invalid parameters.', 'query');
+      const q = base.parseQuery(technicianScheduleQuerySchema, query);
       const date = q.date ?? vnYmd(now());
       const { start, end } = vnRange(date);
       const repo = base.repository();

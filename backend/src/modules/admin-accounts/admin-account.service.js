@@ -16,7 +16,7 @@ import { createPermissionRepository } from '../roles/permission.repository.js';
 import { toPublicAccount, toPublicProfile, toAccountListItem, toAdminAccount } from '../users/user.mapper.js';
 import { notifier as defaultNotifier } from '../notifications/notifications.notifier.js';
 import { accountNotices } from '../notifications/account-notices.js';
-import { isUniqueViolation, isForeignKeyViolation } from '../../shared/utils/db-errors.js';
+import { isForeignKeyViolation, onUniqueViolation } from '../../shared/utils/db-errors.js';
 import { parseOrThrow } from '../../shared/utils/validation.js';
 import { pageMeta } from '../../shared/utils/response.js';
 
@@ -39,33 +39,27 @@ export function createAdminAccountService({
         if (!id.success) throw new AppError(401, 'UNAUTHENTICATED', 'Please log in.');
         const { username, email, password, full_name, phone, address = null } = parseOrThrow(customerAccountSchema, input, 'Invalid data.', '');
         const passwordHash = await hashPassword(password);
-        try {
-          const created = await transaction(async (client) => {
-            const users = repository(client);
-            const actor = await users.findAccountByIdForShare(id.data);
-            if (!actor || actor.account_status !== 'ACTIVE')
-              throw new AppError(401, 'UNAUTHENTICATED', 'Account is not available.');
-            assertPermission(await accountScope.actorOf(actor), PERMISSIONS.CUSTOMER_CREATE);
-            const phones = phoneVariants(phone);
-            const userId = await users.insertAccount({ username, email, passwordHash, roleCode: 'CUSTOMER' });
-            if (!userId) throw new AppError(503, 'ROLE_NOT_CONFIGURED', 'The customer role is not configured.');
-            await users.insertProfile({ userId, full_name, phone: phones[0], address });
-            await users.markEmailVerified(userId);
-            const customer = await users.linkOrCreateCustomer({ userId, name: full_name, phones, email });
-            return {
-              account: toPublicAccount(await users.findAccountById(userId)),
-              profile: toPublicProfile(await users.findProfileByUserId(userId)),
-              customer: { customer_id: Number(customer.customer_id), linked_existing: customer.linked },
-            };
-          });
-          log.auth('ACCOUNT_CREATED', created.account?.user_id ?? '-', `CUSTOMER by ${id.data}`,
-            { meta: { actor: id.data, role: 'CUSTOMER', customerId: created.customer.customer_id, linkedExisting: created.customer.linked_existing } });
-          return created;
-        } catch (error) {
-          if (isUniqueViolation(error))
-            throw new AppError(409, 'ACCOUNT_ALREADY_EXISTS', 'Username or email is already in use.');
-          throw error;
-        }
+        const created = await onUniqueViolation(() => transaction(async (client) => {
+          const users = repository(client);
+          const actor = await users.findAccountByIdForShare(id.data);
+          if (!actor || actor.account_status !== 'ACTIVE')
+            throw new AppError(401, 'UNAUTHENTICATED', 'Account is not available.');
+          assertPermission(await accountScope.actorOf(actor), PERMISSIONS.CUSTOMER_CREATE);
+          const phones = phoneVariants(phone);
+          const userId = await users.insertAccount({ username, email, passwordHash, roleCode: 'CUSTOMER' });
+          if (!userId) throw new AppError(503, 'ROLE_NOT_CONFIGURED', 'The customer role is not configured.');
+          await users.insertProfile({ userId, full_name, phone: phones[0], address });
+          await users.markEmailVerified(userId);
+          const customer = await users.linkOrCreateCustomer({ userId, name: full_name, phones, email });
+          return {
+            account: toPublicAccount(await users.findAccountById(userId)),
+            profile: toPublicProfile(await users.findProfileByUserId(userId)),
+            customer: { customer_id: Number(customer.customer_id), linked_existing: customer.linked },
+          };
+        }), () => new AppError(409, 'ACCOUNT_ALREADY_EXISTS', 'Username or email is already in use.'));
+        log.auth('ACCOUNT_CREATED', created.account?.user_id ?? '-', `CUSTOMER by ${id.data}`,
+          { meta: { actor: id.data, role: 'CUSTOMER', customerId: created.customer.customer_id, linkedExisting: created.customer.linked_existing } });
+        return created;
       },
       // Lấy danh sách tài khoản có tìm kiếm, lọc theo vai trò/trạng thái và phân trang.
       // customersOnly (chỉ có customer.read): luôn lọc role CUSTOMER; xin role khác -> 403.

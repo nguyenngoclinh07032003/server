@@ -17,7 +17,6 @@ import {
 } from './attendance.policy.js';
 import { createHolidaysRepository } from '../holidays/holidays.repository.js';
 import { createWorkingDays } from '../holidays/holidays.service.js';
-import { isUniqueViolation } from '../../shared/utils/db-errors.js';
 import {
   checkInSchema, dayUpdateSchema, gridQuerySchema, myGridQuerySchema, pendingQuerySchema,
   recordSchema, rejectSchema, shiftOptionsQuerySchema,
@@ -184,7 +183,7 @@ export function createAttendanceService({
 
     // GET /attendance/shift-options?userId&workDate — cho quản lý ghi nhận hộ.
     async shiftOptionsFor(actor, query) {
-      const q = parseOrThrow(shiftOptionsQuerySchema, query ?? {}, 'Invalid parameters.', 'query');
+      const q = base.parseQuery(shiftOptionsQuerySchema, query);
       const repo = repository();
       const user = await repo.findStaff(q.userId);
       assertClocking(user);
@@ -198,64 +197,59 @@ export function createAttendanceService({
       const data = parseOrThrow(checkInSchema, input ?? {}, 'Invalid check-in data.');
       const at = now();
       const day = vnDate(at);
-      try {
-        const result = await base.inTransaction(async (repo, client) => {
-          const user = await repo.lockUser(actor.userId);
-          assertClocking(user, { self: true });
-          const officeKind = isOffice(user.role_code);
-          let shift;
-          if (officeKind) {
-            if (!data.shiftId) throw shiftNotUsable('Office staff check in to a shift from the shift catalog (shiftId).');
-            shift = await usableCatalogShift(repo, data.shiftId);
-            await assertOfficeScheduled(repo, client, user.user_id, day, shift);
-          } else {
-            if (!data.technicianShiftId) throw techShiftNotUsable('Technicians check in to a shift scheduled by dispatch (technicianShiftId).');
-            shift = await usableTechnicianShift(repo, data.technicianShiftId, user.user_id, day);
-            if (await repo.technicianShiftRecorded(shift.technicianShiftId)) throw duplicate();
-          }
-          const dayRow = await openDay(repo, user.user_id, day, 1);
-          if (shift.shiftId && (await repo.recordedOn(user.user_id, day)).some((r) => String(r.shift_id) === String(shift.shiftId)))
-            throw duplicate();
+      const result = await base.onUnique(() => base.inTransaction(async (repo, client) => {
+        const user = await repo.lockUser(actor.userId);
+        assertClocking(user, { self: true });
+        const officeKind = isOffice(user.role_code);
+        let shift;
+        if (officeKind) {
+          if (!data.shiftId) throw shiftNotUsable('Office staff check in to a shift from the shift catalog (shiftId).');
+          shift = await usableCatalogShift(repo, data.shiftId);
+          await assertOfficeScheduled(repo, client, user.user_id, day, shift);
+        } else {
+          if (!data.technicianShiftId) throw techShiftNotUsable('Technicians check in to a shift scheduled by dispatch (technicianShiftId).');
+          shift = await usableTechnicianShift(repo, data.technicianShiftId, user.user_id, day);
+          if (await repo.technicianShiftRecorded(shift.technicianShiftId)) throw duplicate();
+        }
+        const dayRow = await openDay(repo, user.user_id, day, 1);
+        if (shift.shiftId && (await repo.recordedOn(user.user_id, day)).some((r) => String(r.shift_id) === String(shift.shiftId)))
+          throw duplicate();
 
-          let distanceM = null;
-          let outside = false;
-          if (officeKind) {
-            const geo = officeGeofence(office, data, data.accuracyM, policy.accuracyCapM);
-            distanceM = geo.distanceM;
-            if (!geo.inside) {
-              if (!data.note) throw new AppError(409, 'OUTSIDE_OFFICE_AREA',
-                `You are ${geo.distanceM} m from the office (allowed ${office.radiusM} m). Add a note to check in anyway.`,
-                [{ field: 'note', message: 'A note is required when checking in outside the office area.' }]);
-              outside = true;
-            }
+        let distanceM = null;
+        let outside = false;
+        if (officeKind) {
+          const geo = officeGeofence(office, data, data.accuracyM, policy.accuracyCapM);
+          distanceM = geo.distanceM;
+          if (!geo.inside) {
+            if (!data.note) throw new AppError(409, 'OUTSIDE_OFFICE_AREA',
+              `You are ${geo.distanceM} m from the office (allowed ${office.radiusM} m). Add a note to check in anyway.`,
+              [{ field: 'note', message: 'A note is required when checking in outside the office area.' }]);
+            outside = true;
           }
+        }
 
-          const entryId = await repo.insertEntry({
-            attendance_id: dayRow.attendance_id,
-            entry_type: officeKind ? 'CATALOG' : 'TECHNICIAN_SHIFT',
-            shift_id: shift.shiftId ?? null,
-            technician_shift_id: shift.technicianShiftId ?? null,
-            shift_code: shift.code, shift_name: shift.name, start_time: shift.startTime, end_time: shift.endTime,
-            source: 'self', status: 'pending', checked_in_at: at,
-            check_in_latitude: data.latitude, check_in_longitude: data.longitude, check_in_accuracy_m: data.accuracyM ?? null,
-            check_in_distance_m: distanceM, outside_office_area: outside, employee_note: sanitizeOrNull(data.note),
-          });
-          // Chỉ ca ngoài văn phòng mới báo người duyệt (ca bình thường không làm phiền).
-          if (outside) await notifier(client).permission(PERMISSIONS.ATTENDANCE_REVIEW,
-            workNotices.attendanceOutsideOffice(day, shift.name), { except: user.user_id });
-          return { date: day, attendanceId: toId(dayRow.attendance_id), entryId: toId(entryId), outsideOfficeArea: outside, distanceM };
+        const entryId = await repo.insertEntry({
+          attendance_id: dayRow.attendance_id,
+          entry_type: officeKind ? 'CATALOG' : 'TECHNICIAN_SHIFT',
+          shift_id: shift.shiftId ?? null,
+          technician_shift_id: shift.technicianShiftId ?? null,
+          shift_code: shift.code, shift_name: shift.name, start_time: shift.startTime, end_time: shift.endTime,
+          source: 'self', status: 'pending', checked_in_at: at,
+          check_in_latitude: data.latitude, check_in_longitude: data.longitude, check_in_accuracy_m: data.accuracyM ?? null,
+          check_in_distance_m: distanceM, outside_office_area: outside, employee_note: sanitizeOrNull(data.note),
         });
-        log.operation('CREATE', 'attendance_entry', { entryId: result.entryId, action: 'check_in', outside: result.outsideOfficeArea });
-        return result;
-      } catch (error) {
-        if (isUniqueViolation(error)) throw duplicate();
-        throw error;
-      }
+        // Chỉ ca ngoài văn phòng mới báo người duyệt (ca bình thường không làm phiền).
+        if (outside) await notifier(client).permission(PERMISSIONS.ATTENDANCE_REVIEW,
+          workNotices.attendanceOutsideOffice(day, shift.name), { except: user.user_id });
+        return { date: day, attendanceId: toId(dayRow.attendance_id), entryId: toId(entryId), outsideOfficeArea: outside, distanceM };
+      }), duplicate);
+      log.operation('CREATE', 'attendance_entry', { entryId: result.entryId, action: 'check_in', outside: result.outsideOfficeArea });
+      return result;
     },
 
     // GET /attendance/me?month&year — lưới công của chính mình; không có dòng nào thì trả null.
     async myGrid(actor, query) {
-      const q = parseOrThrow(myGridQuerySchema, query ?? {}, 'Invalid parameters.', 'query');
+      const q = base.parseQuery(myGridQuerySchema, query);
       const repo = repository();
       const user = await repo.findStaff(actor.userId);
       assertClocking(user, { self: true });
@@ -265,7 +259,7 @@ export function createAttendanceService({
 
     // GET /attendance?month&year&userId — lưới toàn công ty theo kỳ công (không có kỳ: cả tháng).
     async companyGrid(query) {
-      const q = parseOrThrow(gridQuerySchema, query ?? {}, 'Invalid parameters.', 'query');
+      const q = base.parseQuery(gridQuerySchema, query);
       const { range } = await periodRange(repository(), q.month, q.year);
       return { month: q.month, year: q.year, periodStart: range.from, periodEnd: range.to, rows: await grid(range, q.userId ?? null) };
     },
@@ -276,46 +270,41 @@ export function createAttendanceService({
       const data = parseOrThrow(recordSchema, input ?? {}, 'Invalid attendance record.');
       if (data.workDate > vnDate(now()))
         throw new AppError(422, 'ATTENDANCE_FUTURE_DATE', 'Shifts cannot be recorded for a future date.', [{ field: 'workDate', message: 'Future date.' }]);
-      try {
-        const result = await base.inTransaction(async (repo, client) => {
-          const user = await repo.lockUser(data.userId);
-          assertClocking(user);
-          await assertScope(actor, user.role_code);
-          const officeKind = isOffice(user.role_code);
-          if (officeKind && data.technicianShiftIds?.length)
-            throw techShiftNotUsable('Office staff are recorded with catalog shifts (shiftIds).');
-          if (!officeKind && data.shiftIds?.length)
-            throw shiftNotUsable('Technicians are recorded with dispatch shifts (technicianShiftIds).');
+      const result = await base.onUnique(() => base.inTransaction(async (repo, client) => {
+        const user = await repo.lockUser(data.userId);
+        assertClocking(user);
+        await assertScope(actor, user.role_code);
+        const officeKind = isOffice(user.role_code);
+        if (officeKind && data.technicianShiftIds?.length)
+          throw techShiftNotUsable('Office staff are recorded with catalog shifts (shiftIds).');
+        if (!officeKind && data.shiftIds?.length)
+          throw shiftNotUsable('Technicians are recorded with dispatch shifts (technicianShiftIds).');
 
-          const shifts = officeKind
-            ? await Promise.all((data.shiftIds ?? []).map((sid) => usableCatalogShift(repo, sid)))
-            : await Promise.all((data.technicianShiftIds ?? []).map((tid) => usableTechnicianShift(repo, tid, user.user_id, data.workDate)));
-          const dayRow = await openDay(repo, user.user_id, data.workDate, shifts.length);
-          const recorded = await repo.recordedOn(user.user_id, data.workDate);
-          for (const s of shifts) {
-            const taken = s.shiftId
-              ? recorded.some((r) => String(r.shift_id) === String(s.shiftId))
-              : await repo.technicianShiftRecorded(s.technicianShiftId);
-            if (taken) throw duplicate();
-          }
-          for (const s of shifts) {
-            await repo.insertEntry({
-              attendance_id: dayRow.attendance_id,
-              entry_type: s.shiftId ? 'CATALOG' : 'TECHNICIAN_SHIFT',
-              shift_id: s.shiftId ?? null, technician_shift_id: s.technicianShiftId ?? null,
-              shift_code: s.code, shift_name: s.name, start_time: s.startTime, end_time: s.endTime,
-              source: 'manager', status: 'pending', recorded_by: actor.userId,
-            });
-          }
-          if (data.note) await repo.updateDay(dayRow.attendance_id, { note: sanitizeOrNull(data.note) });
-          return { attendanceId: toId(dayRow.attendance_id), count: shifts.length };
-        });
-        log.operation('CREATE', 'attendance_entry', { attendanceId: result.attendanceId, action: 'record', count: result.count });
-        return { attendanceId: result.attendanceId };
-      } catch (error) {
-        if (isUniqueViolation(error)) throw duplicate();
-        throw error;
-      }
+        const shifts = officeKind
+          ? await Promise.all((data.shiftIds ?? []).map((sid) => usableCatalogShift(repo, sid)))
+          : await Promise.all((data.technicianShiftIds ?? []).map((tid) => usableTechnicianShift(repo, tid, user.user_id, data.workDate)));
+        const dayRow = await openDay(repo, user.user_id, data.workDate, shifts.length);
+        const recorded = await repo.recordedOn(user.user_id, data.workDate);
+        for (const s of shifts) {
+          const taken = s.shiftId
+            ? recorded.some((r) => String(r.shift_id) === String(s.shiftId))
+            : await repo.technicianShiftRecorded(s.technicianShiftId);
+          if (taken) throw duplicate();
+        }
+        for (const s of shifts) {
+          await repo.insertEntry({
+            attendance_id: dayRow.attendance_id,
+            entry_type: s.shiftId ? 'CATALOG' : 'TECHNICIAN_SHIFT',
+            shift_id: s.shiftId ?? null, technician_shift_id: s.technicianShiftId ?? null,
+            shift_code: s.code, shift_name: s.name, start_time: s.startTime, end_time: s.endTime,
+            source: 'manager', status: 'pending', recorded_by: actor.userId,
+          });
+        }
+        if (data.note) await repo.updateDay(dayRow.attendance_id, { note: sanitizeOrNull(data.note) });
+        return { attendanceId: toId(dayRow.attendance_id), count: shifts.length };
+      }), duplicate);
+      log.operation('CREATE', 'attendance_entry', { attendanceId: result.attendanceId, action: 'record', count: result.count });
+      return { attendanceId: result.attendanceId };
     },
 
     // PATCH /attendance/:id — đánh dấu nghỉ / ghi chú.
@@ -352,7 +341,7 @@ export function createAttendanceService({
 
     // GET /attendance/pending?outsideOnly — ca chờ duyệt của ngày chưa khóa, tối đa pendingLimit dòng.
     async pending(query) {
-      const q = parseOrThrow(pendingQuerySchema, query ?? {}, 'Invalid parameters.', 'query');
+      const q = base.parseQuery(pendingQuerySchema, query);
       const rows = await repository().pendingEntries({ outsideOnly: q.outsideOnly === 'true', limit: policy.pendingLimit });
       return rows.map(toPending);
     },

@@ -17,7 +17,7 @@ const HQ = { latitude: 21.0285, longitude: 105.8542, radiusM: 150 };
 const AT_HQ = { latitude: 21.0285, longitude: 105.8542, accuracyM: 10 };
 const FAR = { latitude: 21.04, longitude: 105.8542, accuracyM: 10 }; // ~1.3 km
 
-function setup({ office = HQ, holidays = {} } = {}) {
+function setup({ office = HQ, holidays = {}, uniqueOnInsert = false } = {}) {
   const clock = { now: vn('2026-11-16T08:05:00') }; // Thứ 2
   const users = {
     1: { user_id: '1', role_code: 'ADMIN', account_status: 'ACTIVE', full_name: 'Admin' },
@@ -68,7 +68,10 @@ function setup({ office = HQ, holidays = {} } = {}) {
       entries.filter((e) => e.attendance_id === String(id) && (!excludeRejected || e.status !== 'rejected')).length,
     recordedOn: async (userId, day) => entries.filter((e) => { const d = dayOf(e.attendance_id); return d.user_id === String(userId) && d.work_date === day; }),
     technicianShiftRecorded: async (id) => entries.some((e) => e.technician_shift_id === String(id)),
-    insertEntry: async (f) => { const e = { ...f, entry_id: String(nextId++), attendance_id: String(f.attendance_id),
+    insertEntry: async (f) => {
+      // Giả lập 2 lần chấm cùng ca ghi song song: ràng buộc UNIQUE của DB chặn lần sau (23505).
+      if (uniqueOnInsert) throw Object.assign(new Error('duplicate key'), { parent: { code: '23505' } });
+      const e = { ...f, entry_id: String(nextId++), attendance_id: String(f.attendance_id),
       shift_id: f.shift_id == null ? null : String(f.shift_id), technician_shift_id: f.technician_shift_id == null ? null : String(f.technician_shift_id) };
     entries.push(e); return e.entry_id; },
     updateEntry: async (id, f) => Object.assign(entries.find((e) => e.entry_id === String(id)), f),
@@ -261,4 +264,11 @@ test('NVVP chỉ vào ca S / C; ca đã được ghi nghỉ thì 409 ON_LEAVE v�
   assert.deepEqual(options.items.map((i) => [i.code, i.onLeave]), [['S', true], ['C', false]]);
   await f.service.checkIn(f.actor(10), { shiftId: 2, ...AT_HQ });
   assert.equal(f.entries.length, 1);
+});
+
+test('chấm trùng ca do ghi song song (DB chặn UNIQUE 23505): vào ca và ghi hộ đều trả 409 ATTENDANCE_SHIFT_DUPLICATE', async () => {
+  const f = setup({ uniqueOnInsert: true });
+  await rejectsWith(f.service.checkIn(f.actor(10), { shiftId: 1, ...AT_HQ }), 'ATTENDANCE_SHIFT_DUPLICATE');
+  await rejectsWith(f.service.record(f.actor(11), { userId: 10, workDate: '2026-11-16', shiftIds: [1] }), 'ATTENDANCE_SHIFT_DUPLICATE');
+  assert.equal(f.entries.length, 0);
 });

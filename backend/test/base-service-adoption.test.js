@@ -122,3 +122,37 @@ test('Dịch vụ: không thấy dịch vụ / ảnh -> 404', async () => {
   await rejects404(noImage.updateServiceImage('5', '6', { sort_order: 1 }), 'IMAGE_NOT_FOUND', 'Image not found.');
   await rejects404(noImage.deleteServiceImage('5', '6'), 'IMAGE_NOT_FOUND', 'Image not found.');
 });
+
+test('Lỗi trùng dữ liệu từ DB (23505) -> 409 đúng mã: tạo role, sửa cấu hình lương theo nhân viên, sửa chính sách chức vụ; lỗi khác giữ nguyên', async () => {
+  const unique = () => Object.assign(new Error('duplicate key'), { parent: { code: '23505' } });
+  const { createRoleService } = await import('../src/modules/roles/role.service.js');
+  let failWith = unique;
+  const roles = createRoleService({
+    transaction,
+    permissionRepository: () => ({}),
+    roleRepository: () => ({
+      findExistingPermissionIds: async () => [], findPermissionCodesByIds: async () => [],
+      insertRole: async () => { throw failWith(); }, replacePermissions: async () => ({ added: 0, removed: 0 }),
+    }),
+    accessControl: { async invalidateRole() {} },
+    notifier: () => ({ async users() {} }),
+  });
+  const admin = { userId: '1', roleCode: 'ADMIN', permissions: new Set(['role.permission.manage']) };
+  await assert.rejects(roles.createRole(admin, { role_code: 'KE_TOAN', role_name: 'Kế toán' }),
+    { status: 409, code: 'ROLE_CODE_EXISTS', message: 'Role code already exists.' });
+  failWith = () => new Error('db down');
+  await assert.rejects(roles.createRole(admin, { role_code: 'KE_TOAN', role_name: 'Kế toán' }), { message: 'db down' });
+
+  const salary = createSalaryConfigService({ transaction, repository: fakeRepo({
+    async findUserItem() { return { id: '5' }; }, async updateUserItem() { throw unique(); },
+    async findPolicy() { return { id: '6' }; }, async updatePolicy() { throw unique(); },
+  }) });
+  await assert.rejects(salary.updateShiftRate(1, '5', { ratePerCa: 1 }), {
+    status: 409, code: 'SHIFT_RATE_EXISTS', message: 'Shift rate already exists for this effective date.',
+    details: [{ field: 'effectiveDate', message: 'Another record already uses this effective date.' }],
+  });
+  await assert.rejects(salary.updatePositionPolicy(1, '6', { weekdayRate: 1 }), {
+    status: 409, code: 'POSITION_POLICY_EXISTS', message: 'Position policy already exists for this effective date.',
+    details: [{ field: 'effectiveDate', message: 'Another policy already uses this effective date.' }],
+  });
+});

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { logger } from '../../shared/utils/logger.js';
-import { parseOrThrow, idParam, pageFields } from '../../shared/utils/validation.js';
+import { idParam, pageFields, parseQuery } from '../../shared/utils/validation.js';
 import { toId } from '../../shared/utils/format.js';
 import { ActivitySink } from '../../shared/logger/activity-sink.js';
 import { createActivityLogRepository } from './activity-log.repository.js';
@@ -93,7 +93,7 @@ export function createActivityLogService({
     // GET /admin/activity-logs — mới nhất trước. Không lọc: đọc đúng trang (LRANGE);
     // có lọc: quét tối đa maxEntries dòng trong RAM.
     async list(query) {
-      const q = parseOrThrow(listSchema, query ?? {}, 'Invalid parameters.', 'query');
+      const q = parseQuery(listSchema, query);
       const offset = (q.page - 1) * q.limit;
       const filtered = q.type || q.action || q.entity || q.actor_id;
       let items;

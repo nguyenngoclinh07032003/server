@@ -6,7 +6,7 @@ import { parseOrThrow } from '../../shared/utils/validation.js';
 import { createAttendanceRepository } from './attendance.repository.js';
 import { toShift } from './attendance.mapper.js';
 import { shiftCreateSchema, shiftUpdateSchema } from './attendance.validator.js';
-import { isUniqueViolation, isForeignKeyViolation } from '../../shared/utils/db-errors.js';
+import { isForeignKeyViolation } from '../../shared/utils/db-errors.js';
 
 // log: logger con 'WorkShifts'.
 const log = logger.child('WorkShifts');
@@ -35,45 +35,35 @@ export function createWorkShiftsService({ transaction = withTransaction, reposit
     // Tạo ca; không gửi sortOrder thì xếp cuối. Trùng mã -> 409 SHIFT_CODE_EXISTS.
     async create(actorId, input) {
       const data = parseOrThrow(shiftCreateSchema, input ?? {}, 'Invalid shift.');
-      try {
-        const shift = await base.inTransaction(async (repo) => {
-          const id = await repo.insertShift({
-            shift_code: data.code, shift_name: data.name, start_time: data.startTime, end_time: data.endTime,
-            sort_order: data.sortOrder ?? await repo.nextSortOrder(), is_active: data.isActive ?? true,
-            created_by: actorId, updated_by: actorId,
-          });
-          return repo.findShift(id);
+      const shift = await base.onUnique(() => base.inTransaction(async (repo) => {
+        const id = await repo.insertShift({
+          shift_code: data.code, shift_name: data.name, start_time: data.startTime, end_time: data.endTime,
+          sort_order: data.sortOrder ?? await repo.nextSortOrder(), is_active: data.isActive ?? true,
+          created_by: actorId, updated_by: actorId,
         });
-        log.operation('CREATE', 'work_shift', { shiftId: Number(shift.shift_id), code: shift.shift_code });
-        return toShift(shift);
-      } catch (error) {
-        if (isUniqueViolation(error)) throw new AppError(409, 'SHIFT_CODE_EXISTS', 'Shift code already exists.', [{ field: 'code', message: 'Shift code already exists.' }]);
-        throw error;
-      }
+        return repo.findShift(id);
+      }), () => new AppError(409, 'SHIFT_CODE_EXISTS', 'Shift code already exists.', [{ field: 'code', message: 'Shift code already exists.' }]));
+      log.operation('CREATE', 'work_shift', { shiftId: Number(shift.shift_id), code: shift.shift_code });
+      return toShift(shift);
     },
 
     // Sửa ca một phần; ghép giờ mới với giờ cũ rồi kiểm tra giờ bắt đầu khác giờ kết thúc.
     async update(actorId, rawId, input) {
       const shiftId = parseId(rawId);
       const data = parseOrThrow(shiftUpdateSchema, input ?? {}, 'Invalid shift.');
-      try {
-        const shift = await base.inTransaction(async (repo) => {
-          const current = found(await repo.findShift(shiftId));
-          const start = data.startTime ?? current.start_hhmm;
-          const end = data.endTime ?? current.end_hhmm;
-          if (start === end) throw new AppError(400, 'VALIDATION_ERROR', 'Invalid shift.', [{ field: 'endTime', message: 'endTime must differ from startTime.' }]);
-          await repo.updateShift(shiftId, {
-            shift_code: data.code, shift_name: data.name, start_time: data.startTime, end_time: data.endTime,
-            sort_order: data.sortOrder, is_active: data.isActive, updated_by: actorId,
-          });
-          return repo.findShift(shiftId);
+      const shift = await base.onUnique(() => base.inTransaction(async (repo) => {
+        const current = found(await repo.findShift(shiftId));
+        const start = data.startTime ?? current.start_hhmm;
+        const end = data.endTime ?? current.end_hhmm;
+        if (start === end) throw new AppError(400, 'VALIDATION_ERROR', 'Invalid shift.', [{ field: 'endTime', message: 'endTime must differ from startTime.' }]);
+        await repo.updateShift(shiftId, {
+          shift_code: data.code, shift_name: data.name, start_time: data.startTime, end_time: data.endTime,
+          sort_order: data.sortOrder, is_active: data.isActive, updated_by: actorId,
         });
-        log.operation('UPDATE', 'work_shift', { shiftId: Number(shiftId) });
-        return toShift(shift);
-      } catch (error) {
-        if (isUniqueViolation(error)) throw new AppError(409, 'SHIFT_CODE_EXISTS', 'Shift code already exists.', [{ field: 'code', message: 'Shift code already exists.' }]);
-        throw error;
-      }
+        return repo.findShift(shiftId);
+      }), () => new AppError(409, 'SHIFT_CODE_EXISTS', 'Shift code already exists.', [{ field: 'code', message: 'Shift code already exists.' }]));
+      log.operation('UPDATE', 'work_shift', { shiftId: Number(shiftId) });
+      return toShift(shift);
     },
 
     // Xóa cứng ca chưa có lượt chấm nào; đã có -> 422 SHIFT_IN_USE (chỉ tắt được).

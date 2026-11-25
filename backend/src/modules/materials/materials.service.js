@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { createMaterialsRepository } from './materials.repository.js';
 import { toId } from '../../shared/utils/format.js';
-import { parseOrThrow } from '../../shared/utils/validation.js';
+import { parseQuery } from '../../shared/utils/validation.js';
 
 // ?q= tìm theo tên, không phân biệt hoa thường và dấu (vd. "gas", "ong dong").
 // querySchema: chỉ cho phép tham số q (tối đa 100 ký tự), .strict() chặn tham số lạ.
@@ -18,7 +18,7 @@ export function createMaterialsService({ repository = createMaterialsRepository 
   return {
     // Đọc toàn bộ vật tư rồi lọc theo q trong bộ nhớ (bảng nhỏ).
     async listPublic(query) {
-      const { q: rawQ } = parseOrThrow(querySchema, query ?? {}, 'Invalid parameters.', 'query');
+      const { q: rawQ } = parseQuery(querySchema, query);
       const q = fold(rawQ ?? '');
       const rows = await repository().listPublic();
       const items = rows

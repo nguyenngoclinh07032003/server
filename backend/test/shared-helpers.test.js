@@ -124,3 +124,24 @@ test('pageMeta: luôn đủ page / limit / total / totalPages; rỗng vẫn là 
   assert.deepEqual(pageMeta({ page: 2, limit: 20 }, 21), { page: 2, limit: 20, total: 21, totalPages: 2 });
   assert.deepEqual(pageMeta({ page: 1, limit: 20, status: 'X' }, '40'), { page: 1, limit: 20, total: 40, totalPages: 2 }, 'bỏ trường lọc khác');
 });
+
+test('parseQuery / onUniqueViolation: đọc query với message + trường mặc định; chỉ đổi lỗi trùng, lỗi khác giữ nguyên', async () => {
+  const { parseQuery } = await import('../src/shared/utils/validation.js');
+  const { onUniqueViolation } = await import('../src/shared/utils/db-errors.js');
+  const { createBaseService } = await import('../src/shared/base.service.js');
+  const schema = z.object({ page: z.coerce.number().int().min(1) }).strict();
+  assert.deepEqual(parseQuery(schema, { page: '2' }), { page: 2 });
+  assert.throws(() => parseQuery(schema, undefined), { status: 400 }, 'query rỗng -> {} rồi mới kiểm');
+  assert.throws(() => parseQuery(schema, { x: 1 }), { status: 400, code: 'VALIDATION_ERROR', message: 'Invalid parameters.' });
+  assert.throws(() => parseQuery(schema, { x: 1 }, 'Invalid report period.'), { message: 'Invalid report period.' });
+  assert.throws(() => parseQuery(z.object({ page: z.string() }), null), (e) => e.details[0].field === 'page');
+
+  const conflict = () => Object.assign(new Error('Conflict'), { status: 409 });
+  assert.equal(await onUniqueViolation(async () => 'ok', conflict), 'ok');
+  await assert.rejects(onUniqueViolation(async () => { throw Object.assign(new Error('dup'), { parent: { code: '23505' } }); }, conflict), { status: 409 });
+  await assert.rejects(onUniqueViolation(async () => { throw new Error('db down'); }, conflict), { message: 'db down' });
+
+  const base = createBaseService({ repository: () => ({}) });
+  assert.equal(base.parseQuery, parseQuery, 'base service dùng đúng hàm gốc');
+  assert.equal(base.onUnique, onUniqueViolation);
+});
