@@ -19,6 +19,10 @@ RUN mkdir -p /app/uploads && chown node:node /app/uploads
 # Chạy bằng user không phải root để giảm rủi ro nếu ứng dụng bị khai thác
 USER node
 
+# Thread pool của libuv (băm mật khẩu Argon2id, nén ảnh, DNS...): mặc định 4; tăng lên 8 để nhiều người đăng nhập
+# cùng lúc không phải xếp hàng chờ luồng.
+ENV UV_THREADPOOL_SIZE=8
+
 # Mở port 5000
 EXPOSE 5000
 

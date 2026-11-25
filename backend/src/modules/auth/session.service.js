@@ -3,7 +3,7 @@ import { randomBytes, createHash, createHmac, randomInt } from 'node:crypto';
 import { createSessionRepository } from './session.repository.js';
 import { createUserRepository } from '../users/user.repository.js';
 import { createPermissionRepository } from '../roles/permission.repository.js';
-import { verifyPassword, hashPassword } from '../../shared/utils/password.js';
+import { verifyPassword, hashPassword, needsRehash } from '../../shared/utils/password.js';
 import { AppError } from '../../shared/utils/app-error.js';
 import { parseOrThrow } from '../../shared/utils/validation.js';
 import { withTransaction } from '../../db/transaction.js';
@@ -109,14 +109,25 @@ export function createSessionService({
         log.step('find-user');
         const user = await users.findCredentialsByIdentifier(identifier);
         log.step('verify-password');
-        // Vẫn chạy scrypt khi tài khoản không tồn tại để giảm chênh lệch thời gian phản hồi.
-        dummyHash ??= hashPassword(randomBytes(24).toString('hex'));
-        const valid = await verifyPassword(password, user?.password_hash ?? (await dummyHash));
+        // Vẫn kiểm mật khẩu (với hash giả) khi tài khoản không tồn tại để giảm chênh lệch thời gian phản hồi.
+        // Hash giả chỉ tạo (một lần) khi thật sự cần, không tốn thêm một lần băm ở lần đăng nhập đầu của tài khoản có thật.
+        const valid = await verifyPassword(password, user?.password_hash
+          ?? (await (dummyHash ??= hashPassword(randomBytes(24).toString('hex')))));
         if (!user || !valid || user.account_status !== 'ACTIVE') {
           log.auth('LOGIN_FAILED', user?.user_id ?? '-',
             !user ? 'unknown_user' : !valid ? 'invalid_password' : `account_${String(user.account_status).toLowerCase()}`,
             { level: 'warn' });
           throw unauthorized();
+        }
+        // Hash cũ (scrypt) hoặc khác tham số hiện tại: băm lại bằng Argon2id ngay lúc biết mật khẩu đúng.
+        // Lỗi ở bước này không được chặn đăng nhập (lần sau thử lại).
+        if (needsRehash(user.password_hash)) {
+          try {
+            await users.updatePassword(user.user_id, await hashPassword(password));
+            log.auth('PASSWORD_REHASHED', user.user_id);
+          } catch (error) {
+            log.warn(`Failed to rehash password for user ${user.user_id}`, error);
+          }
         }
         const pair = tokens(user);
         const familyId = randomBytes(32).toString('hex');
