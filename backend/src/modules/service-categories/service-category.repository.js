@@ -1,5 +1,6 @@
-import { Op, Transaction, fn, col, literal, where } from 'sequelize';
+import { Op, fn, col, where } from 'sequelize';
 import { ormContext } from '../../db/orm-context.js';
+import { createBaseRepository } from '../../db/base.repository.js';
 import { likePattern } from '../../shared/utils/sql-like.js';
 
 // categoryFields: danh sách trắng các cột được phép INSERT/UPDATE trong bảng hrmss.service_category.
@@ -9,6 +10,10 @@ const categoryFields = ['category_name', 'description', 'type_icon', 'icon', 'co
 export function createServiceCategoryRepository(context) {
   const { models, options } = ormContext(context);
   const { service_category: Category, service: Service } = models;
+  // Khóa NO KEY UPDATE (không chặn bảng service tham chiếu khóa ngoại); bảng không có trigger nên base tự ghi updated_at.
+  const categories = createBaseRepository(context, {
+    model: 'service_category', idColumn: 'category_id', writable: categoryFields, lock: 'NO_KEY_UPDATE', touchUpdatedAt: true,
+  });
   return {
     // Danh sách danh mục có phân trang, tìm theo tên/mô tả (không phân biệt hoa thường), mới nhất trước.
     async listCategories({ page, limit, search, is_active }) {
@@ -32,13 +37,7 @@ export function createServiceCategoryRepository(context) {
 
     // forUpdate khóa dòng (NO KEY UPDATE) để tuần tự hóa sửa/bật tắt cùng một danh mục.
     findCategoryById(categoryId, { forUpdate = false } = {}) {
-      if (forUpdate && !options.transaction) throw new TypeError('Transaction required for row lock');
-      return Category.findOne({
-        ...options,
-        where: { category_id: categoryId },
-        ...(forUpdate ? { lock: { level: Transaction.LOCK.NO_KEY_UPDATE, of: Category } } : {}),
-        raw: true,
-      });
+      return categories.findById(categoryId, { forUpdate });
     },
 
     // Dịch vụ của một danh mục cho màn chi tiết; activeOnly = chỉ dịch vụ đang bật (người xem công khai).
@@ -65,25 +64,12 @@ export function createServiceCategoryRepository(context) {
 
     // Tạo danh mục, trả về category_id dạng chuỗi.
     async insertCategory(input) {
-      const created = await Category.create(
-        Object.fromEntries(categoryFields.map((column) => [column, input[column]])),
-        { ...options, fields: categoryFields },
-      );
-      return String(created.category_id);
+      return String((await categories.insert(input)).category_id);
     },
 
-    // Chỉ cập nhật các trường được truyền (khác undefined); không có trường nào thì bỏ qua.
-    // Bảng service_category không có trigger updated_at nên tự đặt thời điểm UTC giống default của DB.
+    // Chỉ cập nhật các trường được truyền (khác undefined) kèm updated_at; không có trường nào thì bỏ qua.
     async updateCategory(categoryId, input) {
-      const fields = categoryFields.filter((column) => input[column] !== undefined);
-      if (fields.length === 0) return;
-      await Category.update(
-        {
-          ...Object.fromEntries(fields.map((column) => [column, input[column]])),
-          updated_at: literal("statement_timestamp() AT TIME ZONE 'UTC'"),
-        },
-        { ...options, where: { category_id: categoryId }, fields: [...fields, 'updated_at'] },
-      );
+      await categories.update(categoryId, input, { reread: false });
     },
   };
 }
