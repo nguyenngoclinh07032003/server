@@ -1,4 +1,5 @@
 import { withTransaction } from '../../db/transaction.js';
+import { createBaseService } from '../../shared/base.service.js';
 import { AppError } from '../../shared/utils/app-error.js';
 import { logger } from '../../shared/utils/logger.js';
 import { parseOrThrow } from '../../shared/utils/validation.js';
@@ -9,7 +10,7 @@ import {
 } from './salary-config.mapper.js';
 import {
   allowanceCreateSchema, allowanceUpdateSchema, asOfQuerySchema, attendanceBonusCreateSchema,
-  attendanceBonusUpdateSchema, currentQuerySchema, idParams, positionFilterSchema, positionPolicyCreateSchema,
+  attendanceBonusUpdateSchema, currentQuerySchema, positionFilterSchema, positionPolicyCreateSchema,
   positionPolicyUpdateSchema, shiftRateCreateSchema, shiftRateUpdateSchema, userFilterSchema,
 } from './salary-config.validator.js';
 
@@ -53,8 +54,9 @@ export function createSalaryConfigService({
   repository = createSalaryConfigRepository,
   now = () => new Date(),
 } = {}) {
+  const base = createBaseService({ transaction, repository });
   // Kiểm tra ID trên URL, sai -> 400.
-  const parseId = (raw, label) => parseOrThrow(idParams, { id: String(raw ?? '') }, `Invalid ${label} ID.`, 'id').id;
+  const parseId = (raw, label) => base.parseIds({ id: raw }, `Invalid ${label} ID.`).id;
   // Hôm nay theo giờ VN (YYYY-MM-DD), mặc định cho asOf.
   const today = () => vnDate(now());
 
@@ -81,7 +83,8 @@ export function createSalaryConfigService({
   // Tạo bộ list / create / update / remove cho một loại ghi đè riêng (theo RESOURCES).
   function userOps(resource) {
     const r = RESOURCES[resource];
-    const notFound = () => new AppError(404, `${r.code}_NOT_FOUND`, `${r.label} not found.`);
+    // Không thấy dòng ghi đè -> 404 <CODE>_NOT_FOUND.
+    const found = (row) => base.orNotFound(row, `${r.code}_NOT_FOUND`, `${r.label} not found.`);
     const exists = () => new AppError(409, `${r.code}_EXISTS`, `${r.label} already exists for this effective date.`,
       [{ field: 'effectiveDate', message: 'Another record already uses this effective date.' }]);
 
@@ -97,8 +100,7 @@ export function createSalaryConfigService({
       async create(actorId, input) {
         const data = parseOrThrow(r.create, input ?? {}, `Invalid ${r.label.toLowerCase()}.`);
         try {
-          const row = await transaction(async (client) => {
-            const repo = repository(client);
+          const row = await base.inTransaction(async (repo) => {
             if (!(await repo.findEmployee(data.userId)))
               throw new AppError(404, 'EMPLOYEE_NOT_FOUND', 'Employee not found.', [{ field: 'userId', message: 'Employee not found.' }]);
             const rowId = await repo.insertUserItem(resource, {
@@ -120,9 +122,8 @@ export function createSalaryConfigService({
         const rowId = parseId(rawId, r.label.toLowerCase());
         const data = parseOrThrow(r.update, input ?? {}, `Invalid ${r.label.toLowerCase()}.`);
         try {
-          const row = await transaction(async (client) => {
-            const repo = repository(client);
-            if (!(await repo.findUserItem(resource, rowId))) throw notFound();
+          const row = await base.inTransaction(async (repo) => {
+            found(await repo.findUserItem(resource, rowId));
             await repo.updateUserItem(resource, rowId, {
               ...r.fields(data), effective_date: data.effectiveDate, note: data.note, updated_by: actorId,
             });
@@ -139,9 +140,8 @@ export function createSalaryConfigService({
       // Xóa cứng một dòng ghi đè.
       async remove(rawId) {
         const rowId = parseId(rawId, r.label.toLowerCase());
-        await transaction(async (client) => {
-          const repo = repository(client);
-          if (!(await repo.findUserItem(resource, rowId))) throw notFound();
+        await base.inTransaction(async (repo) => {
+          found(await repo.findUserItem(resource, rowId));
           await repo.deleteUserItem(resource, rowId);
         });
         log.operation('DELETE', r.table, { id: Number(rowId) });
@@ -153,7 +153,7 @@ export function createSalaryConfigService({
   const allowances = userOps('allowances');
   const attendanceBonuses = userOps('attendanceBonuses');
 
-  const policyNotFound = () => new AppError(404, 'POSITION_POLICY_NOT_FOUND', 'Position policy not found.');
+  const policyFound = (row) => base.orNotFound(row, 'POSITION_POLICY_NOT_FOUND', 'Position policy not found.');
   const policyExists = () => new AppError(409, 'POSITION_POLICY_EXISTS', 'Position policy already exists for this effective date.',
     [{ field: 'effectiveDate', message: 'Another policy already uses this effective date.' }]);
 
@@ -249,8 +249,7 @@ export function createSalaryConfigService({
     async createPositionPolicy(actorId, input) {
       const data = parseOrThrow(positionPolicyCreateSchema, input ?? {}, 'Invalid position policy.');
       try {
-        const row = await transaction(async (client) => {
-          const repo = repository(client);
+        const row = await base.inTransaction(async (repo) => {
           if (!(await repo.findPosition(data.positionId)))
             throw new AppError(404, 'POSITION_NOT_FOUND', 'Position not found.', [{ field: 'positionId', message: 'Position not found.' }]);
           const rowId = await repo.insertPolicy({
@@ -273,9 +272,8 @@ export function createSalaryConfigService({
       const rowId = parseId(rawId, 'position policy');
       const data = parseOrThrow(positionPolicyUpdateSchema, input ?? {}, 'Invalid position policy.');
       try {
-        const row = await transaction(async (client) => {
-          const repo = repository(client);
-          if (!(await repo.findPolicy(rowId))) throw policyNotFound();
+        const row = await base.inTransaction(async (repo) => {
+          policyFound(await repo.findPolicy(rowId));
           await repo.updatePolicy(rowId, {
             weekday_rate: data.weekdayRate, sunday_rate: data.sundayRate, allowance: data.allowance,
             attendance_bonus: data.attendanceBonus, effective_date: data.effectiveDate, note: data.note, updated_by: actorId,
@@ -293,9 +291,8 @@ export function createSalaryConfigService({
     // Xóa cứng một chính sách chức vụ.
     async deletePositionPolicy(rawId) {
       const rowId = parseId(rawId, 'position policy');
-      await transaction(async (client) => {
-        const repo = repository(client);
-        if (!(await repo.findPolicy(rowId))) throw policyNotFound();
+      await base.inTransaction(async (repo) => {
+        policyFound(await repo.findPolicy(rowId));
         await repo.deletePolicy(rowId);
       });
       log.operation('DELETE', 'salary_position_policy', { id: Number(rowId) });

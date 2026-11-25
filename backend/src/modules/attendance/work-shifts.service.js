@@ -1,14 +1,14 @@
 import { withTransaction } from '../../db/transaction.js';
+import { createBaseService } from '../../shared/base.service.js';
 import { AppError } from '../../shared/utils/app-error.js';
 import { logger } from '../../shared/utils/logger.js';
 import { parseOrThrow } from '../../shared/utils/validation.js';
 import { createAttendanceRepository } from './attendance.repository.js';
 import { toShift } from './attendance.mapper.js';
-import { idParams, shiftCreateSchema, shiftUpdateSchema } from './attendance.validator.js';
+import { shiftCreateSchema, shiftUpdateSchema } from './attendance.validator.js';
 
-// log: logger con 'WorkShifts'; notFound: lỗi 404; isUnique (23505 = trùng mã ca); isFkBlocked (23503 = ca đang có lượt chấm).
+// log: logger con 'WorkShifts'; isUnique (23505 = trùng mã ca); isFkBlocked (23503 = ca đang có lượt chấm).
 const log = logger.child('WorkShifts');
-const notFound = () => new AppError(404, 'SHIFT_NOT_FOUND', 'Shift not found.');
 // Lỗi UNIQUE của PostgreSQL (23505), ở đây là trùng mã ca.
 const isUnique = (error) => error?.parent?.code === '23505' || error?.original?.code === '23505';
 // Lỗi khóa ngoại (23503): ca đã được tham chiếu bởi lượt chấm.
@@ -19,7 +19,10 @@ const isFkBlocked = (error) => error?.parent?.code === '23503' || error?.origina
  * chỉ tắt. Sửa giờ ca chỉ áp dụng cho lượt chấm sau: lượt cũ đã chụp mã / tên / giờ lúc chấm.
  */
 export function createWorkShiftsService({ transaction = withTransaction, repository = createAttendanceRepository } = {}) {
-  const parseId = (raw) => parseOrThrow(idParams, { id: String(raw ?? '') }, 'Invalid shift ID.', 'id').id;
+  const base = createBaseService({ transaction, repository });
+  const parseId = (raw) => base.parseIds({ id: raw }, 'Invalid shift ID.').id;
+  // Ca không có -> 404 SHIFT_NOT_FOUND.
+  const found = (shift) => base.orNotFound(shift, 'SHIFT_NOT_FOUND', 'Shift not found.');
 
   return {
     // Toàn bộ danh mục ca (kể cả ca đã tắt).
@@ -29,17 +32,14 @@ export function createWorkShiftsService({ transaction = withTransaction, reposit
 
     // Một ca theo ID; không có -> 404.
     async get(rawId) {
-      const shift = await repository().findShift(parseId(rawId));
-      if (!shift) throw notFound();
-      return toShift(shift);
+      return toShift(found(await repository().findShift(parseId(rawId))));
     },
 
     // Tạo ca; không gửi sortOrder thì xếp cuối. Trùng mã -> 409 SHIFT_CODE_EXISTS.
     async create(actorId, input) {
       const data = parseOrThrow(shiftCreateSchema, input ?? {}, 'Invalid shift.');
       try {
-        const shift = await transaction(async (client) => {
-          const repo = repository(client);
+        const shift = await base.inTransaction(async (repo) => {
           const id = await repo.insertShift({
             shift_code: data.code, shift_name: data.name, start_time: data.startTime, end_time: data.endTime,
             sort_order: data.sortOrder ?? await repo.nextSortOrder(), is_active: data.isActive ?? true,
@@ -60,10 +60,8 @@ export function createWorkShiftsService({ transaction = withTransaction, reposit
       const shiftId = parseId(rawId);
       const data = parseOrThrow(shiftUpdateSchema, input ?? {}, 'Invalid shift.');
       try {
-        const shift = await transaction(async (client) => {
-          const repo = repository(client);
-          const current = await repo.findShift(shiftId);
-          if (!current) throw notFound();
+        const shift = await base.inTransaction(async (repo) => {
+          const current = found(await repo.findShift(shiftId));
           const start = data.startTime ?? current.start_hhmm;
           const end = data.endTime ?? current.end_hhmm;
           if (start === end) throw new AppError(400, 'VALIDATION_ERROR', 'Invalid shift.', [{ field: 'endTime', message: 'endTime must differ from startTime.' }]);
@@ -85,10 +83,8 @@ export function createWorkShiftsService({ transaction = withTransaction, reposit
     async remove(rawId) {
       const shiftId = parseId(rawId);
       try {
-        await transaction(async (client) => {
-          const repo = repository(client);
-          const current = await repo.findShift(shiftId);
-          if (!current) throw notFound();
+        await base.inTransaction(async (repo) => {
+          const current = found(await repo.findShift(shiftId));
           if (Number(current.attendance_count) > 0)
             throw new AppError(422, 'SHIFT_IN_USE', 'This shift already has attendance records. Deactivate it instead.');
           await repo.deleteShift(shiftId);

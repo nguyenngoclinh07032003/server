@@ -1,4 +1,5 @@
 import { withTransaction } from '../../db/transaction.js';
+import { createBaseService } from '../../shared/base.service.js';
 import { env } from '../../config/env.js';
 import { AppError } from '../../shared/utils/app-error.js';
 import { logger } from '../../shared/utils/logger.js';
@@ -17,7 +18,7 @@ import {
 import { createHolidaysRepository } from '../holidays/holidays.repository.js';
 import { createWorkingDays } from '../holidays/holidays.service.js';
 import {
-  checkInSchema, dayUpdateSchema, entryParams, gridQuerySchema, idParams, myGridQuerySchema, pendingQuerySchema,
+  checkInSchema, dayUpdateSchema, gridQuerySchema, myGridQuerySchema, pendingQuerySchema,
   recordSchema, rejectSchema, shiftOptionsQuerySchema,
 } from './attendance.validator.js';
 
@@ -64,6 +65,10 @@ export function createAttendanceService({
   schedule = OFFICE_SCHEDULE,
 } = {}) {
   const workingDays = createWorkingDays(holidays);
+  const base = createBaseService({ transaction, repository });
+  // Ngày chấm công / ca không có -> 404.
+  const dayFound = (row) => base.orNotFound(row, 'ATTENDANCE_NOT_FOUND', 'Attendance day not found.');
+  const entryFound = (row) => base.orNotFound(row, 'ATTENDANCE_ENTRY_NOT_FOUND', 'Shift record not found.');
   // Nhân sự văn phòng (chấm theo lịch ca S / C + vùng văn phòng), ngược lại là thợ.
   const isOffice = (roleCode) => OFFICE_ROLES.includes(roleCode);
 
@@ -197,8 +202,7 @@ export function createAttendanceService({
       const at = now();
       const day = vnDate(at);
       try {
-        const result = await transaction(async (client) => {
-          const repo = repository(client);
+        const result = await base.inTransaction(async (repo, client) => {
           const user = await repo.lockUser(actor.userId);
           assertClocking(user, { self: true });
           const officeKind = isOffice(user.role_code);
@@ -276,8 +280,7 @@ export function createAttendanceService({
       if (data.workDate > vnDate(now()))
         throw new AppError(422, 'ATTENDANCE_FUTURE_DATE', 'Shifts cannot be recorded for a future date.', [{ field: 'workDate', message: 'Future date.' }]);
       try {
-        const result = await transaction(async (client) => {
-          const repo = repository(client);
+        const result = await base.inTransaction(async (repo, client) => {
           const user = await repo.lockUser(data.userId);
           assertClocking(user);
           await assertScope(actor, user.role_code);
@@ -320,12 +323,10 @@ export function createAttendanceService({
 
     // PATCH /attendance/:id — đánh dấu nghỉ / ghi chú.
     async updateDay(actor, rawId, input) {
-      const { id } = parseOrThrow(idParams, { id: String(rawId ?? '') }, 'Invalid attendance ID.', 'id');
+      const { id } = base.parseIds({ id: rawId }, 'Invalid attendance ID.');
       const data = parseOrThrow(dayUpdateSchema, input ?? {}, 'Invalid attendance day.');
-      await transaction(async (client) => {
-        const repo = repository(client);
-        const dayRow = await repo.findDay(id);
-        if (!dayRow) throw new AppError(404, 'ATTENDANCE_NOT_FOUND', 'Attendance day not found.');
+      await base.inTransaction(async (repo) => {
+        const dayRow = dayFound(await repo.findDay(id));
         await assertScope(actor, dayRow.role_code);
         if (dayRow.is_locked) throw locked();
         // Không cho đánh dấu nghỉ khi ngày còn ca chưa bị từ chối (VietHaShop cho phép -> ngày nghỉ vẫn được trả lương).
@@ -339,15 +340,12 @@ export function createAttendanceService({
 
     // DELETE /attendance/:id/shifts/:entryId — xóa ca; ngày không còn ca (và không phải ngày nghỉ, không ghi chú) thì xóa ngày.
     async deleteEntry(actor, rawId, rawEntryId) {
-      const { id, entryId } = parseOrThrow(entryParams, { id: String(rawId ?? ''), entryId: String(rawEntryId ?? '') }, 'Invalid ID.', 'id');
-      await transaction(async (client) => {
-        const repo = repository(client);
-        const dayRow = await repo.findDay(id);
-        if (!dayRow) throw new AppError(404, 'ATTENDANCE_NOT_FOUND', 'Attendance day not found.');
+      const { id, entryId } = base.parseIds({ id: rawId, entryId: rawEntryId }, 'Invalid ID.');
+      await base.inTransaction(async (repo) => {
+        const dayRow = dayFound(await repo.findDay(id));
         await assertScope(actor, dayRow.role_code);
         if (dayRow.is_locked) throw locked();
-        const entry = await repo.findEntry(id, entryId);
-        if (!entry) throw new AppError(404, 'ATTENDANCE_ENTRY_NOT_FOUND', 'Shift record not found.');
+        entryFound(await repo.findEntry(id, entryId));
         await repo.deleteEntry(entryId);
         if (!dayRow.is_day_off && !dayRow.note && (await repo.countEntries(id)) === 0) await repo.deleteDay(id);
       });
@@ -365,18 +363,15 @@ export function createAttendanceService({
     // POST /attendance/:id/shifts/:entryId/approve | reject — duyệt / từ chối một ca rồi báo cho người chấm.
     // Lưu ý: không kiểm tra ca đang pending, nên ca đã duyệt / từ chối vẫn bị đổi quyết định.
     async review(actor, rawId, rawEntryId, decision, input = {}) {
-      const { id, entryId } = parseOrThrow(entryParams, { id: String(rawId ?? ''), entryId: String(rawEntryId ?? '') }, 'Invalid ID.', 'id');
+      const { id, entryId } = base.parseIds({ id: rawId, entryId: rawEntryId }, 'Invalid ID.');
       const reason = decision === 'rejected' ? parseOrThrow(rejectSchema, input ?? {}, 'Invalid rejection.').reason : null;
-      await transaction(async (client) => {
-        const repo = repository(client);
-        const dayRow = await repo.findDay(id);
-        if (!dayRow) throw new AppError(404, 'ATTENDANCE_NOT_FOUND', 'Attendance day not found.');
+      await base.inTransaction(async (repo, client) => {
+        const dayRow = dayFound(await repo.findDay(id));
         if (String(dayRow.user_id) === String(actor.userId))
           throw new AppError(403, 'CANNOT_REVIEW_OWN', 'You cannot review your own shifts.');
         await assertScope(actor, dayRow.role_code);
         if (dayRow.is_locked) throw locked();
-        const entry = await repo.findEntry(id, entryId);
-        if (!entry) throw new AppError(404, 'ATTENDANCE_ENTRY_NOT_FOUND', 'Shift record not found.');
+        const entry = entryFound(await repo.findEntry(id, entryId));
         await repo.updateEntry(entryId, { status: decision, approved_by: actor.userId, approved_at: now(), reject_reason: clean(reason) });
         await notifier(client).users([dayRow.user_id], decision === 'rejected'
           ? workNotices.attendanceRejected(dayRow.work_date, entry.shift_name, clean(reason))

@@ -1,4 +1,5 @@
 import { withTransaction } from '../../db/transaction.js';
+import { createBaseService } from '../../shared/base.service.js';
 import { AppError } from '../../shared/utils/app-error.js';
 import { logger } from '../../shared/utils/logger.js';
 import { sanitizeRichText } from '../../shared/utils/security.js';
@@ -13,7 +14,7 @@ import { createAttendanceRepository } from './attendance.repository.js';
 import { toLeave } from './attendance.mapper.js';
 import { OFFICE_ROLES, OFFICE_SCHEDULE, buildOfficeSchedule, gridRange, isPaidLeave, monthOf } from './attendance.policy.js';
 import {
-  idParams, leaveCancelSchema, leaveCreateSchema, leaveListQuerySchema, myLeaveQuerySchema, myScheduleQuerySchema, scheduleQuerySchema,
+  leaveCancelSchema, leaveCreateSchema, leaveListQuerySchema, myLeaveQuerySchema, myScheduleQuerySchema, scheduleQuerySchema,
 } from './attendance.validator.js';
 
 const log = logger.child('Leaves');
@@ -39,6 +40,7 @@ export function createLeavesService({
   now = () => new Date(),
 } = {}) {
   const workingDays = createWorkingDays(holidays);
+  const base = createBaseService({ transaction, repository });
   // Ghi / hủy nghỉ cho người khác: chỉ người role dưới mình, không tự sửa lịch của chính mình.
   async function assertCanEdit(actor, user) {
     if (String(user.user_id) === String(actor.userId))
@@ -88,8 +90,7 @@ export function createLeavesService({
     // Có hiệu lực ngay; được ghi cả ngày đã qua (sửa lịch). Ca đã chấm công / đã ghi nghỉ thì 409.
     async create(actor, input) {
       const data = parseOrThrow(leaveCreateSchema, input ?? {}, 'Invalid leave data.');
-      const result = await transaction(async (client) => {
-        const repo = repository(client);
+      const result = await base.inTransaction(async (repo, client) => {
         // Khóa người: 2 lần ghi nghỉ cùng lúc đếm suất phép đúng (lần sau thấy lần trước).
         const user = await repo.lockUser(data.userId);
         assertOfficeUser(user);
@@ -131,12 +132,10 @@ export function createLeavesService({
 
     // DELETE /attendance/leaves/:id — quản lý hủy một lần nghỉ (nhân viên đi làm lại như lịch), kèm lý do; trả lại suất phép.
     async cancel(actor, rawId, input) {
-      const { id } = parseOrThrow(idParams, { id: String(rawId ?? '') }, 'Invalid leave ID.', 'params');
+      const { id } = base.parseIds({ id: rawId }, 'Invalid leave ID.');
       const { reason } = parseOrThrow(leaveCancelSchema, input ?? {}, 'Invalid cancellation.');
-      await transaction(async (client) => {
-        const repo = repository(client);
-        const leave = await repo.findLeave(id);
-        if (!leave) throw new AppError(404, 'LEAVE_NOT_FOUND', 'Leave record not found.');
+      await base.inTransaction(async (repo, client) => {
+        const leave = base.orNotFound(await repo.findLeave(id), 'LEAVE_NOT_FOUND', 'Leave record not found.');
         await assertCanEdit(actor, leave);
         if (leave.status !== 'ACTIVE') throw new AppError(409, 'LEAVE_NOT_ACTIVE', 'This leave has already been cancelled.');
         await repo.updateLeave(id, { status: 'CANCELLED', cancelled_by: actor.userId, cancelled_at: now(), cancel_reason: clean(reason) });

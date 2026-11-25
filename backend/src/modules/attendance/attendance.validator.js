@@ -13,10 +13,6 @@ const text = (min, max) => z.string().trim().min(min).max(max);
 const money = z.number().min(0).max(9_999_999_999.99)
   .refine((v) => Math.round(v * 100) === v * 100, 'At most 2 decimal places.');
 
-// idParams / entryParams: kiểm tra tham số :id và :entryId trên URL.
-export const idParams = z.object({ id: idText });
-export const entryParams = z.object({ id: idText, entryId: idText });
-
 // ------------------------------------------------------------------ ca
 // Tạo ca: mã tự viết hoa; giờ kết thúc nhỏ hơn giờ bắt đầu = ca qua đêm.
 export const shiftCreateSchema = z.object({

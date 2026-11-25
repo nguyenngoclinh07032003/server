@@ -14,8 +14,6 @@ const money = z.number().min(0).max(9_999_999_999.99)
 const atLeastOne = (d) => Object.keys(d).length > 0;
 const atLeastOneIssue = { message: 'Provide at least one field to update.' };
 
-export const idParams = z.object({ id: idText });
-
 // GET .../current — asOf bỏ trống = hôm nay; includeInactive = 'true' để lấy cả tài khoản không ACTIVE.
 export const currentQuerySchema = z.object({
   asOf: day.optional(),

@@ -1,4 +1,5 @@
 import { withTransaction } from '../../db/transaction.js';
+import { createBaseService } from '../../shared/base.service.js';
 import { AppError } from '../../shared/utils/app-error.js';
 import { logger } from '../../shared/utils/logger.js';
 import { sanitizeRichText } from '../../shared/utils/security.js';
@@ -10,18 +11,16 @@ import { CLOCKING_ROLES } from './attendance.policy.js';
 import { notifier as defaultNotifier } from '../notifications/notifications.notifier.js';
 import { workNotices } from '../notifications/work-notices.js';
 import {
-  idParams, myViolationsQuerySchema, periodCreateSchema, periodListQuerySchema, periodUpdateSchema,
+  myViolationsQuerySchema, periodCreateSchema, periodListQuerySchema, periodUpdateSchema,
   violationCreateSchema, violationsQuerySchema, violationUpdateSchema,
 } from './attendance.validator.js';
 
-// log: logger con 'AttendanceConfig'; clean: lọc XSS; isUnique: bắt mã lỗi PostgreSQL 23505; parseId: kiểm tra ID dương.
+// log: logger con 'AttendanceConfig'; clean: lọc XSS; isUnique: bắt mã lỗi PostgreSQL 23505.
 const log = logger.child('AttendanceConfig');
 // Làm sạch văn bản người dùng nhập; rỗng / null -> null.
 const clean = (value) => (value ? sanitizeRichText(value) : null);
 // Lỗi UNIQUE của PostgreSQL (23505), ở đây là trùng tháng / năm của kỳ công.
 const isUnique = (error) => error?.parent?.code === '23505' || error?.original?.code === '23505';
-// Kiểm tra ID trên URL, sai -> 400.
-const parseId = (raw, what) => parseOrThrow(idParams, { id: String(raw ?? '') }, `Invalid ${what} ID.`, 'id').id;
 
 /**
  * Kỳ công (/attendance/periods) và vi phạm (/violations), như VietHaShop. Khác VietHaShop:
@@ -35,6 +34,12 @@ export function createPeriodsViolationsService({
   accountScope = createAccountScope(),
   notifier = defaultNotifier,
 } = {}) {
+  const base = createBaseService({ transaction, repository });
+  // Kiểm tra ID trên URL, sai -> 400.
+  const parseId = (raw, what) => base.parseIds({ id: raw }, `Invalid ${what} ID.`).id;
+  // Không thấy -> 404.
+  const periodFound = (row) => base.orNotFound(row, 'PERIOD_NOT_FOUND', 'Attendance period not found.');
+  const violationFound = (row) => base.orNotFound(row, 'VIOLATION_NOT_FOUND', 'Violation not found.');
   // Chỉ được quản lý vi phạm của người thuộc role dưới mình (theo account-scope).
   const assertScope = (actor, roleCode) =>
     accountScope.assertCanManage(actor, [roleCode], 'You can only manage violations of staff below your role.');
@@ -56,17 +61,14 @@ export function createPeriodsViolationsService({
 
     // Một kỳ công; không có -> 404.
     async getPeriod(rawId) {
-      const period = await repository().findPeriod(parseId(rawId, 'period'));
-      if (!period) throw new AppError(404, 'PERIOD_NOT_FOUND', 'Attendance period not found.');
-      return toPeriod(period);
+      return toPeriod(periodFound(await repository().findPeriod(parseId(rawId, 'period'))));
     },
 
     // Tạo kỳ công; khóa bảng kỳ công để kiểm tra chồng ngày tuần tự. Trùng tháng / năm -> 409 PERIOD_EXISTS.
     async createPeriod(actorId, input) {
       const d = parseOrThrow(periodCreateSchema, input ?? {}, 'Invalid attendance period.');
       try {
-        const period = await transaction(async (client) => {
-          const repo = repository(client);
+        const period = await base.inTransaction(async (repo) => {
           await repo.lockPeriods();
           await assertNoOverlap(repo, d.periodStart, d.periodEnd);
           const id = await repo.insertPeriod({
@@ -88,11 +90,9 @@ export function createPeriodsViolationsService({
     async updatePeriod(actorId, rawId, input) {
       const periodId = parseId(rawId, 'period');
       const d = parseOrThrow(periodUpdateSchema, input ?? {}, 'Invalid attendance period.');
-      const period = await transaction(async (client) => {
-        const repo = repository(client);
+      const period = await base.inTransaction(async (repo) => {
         await repo.lockPeriods();
-        const current = await repo.findPeriod(periodId);
-        if (!current) throw new AppError(404, 'PERIOD_NOT_FOUND', 'Attendance period not found.');
+        const current = periodFound(await repo.findPeriod(periodId));
         const start = d.periodStart ?? current.period_start;
         const end = d.periodEnd ?? current.period_end;
         const days = (Date.parse(end) - Date.parse(start)) / 86_400_000;
@@ -113,9 +113,8 @@ export function createPeriodsViolationsService({
     // Xóa cứng một kỳ công.
     async deletePeriod(rawId) {
       const periodId = parseId(rawId, 'period');
-      await transaction(async (client) => {
-        const repo = repository(client);
-        if (!(await repo.findPeriod(periodId))) throw new AppError(404, 'PERIOD_NOT_FOUND', 'Attendance period not found.');
+      await base.inTransaction(async (repo) => {
+        periodFound(await repo.findPeriod(periodId));
         await repo.deletePeriod(periodId);
       });
       log.operation('DELETE', 'attendance_period', { periodId: Number(periodId) });
@@ -138,8 +137,7 @@ export function createPeriodsViolationsService({
     // Ghi vi phạm cho nhân sự chấm công thuộc role dưới mình, rồi báo cho người đó.
     async createViolation(actor, input) {
       const d = parseOrThrow(violationCreateSchema, input ?? {}, 'Invalid violation.');
-      const id = await transaction(async (client) => {
-        const repo = repository(client);
+      const id = await base.inTransaction(async (repo, client) => {
         const user = await repo.findStaff(d.userId);
         if (!user) throw new AppError(404, 'ACCOUNT_NOT_FOUND', 'User not found.');
         if (!CLOCKING_ROLES.includes(user.role_code))
@@ -160,10 +158,8 @@ export function createPeriodsViolationsService({
     async updateViolation(actor, rawId, input) {
       const violationId = parseId(rawId, 'violation');
       const d = parseOrThrow(violationUpdateSchema, input ?? {}, 'Invalid violation.');
-      await transaction(async (client) => {
-        const repo = repository(client);
-        const current = await repo.findViolation(violationId);
-        if (!current) throw new AppError(404, 'VIOLATION_NOT_FOUND', 'Violation not found.');
+      await base.inTransaction(async (repo) => {
+        const current = violationFound(await repo.findViolation(violationId));
         await assertScope(actor, current.role_code);
         await repo.updateViolation(violationId, {
           violation_date: d.violationDate, fine_amount: d.fineAmount,
@@ -177,10 +173,8 @@ export function createPeriodsViolationsService({
     // Xóa cứng vi phạm trong phạm vi role được quản lý.
     async deleteViolation(actor, rawId) {
       const violationId = parseId(rawId, 'violation');
-      await transaction(async (client) => {
-        const repo = repository(client);
-        const current = await repo.findViolation(violationId);
-        if (!current) throw new AppError(404, 'VIOLATION_NOT_FOUND', 'Violation not found.');
+      await base.inTransaction(async (repo) => {
+        const current = violationFound(await repo.findViolation(violationId));
         await assertScope(actor, current.role_code);
         await repo.deleteViolation(violationId);
       });

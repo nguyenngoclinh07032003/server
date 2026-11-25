@@ -1,4 +1,5 @@
 import { withTransaction } from '../../db/transaction.js';
+import { createBaseService } from '../../shared/base.service.js';
 import { AppError } from '../../shared/utils/app-error.js';
 import { logger } from '../../shared/utils/logger.js';
 import { sanitizeRichText } from '../../shared/utils/security.js';
@@ -45,6 +46,7 @@ export const noopWorkingDays = () => ({ async nonWorking() { return null; }, asy
 
 // API ngày lễ: xem (công khai / văn phòng), thêm, xóa (quyền cấu hình chấm công).
 export function createHolidaysService({ transaction = withTransaction, repository = createHolidaysRepository } = {}) {
+  const base = createBaseService({ transaction, repository });
   return {
     // GET /config/holidays, GET /attendance/holidays?from&to — tối đa 400 ngày; kèm luật Chủ nhật để app tô lịch.
     async list(query) {
@@ -60,7 +62,7 @@ export function createHolidaysService({ transaction = withTransaction, repositor
     // Lưu ý: không đụng tới đơn / lịch đã đặt sẵn vào ngày đó (văn phòng tự xử lý).
     async create(actorId, input) {
       const data = parseOrThrow(createHolidaySchema, input ?? {}, 'Invalid holiday.');
-      const inserted = await transaction((client) => repository(client).insert({ day: data.date, name: sanitizeRichText(data.name), createdBy: actorId }));
+      const inserted = await base.inTransaction((repo) => repo.insert({ day: data.date, name: sanitizeRichText(data.name), createdBy: actorId }));
       if (!inserted) throw new AppError(409, 'HOLIDAY_EXISTS', 'This date is already a public holiday.');
       log.operation('CREATE', 'public_holiday', { holidayDate: data.date });
       return { date: data.date, name: sanitizeRichText(data.name) };
@@ -69,8 +71,7 @@ export function createHolidaysService({ transaction = withTransaction, repositor
     // DELETE /attendance/holidays/:date
     async remove(rawDate) {
       const { date } = parseOrThrow(holidayDateParams, { date: String(rawDate ?? '') }, 'Invalid date.', 'params');
-      const removed = await transaction((client) => repository(client).remove(date));
-      if (!removed) throw new AppError(404, 'HOLIDAY_NOT_FOUND', 'Public holiday not found.');
+      base.orNotFound(await base.inTransaction((repo) => repo.remove(date)), 'HOLIDAY_NOT_FOUND', 'Public holiday not found.');
       log.operation('DELETE', 'public_holiday', { holidayDate: date });
       return null;
     },
