@@ -9,6 +9,7 @@ import { createUserRepository } from '../users/user.repository.js';
 import { toLoginAccount, toPublicProfile } from '../users/user.mapper.js';
 import { sendVerificationEmail } from '../../shared/utils/mailer.js';
 import { isUniqueViolation } from '../../shared/utils/db-errors.js';
+import { parseOrThrow } from '../../shared/utils/validation.js';
 
 // log: logger con gắn nhãn 'AuthService' để biết dòng log đến từ file này.
 const log = logger.child('AuthService');
@@ -89,18 +90,7 @@ export function createAuthService({
       },
       // Kiểm tra dữ liệu, băm mật khẩu rồi tạo account/profile trong cùng transaction.
       async signup(input) {
-        const parsed = signupSchema.safeParse(input);
-        if (!parsed.success)
-          throw new AppError(
-            400,
-            'VALIDATION_ERROR',
-            'Invalid data.',
-            parsed.error.issues.map((issue) => ({
-              field: issue.path.join('.'),
-              message: issue.message,
-            })),
-          );
-        const { username, email, password, full_name, phone = null, address = null } = parsed.data;
+        const { username, email, password, full_name, phone = null, address = null } = parseOrThrow(signupSchema, input, 'Invalid data.', '');
         const passwordHash = await hashPassword(password);
         try {
           const result = await transaction(async (client) => {
@@ -221,13 +211,5 @@ export function createAuthService({
 
 // Parse input bằng Zod; sai thì ném 400 VALIDATION_ERROR kèm danh sách field lỗi.
 function parseInput(schema, input) {
-  const result = schema.safeParse(input);
-  if (!result.success)
-    throw new AppError(
-      400,
-      'VALIDATION_ERROR',
-      'Invalid input.',
-      result.error.issues.map((issue) => ({ field: issue.path.join('.'), message: issue.message })),
-    );
-  return result.data;
+  return parseOrThrow(schema, input, 'Invalid input.', '');
 }

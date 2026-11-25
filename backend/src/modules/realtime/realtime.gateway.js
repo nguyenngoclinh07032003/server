@@ -6,6 +6,7 @@ import { realtimeHub, userRoom, requestRoom, OFFICE_ROOM } from '../../shared/re
 import { PERMISSIONS, OFFICE_WORK_PERMISSIONS } from '../../shared/constants/permissions.js';
 import { loadPermissions } from '../../shared/middlewares/authenticate.js';
 import { createRealtimeRepository } from './realtime.repository.js';
+import { ID_PATTERN } from '../../shared/utils/validation.js';
 
 // Đi qua Caddy (/api/* -> backend) nên đường dẫn socket nằm dưới /api.
 export const REALTIME_PATH = '/api/socket.io';
@@ -14,7 +15,6 @@ const REAUTH_MS = 60 * 1000;
 // TOKEN_PATTERN: token chỉ gồm chữ, số, _ . - và dài tối đa 2048 ký tự (chặn chuỗi rác trước khi kiểm tra).
 const TOKEN_PATTERN = /^[A-Za-z0-9_.-]{1,2048}$/;
 // ID_PATTERN: mã đơn phải là số dương tối đa 19 chữ số, không bắt đầu bằng 0.
-const ID_PATTERN = /^[1-9]\d{0,18}$/;
 
 // Logger con có nhãn 'Realtime'.
 const log = logger.child('Realtime');

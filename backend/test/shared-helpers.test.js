@@ -104,3 +104,16 @@ test('toId: số an toàn -> number, BIGINT lớn -> chuỗi, không có giá tr
   assert.equal(toId(undefined), null);
   assert.deepEqual([1, null, '2'].map(toId), [1, null, 2], 'dùng được với .map');
 });
+
+test('ID_PATTERN / parseOrThrow: một định dạng id; lỗi ở gốc schema lấy trường dự phòng (kể cả chuỗi rỗng)', async () => {
+  const { ID_PATTERN, parseOrThrow } = await import('../src/shared/utils/validation.js');
+  for (const ok of ['1', '42', '9223372036854775807']) assert.equal(ID_PATTERN.test(ok), true, ok);
+  for (const bad of ['0', '01', '-1', '1.5', 'abc', '', '12345678901234567890']) assert.equal(ID_PATTERN.test(bad), false, bad);
+  const schema = z.object({ a: z.string().optional() }).refine((v) => v.a, { message: 'Need a.' });
+  const fieldOf = (fallback) => {
+    try { parseOrThrow(schema, {}, 'Invalid data.', fallback); } catch (e) { return [e.status, e.code, e.message, e.details[0].field]; }
+    return null;
+  };
+  assert.deepEqual(fieldOf(''), [400, 'VALIDATION_ERROR', 'Invalid data.', ''], 'giữ field "" như parse tự viết cũ');
+  assert.deepEqual(fieldOf('query')[3], 'query');
+});

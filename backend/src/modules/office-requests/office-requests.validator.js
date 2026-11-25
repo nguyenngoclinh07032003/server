@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { isoDateTime, pageFields } from '../../shared/utils/validation.js';
+import { isoDateTime, pageFields, ID_PATTERN } from '../../shared/utils/validation.js';
 
 
 // Nhóm trạng thái cho danh sách đơn của văn phòng (ngoài các mã trạng thái cụ thể).
@@ -22,9 +22,9 @@ export const officeListQuerySchema = z.object({
   request_type: z.enum(['STANDARD', 'WARRANTY']).optional(),
   source: z.enum(['APP', 'HOTLINE', 'REWORK']).optional(),
   // Lịch sử dịch vụ của một khách (SUC-104): customer_id lấy từ chi tiết đơn / danh sách khách.
-  customer_id: z.string().regex(/^[1-9]\d{0,18}$/, 'customer_id must be a valid positive integer.').optional(),
+  customer_id: z.string().regex(ID_PATTERN, 'customer_id must be a valid positive integer.').optional(),
   // Cùng mục đích nhưng theo mã tài khoản của khách (trang Khách hàng chỉ có user_id, không có customer_id).
-  customer_user_id: z.string().regex(/^[1-9]\d{0,18}$/, 'customer_user_id must be a valid positive integer.').optional(),
+  customer_user_id: z.string().regex(ID_PATTERN, 'customer_user_id must be a valid positive integer.').optional(),
   // Sắp xếp danh sách (SUC-025); mặc định mới tạo trước.
   sort: z.enum(['created_at', 'updated_at', 'preferred_time', 'request_code']).default('created_at'),
   order: z.enum(['asc', 'desc']).default('desc'),

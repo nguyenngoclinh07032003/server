@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { logger } from '../../shared/utils/logger.js';
 import { AppError } from '../../shared/utils/app-error.js';
 import { createNotificationsRepository } from './notifications.repository.js';
-import { parseOrThrow as sharedParse, pageFields } from '../../shared/utils/validation.js';
+import { parseOrThrow as sharedParse, pageFields, ID_PATTERN } from '../../shared/utils/validation.js';
 import { isoOrNull, toId } from '../../shared/utils/format.js';
 
 // Logger con có nhãn 'Notifications' để dễ lọc log.
@@ -14,7 +14,7 @@ const listSchema = z.object({
   ...pageFields({ maxLimit: 50 }),
 }).strict();
 // Khuôn mã thông báo trên URL: chuỗi số dương (tối đa 19 chữ số, không bắt đầu bằng 0).
-const idSchema = z.object({ id: z.string().regex(/^[1-9]\d{0,18}$/, 'Invalid ID.') });
+const idSchema = z.object({ id: z.string().regex(ID_PATTERN, 'Invalid ID.') });
 
 // Parse Zod (input thiếu thì coi là {}); lỗi trả 400 với vị trí 'query'.
 const parseOrThrow = (schema, input, message) => sharedParse(schema, input ?? {}, message, 'query');

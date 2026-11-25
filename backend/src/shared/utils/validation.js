@@ -1,8 +1,10 @@
 import { z } from 'zod';
 import { AppError } from './app-error.js';
 
+// ID_PATTERN: định dạng id BIGINT dương (1..19 chữ số, không số 0 đứng đầu). Schema có message riêng dùng chung regex này.
+export const ID_PATTERN = /^[1-9]\d{0,18}$/;
 // Id trên URL: chuỗi số nguyên dương (BIGINT). Dùng chung cho mọi module (base.service.js parseIds).
-export const idParam = z.string().regex(/^[1-9]\d{0,18}$/, 'ID must be a valid positive integer.');
+export const idParam = z.string().regex(ID_PATTERN, 'ID must be a valid positive integer.');
 // Id trong body JSON: nhận số nguyên dương (không vượt MAX_SAFE_INTEGER để khỏi sai số) hoặc chuỗi số, luôn trả chuỗi.
 export const bodyId = z.union([z.number().int().positive().max(Number.MAX_SAFE_INTEGER), idParam]).transform(String);
 // Thời điểm ISO 8601: có múi giờ (+07:00 / Z) hoặc không.

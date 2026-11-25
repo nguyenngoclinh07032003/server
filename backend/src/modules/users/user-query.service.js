@@ -7,21 +7,11 @@ import {
   accountListSchema,
 } from './user-query.validator.js';
 import { AppError } from '../../shared/utils/app-error.js';
+import { parseOrThrow } from '../../shared/utils/validation.js';
 
 // Kiểm tra đầu vào bằng schema và chuyển lỗi thành định dạng thống nhất của API.
 function parse(schema, input) {
-  const result = schema.safeParse(input);
-  if (!result.success)
-    throw new AppError(
-      400,
-      'VALIDATION_ERROR',
-      'Invalid data.',
-      result.error.issues.map((issue) => ({
-        field: issue.path.join('.') || 'input',
-        message: issue.message,
-      })),
-    );
-  return result.data;
+  return parseOrThrow(schema, input, 'Invalid data.', 'input');
 }
 
 // Các hàm truy vấn nội bộ, chưa phải API công khai.

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { idParam, isoDateTime } from '../../shared/utils/validation.js';
+import { idParam, isoDateTime, ID_PATTERN } from '../../shared/utils/validation.js';
 import { historyFilterFields, checkDateRange } from '../../shared/utils/history-filter.js';
 
 // Ánh xạ 1-1 mã slug dịch vụ trên App Mobile sang service_id chuẩn trong bảng hrmss.service (1..28)
@@ -45,7 +45,7 @@ const positiveBigIntSchema = z.union([
 const serviceIdOrSlugSchema = z.union([
   z.number().int().positive().max(Number.MAX_SAFE_INTEGER).transform(String),
   z.string().trim().transform((v) => MOBILE_SERVICE_SLUG_MAP[v] || v)
-    .refine((v) => /^[1-9]\d{0,18}$/.test(v), 'service_id must be a valid ID or a standard service code.'),
+    .refine((v) => ID_PATTERN.test(v), 'service_id must be a valid ID or a standard service code.'),
 ]);
 
 // Chuỗi đã trim, giới hạn độ dài và cấm ký tự < >.

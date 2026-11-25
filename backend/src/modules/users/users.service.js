@@ -18,6 +18,7 @@ import { createTechnicianSpecialtyRepository } from '../technician-specialties/t
 import { syncSpecialties } from '../technician-specialties/technician-specialty.service.js';
 import { notifier as defaultNotifier } from '../notifications/notifications.notifier.js';
 import { accountNotices } from '../notifications/account-notices.js';
+import { parseOrThrow } from '../../shared/utils/validation.js';
 
 const log = logger.child('Users');
 // Avatar cắt vuông 512x512, lưu UPLOAD_DIR/avatars/<user_id>/<uuid>.webp, key ghi vào ava_storage_reference.
@@ -90,10 +91,7 @@ const statusSchema = z.object({ isActive: z.boolean().optional(),
 }).strict().refine(value => Object.keys(value).length > 0);
 // Parse input bằng Zod; sai thì ném 400 VALIDATION_ERROR kèm danh sách field lỗi.
 function parse(schema, input) {
-  const result = schema.safeParse(input);
-  if (!result.success) throw new AppError(400, 'VALIDATION_ERROR', 'Invalid data.',
-    result.error.issues.map(issue => ({ field: issue.path.join('.'), message: issue.message })));
-  return result.data;
+  return parseOrThrow(schema, input, 'Invalid data.', '');
 }
 
 // Nghiệp vụ quản trị nhân sự; mọi truy vấn đi qua repository, transaction và khóa ADMIN giữ tại service.

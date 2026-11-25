@@ -17,6 +17,7 @@ import { toPublicAccount, toPublicProfile, toAccountListItem, toAdminAccount } f
 import { notifier as defaultNotifier } from '../notifications/notifications.notifier.js';
 import { accountNotices } from '../notifications/account-notices.js';
 import { isUniqueViolation, isForeignKeyViolation } from '../../shared/utils/db-errors.js';
+import { parseOrThrow } from '../../shared/utils/validation.js';
 
 const log = logger.child('AdminAccountService');
 // Quản trị tài khoản (/admin/accounts): tạo tài khoản khách hàng, xem danh sách/chi tiết, đổi trạng thái, xóa.
@@ -35,11 +36,7 @@ export function createAdminAccountService({
       async createCustomerAccount(actorId, input) {
         const id = userIdSchema.safeParse(actorId);
         if (!id.success) throw new AppError(401, 'UNAUTHENTICATED', 'Please log in.');
-        const parsed = customerAccountSchema.safeParse(input);
-        if (!parsed.success)
-          throw new AppError(400, 'VALIDATION_ERROR', 'Invalid data.',
-            parsed.error.issues.map((issue) => ({ field: issue.path.join('.'), message: issue.message })));
-        const { username, email, password, full_name, phone, address = null } = parsed.data;
+        const { username, email, password, full_name, phone, address = null } = parseOrThrow(customerAccountSchema, input, 'Invalid data.', '');
         const passwordHash = await hashPassword(password);
         try {
           const created = await transaction(async (client) => {
@@ -72,31 +69,21 @@ export function createAdminAccountService({
       // Lấy danh sách tài khoản có tìm kiếm, lọc theo vai trò/trạng thái và phân trang.
       // customersOnly (chỉ có customer.read): luôn lọc role CUSTOMER; xin role khác -> 403.
       async listAccounts(query = {}, { customersOnly = false } = {}) {
-        const parsed = accountListSchema.safeParse(query);
-        if (!parsed.success)
-          throw new AppError(
-            400,
-            'VALIDATION_ERROR',
-            'Invalid data.',
-            parsed.error.issues.map((issue) => ({
-              field: issue.path.join('.') || 'query',
-              message: issue.message,
-            })),
-          );
+        const filters = parseOrThrow(accountListSchema, query, 'Invalid data.', 'query');
         if (customersOnly) {
-          if (parsed.data.role && parsed.data.role !== 'CUSTOMER')
+          if (filters.role && filters.role !== 'CUSTOMER')
             throw new AppError(403, 'FORBIDDEN', 'You do not have permission to access this feature.');
-          parsed.data.role = 'CUSTOMER';
+          filters.role = 'CUSTOMER';
         }
         const users = repository();
-        const result = await users.listAccounts(parsed.data);
+        const result = await users.listAccounts(filters);
         return {
           items: result.items.map(toAccountListItem),
           pagination: {
-            page: parsed.data.page,
-            limit: parsed.data.limit,
+            page: filters.page,
+            limit: filters.limit,
             total: Number(result.total),
-            totalPages: Math.ceil(Number(result.total) / parsed.data.limit),
+            totalPages: Math.ceil(Number(result.total) / filters.limit),
           },
         };
       },

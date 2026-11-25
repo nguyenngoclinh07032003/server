@@ -6,7 +6,7 @@ import { withTransaction } from '../../db/transaction.js';
 import { tierForPoints, nextTierForPoints } from '../../shared/constants/loyalty.js';
 import { createLoyaltyRepository } from './loyalty.repository.js';
 import { notifier as defaultNotifier } from '../notifications/notifications.notifier.js';
-import { parseOrThrow as sharedParse, pageFields } from '../../shared/utils/validation.js';
+import { parseOrThrow as sharedParse, pageFields, ID_PATTERN } from '../../shared/utils/validation.js';
 import { isoOrNull, toId } from '../../shared/utils/format.js';
 
 // Logger con có nhãn 'Loyalty' để dễ lọc log của phân hệ này.
@@ -23,7 +23,7 @@ const walletQuerySchema = z.object({
 }).strict();
 // Khuôn body của POST /customer/vouchers/redeem: chỉ nhận đúng một trường voucher_id.
 const redeemSchema = z.object({
-  voucher_id: z.union([z.string().regex(/^[1-9]\d{0,18}$/), z.number().int().positive()], { message: 'Invalid voucher_id.' })
+  voucher_id: z.union([z.string().regex(ID_PATTERN), z.number().int().positive()], { message: 'Invalid voucher_id.' })
     .transform(String),
 }).strict();
 

@@ -1,10 +1,10 @@
 import { z } from 'zod';
 import { AppError } from '../../shared/utils/app-error.js';
 import { createServiceReviewsRepository } from './service-reviews.repository.js';
-import { parseOrThrow as sharedParse, pageFields } from '../../shared/utils/validation.js';
+import { parseOrThrow as sharedParse, pageFields, ID_PATTERN } from '../../shared/utils/validation.js';
 
 // paramsSchema: kiểm tra id dịch vụ phải là số nguyên dương (1..19 chữ số).
-const paramsSchema = z.object({ id: z.string().regex(/^[1-9]\d{0,18}$/, 'Invalid ID.') });
+const paramsSchema = z.object({ id: z.string().regex(ID_PATTERN, 'Invalid ID.') });
 // querySchema: kiểm tra phân trang page (1..1000, mặc định 1) và limit (1..20, mặc định 10).
 const querySchema = z.object({
   ...pageFields({ maxPage: 1000, maxLimit: 20, defaultLimit: 10 }),

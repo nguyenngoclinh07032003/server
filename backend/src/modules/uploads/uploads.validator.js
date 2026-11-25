@@ -1,7 +1,8 @@
 import { z } from 'zod';
+import { ID_PATTERN } from '../../shared/utils/validation.js';
 
 // positiveId: khuôn cho mã (id) gửi dạng chuỗi: bỏ khoảng trắng, phải là số dương tối đa 19 chữ số, không bắt đầu bằng 0.
-const positiveId = z.string().trim().regex(/^[1-9]\d{0,18}$/, 'ID must be a positive integer.');
+const positiveId = z.string().trim().regex(ID_PATTERN, 'ID must be a positive integer.');
 
 // Trường text đi kèm file trong multipart (luôn là chuỗi).
 // Khách: gắn ảnh vào đơn của mình (request_id). Thợ: gắn ảnh vào việc của mình (job_id = assignment_id).
