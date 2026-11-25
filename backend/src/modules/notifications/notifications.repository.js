@@ -10,14 +10,16 @@ const FIELDS = ['notification_id', 'notification_type', 'title', 'body', 'icon',
 export function createNotificationsRepository(context) {
   const { models, database, options } = ormContext(context);
   const {
-    notification: Notification,
     service_request: ServiceRequest,
     customer: Customer,
     repair_visit: RepairVisit,
     technician_assignment: Assignment,
   } = models;
-  // writable = cột repo này ghi (đánh dấu đã đọc); cần khai để base cho phép xóa.
-  const notifications = createBaseRepository(context, { model: 'notification', idColumn: 'notification_id', writable: ['is_read', 'read_at'] });
+  // writable = mọi cột repo này ghi: 6 cột khi tạo thông báo (notifications.notifier) + đánh dấu đã đọc.
+  const notifications = createBaseRepository(context, {
+    model: 'notification', idColumn: 'notification_id',
+    writable: ['recipient_id', 'notification_type', 'title', 'body', 'icon', 'request_id', 'is_read', 'read_at'],
+  });
 
   // Mọi visit_id (lượt đến) của một đơn.
   const visitIdsOf = async (requestId) => (await RepairVisit.findAll({
@@ -33,7 +35,7 @@ export function createNotificationsRepository(context) {
   return {
     // Ghi nhiều thông báo một lần; mảng rỗng thì bỏ qua.
     async insertMany(rows) {
-      if (rows.length) await Notification.bulkCreate(rows, { ...options });
+      await notifications.insertMany(rows);
     },
 
     // Tài khoản của khách sở hữu đơn (khách gọi hotline có thể chưa có tài khoản -> null).
@@ -108,20 +110,15 @@ export function createNotificationsRepository(context) {
     // Trả 1 nếu thông báo thuộc người này (kể cả khi đã đọc từ trước, giữ nguyên read_at cũ), 0 nếu không có.
     async markRead(notificationId, recipientId) {
       if (!(await notifications.exists({ notification_id: notificationId, recipient_id: recipientId }))) return 0;
-      await Notification.update(
-        { is_read: true, read_at: new Date() },
-        { ...options, where: { notification_id: notificationId, recipient_id: recipientId, is_read: false } },
+      await notifications.updateWhere(
+        { notification_id: notificationId, recipient_id: recipientId, is_read: false }, { is_read: true, read_at: new Date() },
       );
       return 1;
     },
 
     // Đánh dấu đã đọc mọi thông báo chưa đọc của người nhận; trả số dòng đã cập nhật.
     async markAllRead(recipientId) {
-      const [count] = await Notification.update(
-        { is_read: true, read_at: new Date() },
-        { ...options, where: { recipient_id: recipientId, is_read: false } },
-      );
-      return count;
+      return notifications.updateWhere({ recipient_id: recipientId, is_read: false }, { is_read: true, read_at: new Date() });
     },
 
     // Xóa một thông báo chỉ khi thuộc người nhận đang đăng nhập.

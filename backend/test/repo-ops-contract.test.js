@@ -12,6 +12,8 @@ import { createRoleRepository } from '../src/modules/roles/role.repository.js';
 import { createServiceCatalogRepository } from '../src/modules/service-catalog/service-catalog.repository.js';
 import { createServiceCategoryRepository } from '../src/modules/service-categories/service-category.repository.js';
 import { createLoyaltyRepository } from '../src/modules/loyalty/loyalty.repository.js';
+import { createOfficeReviewsRepository } from '../src/modules/office-reviews/office-reviews.repository.js';
+import { createMaterialWarrantyRepository } from '../src/modules/material-warranties/material-warranties.repository.js';
 
 const FIXTURE = new URL('./fixtures/repo-ops-contract.json', import.meta.url);
 const database = new Sequelize('postgres://contract:contract@127.0.0.1:1/contract', { logging: false });
@@ -38,11 +40,12 @@ function fp(value) {
 // count trả state.count (đổi được giữa các lần gọi), destroy trả 2, update trả [1].
 function spyOps(t, state) {
   const calls = [];
-  for (const name of ['notification', 'attachment', 'role', 'service', 'service_category', 'customer_voucher']) {
+  for (const name of ['notification', 'attachment', 'role', 'service', 'service_category', 'customer_voucher', 'repair_visit', 'material_warranty']) {
     const Model = models[name];
     t.mock.method(Model, 'count', async (o) => { calls.push({ model: name, op: 'count', o }); return state.count; });
     t.mock.method(Model, 'destroy', async (o) => { calls.push({ model: name, op: 'destroy', o }); return 2; });
     t.mock.method(Model, 'update', async (v, o) => { calls.push({ model: name, op: 'update', v, o }); return [1]; });
+    t.mock.method(Model, 'bulkCreate', async (v, o) => { calls.push({ model: name, op: 'bulkCreate', v, o }); return v; });
   }
   return calls;
 }
@@ -60,6 +63,15 @@ const CASES = [
     [1, (r) => r.existsServiceName('4', '  Sửa Tivi ')], [0, (r) => r.existsServiceName('4', 'Sửa tivi', '9')]]],
   ['service-categories.existsCategoryName', createServiceCategoryRepository, [
     [2, (r) => r.existsCategoryName(' Điện ')], [0, (r) => r.existsCategoryName('Điện', '3')]]],
+  ['notifications.markAllRead', createNotificationsRepository, [[0, (r) => r.markAllRead('5')]]],
+  ['notifications.insertMany', createNotificationsRepository, [[0, (r) => r.insertMany([
+    { recipient_id: '5', notification_type: 'X', title: 'T', body: 'B', icon: 'i', request_id: '7' },
+    { recipient_id: '6', notification_type: 'X', title: 'T', body: 'B', icon: null, request_id: null }])], [0, (r) => r.insertMany([])]]],
+  ['office-reviews.cancelScheduledVisits', createOfficeReviewsRepository, [[0, (r) => r.cancelScheduledVisits('7')]]],
+  ['material-warranties.insertPending', createMaterialWarrantyRepository, [[0, (r) => r.insertPending([
+    { request_id: '7', quotation_item_id: '8', material_id: '9', serial_number: 'SN1', external_warranty_code: null, warranty_days: 90 },
+    { request_id: '7', quotation_item_id: '10', material_id: null, serial_number: null, external_warranty_code: 'EXT', warranty_days: 30 }])],
+    [0, (r) => r.insertPending([])]]],
   ['loyalty.walletCodeExists', createLoyaltyRepository, [[1, (r) => r.walletCodeExists('DIEM20KAAA')], [0, (r) => r.walletCodeExists('DIEM20KBBB')]]],
 ];
 

@@ -20,10 +20,10 @@ export function createOfficeReviewsRepository(context) {
     attributes: ['request_id', 'request_code', 'customer_id', 'request_type', 'request_status', 'original_request_id',
       'warranty_days', 'warranty_start_date', 'warranty_end_date'],
   });
-  // Lượt đến: chỉ các cột của quyết định gia hạn (office-reviews.service.decideExtension).
+  // Lượt đến: các cột của quyết định gia hạn (office-reviews.service.decideExtension) + visit_status (hủy lượt đến).
   const visits = createBaseRepository(context, {
     model: 'repair_visit', idColumn: 'visit_id',
-    writable: ['scheduled_end', 'extension_status', 'extension_decided_by', 'extension_decided_at', 'extension_decision_notes'],
+    writable: ['scheduled_end', 'extension_status', 'extension_decided_by', 'extension_decided_at', 'extension_decision_notes', 'visit_status'],
   });
 
   return {
@@ -46,7 +46,7 @@ export function createOfficeReviewsRepository(context) {
 
     // Hủy mọi lượt đến còn SCHEDULED của đơn (khi từ chối bảo hành).
     async cancelScheduledVisits(requestId) {
-      await Visit.update({ visit_status: 'CANCELLED' }, { ...options, where: { request_id: requestId, visit_status: 'SCHEDULED' } });
+      await visits.updateWhere({ request_id: requestId, visit_status: 'SCHEDULED' }, { visit_status: 'CANCELLED' });
     },
 
     // Thợ CHÍNH của phân công mới nhất chưa bị hủy trong lượt đến (để báo khi văn phòng nghiệm thu); không có -> null.

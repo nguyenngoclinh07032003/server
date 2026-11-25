@@ -162,3 +162,31 @@ test('Base repository count / exists / deleteById / deleteWhere / softDelete / r
   assert.equal(await readOnly.count({ a: 1 }), 3, 'repo chỉ đọc vẫn đếm được');
   await assert.rejects(readOnly.deleteById(1), TypeError, 'repo chỉ đọc không được xóa');
 });
+
+test('Base repository insertMany / updateWhere: lọc cột ghi, mảng rỗng / where rỗng không ghi', async () => {
+  const calls = [];
+  const Model = {
+    async bulkCreate(rows, o) { calls.push(['bulkCreate', rows, o]); return rows; },
+    async update(v, o) { calls.push(['update', v, o]); return [4]; },
+  };
+  const ctx = { models: { item: Model }, options: { transaction: 'tx' } };
+  const repo = createBaseRepository(ctx, { model: 'item', idColumn: 'item_id', writable: ['name', 'note'] });
+
+  assert.equal(await repo.insertMany([{ name: 'A', hacker: 1 }, { name: 'B', note: null, item_id: 9 }]), 2);
+  assert.deepEqual(calls[0][1], [{ name: 'A' }, { name: 'B', note: null }], 'bỏ cột lạ ở từng dòng, giữ null');
+  assert.equal(calls[0][2].transaction, 'tx');
+  assert.equal(await repo.insertMany([]), 0);
+  assert.equal(calls.length, 1, 'mảng rỗng không ghi');
+
+  calls.length = 0;
+  assert.equal(await repo.updateWhere({ owner_id: 5, done: false }, { note: 'x', password: 'no' }), 4);
+  assert.deepEqual(calls[0][1], { note: 'x' });
+  assert.deepEqual(calls[0][2].where, { owner_id: 5, done: false });
+  assert.equal(await repo.updateWhere({ owner_id: 5 }, { password: 'no' }), 0, 'không có cột hợp lệ -> không ghi');
+  await assert.rejects(repo.updateWhere({}, { note: 'x' }), TypeError, 'không cho sửa cả bảng');
+  assert.equal(calls.length, 1);
+
+  const readOnly = createBaseRepository(ctx, { model: 'item', idColumn: 'item_id' });
+  await assert.rejects(readOnly.insertMany([{ name: 'A' }]), TypeError);
+  await assert.rejects(readOnly.updateWhere({ a: 1 }, { name: 'A' }), TypeError);
+});

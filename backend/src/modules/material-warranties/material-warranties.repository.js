@@ -9,15 +9,14 @@ const WRITABLE = ['request_id', 'quotation_item_id', 'material_id', 'serial_numb
 // Bảo hành linh kiện (bảng material_warranty, schema PHẦN 33). Dùng chung cho báo giá (tạo PENDING),
 // nghiệm thu (kích hoạt) và văn phòng (đổi mới / hủy); luôn chạy trên transaction được truyền vào.
 export function createMaterialWarrantyRepository(context) {
-  const { models, database, options } = ormContext(context);
-  const { material_warranty: MaterialWarranty } = models;
+  const { database, options } = ormContext(context);
   // touchUpdatedAt: mỗi lần sửa tự ghi updated_at theo giờ DB.
   const base = createBaseRepository(context, { model: 'material_warranty', idColumn: 'material_warranty_id', writable: WRITABLE, touchUpdatedAt: true });
 
   return {
     // Thêm các dòng bảo hành PENDING (lúc thợ lưu báo giá). rows rỗng thì bỏ qua.
     async insertPending(rows) {
-      if (rows.length) await MaterialWarranty.bulkCreate(rows.map((r) => ({ ...r, warranty_status: 'PENDING' })), { ...options });
+      await base.insertMany(rows.map((r) => ({ ...r, warranty_status: 'PENDING' })));
     },
 
     // Nghiệm thu PASSED: kích hoạt các dòng PENDING của đơn thuộc báo giá đã APPROVED.

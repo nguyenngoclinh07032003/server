@@ -70,6 +70,26 @@ export function createBaseRepository(context, {
       return row.get({ plain: true });
     },
 
+    // Thêm nhiều dòng một lần (bulkCreate); mỗi dòng chỉ giữ cột writable. Mảng rỗng thì không ghi. Trả số dòng đã thêm.
+    async insertMany(rows) {
+      assertWritable();
+      if (!rows.length) return 0;
+      await Model.bulkCreate(rows.map(pick), { ...options });
+      return rows.length;
+    },
+
+    // Sửa mọi dòng khớp where; chỉ ghi cột writable (có touchUpdatedAt thì ghi luôn updated_at).
+    // where rỗng bị chặn (tránh lỡ tay sửa cả bảng); không có cột hợp lệ thì không ghi. Trả số dòng đã sửa.
+    async updateWhere(where, fields) {
+      assertWritable();
+      if (!where || !Reflect.ownKeys(where).length) throw new TypeError(`updateWhere on ${model} requires a non-empty where`);
+      const values = pick(fields);
+      if (!Object.keys(values).length) return 0;
+      if (touchUpdatedAt) values.updated_at = literal(DB_NOW_UTC);
+      const [changed] = await Model.update(values, { ...options, where });
+      return changed;
+    },
+
     // Đếm số dòng khớp where; query thêm include / distinct nếu cần join. Trả Number.
     async count(where = {}, query = {}) {
       return Number(await Model.count({ ...options, ...query, where }));

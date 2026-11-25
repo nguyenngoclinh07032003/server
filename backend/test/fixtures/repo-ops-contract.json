@@ -366,6 +366,125 @@
       false
     ]
   },
+  "notifications.markAllRead": {
+    "calls": [
+      {
+        "model": "notification",
+        "op": "update",
+        "values": {
+          "_type": "Object",
+          "is_read": true,
+          "read_at": "<Date>"
+        },
+        "options": {
+          "_type": "Object",
+          "where": {
+            "_type": "Object",
+            "is_read": false,
+            "recipient_id": "5"
+          }
+        }
+      }
+    ],
+    "results": [
+      1
+    ]
+  },
+  "notifications.insertMany": {
+    "calls": [
+      {
+        "model": "notification",
+        "op": "bulkCreate",
+        "values": [
+          {
+            "_type": "Object",
+            "body": "B",
+            "icon": "i",
+            "notification_type": "X",
+            "recipient_id": "5",
+            "request_id": "7",
+            "title": "T"
+          },
+          {
+            "_type": "Object",
+            "body": "B",
+            "icon": null,
+            "notification_type": "X",
+            "recipient_id": "6",
+            "request_id": null,
+            "title": "T"
+          }
+        ],
+        "options": {
+          "_type": "Object"
+        }
+      }
+    ],
+    "results": [
+      "<undefined>",
+      "<undefined>"
+    ]
+  },
+  "office-reviews.cancelScheduledVisits": {
+    "calls": [
+      {
+        "model": "repair_visit",
+        "op": "update",
+        "values": {
+          "_type": "Object",
+          "visit_status": "CANCELLED"
+        },
+        "options": {
+          "_type": "Object",
+          "where": {
+            "_type": "Object",
+            "request_id": "7",
+            "visit_status": "SCHEDULED"
+          }
+        }
+      }
+    ],
+    "results": [
+      "<undefined>"
+    ]
+  },
+  "material-warranties.insertPending": {
+    "calls": [
+      {
+        "model": "material_warranty",
+        "op": "bulkCreate",
+        "values": [
+          {
+            "_type": "Object",
+            "external_warranty_code": null,
+            "material_id": "9",
+            "quotation_item_id": "8",
+            "request_id": "7",
+            "serial_number": "SN1",
+            "warranty_days": 90,
+            "warranty_status": "PENDING"
+          },
+          {
+            "_type": "Object",
+            "external_warranty_code": "EXT",
+            "material_id": null,
+            "quotation_item_id": "10",
+            "request_id": "7",
+            "serial_number": null,
+            "warranty_days": 30,
+            "warranty_status": "PENDING"
+          }
+        ],
+        "options": {
+          "_type": "Object"
+        }
+      }
+    ],
+    "results": [
+      "<undefined>",
+      "<undefined>"
+    ]
+  },
   "loyalty.walletCodeExists": {
     "calls": [
       {
