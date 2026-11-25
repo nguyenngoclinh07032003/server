@@ -157,7 +157,8 @@ export function createDispatchOps({ repo, notify, hub = realtimeHub, context, se
         };
       }
       await repo.openToMarket(requestId);
-      const market = ranked.filter((c) => !c.reasons.some((r) => [INELIGIBLE.NOT_ACCEPTING_JOBS, INELIGIBLE.SPECIALTY_MISMATCH, INELIGIBLE.DECLINED, INELIGIBLE.NO_SHIFT].includes(r)));
+      // Thợ chưa có vị trí (NO_LOCATION) vẫn được báo: mở app là gửi vị trí, gần thì nhận được; thợ xa hơn 20 km thì không báo.
+      const market = ranked.filter((c) => !c.reasons.some((r) => [INELIGIBLE.NOT_ACCEPTING_JOBS, INELIGIBLE.SPECIALTY_MISMATCH, INELIGIBLE.DECLINED, INELIGIBLE.NO_SHIFT, INELIGIBLE.TOO_FAR].includes(r)));
       await notify.users(market.map((c) => c.technician_id), {
         type: 'NEW_OPEN_REQUEST', icon: '📢', title: `Có đơn mới cần thợ · ${request.request_code}`,
         body: 'Đơn đang chờ thợ nhận. Mở danh sách việc mới để xem.',

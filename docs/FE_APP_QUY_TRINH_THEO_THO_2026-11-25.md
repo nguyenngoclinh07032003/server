@@ -32,7 +32,45 @@ Nên làm thêm:
 1. **Thợ chính bị chặn nộp biên bản vì phần thợ phụ chưa xong**: hiện `errors[].message` của `PROCEDURE_INCOMPLETE`
    kèm gợi ý "Phần việc của thợ phụ chưa hoàn thành, liên hệ thợ phụ".
 2. **`procedure: null` với thợ phụ**: ẩn thẻ quy trình (không hiện "Đơn không có quy trình").
-3. Nếu màn quy trình đang gộp mọi bước thành 1 danh sách: nên tách theo `procedure.services[]` (mỗi dịch vụ một khối có tiêu đề `service_name`, có thể thu gọn).
+3. **Màn quy trình dạng thu gọn theo dịch vụ** (xem mục dưới).
+
+## Màn quy trình: mỗi dịch vụ là một khối thu gọn (dropdown)
+
+Đơn nhiều dịch vụ (vd. 3 dịch vụ × 3–4 bước) hiện hết các bước một lúc thì dài và rối.
+Hiện tại `ProcedureCard` (`src/screens/tech/TechScreens.js`) gộp mọi bước thành **một danh sách** (`proc.services.flatMap(...)`).
+Đổi thành: **mỗi phần tử `procedure.services[]` là một dòng tiêu đề**, bấm vào thì mở xuống mới thấy các bước của dịch vụ đó.
+
+```
+┌──────────────────────────────────────────────┐
+│ ▸ Vệ sinh máy lạnh            2/4 bước  ⚠   │  ← đang thu gọn
+├──────────────────────────────────────────────┤
+│ ▾ Sửa máy giặt                1/3 bước       │  ← đang mở
+│    ✓ 1. Kiểm tra, xác định lỗi               │
+│    ○ 2. Thay linh kiện (cần ảnh)             │
+│    ○ 3. Chạy thử, bàn giao                   │
+├──────────────────────────────────────────────┤
+│ ▸ Sửa điện                    3/3 bước  ✓    │
+└──────────────────────────────────────────────┘
+```
+
+**Dòng tiêu đề của mỗi dịch vụ** (dữ liệu sẵn có, không cần API mới):
+- Tên: `service.service_name`.
+- Tiến độ: `X/Y bước` — X = số bước có `status` khác `PENDING`, Y = `service.steps.length`.
+- Dấu: ✓ khi mọi bước đã xong (`DONE` / `SKIPPED`); ⚠ khi còn bước **bắt buộc** (`is_required`) đang `PENDING`.
+- Mũi tên ▸ / ▾ cho biết đang đóng / mở.
+
+**Hành vi:**
+- Bấm tiêu đề → mở / đóng khối đó. Cho phép mở nhiều khối cùng lúc (hoặc chỉ một — tùy team, nên chọn một kiểu và giữ nhất quán).
+- **Mặc định khi vào màn:** chỉ mở khối chứa `procedure.current_step` (bước đang chờ đầu tiên), các khối khác đóng.
+  Đơn chỉ có **1 dịch vụ** → mở sẵn, không cần bấm.
+- Tick xong bước cuối của một khối → tự đóng khối đó và mở khối có bước đang chờ tiếp theo (theo `current_step` trong response mới).
+- Giữ trạng thái đóng / mở khi `job` được tải lại (sau mỗi lần tick, socket `request:updated`) — lưu theo `request_service_id`, đừng reset về mặc định mỗi lần render.
+- Tiến độ chung (`procedure.progress_percent`, `done_steps / total_steps`) vẫn hiện ở đầu thẻ, trên các khối.
+- Bị chặn nộp biên bản (`PROCEDURE_INCOMPLETE`): mở sẵn các khối có bước bắt buộc còn thiếu để thợ thấy ngay.
+
+**Gợi ý code:** state `const [openIds, setOpenIds] = useState(() => new Set([serviceOfCurrentStep]))`, render
+`proc.services.map((sv) => <ServiceSection key={sv.request_service_id} ... />)` thay cho `flatMap`; phần tick bước
+(form `checked_items`, ảnh, ghi chú) giữ nguyên, chỉ chuyển vào trong khối đang mở.
 
 ## Kiểm tra
 

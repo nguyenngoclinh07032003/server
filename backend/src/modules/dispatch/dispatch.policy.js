@@ -3,8 +3,9 @@ import { toGeoPoint, distanceMeters } from '../../shared/utils/geo.js';
 
 // Trọng số chấm điểm khi tự gán thợ (nhóm đã chốt): 40% ít việc, 35% gần nhà khách, 25% số sao.
 export const DISPATCH_WEIGHTS = Object.freeze({ load: 0.4, distance: 0.35, rating: 0.25 });
-// Khoảng cách >= 20 km tính 0 điểm; thiếu tọa độ / chưa có đánh giá dùng điểm trung bình 0,5.
-const MAX_DISTANCE_M = 20000;
+// Bán kính phục vụ: thợ xa nhà khách hơn 20 km không được bắn / nhận đơn (TOO_FAR); trong bán kính thì càng gần càng
+// nhiều điểm. Thiếu tọa độ nhà khách / chưa có đánh giá dùng điểm trung bình 0,5.
+export const MAX_DISTANCE_M = 20000;
 const NEUTRAL = 0.5;
 // Vị trí thợ chỉ đáng tin trong 30 phút kể từ lần gửi gần nhất: càng cũ, điểm khoảng cách càng bị kéo
 // về mức trung bình 0,5 (thợ có thể đã đi chỗ khác); quá 30 phút coi như không biết vị trí.
@@ -18,6 +19,8 @@ export const INELIGIBLE = Object.freeze({
   TIME_CONFLICT: 'TIME_CONFLICT',
   DECLINED: 'DECLINED',
   NO_SHIFT: 'NO_SHIFT',
+  NO_LOCATION: 'NO_LOCATION',
+  TOO_FAR: 'TOO_FAR',
 });
 
 // Làm tròn đến d chữ số thập phân.
@@ -35,7 +38,6 @@ export function evaluateCandidate(row, { ignore = [] } = {}) {
   if (row.declined) reasons.push(INELIGIBLE.DECLINED);
   // Không có ca AVAILABLE chứa giờ bắt đầu hẹn. Dòng không có cột này (dữ liệu test cũ) coi như có ca.
   if (row.on_shift === false) reasons.push(INELIGIBLE.NO_SHIFT);
-  const blocking = reasons.filter((r) => !ignore.includes(r));
   // Danh mục của đơn mà thợ phủ được. Dòng không có cột này (dữ liệu cũ / test): phủ đủ = mọi danh mục, không thì rỗng.
   const covered = row.covered_category_ids
     ? row.covered_category_ids.map(String)
@@ -48,6 +50,11 @@ export function evaluateCandidate(row, { ignore = [] } = {}) {
   const home = toGeoPoint(row.request_lat, row.request_lng);
   const tech = freshness > 0 ? toGeoPoint(row.tech_lat, row.tech_lng) : null;
   const distanceM = home && tech ? Math.round(distanceMeters(home, tech)) : null;
+  // Luật bán kính 20 km (25/11/2026), chỉ xét khi đơn có tọa độ nhà khách: thợ không có vị trí / vị trí cũ từ 30 phút
+  // trở lên -> NO_LOCATION; xa hơn 20 km -> TOO_FAR. Văn phòng gán tay cũng không được bỏ qua.
+  if (home && !tech) reasons.push(INELIGIBLE.NO_LOCATION);
+  else if (distanceM != null && distanceM > MAX_DISTANCE_M) reasons.push(INELIGIBLE.TOO_FAR);
+  const blocking = reasons.filter((r) => !ignore.includes(r));
   const load = Math.max(0, (TECH_POLICY.maxActiveJobs - Number(row.active_jobs)) / TECH_POLICY.maxActiveJobs);
   const distance = distanceM == null
     ? NEUTRAL

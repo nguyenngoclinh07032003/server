@@ -44,6 +44,7 @@ import { toGeoPoint, distanceMeters } from '../../shared/utils/geo.js';
 import { env } from '../../config/env.js';
 import { realtimeHub } from '../../shared/realtime/realtime-hub.js';
 import { defaultDispatch, techAssignedNotice } from '../dispatch/dispatch.service.js';
+import { LOCATION_FRESH_MS, MAX_DISTANCE_M } from '../dispatch/dispatch.policy.js';
 import { toId } from '../../shared/utils/format.js';
 import { notifier as defaultNotifier } from '../notifications/notifications.notifier.js';
 import { workNotices } from '../notifications/work-notices.js';
@@ -980,6 +981,18 @@ export function createTechnicianJobsService({
           return shifts.some((s) => new Date(s.starts_at).getTime() <= t && new Date(s.ends_at).getTime() > t);
         });
       }
+      // Ẩn đơn cách thợ hơn 20 km (luật bán kính của dispatch). Thợ chưa có vị trí mới (< 30 phút) thì vẫn hiện:
+      // bấm nhận sẽ báo NO_LOCATION để bật định vị.
+      if (technicianId && rows.length && typeof repo.findTechnicianLocation === 'function') {
+        const loc = await repo.findTechnicianLocation(technicianId);
+        const tech = loc && Number(loc.age_s) * 1000 < LOCATION_FRESH_MS ? toGeoPoint(loc.latitude, loc.longitude) : null;
+        if (tech) {
+          rows = rows.filter((r) => {
+            const home = toGeoPoint(r.service_latitude, r.service_longitude);
+            return !home || distanceMeters(home, tech) <= MAX_DISTANCE_M;
+          });
+        }
+      }
       rows = rows.slice(0, OPEN_REQUEST_LIMIT);
       return {
         items: rows.map((r) => ({
@@ -1036,6 +1049,12 @@ export function createTechnicianJobsService({
         }
         if (blockers?.noShift) {
           throw new AppError(409, 'NO_SHIFT', 'You have no available shift at the start time of this request.');
+        }
+        if (blockers?.noLocation) {
+          throw new AppError(409, 'NO_LOCATION', 'Turn on location so the system can check your distance to the customer, then try again.');
+        }
+        if (blockers?.tooFar) {
+          throw new AppError(409, 'TOO_FAR', 'You are more than 20 km from the customer location.');
         }
         const assignmentId = await repo.acceptOpenRequest({ technicianId, requestId });
         if (!assignmentId) {

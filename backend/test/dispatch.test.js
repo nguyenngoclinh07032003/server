@@ -2,22 +2,25 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { createApp } from '../src/app.js';
-import { rankCandidates, planTeam, INELIGIBLE, evaluateCandidate, LOCATION_FRESH_MS } from '../src/modules/dispatch/dispatch.policy.js';
+import { rankCandidates, planTeam, INELIGIBLE, evaluateCandidate, LOCATION_FRESH_MS, MAX_DISTANCE_M } from '../src/modules/dispatch/dispatch.policy.js';
 import { createDispatchOps, createDispatchService, noopDispatch } from '../src/modules/dispatch/dispatch.service.js';
 import { createTechnicianJobsService } from '../src/modules/technician-jobs/technician-jobs.service.js';
 import { noopNotifier } from '../src/modules/notifications/notifications.notifier.js';
 
-// Một dòng ứng viên như dispatch.repository.candidateRows trả về (mặc định: đủ điều kiện, chưa có việc).
+// Một dòng ứng viên như dispatch.repository.candidateRows trả về (mặc định: đủ điều kiện, chưa có việc,
+// đơn chưa có tọa độ nên không xét luật bán kính; test khoảng cách truyền HOME).
 const row = (id, extra = {}) => ({
   user_id: id, full_name: `Thợ ${id}`, employee_code: `T${id}`, accepting: true, specialty_ok: true,
   active_jobs: 0, time_conflict: false, declined: false, rating_avg: null, last_assigned_at: null, preferred: false,
-  request_lat: '21.0285', request_lng: '105.8542', tech_lat: null, tech_lng: null, ...extra,
+  request_lat: null, request_lng: null, tech_lat: null, tech_lng: null, ...extra,
 });
+// Tọa độ nhà khách mẫu (Hoàn Kiếm).
+const HOME = { request_lat: '21.0285', request_lng: '105.8542' };
 
 test('Dispatch: chấm điểm và lý do không đủ điều kiện', () => {
   const ranked = rankCandidates([
     row(1, { active_jobs: 2 }),
-    row(2, { active_jobs: 0, rating_avg: 5, tech_lat: '21.0290', tech_lng: '105.8542' }),
+    row(2, { ...HOME, active_jobs: 0, rating_avg: 5, tech_lat: '21.0290', tech_lng: '105.8542' }),
     row(3, { accepting: false }),
     row(4, { specialty_ok: false, time_conflict: true }),
     row(5, { active_jobs: 3 }),
@@ -46,20 +49,36 @@ test('Dispatch: thợ khách chỉ định được ưu tiên nếu đủ điề
 
 test('Dispatch: vị trí thợ càng cũ thì điểm khoảng cách càng về 0,5; quá 30 phút coi như không biết vị trí', () => {
   // Thợ cách nhà khách ~2 km: điểm khoảng cách gốc = 1 - 2000/20000 = 0,9.
-  const at = (ageS) => evaluateCandidate(row(1, { tech_lat: '21.0465', tech_lng: '105.8542', tech_location_age_s: ageS }));
+  const at = (ageS) => evaluateCandidate(row(1, { ...HOME, tech_lat: '21.0465', tech_lng: '105.8542', tech_location_age_s: ageS }));
   const distanceScore = (c) => (c.score - 0.4 * 1 - 0.25 * 0.5) / 0.35;
   const fresh = at(0);
   assert.ok(Math.abs(fresh.distance_m - 2002) <= 2);
   assert.ok(Math.abs(distanceScore(fresh) - 0.9) < 0.01);
   // 15 phút: độ mới 0,5 -> 0,5 + (0,9 - 0,5) × 0,5 = 0,7.
   assert.ok(Math.abs(distanceScore(at(15 * 60)) - 0.7) < 0.01);
-  // Đúng 30 phút và cũ hơn: bỏ vị trí, không trả khoảng cách cho văn phòng, điểm trung bình 0,5.
+  // Đúng 30 phút và cũ hơn: bỏ vị trí, không trả khoảng cách cho văn phòng, điểm trung bình 0,5, bị loại NO_LOCATION.
   for (const ageS of [30 * 60, 12 * 3600]) {
     const stale = at(ageS);
     assert.equal(stale.distance_m, null);
     assert.ok(Math.abs(distanceScore(stale) - 0.5) < 0.01);
+    assert.deepEqual([stale.eligible, stale.reasons], [false, [INELIGIBLE.NO_LOCATION]]);
   }
   assert.equal(LOCATION_FRESH_MS, 30 * 60 * 1000);
+});
+
+test('Dispatch: luật bán kính 20 km chỉ xét khi đơn có tọa độ; văn phòng không bỏ qua được', () => {
+  // ~19,9 km vẫn được; ~20,1 km bị TOO_FAR (chặn cả vào đội).
+  const near = evaluateCandidate(row(1, { ...HOME, tech_lat: '21.2075', tech_lng: '105.8542' }));
+  const far = evaluateCandidate(row(2, { ...HOME, tech_lat: '21.2095', tech_lng: '105.8542' }));
+  assert.ok(near.distance_m <= MAX_DISTANCE_M && far.distance_m > MAX_DISTANCE_M);
+  assert.deepEqual([near.eligible, near.reasons], [true, []]);
+  assert.deepEqual([far.eligible, far.team_eligible, far.reasons], [false, false, [INELIGIBLE.TOO_FAR]]);
+  // Đơn có tọa độ, thợ không có vị trí -> NO_LOCATION.
+  assert.deepEqual(evaluateCandidate(row(3, HOME)).reasons, [INELIGIBLE.NO_LOCATION]);
+  // Đơn không có tọa độ -> không xét luật (thợ không vị trí vẫn đủ điều kiện, điểm khoảng cách 0,5).
+  assert.equal(evaluateCandidate(row(4)).eligible, true);
+  // ignore kiểu văn phòng (bỏ qua DECLINED) không gỡ được 2 lý do này.
+  assert.equal(rankCandidates([row(2, { ...HOME, tech_lat: '21.2095', tech_lng: '105.8542' })], { ignore: [INELIGIBLE.DECLINED] })[0].eligible, false);
 });
 
 // Repository giả cho phần tự gán.
@@ -242,6 +261,10 @@ test('Thợ tự nhận đơn: khóa đơn trước khóa thợ; chặn đơn đ
   await assert.rejects(service.acceptOpenRequest('54', '9'), (e) => e.status === 409 && e.code === 'TIME_CONFLICT');
   blockers = { declined: false, timeConflict: false, noShift: true };
   await assert.rejects(service.acceptOpenRequest('54', '9'), (e) => e.status === 409 && e.code === 'NO_SHIFT');
+  blockers = { noLocation: true };
+  await assert.rejects(service.acceptOpenRequest('54', '9'), (e) => e.status === 409 && e.code === 'NO_LOCATION');
+  blockers = { tooFar: true };
+  await assert.rejects(service.acceptOpenRequest('54', '9'), (e) => e.status === 409 && e.code === 'TOO_FAR');
 });
 
 test('Dispatch: eligibility khóa theo thợ trước khi tính trùng giờ; tự gán bỏ qua thợ trùng giờ phát hiện sau khi khóa', async () => {
@@ -542,4 +565,38 @@ test('Ca làm: thợ không có ca chứa giờ bắt đầu hẹn thì không �
   // 02:00 trong ca 01-05; 09:00 ngoài ca; 05:00 (đúng giờ kết thúc ca) không tính; 08:00 ngoài ca.
   assert.deepEqual((await svc.listOpenRequests('54')).items.map((r) => r.request_code), ['R1', 'R4']);
   assert.deepEqual((await svc.listOpenRequests('55')).items.map((r) => r.request_code), ['R4']);
+});
+
+test('Bán kính 20 km: tự gán không báo thợ xa (vẫn báo thợ chưa có vị trí); văn phòng gán tay bị chặn; đơn mở ẩn đơn xa', async () => {
+  const far = { ...HOME, tech_lat: '21.2095', tech_lng: '105.8542' };
+  // Tự gán: không ai đủ điều kiện -> mở đơn, chỉ báo thợ chưa có vị trí (1), không báo thợ xa (2).
+  const sent = [];
+  const auto = await createDispatchOps({ repo: fakeRepo({ rows: [row(1, HOME), row(2, far)] }), notify: fakeNotify(sent) }).autoAssign('9', { actorId: '57' });
+  assert.deepEqual(auto, { assigned: false, opened_to_market: true });
+  assert.deepEqual(sent.filter((s) => s[2] === 'NEW_OPEN_REQUEST'), [['users', '1', 'NEW_OPEN_REQUEST']]);
+
+  // Văn phòng gán tay: 409 kèm lý do, không bỏ qua được.
+  for (const [extra, reason] of [[far, 'TOO_FAR'], [HOME, 'NO_LOCATION']]) {
+    const { server, call } = await startOffice(officeRepo({ rows: [row(54, extra)] }));
+    try {
+      const r = await call('/9/assign', { method: 'POST', body: { technician_id: 54 } });
+      assert.deepEqual([r.status, r.body.code, r.body.errors[0].message], [409, 'TECHNICIAN_NOT_ELIGIBLE', reason]);
+    } finally { server.close(); }
+  }
+
+  // Đơn mở: thợ có vị trí mới -> ẩn đơn xa hơn 20 km (đơn không tọa độ vẫn hiện); vị trí cũ / không có -> hiện hết.
+  const open = (id, lat) => ({ request_id: id, request_code: `R${id}`, request_status: 'RECEIVED', service_address_snapshot: 'A',
+    preferred_time: null, items: [], service_latitude: lat, service_longitude: lat && '105.8542' });
+  let loc = { latitude: '21.0285', longitude: '105.8542', age_s: 60 };
+  const repo = {
+    async listOpenRequests() { return [open('1', '21.0465'), open('2', '21.2095'), open('3', null)]; },
+    async technicianCategoryIds() { return []; },
+    async findTechnicianLocation() { return loc; },
+  };
+  const svc = createTechnicianJobsService({ dispatch: noopDispatch, transaction: (w) => w({}), repository: () => repo, notifier: noopNotifier });
+  assert.deepEqual((await svc.listOpenRequests('54')).items.map((r) => r.request_code), ['R1', 'R3']);
+  loc = { ...loc, age_s: 30 * 60 };
+  assert.deepEqual((await svc.listOpenRequests('54')).items.map((r) => r.request_code), ['R1', 'R2', 'R3']);
+  loc = null;
+  assert.deepEqual((await svc.listOpenRequests('54')).items.map((r) => r.request_code), ['R1', 'R2', 'R3']);
 });

@@ -1,6 +1,7 @@
-import { Op, Transaction } from 'sequelize';
+import { Op, QueryTypes, Transaction } from 'sequelize';
 import { ormContext } from '../../db/orm-context.js';
 import { createDispatchRepository } from '../dispatch/dispatch.repository.js';
+import { evaluateCandidate, INELIGIBLE } from '../dispatch/dispatch.policy.js';
 import { createMaterialWarrantyRepository } from '../material-warranties/material-warranties.repository.js';
 import { materialWarrantyDays } from '../material-warranties/material-warranties.policy.js';
 import { dateRangeWhere } from '../../shared/utils/history-filter.js';
@@ -9,7 +10,7 @@ import { containsLike } from '../../shared/utils/sql-like.js';
 // Repository của app Thợ: mọi truy vấn DB cho việc được giao cho thợ đều nằm ở đây.
 // context = client / transaction đang dùng; truyền transaction thì mọi hàm bên dưới chạy trong transaction đó.
 export function createTechnicianJobsRepository(context) {
-  const { models, options } = ormContext(context);
+  const { models, options, database } = ormContext(context);
   const {
     technician_assignment: Assignment,
     repair_visit: Visit,
@@ -201,6 +202,17 @@ export function createTechnicianJobsRepository(context) {
       });
     },
 
+    // Vị trí đang chia sẻ của thợ kèm tuổi (giây, tính trong DB vì mốc thời gian lưu theo UTC); null = không có vị trí.
+    async findTechnicianLocation(technicianId) {
+      const [row] = await database.query(`SELECT latitude, longitude,
+          EXTRACT(EPOCH FROM ((now() AT TIME ZONE 'UTC') - location_recorded_at)) AS age_s
+        FROM hrmss.user_location_state
+        WHERE user_id = :technicianId AND location_sharing_enabled AND latitude IS NOT NULL AND location_recorded_at IS NOT NULL
+          AND (location_session_expires_at IS NULL OR location_session_expires_at > (now() AT TIME ZONE 'UTC'))`,
+      { ...options, replacements: { technicianId: String(technicianId) }, type: QueryTypes.SELECT });
+      return row ?? null;
+    },
+
     async listOpenRequests(technicianId = null) {
       // Chỉ lấy đơn đã "mở cho thợ" (opened_to_technicians_at có giá trị): hệ thống không tự gán được
       // hoặc văn phòng chưa gán, nên đẩy ra cho thợ tự nhận.
@@ -215,7 +227,7 @@ export function createTechnicianJobsRepository(context) {
         attributes: [
           'request_id', 'request_code', 'request_status', 'problem_description',
           'preferred_time', 'service_address_snapshot', 'contact_name_snapshot',
-          'contact_phone_snapshot', 'created_at',
+          'contact_phone_snapshot', 'created_at', 'service_latitude', 'service_longitude',
         ],
         include: [
           {
@@ -538,12 +550,17 @@ export function createTechnicianJobsRepository(context) {
     },
 
     // Kiểm tra thợ có bị chặn nhận đơn này không. Trả { declined, timeConflict }:
-    // declined = thợ đã từ chối / trả đơn này trước đó; timeConflict = trùng khung giờ với việc thợ đang giữ.
+    // declined = thợ đã từ chối / trả đơn này trước đó; timeConflict = trùng khung giờ với việc thợ đang giữ;
+    // noLocation / tooFar = luật bán kính 20 km của dispatch (đơn có tọa độ mà thợ không có vị trí mới / ở quá xa).
     // Gọi SAU khi đã khóa theo thợ, để kết quả không bị thay đổi bởi lần "Nhận" khác chạy song song.
     async acceptBlockers(technicianId, requestId) {
       const rows = await createDispatchRepository(context).candidateRows(requestId);
       const row = rows.find((r) => String(r.user_id) === String(technicianId));
-      return { declined: Boolean(row?.declined), timeConflict: Boolean(row?.time_conflict), noShift: row?.on_shift === false };
+      const reasons = row ? evaluateCandidate(row).reasons : [];
+      return {
+        declined: Boolean(row?.declined), timeConflict: Boolean(row?.time_conflict), noShift: row?.on_shift === false,
+        noLocation: reasons.includes(INELIGIBLE.NO_LOCATION), tooFar: reasons.includes(INELIGIBLE.TOO_FAR),
+      };
     },
 
     // Chỉ lấy id + trạng thái của đơn (truy vấn nhẹ); null = không có đơn.
