@@ -12,6 +12,10 @@ export function materialWarrantyDays(item, material) {
   return days > 0 ? days : null;
 }
 
+// Mã bảo hành linh kiện mua ngoài thứ n của đơn: BHLK-<mã đơn>, từ linh kiện thứ 2 thêm "-2", "-3"...
+// Tiền tố BHLK- để không trùng mã đơn bảo hành dịch vụ (BH-<mã đơn>-2).
+export const partWarrantyCode = (requestCode, n) => `BHLK-${requestCode}${n > 1 ? `-${n}` : ''}`;
+
 // Linh kiện thay mới được bảo hành phần thời gian còn lại của linh kiện cũ: bắt đầu hôm nay (VN), hết hạn giữ nguyên.
 // Chỉ đổi được khi linh kiện cũ đang ACTIVE và chưa hết hạn; còn lại trả null.
 export function replacementWindow(old, now = new Date()) {
@@ -37,6 +41,7 @@ export function toMaterialWarranty(row, now = new Date()) {
   return {
     material_warranty_id: toId(row.material_warranty_id),
     serial_number: row.serial_number ?? null,
+    warranty_code: row.warranty_code ?? null,
     external_warranty_code: row.external_warranty_code ?? null,
     warranty_days: Number(row.warranty_days),
     starts_at: ymdOf(row.warranty_start_date),

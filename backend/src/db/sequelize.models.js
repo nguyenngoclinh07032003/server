@@ -410,6 +410,8 @@ export function getModels(database = sequelize) {
     material_id: DataTypes.BIGINT,
     serial_number: DataTypes.STRING(100),
     external_warranty_code: DataTypes.STRING(100),
+    // Mã bảo hành tự sinh cho linh kiện mua ngoài (BHLK-<mã đơn>[-n]); vật tư HRMSS = NULL.
+    warranty_code: DataTypes.STRING(100),
     warranty_days: DataTypes.INTEGER,
     warranty_start_date: DataTypes.DATEONLY,
     warranty_end_date: DataTypes.DATEONLY,

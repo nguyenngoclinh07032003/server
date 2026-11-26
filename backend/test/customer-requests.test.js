@@ -280,7 +280,7 @@ test('Customer requests: Tạo đơn sửa chữa thành công (hỗ trợ cả 
       body: {
         service_address_id: '101',
         problem_description: 'Điều hòa chảy nước ở cục lạnh <script>alert(1)</script>',
-        preferred_time: '2026-11-06T09:00:00.000Z',
+        preferred_time: '2099-11-06T09:00:00.000Z',
         items: [{ service_id: 'vs-ml-1', notes: 'Máy ở tầng 2' }],
       },
     });
@@ -314,8 +314,8 @@ test('Customer requests: Gộp dòng trùng dịch vụ thành số lượng, l�
       method: 'POST',
       body: {
         service_address_id: '101',
-        preferred_time: '2026-11-10T01:00:00.000Z',
-        preferred_time_end: '2026-11-10T03:00:00.000Z',
+        preferred_time: '2099-11-10T01:00:00.000Z',
+        preferred_time_end: '2099-11-10T03:00:00.000Z',
         site_condition: 'chung-cu',
         // App bản cũ còn gửi device_id: bỏ qua, không lưu (đã bỏ bảng customer_device).
         device_id: '7',
@@ -332,8 +332,8 @@ test('Customer requests: Gộp dòng trùng dịch vụ thành số lượng, l�
     assert.equal(data.item_count, 4);
     // 180.000 × 3 + 350.000 × 1
     assert.equal(data.total_estimated_price, '890000.00');
-    assert.equal(data.preferred_time_end, '2026-11-10T03:00:00.000Z');
-    assert.equal(data.visits[0].scheduled_end, '2026-11-10T03:00:00.000Z');
+    assert.equal(data.preferred_time_end, '2099-11-10T03:00:00.000Z');
+    assert.equal(data.visits[0].scheduled_end, '2099-11-10T03:00:00.000Z');
     assert.equal(data.site_condition, 'chung-cu');
     assert.equal('device_id' in data, false);
     assert.equal(data.preferred_payment_method, 'VNPAY');
@@ -367,13 +367,18 @@ test('Customer requests: Chặn khung giờ sai, số lượng vượt mức và
   try {
     const endBeforeStart = await request('', {
       method: 'POST',
-      body: { ...base, preferred_time: '2026-11-10T03:00:00.000Z', preferred_time_end: '2026-11-10T01:00:00.000Z' },
+      body: { ...base, preferred_time: '2099-11-10T03:00:00.000Z', preferred_time_end: '2099-11-10T01:00:00.000Z' },
     });
     assert.equal(endBeforeStart.status, 400);
     assert.equal(endBeforeStart.body.code, 'VALIDATION_ERROR');
 
-    const endWithoutStart = await request('', { method: 'POST', body: { ...base, preferred_time_end: '2026-11-10T03:00:00.000Z' } });
+    const endWithoutStart = await request('', { method: 'POST', body: { ...base, preferred_time_end: '2099-11-10T03:00:00.000Z' } });
     assert.equal(endWithoutStart.status, 400);
+
+    // Giờ hẹn đã qua (app lệch múi giờ máy) -> 400 ngay, không tạo đơn rồi để scheduler tự hủy.
+    const past = await request('', { method: 'POST', body: { ...base, preferred_time: new Date(Date.now() - 60e3).toISOString() } });
+    assert.equal(past.status, 400);
+    assert.equal(past.body.errors[0].field, 'preferred_time');
 
     // Mỗi dòng hợp lệ (15 + 10) nhưng cộng dồn 25 > 20.
     const mergedTooMany = await request('', {

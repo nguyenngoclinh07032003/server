@@ -6,9 +6,11 @@ export const SCHEDULER_POLICY = Object.freeze({
   // Số mục xử lý tối đa mỗi loại trong một lượt (lượt sau xử lý tiếp).
   batchSize: 50,
   // Đơn chưa có thợ: báo văn phòng sau 30 phút kể từ lúc mở cho thợ tự nhận (hoặc lúc tạo),
-  // hoặc sớm hơn nếu chỉ còn ≤ 2 giờ tới giờ hẹn. Quá giờ hẹn vẫn chưa có thợ -> hệ thống tự hủy.
+  // hoặc sớm hơn nếu chỉ còn ≤ 2 giờ tới giờ hẹn.
   unassignedAlertAfterMin: 30,
   unassignedAlertBeforeAppointmentMin: 120,
+  // Đơn chưa có thợ chỉ bị hệ thống tự hủy khi đã quá giờ hẹn VÀ đã tạo ít nhất 1 ngày (24 giờ).
+  unassignedCancelAfterHours: 24,
   // Báo giá khách chưa trả lời: nhắc sau 30 phút; hết hạn sau 24 giờ (báo giá trước khi thợ đi: hết hạn ngay khi tới giờ hẹn).
   quoteRemindAfterMin: 30,
   quoteExpireAfterHours: 24,

@@ -19,11 +19,12 @@ export function createSchedulerRepository(context) {
   };
 
   return {
-    // Đơn chưa có thợ đã quá giờ hẹn -> tự hủy.
-    overdueUnassigned(limit) {
+    // Đơn chưa có thợ đã quá giờ hẹn afterHours giờ và đã tạo ít nhất afterHours giờ -> tự hủy.
+    overdueUnassigned({ afterHours, limit }) {
       return select(`SELECT request_id FROM hrmss.service_request
-        WHERE request_status = 'RECEIVED' AND preferred_time IS NOT NULL AND preferred_time <= ${NOW}
-        ORDER BY preferred_time LIMIT :limit`, { limit });
+        WHERE request_status = 'RECEIVED' AND preferred_time IS NOT NULL
+          AND GREATEST(preferred_time, created_at) <= ${NOW} - make_interval(hours => :afterHours)
+        ORDER BY preferred_time LIMIT :limit`, { afterHours, limit });
     },
 
     // Đơn chưa có thợ, chưa báo văn phòng, đã chờ quá lâu hoặc sắp tới giờ hẹn.

@@ -6,7 +6,7 @@ import { createSchedulerService } from '../src/modules/scheduler/scheduler.servi
 function fixture() {
   const past = new Date(Date.now() - 3600e3);
   const state = {
-    requests: { 1: { request_id: 1, request_code: 'REQ-1', request_status: 'RECEIVED', preferred_time: past },
+    requests: { 1: { request_id: 1, request_code: 'REQ-1', request_status: 'RECEIVED', preferred_time: new Date(Date.now() - 25 * 3600e3) },
       2: { request_id: 2, request_code: 'REQ-2', request_status: 'ASSIGNED', preferred_time: past },
       3: { request_id: 3, request_code: 'REQ-3', request_status: 'ASSIGNED', preferred_time: past } },
     due: { overdue: [{ request_id: 1 }], unassigned: [{ request_id: 1 }, { request_id: 5 }], remind: [{ quotation_id: 8 }],
@@ -61,6 +61,13 @@ test('Scheduler: một lượt chạy đủ tác vụ, mỗi cảnh báo chỉ g
   const second = await service.runOnce();
   assert.deepEqual(second, { reconcilePayos: 0, cancelOverdueUnassigned: 0, alertUnassigned: 0, expireQuotes: 0, remindQuotes: 0, alertLateDepartures: 0, notifyExpiringWarranties: 0 });
   assert.equal(state.sent.length, sentBefore);
+});
+
+test('Scheduler: đơn chưa có thợ mới quá giờ hẹn chưa tới 1 ngày -> chưa tự hủy', async () => {
+  const { state, service } = fixture();
+  state.requests[1].preferred_time = new Date(Date.now() - 3600e3);
+  assert.equal(await service.jobs.cancelOverdueUnassigned(), 0);
+  assert.equal(state.requests[1].request_status, 'RECEIVED');
 });
 
 test('Scheduler: đơn chưa có thợ đang chờ -> báo văn phòng; lỗi ở một mục không chặn mục khác, lỗi một tác vụ không chặn tác vụ khác', async () => {

@@ -2653,6 +2653,12 @@ ALTER TABLE hrmss.request_procedure_step DROP COLUMN IF EXISTS measures;
 ALTER TABLE hrmss.request_procedure_step DROP COLUMN IF EXISTS measurements;
 COMMIT;
 
+-- Mã bảo hành linh kiện mua ngoài tự sinh (26/11/2026): BHLK-<mã đơn>, BHLK-<mã đơn>-2...
+-- Vật tư HRMSS để NULL. Linh kiện thay mới giữ mã của dòng cũ nên không đặt UNIQUE.
+BEGIN;
+ALTER TABLE hrmss.material_warranty ADD COLUMN IF NOT EXISTS warranty_code VARCHAR(100);
+COMMIT;
+
 -- ==============================================================================
 -- KIỂM TRA SAU KHI CHẠY (mong đợi 57 bảng)
 -- ==============================================================================

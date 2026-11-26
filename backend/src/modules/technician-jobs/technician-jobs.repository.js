@@ -128,7 +128,8 @@ export function createTechnicianJobsRepository(context) {
   // Lưu các hạng mục báo giá (từ service) thành dòng quotation_item; dùng chung cho tạo mới và báo giá lại.
   // material_id không có trong danh mục vật tư thì đặt về null (không báo lỗi), tránh lỗi khóa ngoại -> 500.
   // Dòng có bảo hành linh kiện (vật tư HRMSS có material.warranty_days, hoặc linh kiện mua ngoài thợ nhập số ngày)
-  // tạo kèm dòng material_warranty PENDING; kích hoạt khi nghiệm thu PASSED.
+  // tạo kèm dòng material_warranty PENDING; kích hoạt khi nghiệm thu PASSED. Linh kiện mua ngoài được tự sinh
+  // mã bảo hành BHLK-<mã đơn>[-n].
   async function insertQuotationItems(quotationId, requestId, items) {
     const matIds = [...new Set(items.map((it) => it.material_id).filter(Boolean))];
     const materials = new Map();
@@ -154,10 +155,16 @@ export function createTechnicianJobsRepository(context) {
         request_id: requestId, quotation_item_id: row.get('quotation_item_id'), material_id: materialId ?? null,
         serial_number: it.serial_number ?? null,
         external_warranty_code: it.external_purchase ? it.external_warranty_code ?? null : null,
+        warranty_code: null,
         warranty_days: days,
+        external: Boolean(it.external_purchase),
       }] : [];
     });
-    await createMaterialWarrantyRepository(context).insertPending(warranties);
+    const warrantyRepo = createMaterialWarrantyRepository(context);
+    const external = warranties.filter((w) => w.external);
+    const codes = await warrantyRepo.nextPartCodes(requestId, external.length);
+    external.forEach((w, i) => { w.warranty_code = codes[i]; });
+    await warrantyRepo.insertPending(warranties.map(({ external: _, ...w }) => w));
   }
 
   return {

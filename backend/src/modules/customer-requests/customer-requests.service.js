@@ -162,6 +162,12 @@ export function createBookingOps({
   // Lưu ý: phải gọi trong transaction (client) của nơi gọi; khóa hồ sơ khách trước để chặn bấm "Đặt" 2 lần.
   async function book(client, { customer, actorId, data, source = 'APP', historyReason }) {
     const repo = repository(client);
+    // 0a. Khách đặt trên app: giờ hẹn phải ở tương lai. Trước đây app gửi giờ đã qua (lệch múi giờ máy) thì đơn
+    // được tạo rồi bị scheduler tự hủy ngay; giờ báo lỗi luôn để app sửa.
+    if (source === 'APP' && data.preferred_time && new Date(data.preferred_time).getTime() <= Date.now()) {
+      throw new AppError(400, 'VALIDATION_ERROR', 'Appointment time must be in the future.',
+        [{ field: 'preferred_time', message: 'Appointment time has already passed.' }]);
+    }
     // 0. Không đặt lịch vào Chủ nhật / ngày lễ (giờ VN). Chỉ văn phòng (HOTLINE) được vượt bằng allow_non_working_day.
     await workingDays(client).assertBookable(data.preferred_time, { allowOverride: source !== 'APP' && data.allow_non_working_day === true });
     // Hai lần bấm "Đặt" của cùng khách chạy lần lượt, lần sau thấy đơn lần trước (kiểm tra ở bước 3b).

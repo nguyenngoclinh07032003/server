@@ -11,7 +11,7 @@ import { createBillingService } from '../billing/billing.service.js';
 // log: logger con gắn nhãn 'Scheduler' để lọc log của tác vụ định kỳ.
 const log = logger.child('Scheduler');
 
-// Tác vụ định kỳ của luồng đơn: tự hủy đơn quá giờ chưa có thợ, báo văn phòng đơn chưa có thợ,
+// Tác vụ định kỳ của luồng đơn: tự hủy đơn chưa có thợ sau 1 ngày, báo văn phòng đơn chưa có thợ,
 // nhắc / hết hạn báo giá, cảnh báo thợ chưa xuất phát khi tới giờ hẹn, đối soát link payOS còn chờ,
 // nhắc hạn bảo hành. Hệ thống ghi lịch sử với changed_by = NULL.
 export function createSchedulerService({
@@ -66,11 +66,13 @@ export function createSchedulerService({
       billing ??= createBillingService();
       return billing.reconcilePendingPayos();
     },
-    // Quá giờ hẹn vẫn chưa có thợ -> tự hủy, trả voucher, báo khách và văn phòng.
+    // Chưa có thợ sau 1 ngày (quá giờ hẹn và đã tạo ≥ unassignedCancelAfterHours giờ) -> tự hủy, trả voucher, báo khách và văn phòng.
     async cancelOverdueUnassigned() {
-      const rows = await repository().overdueUnassigned(policy.batchSize);
+      const afterMs = policy.unassignedCancelAfterHours * 3600e3;
+      const rows = await repository().overdueUnassigned({ afterHours: policy.unassignedCancelAfterHours, limit: policy.batchSize });
       return each('cancel overdue', 'service_request', rows, (client, { request_id: id }) => cancel(client, id, {
-        expect: (r) => r.request_status === 'RECEIVED' && r.preferred_time && new Date(r.preferred_time) <= new Date(),
+        expect: (r) => r.request_status === 'RECEIVED' && r.preferred_time
+          && new Date(r.preferred_time).getTime() + afterMs <= Date.now(),
         reason: 'Hệ thống tự hủy: quá giờ hẹn nhưng chưa có thợ nhận',
         customerBody: 'Rất tiếc HRMSS chưa tìm được thợ trước giờ hẹn. Đơn đã được hủy, voucher (nếu có) đã trả về ví. Bạn có thể đặt lại giờ khác.',
         officeTitle: 'Tự hủy đơn quá giờ chưa có thợ',

@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  materialWarrantyDays, replacementWindow, materialWarrantyStatus, toMaterialWarranty,
+  materialWarrantyDays, replacementWindow, materialWarrantyStatus, toMaterialWarranty, partWarrantyCode,
 } from '../src/modules/material-warranties/material-warranties.policy.js';
 import { createMaterialWarrantiesService } from '../src/modules/material-warranties/material-warranties.service.js';
 import { quotationItemInputSchema } from '../src/modules/technician-jobs/technician-jobs.validator.js';
@@ -11,6 +11,13 @@ import { createOfficeRecordsService } from '../src/modules/office-records/office
 import { toCustomerRequestDetail } from '../src/modules/customer-requests/customer-requests.mapper.js';
 
 const now = new Date('2026-11-23T03:00:00Z'); // 10:00 ngày 23/11 giờ VN
+
+test('Mã bảo hành linh kiện mua ngoài tự sinh: BHLK-<mã đơn>, từ linh kiện thứ 2 thêm -n; trả ra trong warranty_code', () => {
+  assert.equal(partWarrantyCode('REQ-7', 1), 'BHLK-REQ-7');
+  assert.equal(partWarrantyCode('REQ-7', 2), 'BHLK-REQ-7-2');
+  assert.equal(toMaterialWarranty({ material_warranty_id: 1, warranty_days: 30, warranty_status: 'PENDING', warranty_code: 'BHLK-REQ-7' }, now).warranty_code, 'BHLK-REQ-7');
+  assert.equal(toMaterialWarranty({ material_warranty_id: 2, warranty_days: 30, warranty_status: 'PENDING' }, now).warranty_code, null, 'vật tư HRMSS');
+});
 
 test('Số ngày bảo hành linh kiện: vật tư HRMSS lấy từ danh mục, mua ngoài lấy số thợ nhập; không có -> null', () => {
   assert.equal(materialWarrantyDays({ external_purchase: false }, { warranty_days: 180 }), 180);
@@ -64,7 +71,8 @@ function warrantyRepo(rows) {
 test('Văn phòng đổi linh kiện mới: dòng cũ REPLACED, dòng mới ACTIVE nối replaces_id; hủy -> VOID; dòng đã đóng -> 409', async () => {
   const farEnd = '2099-12-31';
   const repo = warrantyRepo([{ material_warranty_id: 1, request_id: 7, quotation_item_id: 70, material_id: 3, warranty_days: 180,
-    warranty_status: 'ACTIVE', warranty_start_date: '2026-06-01', warranty_end_date: farEnd, external_warranty_code: 'HANG-1' }]);
+    warranty_status: 'ACTIVE', warranty_start_date: '2026-06-01', warranty_end_date: farEnd, external_warranty_code: 'HANG-1',
+    warranty_code: 'BHLK-REQ-7' }]);
   const service = createMaterialWarrantiesService({ transaction: (w) => w({}), repository: () => repo });
 
   const out = await service.replace(4, '7', '1', { reason: 'Tụ phồng sau 2 tuần', serial_number: 'SN-NEW' });
@@ -73,6 +81,7 @@ test('Văn phòng đổi linh kiện mới: dòng cũ REPLACED, dòng mới ACTI
   assert.equal(out.material_warranty.expires_at, farEnd, 'bảo hành phần còn lại');
   assert.deepEqual([out.material_warranty.serial_number, out.material_warranty.external_warranty_code], ['SN-NEW', 'HANG-1']);
   assert.equal(repo.state.rows[1].quotation_item_id, 70);
+  assert.equal(out.material_warranty.warranty_code, 'BHLK-REQ-7', 'linh kiện thay mới giữ mã bảo hành');
   assert.equal(repo.state.rows[0].status_changed_by, 4);
 
   await assert.rejects(service.replace(4, '7', '1', { reason: 'Đổi lần nữa' }), { code: 'MATERIAL_WARRANTY_NOT_ACTIVE' });

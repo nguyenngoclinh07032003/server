@@ -26,7 +26,7 @@ export function createMaterialWarrantiesService({
 
   return {
     // POST /office/requests/:id/material-warranties/:warrantyId/replace — đổi linh kiện mới trong hạn bảo hành.
-    // Dòng cũ -> REPLACED (kèm lý do); dòng mới ACTIVE cùng dòng báo giá, bảo hành phần còn lại (hết hạn giữ nguyên).
+    // Dòng cũ -> REPLACED (kèm lý do); dòng mới ACTIVE cùng dòng báo giá, giữ mã bảo hành, bảo hành phần còn lại (hết hạn giữ nguyên).
     async replace(staffId, rawId, rawWarrantyId, input) {
       const { id, warrantyId } = parseParams(rawId, rawWarrantyId);
       const data = parseOrThrow(replaceSchema, input ?? {}, 'Invalid replacement.', 'body');
@@ -42,7 +42,7 @@ export function createMaterialWarrantiesService({
         });
         const inserted = await repo.insert({
           request_id: current.request_id, quotation_item_id: current.quotation_item_id, material_id: current.material_id,
-          serial_number: data.serial_number ?? null,
+          serial_number: data.serial_number ?? null, warranty_code: current.warranty_code ?? null,
           external_warranty_code: data.external_warranty_code ?? current.external_warranty_code ?? null,
           warranty_days: current.warranty_days, ...window, warranty_status: 'ACTIVE',
           replaces_id: current.material_warranty_id, status_changed_by: staffId, status_changed_at: at,

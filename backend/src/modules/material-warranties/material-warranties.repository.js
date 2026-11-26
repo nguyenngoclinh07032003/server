@@ -1,8 +1,9 @@
 import { QueryTypes } from 'sequelize';
 import { ormContext } from '../../db/orm-context.js';
 import { createBaseRepository } from '../../db/base.repository.js';
+import { partWarrantyCode } from './material-warranties.policy.js';
 
-const WRITABLE = ['request_id', 'quotation_item_id', 'material_id', 'serial_number', 'external_warranty_code', 'warranty_days',
+const WRITABLE = ['request_id', 'quotation_item_id', 'material_id', 'serial_number', 'external_warranty_code', 'warranty_code', 'warranty_days',
   'warranty_start_date', 'warranty_end_date', 'warranty_status', 'replaces_id', 'status_reason', 'status_changed_by',
   'status_changed_at'];
 
@@ -17,6 +18,19 @@ export function createMaterialWarrantyRepository(context) {
     // Thêm các dòng bảo hành PENDING (lúc thợ lưu báo giá). rows rỗng thì bỏ qua.
     async insertPending(rows) {
       await base.insertMany(rows.map((r) => ({ ...r, warranty_status: 'PENDING' })));
+    },
+
+    // Sinh count mã bảo hành linh kiện mua ngoài tiếp theo của đơn (BHLK-<mã đơn>[-n]).
+    // Khóa dòng đơn trước khi đếm để hai lần báo giá cùng lúc không sinh trùng; dòng thay mới (replaces_id) giữ mã cũ nên không đếm.
+    async nextPartCodes(requestId, count) {
+      if (count <= 0) return [];
+      const [request] = await database.query(
+        'SELECT request_code FROM hrmss.service_request WHERE request_id = :requestId FOR UPDATE',
+        { ...options, replacements: { requestId }, type: QueryTypes.SELECT });
+      const [{ used }] = await database.query(`SELECT count(*)::int AS used FROM hrmss.material_warranty
+        WHERE request_id = :requestId AND warranty_code IS NOT NULL AND replaces_id IS NULL`,
+      { ...options, replacements: { requestId }, type: QueryTypes.SELECT });
+      return Array.from({ length: count }, (_, i) => partWarrantyCode(request.request_code, used + i + 1));
     },
 
     // Nghiệm thu PASSED: kích hoạt các dòng PENDING của đơn thuộc báo giá đã APPROVED.
