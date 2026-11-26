@@ -136,18 +136,24 @@ test('Tích hợp PostgreSQL: sắp xếp, sửa chẩn đoán, gia hạn, ca l�
     assert.deepEqual([h2.old_start, h2.old_end, h2.new_start.toISOString()], [null, null, at(0, '08:00').toISOString()]);
 
     // ---------- Ca làm việc + lịch theo ngày ----------
-    const day2 = vnDay(Date.now() + 2 * DAY);
-    const s1 = await shifts.createShift(manager, { technician_id: techA, starts_at: at(2, '08:00').toISOString(), ends_at: at(2, '17:00').toISOString() });
+    // Tránh Chủ nhật và ngày lễ cố định để scheduleFollowUp / rescheduleFollowUp không bị chặn bởi NON_WORKING_DAY.
+    const isNonWorking = (offset) => {
+      const d = new Date(Date.now() + offset * DAY + 7 * 3600_000);
+      return d.getUTCDay() === 0 || ['01-01', '04-30', '05-01', '09-02'].includes(d.toISOString().slice(5, 10));
+    };
+    const workOffset = [2, 3, 4, 5].find((o) => !isNonWorking(o));
+    const day2 = vnDay(Date.now() + workOffset * DAY);
+    const s1 = await shifts.createShift(manager, { technician_id: techA, starts_at: at(workOffset, '08:00').toISOString(), ends_at: at(workOffset, '17:00').toISOString() });
     assert.equal(s1.shift.technician.technician_id, Number(techA));
-    await assert.rejects(shifts.createShift(manager, { technician_id: techA, starts_at: at(2, '16:00').toISOString(), ends_at: at(2, '20:00').toISOString() }),
+    await assert.rejects(shifts.createShift(manager, { technician_id: techA, starts_at: at(workOffset, '16:00').toISOString(), ends_at: at(workOffset, '20:00').toISOString() }),
       (e) => code(e, 'SHIFT_OVERLAP'));
-    const s2 = await shifts.createShift(manager, { technician_id: techA, starts_at: at(2, '17:00').toISOString(), ends_at: at(2, '20:00').toISOString(),
+    const s2 = await shifts.createShift(manager, { technician_id: techA, starts_at: at(workOffset, '17:00').toISOString(), ends_at: at(workOffset, '20:00').toISOString(),
       shift_status: 'UNAVAILABLE', status_reason: 'Đi học' });
-    await assert.rejects(shifts.createShift(manager, { technician_id: custUser, starts_at: at(2, '08:00').toISOString(), ends_at: at(2, '09:00').toISOString() }),
+    await assert.rejects(shifts.createShift(manager, { technician_id: custUser, starts_at: at(workOffset, '08:00').toISOString(), ends_at: at(workOffset, '09:00').toISOString() }),
       (e) => code(e, 'TECHNICIAN_NOT_FOUND'));
     await assert.rejects(shifts.updateShift(manager, String(s2.shift.shift_id), { shift_status: 'CANCELLED' }), (e) => code(e, 'VALIDATION_ERROR'));
     await shifts.updateShift(manager, String(s2.shift.shift_id), { shift_status: 'CANCELLED', status_reason: 'Đổi lịch học' });
-    const s3 = await shifts.createShift(manager, { technician_id: techA, starts_at: at(2, '18:00').toISOString(), ends_at: at(2, '21:00').toISOString() });
+    const s3 = await shifts.createShift(manager, { technician_id: techA, starts_at: at(workOffset, '18:00').toISOString(), ends_at: at(workOffset, '21:00').toISOString() });
     assert.ok(s3.shift.shift_id, 'ca đã hủy không chặn chồng giờ');
     const shiftRow = await one('SELECT created_by::text, updated_by::text, status_reason FROM hrmss.technician_shift WHERE shift_id = $1', [s2.shift.shift_id]);
     assert.deepEqual([shiftRow.created_by, shiftRow.updated_by, shiftRow.status_reason], [manager, manager, 'Đổi lịch học']);
@@ -157,12 +163,12 @@ test('Tích hợp PostgreSQL: sắp xếp, sửa chẩn đoán, gia hạn, ca l�
 
     // ---------- Tái khám ----------
     const f = await makeRequest('F1', { preferred: at(0, '08:00'), tech: techA, start: at(0, '08:00'), end: at(0, '23:00') });
-    const fStart = at(2, '09:00'); const fEnd = at(2, '11:00');
+    const fStart = at(workOffset, '09:00'); const fEnd = at(workOffset, '11:00');
     await assert.rejects(followUps.scheduleFollowUp(manager, f.requestId, { scheduled_start: fStart.toISOString(), scheduled_end: fEnd.toISOString() }),
       (e) => code(e, 'FOLLOW_UP_NOT_REQUESTED'));
     await techJobs.requestFollowUp(techA, f.assignmentId, { reason: 'Chờ linh kiện', remaining_work: 'Thay bo mạch' });
     // Thợ C có việc khác trùng khung giờ tái khám -> TIME_CONFLICT thật từ dispatch SQL.
-    await makeRequest('C1', { status: 'ASSIGNED', preferred: at(2, '09:30'), visitStatus: 'SCHEDULED', tech: techC, start: at(2, '09:30'), end: at(2, '10:30') });
+    await makeRequest('C1', { status: 'ASSIGNED', preferred: at(workOffset, '09:30'), visitStatus: 'SCHEDULED', tech: techC, start: at(workOffset, '09:30'), end: at(workOffset, '10:30') });
     await assert.rejects(followUps.scheduleFollowUp(manager, f.requestId, { scheduled_start: fStart.toISOString(), scheduled_end: fEnd.toISOString(), technician_id: techC }),
       (e) => code(e, 'TECHNICIAN_NOT_ELIGIBLE') && e.details.some((x) => x.message === 'TIME_CONFLICT'));
     // Lỗi -> rollback toàn bộ: lượt 1 vẫn đang sửa, chưa có lượt 2.
@@ -190,7 +196,7 @@ test('Tích hợp PostgreSQL: sắp xếp, sửa chẩn đoán, gia hạn, ca l�
     assert.ok(rowA && rowA.jobs.length >= 1 && rowA.shifts.length === 2);
 
     // Đổi giờ (giữ thợ) -> lịch sử; đổi thợ -> phân công cũ CANCELLED.
-    const nStart = at(2, '14:00'); const nEnd = at(2, '16:00');
+    const nStart = at(workOffset, '14:00'); const nEnd = at(workOffset, '16:00');
     const moved = await followUps.rescheduleFollowUp(manager, f.requestId, { scheduled_start: nStart.toISOString(), scheduled_end: nEnd.toISOString(), reason: 'Khách bận buổi sáng' });
     assert.deepEqual([moved.time_changed, moved.technician_changed], [true, false]);
     const changes = await all(`SELECT h.old_start, h.new_start, h.reason FROM hrmss.schedule_change_history h
@@ -200,7 +206,7 @@ test('Tích hợp PostgreSQL: sắp xếp, sửa chẩn đoán, gia hạn, ca l�
     // Thợ phải có ca chứa giờ bắt đầu mới được giao (luật NO_SHIFT): thợ B chưa có ca -> bị chặn, xếp ca rồi mới đổi được.
     await assert.rejects(followUps.rescheduleFollowUp(manager, f.requestId, { technician_id: techB, reason: 'Thợ B gần nhà khách' }),
       (e) => code(e, 'TECHNICIAN_NOT_ELIGIBLE') && e.details.some((x) => x.message === 'NO_SHIFT'));
-    await shifts.createShift(manager, { technician_id: techB, starts_at: at(2, '08:00').toISOString(), ends_at: at(2, '17:00').toISOString() });
+    await shifts.createShift(manager, { technician_id: techB, starts_at: at(workOffset, '08:00').toISOString(), ends_at: at(workOffset, '17:00').toISOString() });
     const swapped = await followUps.rescheduleFollowUp(manager, f.requestId, { technician_id: techB, reason: 'Thợ B gần nhà khách' });
     assert.deepEqual([swapped.technician_changed, swapped.technician_id], [true, Number(techB)]);
     const asg2 = await all(`SELECT a.technician_id::text, a.assignment_status FROM hrmss.technician_assignment a
