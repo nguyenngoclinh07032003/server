@@ -87,7 +87,7 @@ test('Bảo hành: tạo đơn WARRANTY 0đ trỏ đơn gốc; chặn đơn chư
   try {
     assert.equal((await warranty(2)).body.code, 'WARRANTY_NOT_STARTED');
     assert.equal((await warranty(3)).body.code, 'WARRANTY_EXPIRED');
-    assert.equal((await warranty(5)).body.code, 'NO_WARRANTY', 'dịch vụ không có bảo hành');
+    assert.equal((await warranty(5)).body.code, 'WARRANTY_NOT_STARTED', 'dịch vụ không có bảo hành nhưng chưa nghiệm thu PASSED -> chưa bắt đầu 3 ngày tái khám');
     assert.equal((await warranty(6)).body.code, 'WARRANTY_NOT_STARTED', 'chưa có biên bản nghiệm thu PASSED');
     assert.equal((await warranty(4)).status, 404, 'đơn của khách khác');
     assert.equal((await warranty(1, { note: 'x'.repeat(1001) })).status, 400);

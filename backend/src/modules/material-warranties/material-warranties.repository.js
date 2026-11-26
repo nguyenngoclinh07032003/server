@@ -10,7 +10,7 @@ const WRITABLE = ['request_id', 'quotation_item_id', 'material_id', 'serial_numb
 // Bảo hành linh kiện (bảng material_warranty, schema PHẦN 33). Dùng chung cho báo giá (tạo PENDING),
 // nghiệm thu (kích hoạt) và văn phòng (đổi mới / hủy); luôn chạy trên transaction được truyền vào.
 export function createMaterialWarrantyRepository(context) {
-  const { database, options } = ormContext(context);
+  const { database, models, options } = ormContext(context);
   // touchUpdatedAt: mỗi lần sửa tự ghi updated_at theo giờ DB.
   const base = createBaseRepository(context, { model: 'material_warranty', idColumn: 'material_warranty_id', writable: WRITABLE, touchUpdatedAt: true });
 
@@ -63,5 +63,34 @@ export function createMaterialWarrantyRepository(context) {
 
     // Tạo dòng bảo hành (linh kiện thay mới), trả object thường.
     insert: base.insert,
+
+    // ---- Văn phòng nhập bảo hành linh kiện mua ngoài (27/11/2026) ----
+    // Dòng báo giá của đúng đơn kèm trạng thái báo giá; null nếu không khớp. forUpdate = khóa dòng báo giá
+    // (hai nhân viên nhập cùng lúc không tạo trùng bảo hành).
+    async findQuotationItem(itemId, requestId, { forUpdate = false } = {}) {
+      const [row] = await database.query(`SELECT qi.quotation_item_id, qi.material_id, qi.item_type, qi.is_external_purchase,
+          qi.receipt_attachment_id, q.quotation_status
+        FROM hrmss.quotation_item qi JOIN hrmss.quotation q ON q.quotation_id = qi.quotation_id
+        WHERE qi.quotation_item_id = :itemId AND q.request_id = :requestId${forUpdate ? ' FOR UPDATE OF qi' : ''}`,
+      { ...options, replacements: { itemId, requestId }, type: QueryTypes.SELECT });
+      return row ?? null;
+    },
+
+    // Dòng bảo hành đang mở (PENDING / ACTIVE) của một dòng báo giá; null nếu chưa có. Khóa dòng.
+    async findOpenByItem(itemId) {
+      return models.material_warranty.findOne({
+        ...options, raw: true, lock: true,
+        where: { quotation_item_id: itemId, warranty_status: ['PENDING', 'ACTIVE'] },
+      });
+    },
+
+    // Lúc lập biên bản nghiệm thu PASSED đầu tiên của đơn (bảo hành bắt đầu từ hôm sau); null nếu chưa nghiệm thu.
+    async firstPassedAcceptanceAt(requestId) {
+      const row = await models.acceptance_record.findOne({
+        ...options, raw: true, attributes: ['acceptance_date'],
+        where: { request_id: requestId, acceptance_outcome: 'PASSED' }, order: [['acceptance_date', 'ASC']],
+      });
+      return row?.acceptance_date ?? null;
+    },
   };
 }

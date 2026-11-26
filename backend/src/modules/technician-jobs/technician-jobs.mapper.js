@@ -94,6 +94,9 @@ export function toTechnicianJob(row) {
       request_type: req.request_type ?? 'STANDARD',
       out_of_warranty: Boolean(req.out_of_warranty_at),
       out_of_warranty_reason: req.out_of_warranty_reason ?? null,
+      // Đơn bảo hành: REWORK_FREE = khắc phục miễn phí; FOLLOW_UP_INSPECTION = kiểm tra hỗ trợ thành viên (miễn phí kiểm tra,
+      // cần sửa / thay linh kiện thì lập báo giá cho khách duyệt như đơn thường, linh kiện giảm theo hạng).
+      warranty_kind: req.warranty_kind ?? null,
       // Hạng khách lúc đặt + bảo hành của đơn (app thợ hiện "Khách hạng Vàng · BH 90 ngày").
       customer_tier_code: req.customer_tier_code ?? null,
       customer_tier_name: tierNameOf(req.customer_tier_code),

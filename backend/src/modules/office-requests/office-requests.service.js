@@ -13,7 +13,7 @@ import { createBookingOps } from '../customer-requests/customer-requests.service
 import { createCustomerRequestsRepository } from '../customer-requests/customer-requests.repository.js';
 import { officeCreateRequestSchema } from '../customer-requests/customer-requests.validator.js';
 import { toCustomerRequestDetail, STATUS_DISPLAY_MAP } from '../customer-requests/customer-requests.mapper.js';
-import { warrantyInfo } from '../customer-requests/warranty-policy.js';
+import { warrantyInfo, warrantiedItems } from '../customer-requests/warranty-policy.js';
 import { createOfficeRequestsRepository } from './office-requests.repository.js';
 import { createRequestLifecycleOps, STAFF_CANCELLABLE_STATUSES } from './request-lifecycle.js';
 import { createBillingOps } from '../billing/billing.service.js';
@@ -186,9 +186,18 @@ export function createOfficeRequestsService({
         }
         if (original.request_status !== 'COMPLETED') throw new AppError(409, 'NOT_COMPLETED', 'The request is not completed yet.');
         const completedAt = await repo.completedAt(originalId);
-        if (!completedAt || Date.now() - new Date(completedAt).getTime() > REWORK_WINDOW_DAYS * 86_400_000) {
-          throw new AppError(409, 'REWORK_WINDOW_EXPIRED', `Rework is only available within ${REWORK_WINDOW_DAYS} days after completion; use warranty instead.`);
+        // Bảo hành 2 giai đoạn (tài liệu 26/11/2026, nút [Tạo Rework] của web): ngoài 3 ngày sau khi xong, văn phòng vẫn tạo
+        // được khi đơn gốc còn giai đoạn 1 (bảo hành dịch vụ) hoặc giai đoạn 2 (hỗ trợ thành viên). Loại đơn theo giai đoạn:
+        // trong 3 ngày / giai đoạn 1 -> REWORK_FREE (miễn phí); giai đoạn 2 -> FOLLOW_UP_INSPECTION (miễn phí kiểm tra, sửa có báo giá).
+        const card = warrantyInfo(await repo.findWarrantyFields?.(originalId));
+        const phase = card?.current_phase;
+        const inReworkWindow = Boolean(completedAt)
+          && Date.now() - new Date(completedAt).getTime() <= REWORK_WINDOW_DAYS * 86_400_000;
+        if (!inReworkWindow && phase !== 'FREE_WARRANTY' && phase !== 'MEMBERSHIP_SUPPORT') {
+          throw new AppError(409, 'REWORK_WINDOW_EXPIRED',
+            `Rework is only available within ${REWORK_WINDOW_DAYS} days after completion or while the warranty / membership support is active.`);
         }
+        const memberInspection = !inReworkWindow && phase === 'MEMBERSHIP_SUPPORT';
         const open = await customerRepo.findOpenWarrantyOf(originalId);
         if (open) {
           throw new AppError(409, 'WARRANTY_ALREADY_OPEN', `Request ${open.request_code} for this order is already in progress.`,
@@ -196,6 +205,9 @@ export function createOfficeRequestsService({
         }
 
         const full = await customerRepo.findRequestById(originalId);
+        // Giai đoạn 1 (tái khám / khắc phục 3 ngày): giữ cả đơn như trước; Giai đoạn 2 (bảo hành dịch vụ): chỉ giữ dịch vụ có bảo hành.
+        const reworkItems = !memberInspection ? (full.items || []) : warrantiedItems(full.items || [],
+          (await customerRepo.findServiceWarrantyDays?.((full.items || []).map((it) => it.service_id))) ?? new Map());
         const code = `KP-${Date.now().toString().slice(-6)}${Math.floor(1000 + Math.random() * 9000)}`;
         const start = new Date(data.preferred_time);
         const end = data.preferred_time_end ? new Date(data.preferred_time_end) : null;
@@ -205,7 +217,15 @@ export function createOfficeRequestsService({
           request: {
             request_code: code, customer_id: full.customer_id, created_by: staffId,
             request_type: 'WARRANTY', request_source: 'REWORK', original_request_id: full.request_id,
-            problem_description: `Khắc phục đơn ${full.request_code}: ${note}`,
+            warranty_kind: memberInspection ? 'FOLLOW_UP_INSPECTION' : 'REWORK_FREE',
+            // Kiểm tra hỗ trợ thành viên: linh kiện trong báo giá giảm theo hạng đã chụp lúc nghiệm thu đơn gốc.
+            ...(memberInspection ? {
+              customer_tier_code: card.phase_2?.tier_code ?? null,
+              tier_part_discount_percent: card.phase_2?.part_discount_percent ?? 0,
+            } : {}),
+            problem_description: memberInspection
+              ? `Kiểm tra hỗ trợ thành viên cho đơn ${full.request_code}: ${note}`
+              : `Khắc phục đơn ${full.request_code}: ${note}`,
             service_address_snapshot: full.service_address_snapshot,
             service_latitude: full.service_latitude ?? null, service_longitude: full.service_longitude ?? null,
             contact_name_snapshot: full.contact_name_snapshot, contact_phone_snapshot: full.contact_phone_snapshot,
@@ -213,9 +233,9 @@ export function createOfficeRequestsService({
             request_status: 'RECEIVED',
           },
           // Khắc phục miễn phí: chỉ giữ tên dịch vụ để thợ biết làm gì.
-          items: (full.items || []).map((it) => ({
+          items: reworkItems.map((it) => ({
             service_id: it.service_id, service_name_snapshot: it.service_name_snapshot, selected_price: 0,
-            quantity: it.quantity || 1, notes: 'Khắc phục',
+            quantity: it.quantity || 1, notes: memberInspection ? 'Kiểm tra hỗ trợ thành viên' : 'Khắc phục',
           })),
           visit: { visit_number: 1, scheduled_start: start, scheduled_end: end, visit_status: 'SCHEDULED' },
           history: { changed_by: staffId, previous_status: null, new_status: 'RECEIVED',
@@ -235,7 +255,10 @@ export function createOfficeRequestsService({
         if (assignmentId) await ops.refillMissing({ request_id: requestId, request_code: code });
         await notifier(client).requestCustomer(requestId, {
           type: 'REWORK_CREATED', icon: '🛠️', title: `Đã tạo đơn khắc phục ${code}`,
-          body: `HRMSS sẽ cử thợ tới khắc phục đơn ${full.request_code} theo lịch đã hẹn, miễn phí.`,
+          body: memberInspection
+            ? `HRMSS sẽ cử thợ tới kiểm tra đơn ${full.request_code} theo lịch đã hẹn, miễn phí tiền công kiểm tra (quyền lợi hạng `
+              + `${card.phase_2?.tier_name ?? 'thành viên'}). Nếu phát sinh linh kiện, thợ sẽ báo giá ưu đãi trước khi làm.`
+            : `HRMSS sẽ cử thợ tới khắc phục đơn ${full.request_code} theo lịch đã hẹn, miễn phí.`,
         });
         const created = await customerRepo.findRequestById(requestId);
         return {

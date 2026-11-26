@@ -148,14 +148,16 @@ test('uploads: findAttachmentById đọc đúng 12 cột; insertAttachment trả
   assert.deepEqual(calls[0][3].where, { attachment_id: 4 });
 });
 
-test('office-reviews: findRequest đọc đúng 9 cột (không SĐT / địa chỉ), khóa UPDATE khi yêu cầu; updateVisit ghi đúng cột truyền vào, không đọc lại', async (t) => {
+test('office-reviews: findRequest đọc đúng 12 cột (không SĐT / địa chỉ), khóa UPDATE khi yêu cầu; updateVisit ghi đúng cột truyền vào, không đọc lại', async (t) => {
   const calls = spy(t, ['service_request', 'repair_visit'], { row: { request_id: 7 } });
   const repo = createOfficeReviewsRepository(inTx);
 
   await repo.findRequest(7, { forUpdate: true });
   assert.deepEqual(calls[0][2].where, { request_id: 7 });
   assert.deepEqual(calls[0][2].attributes, ['request_id', 'request_code', 'customer_id', 'request_type', 'request_status',
-    'original_request_id', 'warranty_days', 'warranty_start_date', 'warranty_end_date']);
+    'original_request_id', 'warranty_days', 'warranty_start_date', 'warranty_end_date',
+    // Bảo hành 2 giai đoạn: giai đoạn 2 của đơn gốc (duyệt trong giai đoạn 2 không phải ngoại lệ).
+    'membership_tier_code', 'membership_support_days', 'membership_support_end_date']);
   assert.equal(lockOf(calls[0][2]), 'UPDATE');
   await repo.findRequest(7);
   assert.equal(lockOf(calls[1][2]), null);

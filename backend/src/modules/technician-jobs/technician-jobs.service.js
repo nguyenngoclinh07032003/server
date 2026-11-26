@@ -956,6 +956,8 @@ export function createTechnicianJobsService({
           material_name: m.material_name,
           unit_of_measure: m.unit_of_measure,
           unit_price: m.unit_price == null ? null : Number(m.unit_price),
+          // Số ngày bảo hành linh kiện theo danh mục (null = không bảo hành); thợ báo giá vật tư này thì tự có bảo hành.
+          warranty_days: m.warranty_days == null ? null : Number(m.warranty_days),
         })),
       };
     },

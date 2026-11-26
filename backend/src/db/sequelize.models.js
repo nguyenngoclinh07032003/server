@@ -242,6 +242,12 @@ export function getModels(database = sequelize) {
     // Đơn bảo hành thợ xác định ngoài bảo hành (migration 20261117) -> tính tiền như đơn thường.
     out_of_warranty_at: DataTypes.DATE,
     out_of_warranty_reason: DataTypes.TEXT,
+    // Bảo hành 2 giai đoạn (schema 26/11/2026): hạng + số ngày + ngày hết hạn của giai đoạn 2 (hỗ trợ thành viên),
+    // ghi khi nghiệm thu PASSED; warranty_kind của đơn bảo hành: REWORK_FREE | FOLLOW_UP_INSPECTION.
+    membership_tier_code: DataTypes.STRING(20),
+    membership_support_days: DataTypes.INTEGER,
+    membership_support_end_date: DataTypes.DATEONLY,
+    warranty_kind: DataTypes.STRING(20),
     // Tọa độ nhà khách chụp lúc đặt (schema PHẦN 20), dùng kiểm tra bán kính check-in.
     service_latitude: DataTypes.DECIMAL(10, 7),
     service_longitude: DataTypes.DECIMAL(10, 7),

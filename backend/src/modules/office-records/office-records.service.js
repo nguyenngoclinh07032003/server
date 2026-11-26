@@ -6,7 +6,7 @@ import { sanitizeOrNull } from '../../shared/utils/security.js';
 import { toId, toIsoTimestamp } from '../../shared/utils/format.js';
 import { parseOrThrow } from '../../shared/utils/validation.js';
 import { createOfficeRecordsRepository } from './office-records.repository.js';
-import { warrantyOnAcceptance, warrantyStartYmd } from '../customer-requests/warranty-policy.js';
+import { warrantyFieldsOnAcceptance, warrantyStartYmd } from '../customer-requests/warranty-policy.js';
 import { vnYmd } from '../../shared/utils/vn-date.js';
 import {
   createAcceptanceSchema, updateAcceptanceSchema, createInvoiceSchema, updateInvoiceSchema,
@@ -63,17 +63,22 @@ export function createOfficeRecordsService({
 
   // Biên bản PASSED đầu tiên của đơn thường: ghi ngày bảo hành. Đã có thì giữ nguyên;
   // đơn không có dịch vụ được bảo hành (warranty_days NULL) thì không bắt đầu gì.
-  // Quy tắc ngày nằm ở warrantyOnAcceptance (dùng chung với nghiệm thu tự động payOS).
+  // Quy tắc ngày nằm ở warrantyFieldsOnAcceptance (dùng chung với nghiệm thu tự động payOS).
   // Biên bản PASSED cũng kích hoạt bảo hành linh kiện (material_warranty) của báo giá đã duyệt, kể cả khi dịch vụ
   // không có bảo hành; bắt đầu cùng ngày nghiệm thu (VN). Trả { warranty, parts } (parts = số linh kiện vừa kích hoạt).
+  // Bảo hành 2 giai đoạn (26/11/2026): PASSED cũng mở giai đoạn 2 "hỗ trợ thành viên" theo hạng của khách lúc này
+  // (chỉ đơn có dịch vụ được bảo hành); ghi chung một lần với ngày giai đoạn 1. Trả thêm support (null nếu không mở).
   async function startWarranty(repo, request, record) {
     const acceptedAt = record.acceptance_date ?? Date.now();
-    // Repo giả của test cũ không có activateMaterialWarranties.
-    const parts = record.acceptance_outcome === 'PASSED'
+    const passed = record.acceptance_outcome === 'PASSED';
+    // Repo giả của test cũ không có activateMaterialWarranties / customerLifetimePoints.
+    const parts = passed
       ? (await repo.activateMaterialWarranties?.(request.request_id, warrantyStartYmd(acceptedAt))) ?? 0 : 0;
-    const warranty = warrantyOnAcceptance(request, { outcome: record.acceptance_outcome, acceptedAt });
-    if (warranty) await repo.updateRequest(request.request_id, warranty);
-    return { warranty, parts };
+    const lifetimePoints = passed && request.customer_id ? (await repo.customerLifetimePoints?.(request.customer_id)) ?? 0 : 0;
+    const { service: warranty, support, fields } = warrantyFieldsOnAcceptance(request,
+      { outcome: record.acceptance_outcome, acceptedAt, lifetimePoints });
+    if (fields) await repo.updateRequest(request.request_id, fields);
+    return { warranty, support, parts };
   }
 
   // Ngày nghiệm thu không được trước ngày đơn được sửa xong (so theo ngày giờ VN): nhập lùi quá xa sẽ làm bảo hành
@@ -90,8 +95,9 @@ export function createOfficeRecordsService({
   }
 
   // Ghi log khi biên bản vừa bắt đầu bảo hành dịch vụ / linh kiện (gọi sau commit).
-  function logWarranty(requestId, { warranty, parts }) {
+  function logWarranty(requestId, { warranty, support, parts }) {
     if (warranty) log.operation('UPDATE', 'service_request', { action: 'warranty_started', serviceRequestId: toId(requestId) });
+    if (support) log.operation('UPDATE', 'service_request', { action: 'membership_support_started', serviceRequestId: toId(requestId) });
     if (parts > 0) log.operation('UPDATE', 'material_warranty', { action: 'activated', serviceRequestId: toId(requestId), count: parts });
   }
 
@@ -122,7 +128,8 @@ export function createOfficeRecordsService({
 
     // POST /office/requests/:id/acceptance-records — ghi biên bản mới; nếu là PASSED đầu tiên thì bắt đầu bảo hành.
     // Lưu ý: warranty_started = null khi không bắt đầu bảo hành (FAILED, đã có bảo hành, không phải đơn thường, dịch vụ không có bảo hành);
-    // material_warranties_started = số linh kiện vừa kích hoạt bảo hành (0 nếu không có).
+    // material_warranties_started = số linh kiện vừa kích hoạt bảo hành (0 nếu không có);
+    // membership_support_started = giai đoạn 2 vừa mở { membership_tier_code, membership_support_days, membership_support_end_date } hoặc null.
     async createAcceptance(staffId, rawId, input) {
       const { id } = base.parseIds({ id: rawId }, 'Invalid request ID.');
       const data = parseOrThrow(createAcceptanceSchema, input ?? {}, 'Invalid acceptance record.', 'body');
@@ -140,7 +147,8 @@ export function createOfficeRecordsService({
       });
       log.operation('CREATE', 'acceptance_record', { acceptanceId: toId(record.acceptance_id), serviceRequestId: toId(id) });
       logWarranty(id, started);
-      return { acceptance_record: toAcceptance(record), warranty_started: started.warranty, material_warranties_started: started.parts };
+      return { acceptance_record: toAcceptance(record), warranty_started: started.warranty,
+        membership_support_started: started.support, material_warranties_started: started.parts };
     },
 
     // PATCH /office/requests/:id/acceptance-records/:recordId — sửa biên bản (chỉ các trường gửi lên).
@@ -166,7 +174,8 @@ export function createOfficeRecordsService({
       });
       log.operation('UPDATE', 'acceptance_record', { acceptanceId: toId(record.acceptance_id), serviceRequestId: toId(id) });
       logWarranty(id, started);
-      return { acceptance_record: toAcceptance(record), warranty_started: started.warranty, material_warranties_started: started.parts };
+      return { acceptance_record: toAcceptance(record), warranty_started: started.warranty,
+        membership_support_started: started.support, material_warranties_started: started.parts };
     },
 
     // GET /office/requests/:id/invoices — danh sách hóa đơn chứng từ của đơn (cũ trước).

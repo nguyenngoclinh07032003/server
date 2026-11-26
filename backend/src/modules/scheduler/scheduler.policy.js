@@ -9,8 +9,10 @@ export const SCHEDULER_POLICY = Object.freeze({
   // hoặc sớm hơn nếu chỉ còn ≤ 2 giờ tới giờ hẹn.
   unassignedAlertAfterMin: 30,
   unassignedAlertBeforeAppointmentMin: 120,
-  // Đơn chưa có thợ chỉ bị hệ thống tự hủy khi đã quá giờ hẹn VÀ đã tạo ít nhất 1 ngày (24 giờ).
-  unassignedCancelAfterHours: 24,
+  // Đơn chưa có thợ (27/11/2026): trước giờ hẹn thì GIỮ đơn chờ thợ (văn phòng được báo REQUEST_UNASSIGNED để gán tay);
+  // đã tới / quá giờ hẹn mà vẫn chưa có thợ -> tự hủy như bình thường (0 = hủy ngay khi tới giờ hẹn).
+  // Số giờ > 0: chờ thêm ngần ấy giờ sau giờ hẹn mới hủy; null: không bao giờ tự hủy.
+  unassignedCancelAfterHours: 0,
   // Báo giá khách chưa trả lời: nhắc sau 30 phút; hết hạn sau 24 giờ (báo giá trước khi thợ đi: hết hạn ngay khi tới giờ hẹn).
   quoteRemindAfterMin: 30,
   quoteExpireAfterHours: 24,

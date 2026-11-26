@@ -18,7 +18,9 @@ export function createOfficeReviewsRepository(context) {
   const requests = createBaseRepository(context, {
     model: 'service_request', idColumn: 'request_id',
     attributes: ['request_id', 'request_code', 'customer_id', 'request_type', 'request_status', 'original_request_id',
-      'warranty_days', 'warranty_start_date', 'warranty_end_date'],
+      'warranty_days', 'warranty_start_date', 'warranty_end_date',
+      // Giai đoạn 2 (hỗ trợ thành viên) của đơn gốc: duyệt trong giai đoạn 2 không phải duyệt ngoại lệ.
+      'membership_tier_code', 'membership_support_days', 'membership_support_end_date'],
   });
   // Lượt đến: các cột của quyết định gia hạn (office-reviews.service.decideExtension) + visit_status (hủy lượt đến).
   const visits = createBaseRepository(context, {

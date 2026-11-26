@@ -783,8 +783,9 @@ test('Nghiệm thu tự động: thợ đã xong + payOS báo đủ tiền -> bi
     assert.equal(req.request_status, 'COMPLETED');
     assert.deepEqual(repo.state.acceptances.map((a) => [a.acceptance_outcome, a.customer_confirmation_method, a.recorded_by]),
       [['PASSED', 'PAYOS_AUTO', 1]]);
-    // Bảo hành 60 ngày bắt đầu từ ngày sau ngày nghiệm thu (giờ VN), cùng quy tắc với văn phòng lập biên bản.
-    assert.deepEqual([req.warranty_start_date, req.warranty_end_date], [plusDays(todayVn(), 1), plusDays(todayVn(), 61)]);
+    // Giai đoạn 1 (tái khám 3 ngày) + Giai đoạn 2 (bảo hành dịch vụ 60 ngày) bắt đầu từ ngày sau ngày nghiệm thu (giờ VN).
+    assert.deepEqual([req.warranty_start_date, req.warranty_end_date], [plusDays(todayVn(), 1), plusDays(todayVn(), 4)]);
+    assert.deepEqual([req.membership_support_days, req.membership_support_end_date], [60, plusDays(todayVn(), 61)]);
     assert.deepEqual(repo.state.reviews.map((r) => [r.visit_id, r.review_outcome, r.reviewed_by]), [[900, 'APPROVED', 1]]);
     assert.deepEqual(repo.state.history.slice(-2).map((h) => [h.from, h.to, h.changedBy]),
       [['PENDING_PAYMENT', 'READY_FOR_ACCEPTANCE', null], ['READY_FOR_ACCEPTANCE', 'COMPLETED', 1]]);

@@ -729,7 +729,8 @@ test('Hạng thành viên theo điểm trọn đời khớp mốc của app (0/2
   const cases = [[-5, 'member'], [null, 'member'], [0, 'member'], [199, 'member'], [200, 'silver'], [499, 'silver'],
     [500, 'gold'], [999, 'gold'], [1000, 'diamond'], [99999, 'diamond']];
   for (const [points, code] of cases) assert.equal(tierForPoints(points).tier_code, code, `điểm ${points}`);
-  assert.deepEqual(LOYALTY_TIERS.map((t) => [t.warranty_days, t.part_discount_percent]), [[60, 0], [75, 0], [90, 5], [120, 10]]);
+  // warranty_days của hạng = số ngày giai đoạn 2 "hỗ trợ thành viên" (bảo hành 2 giai đoạn 26/11/2026: 30 / 60 / 90 / 120).
+  assert.deepEqual(LOYALTY_TIERS.map((t) => [t.warranty_days, t.part_discount_percent]), [[30, 0], [60, 0], [90, 5], [120, 10]]);
 });
 
 // ---- Thao tác cùng lúc (race condition). Kiểm thử thật với 2 kết nối PostgreSQL: scratch race_realdb.mjs ----

@@ -5,7 +5,7 @@ import { sanitizeRichText, isSafeHttpUrl } from '../../shared/utils/security.js'
 import { isStorageKey, toMediaUrl } from '../../shared/utils/media-url.js';
 import { env } from '../../config/env.js';
 import { createCustomerRequestsRepository } from './customer-requests.repository.js';
-import { tierForPoints, REVIEW_BONUS_POINTS } from '../../shared/constants/loyalty.js';
+import { tierByCode, tierForPoints, REVIEW_BONUS_POINTS } from '../../shared/constants/loyalty.js';
 import { notifier as defaultNotifier } from '../notifications/notifications.notifier.js';
 import { createBillingOps } from '../billing/billing.service.js';
 import { createBillingRepository } from '../billing/billing.repository.js';
@@ -20,6 +20,8 @@ import {
   warrantySlotsForDate,
   parseSlotRangeUtc,
   WORKING_SLOT_IDS,
+  WARRANTY_KINDS,
+  warrantiedItems,
 } from './warranty-policy.js';
 import {
   toCustomerRequestSummary,
@@ -437,6 +439,18 @@ export function createCustomerRequestsService({
           const requestCode = warrantyCodeOf(original.request_code) + (previousClaims > 0 ? `-${previousClaims + 1}` : '');
           const rawDescription = data.issue_description ?? data.note ?? null;
           const sanitizedDesc = rawDescription ? sanitizeRichText(rawDescription) : null;
+          // Bảo hành 2 giai đoạn: gửi trong giai đoạn 1 -> khắc phục miễn phí (0đ); giai đoạn 2 -> kiểm tra hỗ trợ thành viên:
+          // miễn phí kiểm tra, sửa thì thợ báo giá, linh kiện giảm theo hạng đã chụp lúc nghiệm thu (membership_tier_code).
+          const kind = eligibility.warranty_kind ?? WARRANTY_KINDS.REWORK_FREE;
+          const memberInspection = kind === WARRANTY_KINDS.FOLLOW_UP_INSPECTION;
+          const memberTier = memberInspection ? tierByCode(original.membership_tier_code) : null;
+          // Giai đoạn 1 (tái khám 3 ngày): giữ mọi dịch vụ của đơn gốc; Giai đoạn 2 (bảo hành dịch vụ): chỉ giữ dịch vụ có bảo hành.
+          let coveredItems = original.items || [];
+          if (memberInspection) {
+            const daysByService = (await repo.findServiceWarrantyDays?.(coveredItems.map((it) => it.service_id)))
+              ?? new Map();
+            coveredItems = warrantiedItems(coveredItems, daysByService);
+          }
           const contactPhone = data.contact_phone ? sanitizeRichText(data.contact_phone) : original.contact_phone_snapshot;
           const contactAddress = data.contact_address ? sanitizeRichText(data.contact_address) : original.service_address_snapshot;
 
@@ -446,8 +460,15 @@ export function createCustomerRequestsService({
               customer_id: customer.customer_id,
               created_by: userId,
               request_type: 'WARRANTY',
+              warranty_kind: kind,
+              ...(memberInspection ? {
+                customer_tier_code: original.membership_tier_code ?? null,
+                tier_part_discount_percent: memberTier?.part_discount_percent ?? 0,
+              } : {}),
               original_request_id: original.request_id,
-              problem_description: sanitizedDesc || `Yêu cầu bảo hành cho đơn ${original.request_code}`,
+              problem_description: sanitizedDesc || (memberInspection
+                ? `Kiểm tra hỗ trợ thành viên cho đơn ${original.request_code}`
+                : `Yêu cầu bảo hành cho đơn ${original.request_code}`),
               preferred_time: scheduledStart,
               preferred_time_end: scheduledEnd,
               service_address_snapshot: contactAddress,
@@ -459,13 +480,13 @@ export function createCustomerRequestsService({
               // App WF4: văn phòng thẩm định hồ sơ trước, duyệt xong mới mở cho thợ (POST /office/requests/:id/warranty-decision).
               request_status: 'WARRANTY_PENDING',
             },
-            // Bảo hành miễn phí: chỉ giữ tên dịch vụ để thợ biết làm gì.
-            items: (original.items || []).map((it) => ({
+            // Bảo hành / kiểm tra miễn phí: chỉ giữ tên dịch vụ để thợ biết làm gì (phần sửa có phí đi qua báo giá).
+            items: coveredItems.map((it) => ({
               service_id: it.service_id,
               service_name_snapshot: it.service_name_snapshot,
               selected_price: 0,
               quantity: it.quantity || 1,
-              notes: 'Bảo hành',
+              notes: memberInspection ? 'Kiểm tra hỗ trợ thành viên' : 'Bảo hành',
             })),
             visit: { visit_number: 1, scheduled_start: scheduledStart, scheduled_end: scheduledEnd, visit_status: 'SCHEDULED' },
             history: {
@@ -476,8 +497,12 @@ export function createCustomerRequestsService({
             },
           });
           await notifier(client).users([userId], {
-            type: 'WARRANTY_REQUESTED', icon: '🛡️', title: `Đã gửi yêu cầu bảo hành ${requestCode}`,
-            body: `Văn phòng HRMSS đang đối soát hồ sơ theo lịch sử đơn ${original.request_code}.`,
+            type: 'WARRANTY_REQUESTED', icon: '🛡️',
+            title: memberInspection ? `Đã gửi yêu cầu kiểm tra ${requestCode}` : `Đã gửi yêu cầu bảo hành ${requestCode}`,
+            body: memberInspection
+              ? `Bạn đang dùng quyền lợi hạng ${memberTier?.tier_name ?? 'thành viên'}: miễn phí kiểm tra tại nhà. `
+                + `Nếu phát sinh linh kiện, kỹ thuật viên sẽ báo giá ưu đãi trước khi làm.`
+              : `Văn phòng HRMSS đang đối soát hồ sơ theo lịch sử đơn ${original.request_code}.`,
           }, requestId);
 
           const created = await repo.findRequestById(requestId, { customerId: customer.customer_id });
@@ -488,6 +513,8 @@ export function createCustomerRequestsService({
               days_remaining: eligibility.days_remaining,
               is_final_day: eligibility.is_final_day,
               warranty_end_date: eligibility.warranty_end_date,
+              warranty_kind: kind,
+              current_phase: eligibility.current_phase,
             },
           };
         });

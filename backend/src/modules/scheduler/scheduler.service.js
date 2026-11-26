@@ -11,7 +11,7 @@ import { createBillingService } from '../billing/billing.service.js';
 // log: logger con gắn nhãn 'Scheduler' để lọc log của tác vụ định kỳ.
 const log = logger.child('Scheduler');
 
-// Tác vụ định kỳ của luồng đơn: tự hủy đơn chưa có thợ sau 1 ngày, báo văn phòng đơn chưa có thợ,
+// Tác vụ định kỳ của luồng đơn: báo văn phòng đơn chưa có thợ, tự hủy đơn chưa có thợ khi đã quá giờ hẹn (27/11/2026),
 // nhắc / hết hạn báo giá, cảnh báo thợ chưa xuất phát khi tới giờ hẹn, đối soát link payOS còn chờ,
 // nhắc hạn bảo hành. Hệ thống ghi lịch sử với changed_by = NULL.
 export function createSchedulerService({
@@ -66,8 +66,10 @@ export function createSchedulerService({
       billing ??= createBillingService();
       return billing.reconcilePendingPayos();
     },
-    // Chưa có thợ sau 1 ngày (quá giờ hẹn và đã tạo ≥ unassignedCancelAfterHours giờ) -> tự hủy, trả voucher, báo khách và văn phòng.
+    // Đơn chưa có thợ đã tới / quá giờ hẹn (+ policy.unassignedCancelAfterHours giờ, mặc định 0) -> tự hủy, trả voucher,
+    // báo khách và văn phòng. Trước giờ hẹn thì giữ đơn chờ thợ. policy.unassignedCancelAfterHours = null -> tắt hẳn.
     async cancelOverdueUnassigned() {
+      if (policy.unassignedCancelAfterHours == null || !(Number(policy.unassignedCancelAfterHours) >= 0)) return 0;
       const afterMs = policy.unassignedCancelAfterHours * 3600e3;
       const rows = await repository().overdueUnassigned({ afterHours: policy.unassignedCancelAfterHours, limit: policy.batchSize });
       return each('cancel overdue', 'service_request', rows, (client, { request_id: id }) => cancel(client, id, {
