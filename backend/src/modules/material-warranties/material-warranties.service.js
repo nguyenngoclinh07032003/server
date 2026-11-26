@@ -6,7 +6,9 @@ import { toId } from '../../shared/utils/format.js';
 import { parseOrThrow } from '../../shared/utils/validation.js';
 import { createMaterialWarrantyRepository } from './material-warranties.repository.js';
 import { replacementWindow, toMaterialWarranty } from './material-warranties.policy.js';
-import { replaceSchema, voidSchema } from './material-warranties.validator.js';
+import { replaceSchema, voidSchema, setWarrantySchema } from './material-warranties.validator.js';
+import { warrantyStartYmd } from '../customer-requests/warranty-policy.js';
+import { addDaysYmd, ymdOf } from '../../shared/utils/vn-date.js';
 
 const log = logger.child('MaterialWarranty');
 
@@ -73,6 +75,74 @@ export function createMaterialWarrantiesService({
         action: 'void', materialWarrantyId: toId(row.material_warranty_id), serviceRequestId: toId(id),
       });
       return { material_warranty: toMaterialWarranty(row) };
+    },
+
+    // PUT /office/requests/:id/quotation-items/:itemId/warranty — văn phòng nhập bảo hành linh kiện MUA NGOÀI sau khi
+    // thợ đã gắn ảnh hóa đơn (yêu cầu 26/11/2026). Chỉ dòng mua ngoài, đã có ảnh hóa đơn, báo giá khách đã duyệt.
+    // - Chưa có bảo hành (thợ bỏ trống số ngày): tạo mới, tự sinh mã BHLK-<mã đơn>[-n].
+    // - Đã có (thợ nhập lúc báo giá): sửa số ngày / serial / mã hãng; chưa có mã BHLK thì sinh. Dòng thay mới (replaces_id) không sửa.
+    // - Đơn đã nghiệm thu PASSED: bảo hành chạy từ ngày sau ngày nghiệm thu (như kích hoạt lúc nghiệm thu); dòng đang ACTIVE
+    //   giữ ngày bắt đầu, tính lại ngày hết hạn. Chưa nghiệm thu: PENDING, biên bản PASSED sẽ kích hoạt.
+    async setExternalWarranty(staffId, rawId, rawItemId, input) {
+      const { id, itemId } = base.parseIds({ id: rawId, itemId: rawItemId }, 'Invalid ID.');
+      const data = parseOrThrow(setWarrantySchema, input ?? {}, 'Invalid part warranty.', 'body');
+      const { row, created } = await base.inTransaction(async (repo) => {
+        const item = base.orNotFound(await repo.findQuotationItem(itemId, id, { forUpdate: true }),
+          'QUOTATION_ITEM_NOT_FOUND', 'Quotation item not found for this request.');
+        if (!item.is_external_purchase) {
+          throw new AppError(409, 'NOT_EXTERNAL_PURCHASE',
+            'Only externally bought parts need a warranty entered by the office; HRMSS parts use the material catalog warranty.');
+        }
+        if (!item.receipt_attachment_id) {
+          throw new AppError(409, 'RECEIPT_REQUIRED', 'The technician has not attached the purchase receipt for this part yet.');
+        }
+        if (item.quotation_status !== 'APPROVED') {
+          throw new AppError(409, 'QUOTATION_NOT_APPROVED', 'The customer has not approved the quotation containing this part.');
+        }
+        const passedAt = await repo.firstPassedAcceptanceAt(id);
+        const start = passedAt ? warrantyStartYmd(passedAt) : null;
+        // Serial / mã hãng: không gửi = giữ nguyên.
+        const codes = {
+          ...(data.serial_number !== undefined ? { serial_number: data.serial_number } : {}),
+          ...(data.external_warranty_code !== undefined ? { external_warranty_code: data.external_warranty_code } : {}),
+        };
+        const at = new Date();
+        const open = await repo.findOpenByItem(itemId);
+        if (open) {
+          if (open.replaces_id) {
+            throw new AppError(409, 'MATERIAL_WARRANTY_REPLACEMENT',
+              'This part was already replaced under warranty; void it instead of editing the warranty days.');
+          }
+          const warrantyCode = open.warranty_code ?? (await repo.nextPartCodes(id, 1))[0];
+          let dates = {};
+          if (open.warranty_status === 'ACTIVE') {
+            dates = { warranty_end_date: addDaysYmd(ymdOf(open.warranty_start_date), data.warranty_days) };
+          } else if (start) {
+            dates = { warranty_status: 'ACTIVE', warranty_start_date: start, warranty_end_date: addDaysYmd(start, data.warranty_days) };
+          }
+          const updated = await repo.update(open.material_warranty_id, {
+            warranty_days: data.warranty_days, warranty_code: warrantyCode, ...codes, ...dates,
+            status_changed_by: staffId, status_changed_at: at,
+          });
+          return { row: updated, created: false };
+        }
+        const [warrantyCode] = await repo.nextPartCodes(id, 1);
+        const inserted = await repo.insert({
+          request_id: id, quotation_item_id: itemId, material_id: item.material_id ?? null,
+          serial_number: data.serial_number ?? null, external_warranty_code: data.external_warranty_code ?? null,
+          warranty_code: warrantyCode, warranty_days: data.warranty_days,
+          ...(start
+            ? { warranty_status: 'ACTIVE', warranty_start_date: start, warranty_end_date: addDaysYmd(start, data.warranty_days) }
+            : { warranty_status: 'PENDING' }),
+          status_changed_by: staffId, status_changed_at: at,
+        });
+        return { row: inserted, created: true };
+      });
+      log.operation(created ? 'CREATE' : 'UPDATE', 'material_warranty', {
+        action: 'office_set', materialWarrantyId: toId(row.material_warranty_id), quotationItemId: toId(itemId),
+        serviceRequestId: toId(id),
+      });
+      return { material_warranty: toMaterialWarranty(row), created };
     },
   };
 }

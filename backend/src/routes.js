@@ -30,7 +30,8 @@ import { createBillingService } from "./modules/billing/billing.service.js";
 import { createOfficeReviewsRoutes } from "./modules/office-reviews/office-reviews.routes.js";
 import { createOfficeReviewsService } from "./modules/office-reviews/office-reviews.service.js";
 import { createLocationsRoutes } from "./modules/locations/locations.routes.js";
-import { createPublicMaterialsRoutes } from "./modules/materials/materials.routes.js";
+import { createPublicMaterialsRoutes, createOfficeMaterialsRoutes } from "./modules/materials/materials.routes.js";
+import { createMaterialsService } from "./modules/materials/materials.service.js";
 import { createAppConfigRoutes } from "./modules/app-config/app-config.routes.js";
 import { createServiceReviewsRoutes } from "./modules/service-reviews/service-reviews.routes.js";
 import { createDispatchRoutes } from "./modules/dispatch/dispatch.routes.js";
@@ -47,6 +48,8 @@ import { createOfficeRecordsRoutes } from "./modules/office-records/office-recor
 import { createOfficeRecordsService } from "./modules/office-records/office-records.service.js";
 import { createMaterialWarrantiesRoutes } from "./modules/material-warranties/material-warranties.routes.js";
 import { createMaterialWarrantiesService } from "./modules/material-warranties/material-warranties.service.js";
+import { createOfficeWarrantiesRoutes } from "./modules/office-warranties/office-warranties.routes.js";
+import { createOfficeWarrantiesService } from "./modules/office-warranties/office-warranties.service.js";
 import { createTechnicianHandoverRoutes, createOfficeHandoverRoutes } from "./modules/cash-handovers/cash-handovers.routes.js";
 import { createCashHandoversService } from "./modules/cash-handovers/cash-handovers.service.js";
 import { createOfficeShiftRoutes, createTechnicianScheduleRoutes } from "./modules/technician-shifts/technician-shifts.routes.js";
@@ -109,6 +112,8 @@ export function createRoutes(
   holidaysService = createHolidaysService(),
   leavesService = createLeavesService(),
   materialWarrantiesService = createMaterialWarrantiesService(),
+  officeWarrantiesService = createOfficeWarrantiesService(),
+  materialsService = createMaterialsService(),
 ) {
   const router = Router();
   const serviceCatalogController = createServiceCatalogController(serviceCatalogService);
@@ -169,6 +174,8 @@ export function createRoutes(
   router.use("/office/requests", createOfficeRecordsRoutes(officeRecordsService, sessionService));
   // Bảo hành linh kiện: POST /office/requests/:id/material-warranties/:warrantyId/replace | /void.
   router.use("/office/requests", createMaterialWarrantiesRoutes(materialWarrantiesService, sessionService));
+  // Sổ thẻ bảo hành điện tử 2 giai đoạn: GET /office/warranties?phase=&search=&page=&limit=.
+  router.use("/office/warranties", createOfficeWarrantiesRoutes(officeWarrantiesService, sessionService));
   // Lượt tái khám: POST / PATCH /office/requests/:id/follow-up-visit.
   router.use("/office/requests", createFollowUpVisitRoutes(followUpVisitsService, sessionService));
   // Văn phòng tìm / xem mọi đơn, đặt hộ hotline, hủy đơn, tạo đơn khắc phục: GET /all, GET /:id, POST /, POST /:id/cancel, POST /:id/rework.
@@ -197,7 +204,9 @@ export function createRoutes(
   // Khu vực phục vụ: 126 phường/xã Hà Nội sau sáp nhập (công khai, chỉ đọc).
   router.use("/locations", createLocationsRoutes());
   // Bảng giá vật tư niêm yết và chính sách hệ thống cho app (công khai, chỉ đọc).
-  router.use("/customer/materials", createPublicMaterialsRoutes());
+  router.use("/customer/materials", createPublicMaterialsRoutes(materialsService));
+  // Văn phòng / quản lý: danh sách vật tư + đặt số ngày bảo hành linh kiện (PATCH /office/materials/:id/warranty).
+  router.use("/office/materials", createOfficeMaterialsRoutes(materialsService, sessionService));
   // Ngày lễ công khai (app / web tô xám ngày không đặt lịch được) — đặt TRƯỚC /config.
   router.use("/config/holidays", createPublicHolidayRoutes(holidaysService));
   router.use("/config", createAppConfigRoutes());

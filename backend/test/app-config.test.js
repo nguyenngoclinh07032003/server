@@ -17,12 +17,13 @@ const ROWS = [
   { material_id: '19', material_name: 'Vật tư mới', unit_of_measure: 'cái', unit_price: null, created_at: new Date() },
 ];
 
-test('Bảng giá vật tư: chỉ trả id, tên, đơn vị, giá (số); giá null = chưa niêm yết', async () => {
+test('Bảng giá vật tư: chỉ trả id, tên, đơn vị, giá (số), số ngày bảo hành; giá null = chưa niêm yết', async () => {
   const svc = createMaterialsService({ repository: () => ({ async listPublic() { return ROWS; } }) });
   const all = await svc.listPublic({});
   assert.equal(all.total, 3);
   assert.equal(all.currency, 'VND');
-  assert.deepEqual(all.items[0], { material_id: 1, material_name: 'Gas R32', unit_of_measure: 'kg', unit_price: 250000 });
+  // warranty_days (27/11/2026): số ngày bảo hành linh kiện theo danh mục; null = không bảo hành.
+  assert.deepEqual(all.items[0], { material_id: 1, material_name: 'Gas R32', unit_of_measure: 'kg', unit_price: 250000, warranty_days: null });
   assert.equal(all.items[2].unit_price, null);
   assert.ok(all.items.every((m) => !('created_at' in m)));
 });

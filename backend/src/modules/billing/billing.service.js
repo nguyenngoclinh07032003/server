@@ -12,7 +12,7 @@ import { createBillingRepository } from './billing.repository.js';
 import { createPayosClient } from './payos-client.js';
 import { bankNameOf } from './bank-names.js';
 import { addDaysYmd, vnYmd } from '../../shared/utils/vn-date.js';
-import { warrantyOnAcceptance, warrantyStartYmd } from '../customer-requests/warranty-policy.js';
+import { REWORK_FREE_DAYS, warrantyFieldsOnAcceptance, warrantyStartYmd } from '../customer-requests/warranty-policy.js';
 import { parseOrThrow as sharedParse } from '../../shared/utils/validation.js';
 
 // Logger con gắn nhãn "Billing" để lọc log của phần hóa đơn / thanh toán.
@@ -129,9 +129,11 @@ export function createBillingOps(repo, {
   const ops = {
     // Đơn hủy chỉ mất phí kiểm tra khi khách từ chối báo giá lúc thợ đã đến kiểm tra.
     // Khách tự hủy (chỉ được khi còn > 1 giờ tới giờ hẹn) hoặc từ chối báo giá trước khi thợ đi -> 0đ.
+    // Đơn kiểm tra hỗ trợ thành viên (giai đoạn 2) miễn phí 100% phí kiểm tra tại nhà -> không bao giờ mất phí kiểm tra.
     async bill(request) {
       const quotations = await repo.listApprovedQuotations(request.request_id);
-      const feeOwed = isCancelled(request) && await repo.hasRejectedOnSiteQuotation(request.request_id);
+      const feeOwed = isCancelled(request) && request.warranty_kind !== 'FOLLOW_UP_INSPECTION'
+        && await repo.hasRejectedOnSiteQuotation(request.request_id);
       return billWith(request, quotations, feeOwed);
     },
 
@@ -330,7 +332,7 @@ export function createBillingOps(repo, {
     // để văn phòng nghiệm thu tay: có tiền mặt (kể cả trả hỗn hợp), văn phòng xác nhận chuyển khoản tay, đơn 0đ (không có
     // khoản nào), đơn đã có biên bản FAILED, hoặc DB thiếu tài khoản "Hệ thống" (seed.sql).
     // Làm giống văn phòng nghiệm thu tay: biên bản PASSED (người lập = Hệ thống, cách xác nhận PAYOS_AUTO), bắt đầu bảo hành
-    // (warrantyOnAcceptance, cùng quy tắc với office-records), ghi duyệt kết quả lượt đến, đơn COMPLETED, cộng điểm
+    // (warrantyFieldsOnAcceptance, cùng quy tắc với office-records), ghi duyệt kết quả lượt đến, đơn COMPLETED, cộng điểm
     // (idempotent), báo khách + thợ + văn phòng. Realtime dùng sự kiện sẵn có: request:status (đổi trạng thái) và
     // request:updated { request_id, type: 'ORDER_AUTO_COMPLETED' } (thông báo văn phòng gắn đơn). Trả { acceptance_id, warranty } hoặc null.
     async autoAcceptIfPaidOnline(request) {
@@ -352,8 +354,10 @@ export function createBillingOps(repo, {
         customer_confirmation_method: 'PAYOS_AUTO', acceptance_date: at, notes: note,
       });
       const acceptedAt = record.acceptance_date ?? at;
-      const warranty = warrantyOnAcceptance(request, { outcome: 'PASSED', acceptedAt });
-      if (warranty) await repo.updateRequest(requestId, warranty);
+      // Giai đoạn 1 (bảo hành dịch vụ) + giai đoạn 2 (hỗ trợ thành viên theo hạng khách lúc này), ghi một lần.
+      const lifetimePoints = (await repo.customerLifetimePoints?.(request.customer_id)) ?? 0;
+      const { service: warranty, support, fields } = warrantyFieldsOnAcceptance(request, { outcome: 'PASSED', acceptedAt, lifetimePoints });
+      if (fields) await repo.updateRequest(requestId, fields);
       // Bảo hành linh kiện của báo giá đã duyệt bắt đầu cùng ngày với bảo hành dịch vụ (như office-records).
       const parts = (await repo.activateMaterialWarranties?.(requestId, warrantyStartYmd(acceptedAt))) ?? 0;
       const visit = await repo.latestVisit(requestId);
@@ -366,9 +370,9 @@ export function createBillingOps(repo, {
       await ops.onCompleted(requestId, systemId);
 
       const code = request.request_code;
-      const warrantyText = warranty
-        ? ` Bảo hành ${Number(request.warranty_days)} ngày, đến hết ${vnDate(warranty.warranty_end_date)}.`
-        : '';
+      const warrantyText = (warranty
+        ? ` Tái khám miễn phí ${REWORK_FREE_DAYS} ngày, đến hết ${vnDate(warranty.warranty_end_date)}.`
+        : '') + (support ? ` Bảo hành dịch vụ ${support.membership_support_days} ngày, đến hết ${vnDate(support.membership_support_end_date)}.` : '');
       const n = notify(repo.context);
       await n.requestCustomer(requestId, {
         type: 'REQUEST_COMPLETED', icon: '✅', title: `Đơn ${code} đã hoàn tất`,

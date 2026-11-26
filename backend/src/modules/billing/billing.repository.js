@@ -14,6 +14,8 @@ const REQUEST_BILL_COLUMNS = [
   'customer_tier_code', 'warranty_days', 'tier_part_discount_percent',
   'late_compensation_percent', 'late_compensation_max', 'warranty_start_date', 'warranty_end_date',
   'out_of_warranty_at', 'payment_due_date',
+  // Bảo hành 2 giai đoạn: loại đơn bảo hành (FOLLOW_UP_INSPECTION tính tiền theo báo giá) + giai đoạn 2 đã mở chưa.
+  'warranty_kind', 'membership_support_end_date',
 ];
 
 // Truy vấn hóa đơn, thanh toán, điểm hoàn thành đơn (chỉ SQL qua ORM, không có nghiệp vụ).
@@ -105,6 +107,12 @@ export function createBillingRepository(context) {
       return (await Quotation.count({
         ...options, where: { request_id: requestId, quotation_type: 'SUPPLEMENTAL', quotation_status: 'REJECTED' },
       })) > 0;
+    },
+
+    // Điểm trọn đời của khách (tính hạng lúc tự nghiệm thu cho giai đoạn 2 "hỗ trợ thành viên"); không có -> 0.
+    async customerLifetimePoints(customerId) {
+      const row = await Customer.findOne({ ...options, where: { customer_id: customerId }, attributes: ['lifetime_points'], raw: true });
+      return Number(row?.lifetime_points ?? 0);
     },
 
     // Cập nhật cột của đơn (không ghi lịch sử trạng thái — đổi trạng thái thì dùng changeStatus).

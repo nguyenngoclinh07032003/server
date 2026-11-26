@@ -95,12 +95,13 @@ test('Văn phòng đổi linh kiện mới: dòng cũ REPLACED, dòng mới ACTI
 
 test('Biên bản PASSED kích hoạt bảo hành linh kiện (kể cả dịch vụ không có bảo hành), ngày bắt đầu = ngày sau ngày nghiệm thu VN', async () => {
   const calls = [];
+  const updates = [];
   const repo = {
     async findRequest() {
       return { request_id: 5, request_code: 'REQ-5', request_status: 'COMPLETED', request_type: 'STANDARD', warranty_days: null };
     },
     async finishedAt() { return new Date('2026-11-21T03:00:00Z'); },
-    async updateRequest() { throw new Error('dịch vụ không có bảo hành: không được ghi ngày bảo hành đơn'); },
+    async updateRequest(id, fields) { updates.push([id, fields]); },
     async activateMaterialWarranties(id, startYmd) { calls.push([id, startYmd]); return 2; },
     async insertAcceptance(f) { return { acceptance_id: calls.length + 1, ...f }; },
   };
@@ -112,7 +113,11 @@ test('Biên bản PASSED kích hoạt bảo hành linh kiện (kể cả dịch 
 
   const ok = await service.createAcceptance(3, 5, {
     acceptance_outcome: 'PASSED', customer_confirmation_method: 'PAPER', acceptance_date: '2026-11-21T20:00:00Z' });
-  assert.deepEqual([ok.warranty_started, ok.material_warranties_started], [null, 2]);
+  // Dịch vụ không có bảo hành: vẫn có GĐ1 (3 ngày tái khám), KHÔNG có GĐ2, và linh kiện vẫn kích hoạt từ 23/11.
+  assert.deepEqual(ok.warranty_started, { warranty_start_date: '2026-11-23', warranty_end_date: '2026-11-26' });
+  assert.equal(ok.membership_support_started, null);
+  assert.equal(ok.material_warranties_started, 2);
+  assert.equal(updates.length, 1);
   assert.deepEqual(calls, [[5, '2026-11-23']], '03:00 ngày 22/11 giờ VN -> hiệu lực từ 23/11');
 });
 

@@ -198,6 +198,17 @@ export function createCustomerRequestsRepository(context) {
       return created.get({ plain: true });
     },
 
+    // Số ngày bảo hành của các dịch vụ (kể cả dịch vụ đã ẩn) -> Map service_id -> warranty_days (null = không bảo hành).
+    // Dùng khi tạo đơn bảo hành: chỉ giữ dịch vụ có bảo hành.
+    async findServiceWarrantyDays(serviceIds) {
+      const ids = [...new Set((serviceIds || []).filter(Boolean).map(String))];
+      if (!ids.length) return new Map();
+      const rows = await Service.findAll({
+        ...options, attributes: ['service_id', 'warranty_days'], where: { service_id: { [Op.in]: ids } }, raw: true,
+      });
+      return new Map(rows.map((r) => [String(r.service_id), r.warranty_days]));
+    },
+
     // Các dịch vụ đang hoạt động trong danh sách ID (dịch vụ đã ẩn bị bỏ qua, không báo lỗi).
     findActiveServicesByIds(serviceIds) {
       return Service.findAll({

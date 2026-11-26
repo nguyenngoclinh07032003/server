@@ -58,7 +58,7 @@ export function createTechnicianJobsRepository(context) {
           'request_id', 'request_code', 'request_status', 'problem_description',
           'preferred_time', 'preferred_time_end', 'site_condition', 'preferred_payment_method',
           'service_address_snapshot', 'contact_name_snapshot', 'contact_phone_snapshot',
-          'late_minutes', 'late_tier', 'request_type', 'out_of_warranty_at', 'out_of_warranty_reason',
+          'late_minutes', 'late_tier', 'request_type', 'out_of_warranty_at', 'out_of_warranty_reason', 'warranty_kind',
           'service_latitude', 'service_longitude',
           'customer_tier_code', 'warranty_days', 'warranty_start_date', 'warranty_end_date',
         ],

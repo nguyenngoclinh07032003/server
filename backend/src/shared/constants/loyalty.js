@@ -4,10 +4,11 @@
 // Nơi dùng: loyalty.service (màn "Điểm & hạng" của app), customer-requests (chụp hạng lúc đặt đơn), app-config (gửi bảng hạng cho app).
 
 // min = điểm tích lũy trọn đời tối thiểu (customer.lifetime_points). Sắp xếp tăng dần.
-// Lưu ý: warranty_days của hạng chỉ còn là dữ liệu hiển thị cũ; số ngày bảo hành thật lấy theo dịch vụ (warranty-policy.js).
+// warranty_days của hạng = số ngày GIAI ĐOẠN 2 "hỗ trợ thành viên" (bảo hành 2 giai đoạn, tài liệu 26/11/2026:
+// hạng thấp nhất 30 / Bạc 60 / Vàng 90 / Kim cương 120). Bảo hành miễn phí giai đoạn 1 vẫn lấy theo dịch vụ (warranty-policy.js).
 export const LOYALTY_TIERS = Object.freeze([
-  Object.freeze({ tier_code: 'member', tier_name: 'Thành viên', min_lifetime_points: 0, warranty_days: 60, part_discount_percent: 0 }),
-  Object.freeze({ tier_code: 'silver', tier_name: 'Bạc', min_lifetime_points: 200, warranty_days: 75, part_discount_percent: 0 }),
+  Object.freeze({ tier_code: 'member', tier_name: 'Thành viên', min_lifetime_points: 0, warranty_days: 30, part_discount_percent: 0 }),
+  Object.freeze({ tier_code: 'silver', tier_name: 'Bạc', min_lifetime_points: 200, warranty_days: 60, part_discount_percent: 0 }),
   Object.freeze({ tier_code: 'gold', tier_name: 'Vàng', min_lifetime_points: 500, warranty_days: 90, part_discount_percent: 5 }),
   Object.freeze({ tier_code: 'diamond', tier_name: 'Kim cương', min_lifetime_points: 1000, warranty_days: 120, part_discount_percent: 10 }),
 ]);
@@ -22,7 +23,8 @@ export function tierForPoints(lifetimePoints) {
 
 // Tên hạng theo mã (đơn chụp mã hạng lúc đặt: service_request.customer_tier_code). Mã lạ / null -> null.
 // Dùng ở mapper để app hiện "Hạng Vàng" thay vì mã "gold" trên chi tiết đơn của khách và việc của thợ.
-export const tierNameOf = (code) => LOYALTY_TIERS.find((tier) => tier.tier_code === code)?.tier_name ?? null;
+export const tierByCode = (code) => LOYALTY_TIERS.find((tier) => tier.tier_code === code) ?? null;
+export const tierNameOf = (code) => tierByCode(code)?.tier_name ?? null;
 
 // Hạng kế tiếp (null nếu đã ở hạng cao nhất).
 // App dùng để hiện "còn bao nhiêu điểm nữa lên hạng".

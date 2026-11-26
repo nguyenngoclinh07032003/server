@@ -1,9 +1,14 @@
-// Tác vụ định kỳ: tự hủy đơn quá giờ chưa có thợ, báo văn phòng đơn chưa có thợ, nhắc / hết hạn báo giá, cảnh báo thợ chưa xuất phát.
+// Tác vụ định kỳ: báo văn phòng đơn chưa có thợ, tự hủy đơn chưa có thợ khi đã quá giờ hẹn (27/11/2026),
+// nhắc / hết hạn báo giá, cảnh báo thợ chưa xuất phát.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createSchedulerService } from '../src/modules/scheduler/scheduler.service.js';
+import { SCHEDULER_POLICY } from '../src/modules/scheduler/scheduler.policy.js';
 
-function fixture() {
+// Chờ thêm 24 giờ sau giờ hẹn mới hủy (tùy chọn của policy) để kiểm tra phần đếm giờ.
+const CANCEL_ON = { ...SCHEDULER_POLICY, unassignedCancelAfterHours: 24 };
+
+function fixture(policy = CANCEL_ON) {
   const past = new Date(Date.now() - 3600e3);
   const state = {
     requests: { 1: { request_id: 1, request_code: 'REQ-1', request_status: 'RECEIVED', preferred_time: new Date(Date.now() - 25 * 3600e3) },
@@ -30,6 +35,7 @@ function fixture() {
   const service = createSchedulerService({
     transaction: (work) => work({}),
     repository,
+    policy,
     requests: () => ({ async findRequest(id) { return state.requests[id] ?? null; } }),
     lifecycle: () => ({ async cancelByStaff(request, opts) { state.cancelled.push([request.request_id, opts.by, opts.reason]); request.request_status = 'CANCELLED_BY_STAFF'; return {}; } }),
     notifier: () => ({
@@ -63,7 +69,31 @@ test('Scheduler: một lượt chạy đủ tác vụ, mỗi cảnh báo chỉ g
   assert.equal(state.sent.length, sentBefore);
 });
 
-test('Scheduler: đơn chưa có thợ mới quá giờ hẹn chưa tới 1 ngày -> chưa tự hủy', async () => {
+test('Scheduler mặc định: chưa tới giờ hẹn thì GIỮ đơn chờ thợ (chỉ báo văn phòng); đã quá giờ hẹn mà chưa có thợ thì hủy', async () => {
+  assert.equal(SCHEDULER_POLICY.unassignedCancelAfterHours, 0);
+
+  // Giờ hẹn còn 1 tiếng nữa: không hủy, văn phòng được báo để gán tay.
+  const waiting = fixture(SCHEDULER_POLICY);
+  waiting.state.requests[1].preferred_time = new Date(Date.now() + 3600e3);
+  const run = await waiting.service.runOnce();
+  assert.equal(run.cancelOverdueUnassigned, 0);
+  assert.equal(waiting.state.requests[1].request_status, 'RECEIVED', 'đơn vẫn chờ thợ');
+  assert.ok(waiting.state.sent.some(([ids, type, id]) => ids === '3,4' && type === 'REQUEST_UNASSIGNED' && id === '1'));
+
+  // Đã quá giờ hẹn 1 phút, vẫn chưa có thợ: hủy ngay (không chờ thêm 1 ngày).
+  const late = fixture(SCHEDULER_POLICY);
+  late.state.requests[1].preferred_time = new Date(Date.now() - 60e3);
+  assert.equal(await late.service.jobs.cancelOverdueUnassigned(), 1);
+  assert.deepEqual(late.state.cancelled[0], [1, null, 'Hệ thống tự hủy: quá giờ hẹn nhưng chưa có thợ nhận']);
+
+  // null = tắt hẳn tự hủy.
+  const off = fixture({ ...SCHEDULER_POLICY, unassignedCancelAfterHours: null });
+  off.state.requests[1].preferred_time = new Date(Date.now() - 60e3);
+  assert.equal(await off.service.jobs.cancelOverdueUnassigned(), 0);
+  assert.equal(off.state.requests[1].request_status, 'RECEIVED');
+});
+
+test('Scheduler (chờ thêm 24 giờ sau giờ hẹn): đơn chưa có thợ mới quá giờ hẹn chưa tới 1 ngày -> chưa tự hủy', async () => {
   const { state, service } = fixture();
   state.requests[1].preferred_time = new Date(Date.now() - 3600e3);
   assert.equal(await service.jobs.cancelOverdueUnassigned(), 0);
@@ -79,6 +109,7 @@ test('Scheduler: đơn chưa có thợ đang chờ -> báo văn phòng; lỗi �
 
   const broken = createSchedulerService({
     transaction: (work) => work({}),
+    policy: CANCEL_ON,
     repository: () => ({
       overdueUnassigned: async () => { throw new Error('db down'); },
       unassignedToAlert: async () => [{ request_id: 1 }, { request_id: 2 }],

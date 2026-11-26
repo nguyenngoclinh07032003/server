@@ -87,7 +87,8 @@ export function createOfficeRequestsRepository(context) {
     findWarrantyFields(requestId) {
       return Request.findOne({
         ...options, where: { request_id: requestId }, raw: true,
-        attributes: ['request_id', 'request_code', 'request_type', 'warranty_days', 'warranty_start_date', 'warranty_end_date'],
+        attributes: ['request_id', 'request_code', 'request_type', 'request_status', 'warranty_days', 'warranty_start_date',
+          'warranty_end_date', 'membership_tier_code', 'membership_support_days', 'membership_support_end_date'],
       });
     },
 

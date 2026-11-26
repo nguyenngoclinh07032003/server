@@ -4,6 +4,7 @@
 import { toProcedureTemplateStep } from '../service-catalog/service-catalog.mapper.js';
 import { toMaterialWarranty } from '../material-warranties/material-warranties.policy.js';
 import { tierNameOf } from '../../shared/constants/loyalty.js';
+import { warrantyInfo } from './warranty-policy.js';
 import { isoOrNull } from '../../shared/utils/format.js';
 
 // Bảng đổi mã trạng thái đơn (tiếng Anh trong DB) sang chữ tiếng Việt để app hiện cho khách.
@@ -106,6 +107,12 @@ export function toCustomerRequestSummary(row) {
     // Đơn bảo hành thợ xác định ngoài phạm vi bảo hành -> tính tiền như đơn thường (app: outOfWarranty).
     out_of_warranty: Boolean(row.out_of_warranty_at),
     out_of_warranty_reason: row.out_of_warranty_reason ?? null,
+    // Bảo hành 2 giai đoạn: đơn bảo hành là REWORK_FREE (khắc phục miễn phí) hay FOLLOW_UP_INSPECTION (kiểm tra hỗ trợ
+    // thành viên, sửa thì có báo giá); đơn thường có hạng + hạn giai đoạn 2 sau khi nghiệm thu PASSED.
+    warranty_kind: row.warranty_kind ?? null,
+    membership_tier_code: row.membership_tier_code ?? null,
+    membership_support_days: row.membership_support_days == null ? null : Number(row.membership_support_days),
+    membership_support_end_date: row.membership_support_end_date ?? null,
     // Thợ check-in trễ (ghi lúc /arrive): app khách hiện "Thợ check-in trễ X phút" cạnh khoản bồi thường trên hóa đơn.
     late_minutes: row.late_minutes == null ? null : Number(row.late_minutes),
     late_tier: row.late_tier ?? null,
@@ -151,6 +158,13 @@ export function toCustomerRequestSummary(row) {
         // Bảo hành linh kiện của dòng (cũ trước; dòng đang hiệu lực là PENDING / VALID / EXPIRING_SOON / OUT_OF_WARRANTY).
         // Chỉ chi tiết đơn có (danh sách đơn không tải) -> [].
         warranties: sortById(qi.warranties, 'material_warranty_id').map((w) => toMaterialWarranty(w)),
+        // Web văn phòng: linh kiện mua ngoài đã có ảnh hóa đơn, báo giá đã duyệt nhưng chưa có bảo hành đang mở
+        // -> cần nhân viên nhập số ngày (PUT /office/requests/:id/quotation-items/:itemId/warranty).
+        // null khi không tải bảo hành (danh sách đơn).
+        warranty_entry_required: Array.isArray(qi.warranties)
+          ? Boolean(qi.is_external_purchase && qi.receipt_attachment_id && q.quotation_status === 'APPROVED'
+            && !qi.warranties.some((w) => ['PENDING', 'ACTIVE'].includes(w.warranty_status)))
+          : null,
       })),
     })),
     review: row.review
@@ -201,6 +215,8 @@ export function toCustomerRequestDetail(row) {
     procedure: toProcedure(row.items),
     // Cũ -> mới (repository đã sắp theo lượt đến, giờ ghi); app lấy phần tử cuối làm chẩn đoán mới nhất.
     diagnoses: (row.diagnoses || []).map(toCustomerDiagnosis),
+    // Thẻ bảo hành điện tử 2 giai đoạn (đơn thường; đơn bảo hành -> null), cùng dạng với GET /office/requests/:id.
+    warranty: warrantyInfo(row),
   };
 }
 

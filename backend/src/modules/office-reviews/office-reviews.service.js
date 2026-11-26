@@ -140,9 +140,11 @@ export function createOfficeReviewsService({
         }
         const reason = sanitizeOrNull(data.note);
         // Đơn gốc đã hết hạn bảo hành mà văn phòng vẫn duyệt: duyệt ngoại lệ, ghi vào nhật ký thao tác.
+        // Bảo hành 2 giai đoạn: chỉ là ngoại lệ khi đã hết CẢ giai đoạn 2 (hỗ trợ thành viên); đơn cũ không có
+        // giai đoạn 2 thì như trước (hết bảo hành dịch vụ).
         const original = data.decision === 'APPROVED' && request.original_request_id
           ? await repo.findRequest(request.original_request_id) : null;
-        const outOfWarranty = warrantyInfo(original)?.status === 'OUT_OF_WARRANTY';
+        const outOfWarranty = warrantyInfo(original)?.current_phase === 'EXPIRED';
         if (data.decision === 'APPROVED') {
           await repo.changeStatus({ requestId: request.request_id, from: 'WARRANTY_PENDING', to: 'RECEIVED', changedBy: staffId,
             reason: 'Văn phòng duyệt hồ sơ bảo hành' + (reason ? `: ${reason}` : '') });

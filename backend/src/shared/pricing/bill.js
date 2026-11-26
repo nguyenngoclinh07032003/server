@@ -33,8 +33,10 @@ export function bookingAmounts(formulas, lines, voucher = null) {
 }
 
 // Đơn bảo hành bị xác định ngoài bảo hành (out_of_warranty_at) tính tiền như đơn thường (app: kind 'repair').
-// Còn lại giữ nguyên loại đơn; thiếu thông tin thì coi là đơn thường (STANDARD).
-export const effectiveRequestType = (request) => (request?.out_of_warranty_at ? 'STANDARD' : (request?.request_type ?? 'STANDARD'));
+// Đơn kiểm tra hỗ trợ thành viên (giai đoạn 2, warranty_kind FOLLOW_UP_INSPECTION) cũng vậy: chỉ trả báo giá khách đã duyệt
+// (linh kiện giảm theo hạng); không có báo giá -> 0đ. Còn lại giữ nguyên loại đơn; thiếu thông tin thì coi là đơn thường.
+export const effectiveRequestType = (request) => (request?.out_of_warranty_at || request?.warranty_kind === 'FOLLOW_UP_INSPECTION'
+  ? 'STANDARD' : (request?.request_type ?? 'STANDARD'));
 
 // Đơn đã hủy (CANCELLED_BY_CUSTOMER / CANCELLED_BY_STAFF).
 // Kiểm tra trạng thái có bắt đầu bằng "CANCELLED" không; thiếu trạng thái -> chuỗi rỗng -> false.

@@ -2659,6 +2659,30 @@ BEGIN;
 ALTER TABLE hrmss.material_warranty ADD COLUMN IF NOT EXISTS warranty_code VARCHAR(100);
 COMMIT;
 
+-- Bảo hành 2 giai đoạn (26/11/2026, tài liệu HUONG-DAN-TRIEN-KHAI-BAO-HANH-2-GIAI-DOAN-WEB-APP-BE.md):
+--   Giai đoạn 1 = bảo hành dịch vụ miễn phí 100%: giữ các cột cũ warranty_days / warranty_start_date / warranty_end_date.
+--   Giai đoạn 2 = hỗ trợ thành viên theo hạng của khách lúc nghiệm thu PASSED (Đồng 30 / Bạc 60 / Vàng 90 / Kim cương 120 ngày):
+--     miễn phí phí kiểm tra tại nhà, linh kiện thay mới giảm theo hạng. Hết hạn = ngày bắt đầu + max(số ngày dịch vụ, số ngày hạng).
+--   warranty_kind (chỉ đơn WARRANTY): REWORK_FREE (gửi trong giai đoạn 1, 0đ) | FOLLOW_UP_INSPECTION (giai đoạn 2, sửa thì báo giá).
+--   Giai đoạn hiện tại tính lúc đọc theo ngày giờ VN (không lưu cột, không cần job đổi trạng thái). Chỉ thêm cột; chạy lại an toàn.
+BEGIN;
+ALTER TABLE hrmss.service_request ADD COLUMN IF NOT EXISTS membership_tier_code VARCHAR(20);
+ALTER TABLE hrmss.service_request ADD COLUMN IF NOT EXISTS membership_support_days INTEGER;
+ALTER TABLE hrmss.service_request ADD COLUMN IF NOT EXISTS membership_support_end_date DATE;
+ALTER TABLE hrmss.service_request ADD COLUMN IF NOT EXISTS warranty_kind VARCHAR(20);
+ALTER TABLE hrmss.service_request DROP CONSTRAINT IF EXISTS chk_request_membership_support;
+ALTER TABLE hrmss.service_request ADD CONSTRAINT chk_request_membership_support CHECK (
+  (membership_support_end_date IS NULL AND membership_support_days IS NULL)
+  OR (membership_support_end_date IS NOT NULL AND membership_support_days IS NOT NULL
+      AND membership_support_days BETWEEN 1 AND 3650));
+ALTER TABLE hrmss.service_request DROP CONSTRAINT IF EXISTS chk_request_warranty_kind;
+ALTER TABLE hrmss.service_request ADD CONSTRAINT chk_request_warranty_kind CHECK (
+  warranty_kind IS NULL OR (request_type = 'WARRANTY' AND warranty_kind IN ('REWORK_FREE', 'FOLLOW_UP_INSPECTION')));
+-- Sổ thẻ bảo hành của văn phòng (GET /office/warranties) lọc các đơn đã có hạn bảo hành.
+CREATE INDEX IF NOT EXISTS ix_request_membership_support_end ON hrmss.service_request (membership_support_end_date)
+  WHERE membership_support_end_date IS NOT NULL;
+COMMIT;
+
 -- ==============================================================================
 -- KIỂM TRA SAU KHI CHẠY (mong đợi 57 bảng)
 -- ==============================================================================

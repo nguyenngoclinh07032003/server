@@ -8,6 +8,7 @@ export function createOfficeRecordsRepository(context) {
   const { models, options } = ormContext(context);
   const {
     service_request: Request, acceptance_record: Acceptance, invoice_record: Invoice, request_status_history: History,
+    customer: Customer,
   } = models;
   // forUpdate = true -> thêm khóa dòng (SELECT ... FOR UPDATE) vào truy vấn.
   const lock = (forUpdate) => (forUpdate ? { lock: true } : {});
@@ -22,9 +23,16 @@ export function createOfficeRecordsRepository(context) {
     async findRequest(requestId, { forUpdate = false } = {}) {
       return Request.findOne({
         ...options, where: { request_id: requestId }, raw: true,
-        attributes: ['request_id', 'request_code', 'request_status', 'request_type', 'warranty_days', 'warranty_start_date'],
+        attributes: ['request_id', 'request_code', 'customer_id', 'request_status', 'request_type', 'warranty_days',
+          'warranty_start_date', 'membership_support_end_date'],
         ...lock(forUpdate),
       });
+    },
+
+    // Điểm trọn đời của khách (tính hạng lúc nghiệm thu cho giai đoạn 2 "hỗ trợ thành viên"); không có -> 0.
+    async customerLifetimePoints(customerId) {
+      const row = await Customer.findOne({ ...options, where: { customer_id: customerId }, attributes: ['lifetime_points'], raw: true });
+      return Number(row?.lifetime_points ?? 0);
     },
 
     // Lần đầu đơn vào một trong các trạng thái "đã sửa xong" (theo lịch sử trạng thái); không có -> null.
