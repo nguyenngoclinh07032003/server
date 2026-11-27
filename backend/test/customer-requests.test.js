@@ -65,6 +65,17 @@ function createFakeRepository() {
       return 1;
     },
     tracking: null,
+    async findTrackingRequest(requestId) {
+      const request = requests.get(String(requestId));
+      if (!request) return null;
+      return {
+        request_id: request.request_id,
+        customer_id: request.customer_id,
+        request_status: request.request_status,
+        service_latitude: request.service_latitude ?? null,
+        service_longitude: request.service_longitude ?? null,
+      };
+    },
     async findTracking() { return this.tracking; },
     async findLatestTechnicianId() { return '30'; },
     async findOrCreateCustomer(userId) {
