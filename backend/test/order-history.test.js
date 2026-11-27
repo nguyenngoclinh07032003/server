@@ -74,13 +74,16 @@ test('Lịch sử việc thợ: service chuyển bộ lọc xuống repository; 
 
   const { technician_assignment: Assignment, repair_visit: Visit } = getModels();
   let where = null;
+  let countWhere = null;
   let visitWhere = null;
   await withStubs([
     [Visit, 'findAll', async (o) => { visitWhere = o.include[0].where; return [{ visit_id: '7' }, { visit_id: '9' }]; }],
-    [Assignment, 'findAndCountAll', async (o) => { where = o.where; return { rows: [], count: 0 }; }],
+    [Assignment, 'findAll', async (o) => { where = o.where; return []; }],
+    [Assignment, 'count', async (o) => { countWhere = o.where; return 0; }],
   ], () => createTechnicianJobsRepository().listJobs({ ...args, technicianId: '54' }));
   assert.deepEqual(visitWhere, { request_code: { [Op.iLike]: '%REQ-14%' } });
   assert.deepEqual(where.visit_id, { [Op.in]: ['7', '9'] });
+  assert.deepEqual(countWhere, where);
   assert.equal(where.assignment_status, 'CANCELLED');
   assert.equal(where.assigned_at[Op.gte].toISOString(), '2026-11-13T17:00:00.000Z');
 });

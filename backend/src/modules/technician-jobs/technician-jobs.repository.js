@@ -39,7 +39,7 @@ export function createTechnicianJobsRepository(context) {
   // Cấu hình include dùng chung: phân công -> lượt đến (visit) -> đơn -> dịch vụ + các bước thực hiện.
   // withDetails = true thì lấy thêm báo giá, chẩn đoán, vật tư đã dùng, tiến độ (nặng hơn).
   // Lưu ý: visit và request là required (INNER JOIN) -> phân công không có visit/đơn sẽ không được trả về.
-  const includeVisit = (withDetails = true) => ({
+  const includeVisit = (withDetails = true, separateCollections = false) => ({
     model: Visit,
     as: 'visit',
     required: true,
@@ -67,6 +67,7 @@ export function createTechnicianJobsRepository(context) {
             model: RequestService,
             as: 'items',
             required: false,
+            ...(separateCollections ? { separate: true, order: [['request_service_id', 'ASC']] } : {}),
             attributes: ['request_service_id', 'request_id', 'service_id', 'service_name_snapshot', 'selected_price', 'quantity'],
             // Các bước thực hiện của dòng dịch vụ + id ảnh minh chứng đã gắn vào từng bước;
             // danh mục của dịch vụ để mỗi thợ trong đội chỉ thấy quy trình phần mình làm.
@@ -74,6 +75,7 @@ export function createTechnicianJobsRepository(context) {
               model: ProcedureStep,
               as: 'procedure_steps',
               required: false,
+              ...(separateCollections ? { separate: true, order: [['step_no', 'ASC']] } : {}),
               include: [{ model: Attachment, as: 'photos', required: false, attributes: ['attachment_id'] }],
             }, { model: Service, as: 'service', required: false, attributes: ['category_id'] }],
           },
@@ -81,6 +83,7 @@ export function createTechnicianJobsRepository(context) {
             model: Quotation,
             as: 'quotations',
             required: false,
+            ...(separateCollections ? { separate: true, order: [['quotation_id', 'ASC']] } : {}),
             attributes: [
               'quotation_id', 'request_id', 'quotation_code', 'quotation_type', 'quotation_status',
               'total_amount', 'sent_at', 'customer_decision', 'rejection_reason', 'revision_note',
@@ -89,6 +92,7 @@ export function createTechnicianJobsRepository(context) {
               model: QuotationItem,
               as: 'items',
               required: false,
+              ...(separateCollections ? { separate: true, order: [['quotation_item_id', 'ASC']] } : {}),
               attributes: ['quotation_item_id', 'quotation_id', 'item_type', 'description_snapshot', 'quantity', 'unit_price',
                 'is_external_purchase', 'receipt_attachment_id'],
             }],
@@ -100,6 +104,7 @@ export function createTechnicianJobsRepository(context) {
           model: Diagnosis,
           as: 'diagnoses',
           required: false,
+          ...(separateCollections ? { separate: true, order: [['diagnosis_id', 'ASC']] } : {}),
           // recorded_by chỉ để service kiểm tra ai ghi chẩn đoán; mapper không trả cột này cho app.
           attributes: ['diagnosis_id', 'visit_id', 'recorded_by', 'symptoms', 'findings', 'repair_recommendation', 'recorded_at'],
         },
@@ -107,6 +112,7 @@ export function createTechnicianJobsRepository(context) {
           model: MaterialUsage,
           as: 'material_usages',
           required: false,
+          ...(separateCollections ? { separate: true, order: [['usage_id', 'ASC']] } : {}),
           attributes: ['usage_id', 'visit_id', 'material_id', 'used_quantity', 'notes', 'recorded_at'],
           include: [{
             model: Material,
@@ -119,6 +125,7 @@ export function createTechnicianJobsRepository(context) {
           model: ProgressUpdate,
           as: 'progress_updates',
           required: false,
+          ...(separateCollections ? { separate: true, order: [['progress_id', 'ASC']] } : {}),
           attributes: ['progress_id', 'visit_id', 'progress_percent', 'note', 'recorded_at'],
         },
       ] : []),
@@ -186,16 +193,20 @@ export function createTechnicianJobsRepository(context) {
         });
         where.visit_id = { [Op.in]: visits.map((v) => v.visit_id) };
       }
-      const { rows, count } = await Assignment.findAndCountAll({
-        ...options,
-        where,
-        include: [includeVisit(true)],
-        order: [['assignment_id', 'DESC']],
-        limit,
-        offset: (page - 1) * limit,
-        // distinct: đếm theo phân công; không có thì total bị nhân lên bởi các dòng JOIN (dịch vụ, báo giá...).
-        distinct: true,
-      });
+      // Đếm riêng trên technician_assignment: không cần JOIN visit/request để tính total,
+      // vì các FK này bảo đảm mỗi assignment có đúng một visit và request.
+      // Các collection 1:N được tải theo lô trong includeVisit(..., true), tránh nhân dòng JOIN.
+      const [rows, count] = await Promise.all([
+        Assignment.findAll({
+          ...options,
+          where,
+          include: [includeVisit(true, true)],
+          order: [['assignment_id', 'DESC']],
+          limit,
+          offset: (page - 1) * limit,
+        }),
+        Assignment.count({ ...options, where }),
+      ]);
       return { items: rows.map((r) => r.get({ plain: true })), total: count };
     },
 

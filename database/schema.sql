@@ -2683,6 +2683,13 @@ CREATE INDEX IF NOT EXISTS ix_request_membership_support_end ON hrmss.service_re
   WHERE membership_support_end_date IS NOT NULL;
 COMMIT;
 
+-- Danh sách việc thợ tải dịch vụ và báo giá theo nhóm request_id (GET /technician/jobs).
+-- Chỉ mục ghép hỗ trợ lọc theo FK và thứ tự ổn định khi phân trang collection.
+CREATE INDEX IF NOT EXISTS ix_request_service_request_item
+  ON hrmss.service_request_service (request_id, request_service_id);
+CREATE INDEX IF NOT EXISTS ix_quotation_request_recent
+  ON hrmss.quotation (request_id, quotation_id);
+
 -- ==============================================================================
 -- KIỂM TRA SAU KHI CHẠY (mong đợi 57 bảng)
 -- ==============================================================================
