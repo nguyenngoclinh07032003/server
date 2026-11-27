@@ -290,6 +290,15 @@ export class AppLogger {
    * Cho một thao tác nặng cụ thể, không phải mọi handler - dòng truy cập HTTP đã có
    * durationMs của từng request, thêm một dòng nữa mỗi request chỉ là nhiễu.
    */
+  databaseTrace(route, queryId, operation, tables, durationMs) {
+    const tableLabel = tables.length ? tables.join(',') : 'unknown-table';
+    this.#emit(
+      'info',
+      { tag: 'DB_QUERY', meta: { route, queryId, operation, tables }, durationMs },
+      '[DB_QUERY] ' + route + ' ' + operation + ' ' + tableLabel + ' ' + queryId + ' | ' + durationMs.toFixed(1) + 'ms',
+    );
+  }
+
   performance(operation, durationMs) {
     this.#emit(
       durationMs > SLOW_MS ? 'warn' : 'debug',

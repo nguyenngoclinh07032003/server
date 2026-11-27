@@ -6,6 +6,19 @@ import { logger } from '../utils/logger.js';
 // Regex (mẫu kiểm tra chuỗi): chỉ chữ, số, "_" "-", dài 8-64 ký tự.
 const SAFE_REQUEST_ID = /^[A-Za-z0-9_-]{8,64}$/;
 
+const DB_TRACE_ROUTES = [
+  { method: 'GET', pattern: /^\/api\/v1\/customer\/requests\/[^/]+\/tracking$/, label: 'customer.tracking' },
+  { method: 'GET', pattern: /^\/api\/v1\/customer\/requests\/[^/]+\/bill$/, label: 'customer.bill' },
+  { method: 'GET', pattern: /^\/api\/v1\/customer\/requests\/[^/]+$/, label: 'customer.detail' },
+  { method: 'GET', pattern: /^\/api\/v1\/customer-requests\/[^/]+$/, label: 'customer.detail' },
+  { method: 'GET', pattern: /^\/api\/v1\/technician\/jobs\/[^/]+\/bill$/, label: 'technician.bill' },
+  { method: 'GET', pattern: /^\/api\/v1\/technician\/jobs\/[^/]+$/, label: 'technician.detail' },
+];
+
+function databaseTraceRoute(method, path) {
+  return DB_TRACE_ROUTES.find((route) => route.method === method && route.pattern.test(path))?.label;
+}
+
 /**
  * Mở một scope AsyncLocalStorage cho mỗi request để mọi dòng log sau đó mang requestId,
  * và ghi MỘT dòng truy cập khi request kết thúc.
@@ -25,7 +38,9 @@ export function requestContext(req, res, next) {
 
   // hrtime thay cho Date.now(): đơn điệu tăng và độ phân giải nano giây.
   const started = process.hrtime.bigint();
-  const context = { requestId };
+  const requestPath = (req.originalUrl ?? req.url ?? '').split('?')[0];
+  const dbTraceRoute = databaseTraceRoute(req.method, requestPath);
+  const context = { requestId, ...(dbTraceRoute ? { dbTraceRoute } : {}) };
   let completed = false;
 
   /**
