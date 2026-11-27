@@ -60,7 +60,8 @@ const schema = z.object({
   SMTP_SECURE: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
   SMTP_USER: z.string().optional().default(''),
   SMTP_PASS: z.string().optional().default(''),
-  SMTP_FROM: z.string().optional().default('"HRMSS Support" <no-reply@hrmss.cyou>'),
+  // Địa chỉ người gửi phải được nhà cung cấp SMTP cho phép; trống -> mailer dùng "HRMSS Support" <SMTP_USER>.
+  SMTP_FROM: z.string().optional().default(''),
   // Cloudinary (upload ảnh). Thiếu một trong ba -> API upload trả 503 UPLOAD_NOT_CONFIGURED.
   CLOUDINARY_CLOUD_NAME: z.string().trim().regex(/^[a-z0-9_-]*$/i).optional().default(''),
   CLOUDINARY_API_KEY: z.string().trim().regex(/^\d*$/).optional().default(''),

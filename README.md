@@ -130,7 +130,7 @@ Sửa `backend/.env` cho phù hợp máy bạn. Các biến chính (được val
 | `DB_HOST` / `DB_PORT` / `DB_USER` / `DB_PASSWORD` / `DB_NAME` | `127.0.0.1` / `5432` / `postgres` / – / `hrmss` | PostgreSQL |
 | `REDIS_URL` | `redis://127.0.0.1:6379` | Có thể kèm `REDIS_PASSWORD` |
 | `REFRESH_COOKIE_SECURE` / `REFRESH_COOKIE_SAME_SITE` | – / `lax` | Production bắt buộc Secure |
-| `SMTP_HOST` / `SMTP_PORT` / `SMTP_SECURE` / `SMTP_USER` / `SMTP_PASS` / `SMTP_FROM` | Gmail SMTP | Bỏ trống `SMTP_USER/PASS` thì việc gửi email được mô phỏng (dev) |
+| `SMTP_HOST` / `SMTP_PORT` / `SMTP_SECURE` / `SMTP_USER` / `SMTP_PASS` / `SMTP_FROM` | Gmail SMTP | Nhà cung cấp gửi thư OTP (Gmail, Microsoft 365, dịch vụ gửi mail... đều được). `SMTP_FROM` phải là địa chỉ nhà cung cấp cho phép gửi; để trống thì dùng `SMTP_USER`. Thiếu `SMTP_USER/PASS` hoặc SMTP từ chối (sai mật khẩu, mất kết nối) thì `POST /auth/email-verification/send` trả **503 `EMAIL_DELIVERY_FAILED`** và không giữ mã OTP. Cách cấu hình: [DEPLOY.md](DEPLOY.md#email-gửi-otp-smtp) |
 | `LOG_LEVEL` | `info` | `debug` để theo dõi service |
 | `INSPECTION_FEE_VND` | `0` | Phí kiểm tra khi khách từ chối báo giá sau khi thợ đã đến |
 | `PAYOS_CLIENT_ID` / `PAYOS_API_KEY` / `PAYOS_CHECKSUM_KEY` | trống | Khóa kênh thanh toán payOS (my.payos.vn). Thiếu một khóa → API tạo QR và `POST /payments/payos/webhook` trả 503 `PAYOS_NOT_CONFIGURED` |

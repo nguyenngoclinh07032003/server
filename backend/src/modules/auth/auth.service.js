@@ -139,6 +139,9 @@ export function createAuthService({
       },
       // Sinh OTP 6 số, lưu bản băm (ghi đè OTP cũ của user) rồi gửi mail.
       // Email đã xác thực thì không gửi, trả expires_in = 0.
+      // Chỉ báo thành công khi mailer xác nhận { sent: true }. Gửi lỗi (SMTP sai mật khẩu, chưa cấu hình,
+      // mất kết nối...) thì xóa mã vừa lưu và trả 503 EMAIL_DELIVERY_FAILED: không để lại mã còn hiệu lực
+      // mà khách không bao giờ nhận được, và không ghi log "đã gửi".
       async sendEmailVerificationOtp(userId) {
         const users = repository();
         const status = users.getEmailVerificationStatus
@@ -155,17 +158,32 @@ export function createAuthService({
           };
         }
         const otp = String(randomInt(100000, 1000000));
-        emailOtpStore.set(String(userId), {
+        const key = String(userId);
+        const entry = {
           hash: hashOtp(userId, otp),
           email: status.email,
           expiresAt: Date.now() + OTP_TTL_MS,
           attempts: 0,
-        });
-        await sendEmail({
-          to: status.email,
-          otp,
-          fullName: status.full_name || status.username,
-        });
+        };
+        // Lưu trước khi gửi để khách nhập ngay khi mail tới vẫn khớp.
+        emailOtpStore.set(key, entry);
+        let delivery;
+        try {
+          delivery = await sendEmail({
+            to: status.email,
+            otp,
+            fullName: status.full_name || status.username,
+          });
+        } catch (error) {
+          // Mailer thật không ném lỗi; phòng hàm gửi khác ném thì coi như gửi thất bại (chỉ giữ tên lỗi).
+          delivery = { sent: false, reason: error?.name || 'SEND_FAILED' };
+        }
+        if (delivery?.sent !== true) {
+          // Chỉ xóa đúng mã vừa lưu: một lần gửi lại song song có thể đã ghi mã mới hơn.
+          if (emailOtpStore.get(key) === entry) emailOtpStore.delete(key);
+          log.auth('EMAIL_VERIFICATION_SEND_FAILED', userId, delivery?.reason || 'NOT_CONFIRMED', { level: 'warn' });
+          throw new AppError(503, 'EMAIL_DELIVERY_FAILED', 'The verification email could not be sent. Please try again later.');
+        }
         log.auth('EMAIL_VERIFICATION_SENT', userId);
         return {
           email: status.email,
