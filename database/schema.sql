@@ -2691,6 +2691,21 @@ CREATE INDEX IF NOT EXISTS ix_quotation_request_recent
   ON hrmss.quotation (request_id, quotation_id);
 
 -- ==============================================================================
+-- PHẦN 34: 20261128_read_indexes (chỉ mục đọc theo khóa ngoại cho danh sách con / tra cứu theo đơn, theo thợ)
+-- Danh sách & chi tiết đơn (khách, thợ) đọc danh sách con bằng truy vấn riêng lọc theo id cha (WHERE fk IN (...)).
+-- Các cột dưới đây chưa có chỉ mục dùng được cho mọi dòng (chỉ có chỉ mục một phần: địa chỉ mặc định,
+-- bảo hành linh kiện đang mở) -> PostgreSQL phải quét cả bảng. Chỉ thêm chỉ mục, không đổi dữ liệu, chạy lại an toàn.
+-- ==============================================================================
+BEGIN;
+CREATE INDEX IF NOT EXISTS ix_acceptance_record_request ON hrmss.acceptance_record (request_id);
+CREATE INDEX IF NOT EXISTS ix_invoice_record_request ON hrmss.invoice_record (request_id);
+CREATE INDEX IF NOT EXISTS ix_receivable_follow_up_request ON hrmss.receivable_follow_up (request_id);
+CREATE INDEX IF NOT EXISTS ix_material_warranty_item ON hrmss.material_warranty (quotation_item_id);
+CREATE INDEX IF NOT EXISTS ix_service_address_customer ON hrmss.service_address (customer_id);
+CREATE INDEX IF NOT EXISTS ix_technician_shift_tech_start ON hrmss.technician_shift (technician_id, starts_at);
+COMMIT;
+
+-- ==============================================================================
 -- KIỂM TRA SAU KHI CHẠY (mong đợi 57 bảng)
 -- ==============================================================================
 SELECT count(*) AS so_bang FROM information_schema.tables WHERE table_schema = 'hrmss' AND table_type = 'BASE TABLE';
