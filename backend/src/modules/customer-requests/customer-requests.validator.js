@@ -120,12 +120,6 @@ const voucherCodeSchema = z.string().trim().min(3, 'Invalid voucher code.').max(
   .regex(/^[A-Za-z0-9]+$/, 'Voucher code may only contain letters and digits.').optional().nullable();
 
 // Xem trước tiền trước khi đặt (cùng cách tính với POST /customer/requests, không lưu gì).
-export const quotePreviewSchema = z.object({
-  items: bookingItemsSchema,
-  voucher_code: voucherCodeSchema,
-// .strict(): app gửi thêm trường lạ là báo lỗi (chống nhét dữ liệu thừa).
-}).strict();
-
 // Trường đặt đơn dùng chung cho khách (app) và văn phòng đặt hộ (hotline).
 const bookingFields = {
   service_address_id: positiveBigIntSchema.optional().nullable(),
@@ -142,6 +136,16 @@ const bookingFields = {
   items: bookingItemsSchema,
   voucher_code: voucherCodeSchema,
 };
+
+// Xem trước tiền (POST /customer/requests/quote-preview) chỉ dùng items + voucher_code.
+// App gửi nguyên form đặt lịch (địa chỉ, giờ hẹn, mô tả, loại nhà, cách trả tiền...) nên nhận các trường đặt đơn khác
+// nhưng không kiểm tra, không dùng (form chưa điền xong vẫn xem được giá); kết quả chỉ còn items + voucher_code.
+// .strict(): trường ngoài form đặt đơn vẫn báo lỗi (chống nhét dữ liệu thừa).
+export const quotePreviewSchema = z.object({
+  ...Object.fromEntries(Object.keys(bookingFields).map((key) => [key, z.unknown().optional()])),
+  items: bookingItemsSchema,
+  voucher_code: voucherCodeSchema,
+}).strict().transform(({ items, voucher_code }) => ({ items, voucher_code }));
 // Luật chung khi đặt đơn: phải có địa chỉ đã lưu hoặc địa chỉ mới; nếu có giờ kết thúc thì phải có giờ bắt đầu,
 // kết thúc sau bắt đầu và khung giờ không quá 12 tiếng.
 const withBookingRules = (schema) => schema.refine(

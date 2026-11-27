@@ -53,5 +53,22 @@ test('Quote preview: dịch vụ không bán, voucher không tồn tại, body l
   await assert.rejects(service.quotePreview('57', { items: [{ service_id: 999 }] }), (e) => e.code === 'INVALID_SERVICE');
   await assert.rejects(service.quotePreview('57', { items: [{ service_id: 80 }], voucher_code: 'NOPE99' }), (e) => e.status === 404);
   await assert.rejects(service.quotePreview('57', { items: [] }), (e) => e.status === 400);
-  await assert.rejects(service.quotePreview('57', { items: [{ service_id: 80 }], service_address_id: 1 }), (e) => e.status === 400);
+  // Trường ngoài form đặt đơn vẫn bị chặn.
+  await assert.rejects(service.quotePreview('57', { items: [{ service_id: 80 }], hack: 1 }), (e) => e.status === 400);
+  await assert.rejects(service.quotePreview('57', { items: [{ service_id: 80 }], customer_id: 9 }), (e) => e.status === 400);
+});
+
+test('Quote preview: app gửi nguyên form đặt lịch (địa chỉ, giờ hẹn, mô tả...) vẫn tính giá, các trường đó bị bỏ qua', async () => {
+  const { service, writes } = build();
+  const items = [{ service_id: 80, qty: 1 }];
+  const plain = await service.quotePreview('57', { items, voucher_code: 'THO20' });
+  // Đúng các trường app gửi (log 27/11/2026 báo 400 "Unrecognized key(s)"), kể cả giá trị chưa điền / sai định dạng.
+  const full = await service.quotePreview('57', {
+    items, voucher_code: 'THO20',
+    service_address_id: 101, preferred_time: '2026-11-28T01:00:00.000Z', problem_description: 'Máy lạnh chảy nước',
+    site_condition: 'APARTMENT', preferred_payment_method: 'CASH',
+    new_address: null, preferred_time_end: '', preferred_technician_code: null,
+  });
+  assert.deepEqual(full, plain);
+  assert.deepEqual(writes, []);
 });
