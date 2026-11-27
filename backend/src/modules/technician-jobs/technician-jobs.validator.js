@@ -108,6 +108,8 @@ export const submitQuotationSchema = z.object({
   // Không bắt buộc: server tự xác định (trước khi xuất phát = INITIAL, sau check-in = SUPPLEMENTAL).
   // Gửi lên thì phải khớp, để app không hiểu nhầm báo giá thay thế giá đã đặt hay cộng thêm.
   quotation_type: z.enum(['INITIAL', 'SUPPLEMENTAL']).optional(),
+  // Chẩn đoán tại nhà có thể gửi cùng báo giá để tránh một round trip tuần tự; vẫn kiểm tra theo diagnosisSchema.
+  diagnosis: diagnosisSchema.pick({ symptoms: true, findings: true, repair_recommendation: true }).optional(),
   items: z.array(quotationItemInputSchema).min(1, 'A quotation must have at least 1 item.').max(20),
 }).strict();
 

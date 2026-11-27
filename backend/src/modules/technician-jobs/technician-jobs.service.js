@@ -809,6 +809,19 @@ export function createTechnicianJobsService({
         if (isPreVisit && !(await repo.customerHasAppAccount(job.visit.request_id)))
           throw new AppError(409, 'PRE_VISIT_QUOTE_NEEDS_APP',
             'This customer does not use the app. Go to the customer location and send the quotation on site.');
+        // Ghi chẩn đoán kèm báo giá trong cùng transaction (mobile gửi để bỏ một request tuần tự).
+        if (data.diagnosis && visitStatus !== 'IN_PROGRESS')
+          throw new AppError(409, 'INVALID_VISIT_STATE', 'Check in before recording a diagnosis.');
+        if (data.diagnosis) {
+          const entry = {
+            symptoms: sanitizeOrNull(data.diagnosis.symptoms),
+            findings: sanitizeOrNull(data.diagnosis.findings),
+            recommendation: sanitizeOrNull(data.diagnosis.repair_recommendation),
+          };
+          if (!isSameAsLatestDiagnosis(job.visit.diagnoses, technicianId, entry)) {
+            await repo.insertDiagnosis({ visitId: job.visit_id, recordedBy: technicianId, ...entry });
+          }
+        }
         // Loại báo giá do server quyết theo lượt đến (INITIAL thay giá đã đặt, SUPPLEMENTAL cộng thêm).
         // quotation_type của app chỉ để tham khảo: app cũ luôn gửi INITIAL, chặn 400 làm thợ không gửi được báo giá
         // phát sinh -> dùng loại của server và ghi log để biết app còn gửi sai.

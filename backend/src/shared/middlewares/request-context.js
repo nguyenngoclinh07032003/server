@@ -7,6 +7,9 @@ import { logger } from '../utils/logger.js';
 const SAFE_REQUEST_ID = /^[A-Za-z0-9_-]{8,64}$/;
 
 const DB_TRACE_ROUTES = [
+  { method: 'POST', pattern: /^\/api\/v1\/customer\/requests$/, label: 'customer.create' },
+  { method: 'POST', pattern: /^\/api\/v1\/customer\/requests\/[^/]+\/quotation-decision$/, label: 'customer.quotation_decision' },
+  { method: 'POST', pattern: /^\/api\/v1\/technician\/jobs\/[^/]+\/quotation$/, label: 'technician.quotation' },
   { method: 'GET', pattern: /^\/api\/v1\/customer\/requests\/[^/]+\/tracking$/, label: 'customer.tracking' },
   { method: 'GET', pattern: /^\/api\/v1\/customer\/requests\/[^/]+\/bill$/, label: 'customer.bill' },
   { method: 'GET', pattern: /^\/api\/v1\/customer\/requests\/[^/]+$/, label: 'customer.detail' },

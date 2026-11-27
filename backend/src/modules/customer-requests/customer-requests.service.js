@@ -272,7 +272,9 @@ export function createBookingOps({
     if (pricing.voucher?.wallet) await billing(client).consumeWalletVoucher(pricing.voucher.wallet, requestId);
 
     const assignment = await dispatch(client).autoAssign(requestId, { actorId });
-    const created = await repo.findRequestById(requestId, { customerId: customer.customer_id });
+    const created = typeof repo.findCreatedRequestById === 'function'
+      ? await repo.findCreatedRequestById(requestId, { customerId: customer.customer_id })
+      : await repo.findRequestById(requestId, { customerId: customer.customer_id });
     return {
       request: toCustomerRequestDetail(created), pricing_pending: pricing.pricing_pending,
       dispatch: { auto_assigned: assignment.assigned, opened_to_market: assignment.opened_to_market },
@@ -858,7 +860,14 @@ export function createCustomerRequestsService({
       async getTracking(userId, rawRequestId) {
         const { id: requestId } = parseOrThrow(requestIdParamSchema, { id: rawRequestId }, 'Invalid request ID.', 'params');
         const repo = repository();
-        const request = await ownRequest(repo, userId, requestId);
+        const [customer, request] = await Promise.all([
+          repo.findCustomerByUserId(userId),
+          repo.findTrackingRequest(requestId),
+        ]);
+        if (!request) throw new AppError(404, 'REQUEST_NOT_FOUND', 'Repair request not found.');
+        if (!customer || String(request.customer_id) !== String(customer.customer_id)) {
+          throw new AppError(403, 'FORBIDDEN', 'You do not have permission to access this request.');
+        }
         const t = await repo.findTracking(requestId);
         const base = {
           request_id: toId(request.request_id),

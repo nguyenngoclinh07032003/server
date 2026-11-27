@@ -360,6 +360,16 @@ export function createCustomerRequestsRepository(context) {
       return rows.map((r) => r.get({ plain: true }));
     },
 
+    // Phần tối thiểu để xác thực quyền và dựng điểm đến/trạng thái tracking.
+    findTrackingRequest(requestId) {
+      return ServiceRequest.findOne({
+        ...options,
+        attributes: ['request_id', 'customer_id', 'request_status', 'service_latitude', 'service_longitude'],
+        where: { request_id: requestId },
+        raw: true,
+      });
+    },
+
     // Đơn đầy đủ (dịch vụ + bước quy trình, lượt đến, lịch sử, báo giá, đánh giá, chẩn đoán); truyền customerId để chỉ lấy đơn của khách đó.
     // Lưu ý: báo giá không được sắp thứ tự ở đây (mapper sortById lo việc này); không thấy -> null.
     async findRequestById(requestId, { customerId } = {}) {
@@ -401,6 +411,29 @@ export function createCustomerRequestsRepository(context) {
     },
 
     findRequestDiagnoses,
+
+    // Response sau khi tạo: lúc này chưa thể có báo giá, chẩn đoán hay đánh giá, nên không join các bảng đó.
+    async findCreatedRequestById(requestId, { customerId } = {}) {
+      const where = { request_id: requestId };
+      if (customerId) where.customer_id = customerId;
+      const found = await ServiceRequest.findOne({
+        ...options,
+        where,
+        include: [
+          {
+            model: RequestService, as: 'items', required: false,
+            include: [{ model: ProcedureStep, as: 'procedure_steps', required: false }],
+          },
+          { model: RepairVisit, as: 'visits', required: false },
+          { model: StatusHistory, as: 'status_history', required: false },
+        ],
+        order: [
+          [{ model: RepairVisit, as: 'visits' }, 'visit_number', 'ASC'],
+          [{ model: StatusHistory, as: 'status_history' }, 'history_id', 'ASC'],
+        ],
+      });
+      return found?.get({ plain: true }) ?? null;
+    },
 
     // Số đơn bảo hành (mã BH-...) đã tạo cho đơn gốc, kể cả đã xong / đã hủy — để đánh số mã bảo hành lần sau.
     countWarrantyClaims(originalRequestId) {
