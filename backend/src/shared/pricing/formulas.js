@@ -43,7 +43,9 @@ export function orderGoods(lines) {
 
 /**
  * 2. Giảm giá combo nhiều máy: từ 2 máy giảm 5% (tối đa 50.000đ), từ 3 máy giảm 10% (tối đa 120.000đ).
- * App: appmobile/src/constants/data.js:711-724 (comboDiscountFor)
+ * App: appmobile/src/constants/data.js (comboDiscountFor)
+ * Nhãn "Gói gộp ..." theo chữ của app (27/11/2026, trước đây "Combo ..."); chỉ đổi chữ, số tiền giữ nguyên.
+ * Nhãn được chụp vào service_request.combo_label lúc đặt: đơn cũ vẫn giữ chữ "Combo ...".
  * @param {Array<{price:number, qty:number}>} lines
  * @returns {{ amount:number, label:string|null }}
  */
@@ -52,9 +54,9 @@ export function comboDiscount(lines) {
   if (totalQty < 2) return { amount: 0, label: null };
   const sub = lines.reduce((s, it) => s + num(it.price) * num(it.qty), 0);
   if (totalQty === 2) {
-    return { amount: Math.min(50000, Math.round(sub * 0.05)), label: 'Combo 2 thiết bị (-5%)' };
+    return { amount: Math.min(50000, Math.round(sub * 0.05)), label: 'Gói gộp 2 thiết bị (-5%)' };
   }
-  return { amount: Math.min(120000, Math.round(sub * 0.1)), label: `Combo ${totalQty} thiết bị (-10%)` };
+  return { amount: Math.min(120000, Math.round(sub * 0.1)), label: `Gói gộp ${totalQty} thiết bị (-10%)` };
 }
 
 /**

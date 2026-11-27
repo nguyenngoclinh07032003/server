@@ -1,9 +1,5 @@
 import { noopNotifier } from '../src/modules/notifications/notifications.notifier.js';
 import test from 'node:test';
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
-import { pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { createApp } from '../src/app.js';
@@ -14,30 +10,42 @@ import { noopDispatch } from '../src/modules/dispatch/dispatch.service.js';
 const MIN = 60 * 1000;
 const HOUR = 60 * MIN;
 
-// Luật trễ đối chiếu trực tiếp với hàm của app (appmobile/src/constants/techPolicy.js) - app là chuẩn.
-const APP_POLICY = new URL('../../appmobile/src/constants/techPolicy.js', import.meta.url);
-test('Chính sách: mức trễ khớp assessLateness của app (cuối khung giờ, 45 phút sau nhận ca, ca gấp, trần 60 phút)',
-  { skip: !fs.existsSync(APP_POLICY) && 'không có thư mục appmobile' }, async () => {
-  const app = await import(APP_POLICY.href);
-  const order = { dateKey: '2026-11-10', slot: '08h00 - 10h00' };
-  const startTs = app.slotStartTs(order); const endTs = app.slotEndTs(order);
-  const at = (m) => endTs + m * MIN;
-  const cases = [];
-  for (const m of [-150, -60, 0, 5, 10, 11, 20, 21, 45, 46, 59, 61, 120, 300]) {
-    cases.push({ now: at(m) });
-    cases.push({ now: at(m), acceptedAt: at(m) - 20 * MIN });   // vừa nhận ca 20 phút
-    cases.push({ now: at(m), acceptedAt: startTs - 24 * HOUR }); // nhận từ hôm trước
-    cases.push({ now: at(m), acceptedAt: endTs + 10 * MIN });    // ca gấp, nhận sau giờ hẹn
+// Luật trễ: từ app bc327f8 (23/11/2026) app bỏ hàm tự tính (assessLateness / slotEndTs) và đọc late_minutes do server
+// trả, nên backend là nơi tính duy nhất. Bảng dưới chốt đúng luật đang chạy (trước đây khớp từng ca với hàm của app):
+// trễ tính từ CUỐI khung giờ (không có cuối khung: đầu khung + 60 phút); mới nhận ca <= 45 phút: không trễ;
+// ca gấp (nhận + 30 phút muộn hơn cuối khung): tính từ lúc nhận + 30 phút; trần 60 phút;
+// mức: <= 10 phút ok, <= 20 soft, <= 45 mid, còn lại severe.
+test('Chính sách: mức trễ (cuối khung giờ, 45 phút sau nhận ca, ca gấp, trần 60 phút)', () => {
+  const start = Date.parse('2026-11-10T08:00:00+07:00');
+  const end = Date.parse('2026-11-10T10:00:00+07:00');
+  const at = (m) => end + m * MIN;
+  const check = (label, { now, acceptedAt = null, noEnd = false }, minutesLate, tier) => {
+    const got = assessLateness({ scheduledStart: new Date(start), scheduledEnd: noEnd ? null : new Date(end),
+      acceptedAt: acceptedAt == null ? null : new Date(acceptedAt) }, now);
+    assert.deepEqual(got, { minutesLate, tier }, label);
+  };
+  // Nhận ca từ hôm trước (hoặc không có giờ nhận): tính từ cuối khung.
+  for (const acceptedAt of [null, start - 24 * HOUR]) {
+    const who = acceptedAt == null ? 'không có giờ nhận' : 'nhận từ hôm trước';
+    check(`${who}: trước cuối khung`, { now: at(-60), acceptedAt }, 0, 'ok');
+    check(`${who}: đúng cuối khung`, { now: at(0), acceptedAt }, 0, 'ok');
+    check(`${who}: trễ 10`, { now: at(10), acceptedAt }, 10, 'ok');
+    check(`${who}: trễ 11`, { now: at(11), acceptedAt }, 11, 'soft');
+    check(`${who}: trễ 20`, { now: at(20), acceptedAt }, 20, 'soft');
+    check(`${who}: trễ 21`, { now: at(21), acceptedAt }, 21, 'mid');
+    check(`${who}: trễ 45`, { now: at(45), acceptedAt }, 45, 'mid');
+    check(`${who}: trễ 46`, { now: at(46), acceptedAt }, 46, 'severe');
+    check(`${who}: trần 60`, { now: at(300), acceptedAt }, 60, 'severe');
   }
-  const tierOf = (t) => (t === 'warn' ? 'soft' : t);
-  for (const c of cases) {
-    const want = app.assessLateness({ ...order, acceptedAt: c.acceptedAt }, c.now);
-    const got = assessLateness({ scheduledStart: new Date(startTs), scheduledEnd: new Date(endTs),
-      acceptedAt: c.acceptedAt ? new Date(c.acceptedAt) : null }, c.now);
-    assert.equal(got.minutesLate, want.minutesLate, JSON.stringify({ m: (c.now - endTs) / MIN, acc: c.acceptedAt }));
-    assert.equal(got.tier, tierOf(want.tier), JSON.stringify({ m: (c.now - endTs) / MIN, acc: c.acceptedAt, want }));
-  }
-  assert.equal(assessLateness({ scheduledStart: null }).tier, 'ok');
+  // Vừa nhận ca trong 45 phút: coi như đang đến, không trễ.
+  check('mới nhận 20 phút', { now: at(120), acceptedAt: at(100) }, 0, 'ok');
+  check('mới nhận đúng 45 phút', { now: at(120), acceptedAt: at(75) }, 0, 'ok');
+  // Ca gấp: nhận 10 phút sau cuối khung -> mốc = nhận + 30 phút.
+  check('ca gấp: 50 phút sau nhận', { now: at(60), acceptedAt: at(10) }, 20, 'soft');
+  check('ca gấp: 100 phút sau nhận', { now: at(110), acceptedAt: at(10) }, 60, 'severe');
+  // Không có cuối khung: đầu khung + 60 phút.
+  check('không có cuối khung', { now: start + 75 * MIN, noEnd: true }, 15, 'soft');
+  assert.deepEqual(assessLateness({ scheduledStart: null }), { minutesLate: 0, tier: 'ok' });
 });
 
 test('Chính sách: phân loại trả việc (không còn điểm uy tín / khóa)', () => {
