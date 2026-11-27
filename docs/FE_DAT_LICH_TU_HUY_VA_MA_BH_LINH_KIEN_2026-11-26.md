@@ -49,6 +49,12 @@ App gửi giờ quá khứ vì 2 lỗi:
 
 ## 2. Tự hủy đơn chưa có thợ: sau 1 ngày (trước đây: ngay khi tới giờ hẹn)
 
+> **Cập nhật 27/11/2026: bỏ khoảng chờ 1 ngày.**
+> - **Trước giờ hẹn**, chưa có thợ: **giữ đơn chờ thợ** (`RECEIVED`). Văn phòng được báo `REQUEST_UNASSIGNED` để gán tay hoặc đổi lịch.
+> - **Tới giờ hẹn** mà vẫn chưa có thợ: **tự hủy như bình thường** (`CANCELLED_BY_STAFF`, trả voucher, báo `REQUEST_AUTO_CANCELLED`).
+> - Cấu hình nằm ở `SCHEDULER_POLICY.unassignedCancelAfterHours`: `0` là hủy ngay khi tới giờ hẹn (mặc định); số giờ > 0 là chờ thêm ngần ấy giờ; `null` là không tự hủy.
+> - Bảng dưới là luật 26/11 (chờ thêm 24 giờ), nay không dùng nữa.
+
 | Việc | Khi nào | Kết quả |
 |---|---|---|
 | Báo văn phòng `REQUEST_UNASSIGNED` (một lần) | Đơn `RECEIVED` chờ ≥ 30 phút, hoặc còn ≤ 2 giờ tới giờ hẹn | Không đổi |

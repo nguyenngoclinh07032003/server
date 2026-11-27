@@ -153,6 +153,14 @@ function createFakeRepository() {
       return found;
     },
 
+    // Bản gọn như repository thật (eaac4aa): chỉ các cột để kiểm tra chủ đơn, trạng thái, tọa độ nhà khách.
+    async findTrackingRequest(requestId) {
+      const found = requests.get(String(requestId));
+      if (!found) return null;
+      const { request_id, customer_id, request_status, service_latitude = null, service_longitude = null } = found;
+      return { request_id, customer_id, request_status, service_latitude, service_longitude };
+    },
+
     async cancelRequest({ requestId, customerId, changedBy, reason }) {
       const r = requests.get(String(requestId));
       if (r && r.customer_id === String(customerId)) {

@@ -212,6 +212,45 @@ docker compose logs -f backend                          # xem log
 docker compose exec postgres pg_dump -U postgres hrmss > backup_$(date +%F).sql   # sao lưu DB
 ```
 
+## Email gửi OTP (SMTP)
+
+Mã OTP xác thực email (bắt buộc trước khi khách đặt đơn) được gửi tới **đúng email khách nhập** trong tài khoản, của bất kỳ nhà cung cấp nào (Gmail, Outlook, tên miền riêng...). Backend gửi qua SMTP của **một** nhà cung cấp email do bạn cấu hình; muốn gửi thật thì phải có tài khoản SMTP hợp lệ của nhà cung cấp đó. Code không vượt qua được lỗi sai tài khoản/mật khẩu, và không bảo đảm mọi hộp thư đều nhận (thư có thể vào spam, bị lọc, hoặc địa chỉ không tồn tại).
+
+Các biến trong `/opt/hrmss/server/.env` (Docker Compose truyền cả 6 biến vào container `backend`):
+
+| Biến | Ý nghĩa |
+|---|---|
+| `SMTP_HOST`, `SMTP_PORT` | Máy chủ SMTP của nhà cung cấp (mặc định `smtp.gmail.com`, `465`) |
+| `SMTP_SECURE` | `true` với cổng 465 (TLS ngay khi kết nối), `false` với cổng 587 (STARTTLS) |
+| `SMTP_USER`, `SMTP_PASS` | Tài khoản đăng nhập SMTP. Gmail: bật xác minh 2 bước rồi tạo **Mật khẩu ứng dụng** 16 ký tự (mật khẩu Gmail thường bị từ chối với lỗi `535-5.7.8 BadCredentials`). Nhà cung cấp khác: dùng thông tin SMTP họ cấp |
+| `SMTP_FROM` | Địa chỉ người gửi, phải được nhà cung cấp cho phép: Gmail để trống (dùng `SMTP_USER`) hoặc alias đã xác minh trong "Gửi thư bằng địa chỉ"; dùng tên miền riêng (vd. `no-reply@hrmss.cyou`) thì phải hoàn tất xác thực tên miền theo hướng dẫn của nhà cung cấp (thường là bản ghi DNS SPF/DKIM) trước |
+
+Không commit `.env`, không dán mật khẩu SMTP vào chat/issue/log.
+
+**Nạp cấu hình mới** (sửa `.env` xong):
+
+```bash
+cd /opt/hrmss/server
+docker compose up -d --force-recreate backend    # "docker compose restart" KHÔNG nạp lại .env
+# Kiểm tra biến đã vào container (không in user/mật khẩu):
+docker compose exec backend node -e "const e=process.env; console.log({host:e.SMTP_HOST, port:e.SMTP_PORT, secure:e.SMTP_SECURE, user:e.SMTP_USER?'đã đặt':'TRỐNG', pass:e.SMTP_PASS?'đã đặt':'TRỐNG', from:e.SMTP_FROM||'(dùng SMTP_USER)'})"
+```
+
+**Kiểm tra:** đăng nhập app bằng một tài khoản khách chưa xác thực email → bấm gửi mã → xem log:
+
+```bash
+docker compose logs --since 10m backend | grep -E "OTP email|EMAIL_VERIFICATION|SMTP"
+```
+
+| Log | Nghĩa |
+|---|---|
+| `OTP email sent` + `EMAIL_VERIFICATION_SENT` | Máy chủ SMTP đã nhận thư; API trả 200 |
+| `Failed to send OTP email` `code: EAUTH`, `responseCode: 535` | Sai tài khoản/mật khẩu SMTP → sửa `SMTP_USER`/`SMTP_PASS` |
+| `Failed to send OTP email` `code: ECONNECTION` / `ETIMEDOUT` / `ESOCKET` | Không kết nối được `SMTP_HOST:SMTP_PORT` (sai cổng, `SMTP_SECURE` không khớp cổng, VPS chặn cổng ra) |
+| `SMTP not configured` | Thiếu `SMTP_USER` hoặc `SMTP_PASS` |
+
+Mọi trường hợp lỗi: API trả **503 `EMAIL_DELIVERY_FAILED`**, log `EMAIL_VERIFICATION_SEND_FAILED`, mã vừa sinh bị xóa (khách bấm gửi lại sau khi sửa cấu hình). Log chỉ ghi mã lỗi, không ghi email người nhận, mã OTP hay thông tin đăng nhập SMTP.
+
 ## Thêm FE sau này
 
 Trong `docker-compose.yml` của repo FE, cho container FE (ví dụ `hrmss-frontend`, Nginx cổng 80) vào mạng `web` (`networks: [web]` + khai báo `web: external: true`), không cần mở cổng. Rồi sửa Caddyfile như ghi chú ở bước 7 và reload Caddy. FE gọi API bằng đường dẫn tương đối `/api/v1/...`.

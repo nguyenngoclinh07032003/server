@@ -32,6 +32,11 @@ function getTransporter() {
         user: env.SMTP_USER,
         pass: env.SMTP_PASS,
       },
+      // API gửi OTP chờ kết quả gửi: SMTP treo thì báo lỗi sau vài giây thay vì giữ request
+      // tới mặc định của Nodemailer (kết nối 2 phút, socket 10 phút).
+      connectionTimeout: 10_000,
+      greetingTimeout: 10_000,
+      socketTimeout: 20_000,
     });
   } catch (err) {
     log.warn('Failed to create SMTP transporter', err);
@@ -170,7 +175,9 @@ export async function sendPasswordResetEmail({ to, otp, fullName = 'Quý khách'
   });
 }
 
-// Gửi email OTP qua SMTP; không ném lỗi mà trả { sent, reason } để nơi gọi tự quyết định.
+// Gửi email OTP qua SMTP tới đúng địa chỉ `to` của tài khoản (Gmail, Outlook hay tên miền bất kỳ);
+// không ném lỗi mà trả { sent, reason } để nơi gọi tự quyết định.
+// sent: true = máy chủ SMTP đã nhận thư; không bảo đảm hộp thư đích không lọc vào spam / từ chối sau đó.
 // Không log email người nhận hay mã OTP; kết quả trả về cũng không chứa mã.
 async function deliverOtpEmail({ to, subject, text, html }) {
   const mailTransporter = getTransporter();
@@ -184,7 +191,11 @@ async function deliverOtpEmail({ to, subject, text, html }) {
     log.info('OTP email sent');
     return { sent: true };
   } catch (err) {
-    log.error('Failed to send OTP email', err);
+    // Chỉ ghi mã lỗi (vd. EAUTH + 535 = sai tài khoản/mật khẩu SMTP; ECONNECTION / ETIMEDOUT = không kết nối được),
+    // không ghi nguyên văn phản hồi của máy chủ mail: có nhà cung cấp in kèm tên đăng nhập SMTP trong đó.
+    log.error('Failed to send OTP email', {
+      reason: 'SEND_FAILED', code: err?.code, responseCode: err?.responseCode, command: err?.command,
+    });
     return { sent: false, reason: 'SEND_FAILED' };
   }
 }
