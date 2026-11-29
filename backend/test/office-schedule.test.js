@@ -7,6 +7,7 @@ import { createBookingOps } from '../src/modules/customer-requests/customer-requ
 import { createAccountScope } from '../src/modules/roles/account-scope.js';
 import { defaultPermissionsForRole } from '../src/shared/constants/permissions.js';
 import { recordingNotifier } from '../src/modules/notifications/notifications.notifier.js';
+import { vnYmd, addDaysYmd } from '../src/shared/utils/vn-date.js';
 
 /*
  * Nhóm chốt 23/11/2026:
@@ -24,6 +25,15 @@ const holidayRepo = () => ({
   },
 });
 const vn = (s) => new Date(`${s}+07:00`);
+// Chủ nhật sắp tới (cách hôm nay ít nhất 2 ngày, giờ VN) có thứ Hai liền sau không phải ngày lễ thử: luồng đặt đơn
+// chặn giờ hẹn đã qua (VALIDATION_ERROR) trước khi xét ngày nghỉ, nên không viết cứng ngày.
+function upcomingSundayAndMonday() {
+  for (let d = 2; ; d += 1) {
+    const sunday = vnYmd(new Date(Date.now() + d * 86400000));
+    const monday = addDaysYmd(sunday, 1);
+    if (new Date(`${sunday}T12:00:00+07:00`).getUTCDay() === 0 && !HOLIDAYS[sunday] && !HOLIDAYS[monday]) return { sunday, monday };
+  }
+}
 
 test('Ngày làm việc: chặn Chủ nhật / ngày lễ theo giờ VN; văn phòng được vượt', async () => {
   const days = createWorkingDays(holidayRepo)();
@@ -161,12 +171,13 @@ test('Đặt đơn: khách không đặt Chủ nhật / ngày lễ; văn phòng 
   const repository = () => ({ async lockCustomer() { reached.push('next-step'); throw Object.assign(new Error('stop'), { code: 'STOP' }); } });
   const { book } = createBookingOps({ repository, workingDays: createWorkingDays(holidayRepo), dispatch: () => ({}) });
   const customer = { customer_id: '5' };
-  const sunday = '2026-11-29T09:00:00+07:00';
+  const days = upcomingSundayAndMonday();
+  const sunday = `${days.sunday}T09:00:00+07:00`;
   await rejectsWith(book({}, { customer, actorId: '9', data: { preferred_time: sunday } }), 'NON_WORKING_DAY');
   // Khách gửi cờ vượt cũng không có tác dụng (chỉ văn phòng).
   await rejectsWith(book({}, { customer, actorId: '9', data: { preferred_time: sunday, allow_non_working_day: true } }), 'NON_WORKING_DAY');
   await rejectsWith(book({}, { customer, actorId: '9', source: 'HOTLINE', data: { preferred_time: sunday } }), 'NON_WORKING_DAY');
   await rejectsWith(book({}, { customer, actorId: '9', source: 'HOTLINE', data: { preferred_time: sunday, allow_non_working_day: true } }), 'STOP');
-  await rejectsWith(book({}, { customer, actorId: '9', data: { preferred_time: '2026-11-30T09:00:00+07:00' } }), 'STOP');
+  await rejectsWith(book({}, { customer, actorId: '9', data: { preferred_time: `${days.monday}T09:00:00+07:00` } }), 'STOP');
   assert.equal(reached.length, 2);
 });
