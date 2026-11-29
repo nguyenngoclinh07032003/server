@@ -595,6 +595,23 @@ test('Customer requests: Yêu cầu báo giá lại giữ trạng thái đơn, b
   } finally { server.close(); }
 });
 
+test('Customer requests: từ chối báo giá tại chỗ (phí kiểm tra 0đ) -> hủy đơn, lịch sử không ghi sai "thợ chưa đến nhà"', async () => {
+  const { fakeRepo, service } = setup();
+  const { server, request } = await startServer(service);
+  try {
+    await request('', { method: 'POST', body: { service_address_id: '101', items: [{ service_id: '1' }] } });
+    const r = fakeRepo.requests.get('1');
+    r.request_status = 'DIAGNOSED_PENDING_QUOTATION';
+    r.quotations.push({ quotation_id: '502', quotation_code: 'QT-502', quotation_type: 'SUPPLEMENTAL', quotation_status: 'SENT', total_amount: '160000.00', items: [] });
+    const res = await request('/1/quotation-decision', { method: 'POST', body: { decision: 'REJECTED', rejection_reason: 'Chỉ làm phần đã đặt' } });
+    assert.equal(res.status, 200);
+    assert.equal(r.request_status, 'CANCELLED_BY_CUSTOMER');
+    const reason = r.status_history.at(-1).reason;
+    assert.match(reason, /Thợ đã đến kiểm tra/);
+    assert.doesNotMatch(reason, /chưa đến nhà/);
+  } finally { server.close(); }
+});
+
 test('Customer requests: Sửa đơn khi còn chờ (giữ độ dài khung giờ), chặn khi đã có thợ và chặn đơn người khác', async () => {
   const { fakeRepo, service } = setup();
   const { server, request } = await startServer(service);

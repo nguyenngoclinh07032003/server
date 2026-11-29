@@ -762,9 +762,10 @@ export function createCustomerRequestsService({
               : 'Khách hàng duyệt báo giá phát sinh qua ứng dụng';
           } else {
             newStatus = 'CANCELLED_BY_CUSTOMER';
+            // Thợ đã đến kiểm tra mà phí kiểm tra đang cấu hình 0đ thì không được ghi "thợ chưa đến nhà" (sai sự thật).
             const feeText = fee > 0
               ? ` Thu phí kiểm tra tại nhà ${fee.toLocaleString('vi-VN')}đ.`
-              : ' Thợ chưa đến nhà nên không thu phí.';
+              : (isOnSite ? ' Thợ đã đến kiểm tra, không thu phí kiểm tra.' : ' Thợ chưa đến nhà nên không thu phí.');
             historyReason = `Khách hàng từ chối báo giá${cleanReason ? `: ${cleanReason}` : ''}.${feeText}`;
           }
 
