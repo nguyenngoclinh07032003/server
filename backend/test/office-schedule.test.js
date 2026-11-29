@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createWorkingDays, createHolidaysService } from '../src/modules/holidays/holidays.service.js';
-import { buildOfficeSchedule, isPaidLeave, monthOf } from '../src/modules/attendance/attendance.policy.js';
+import { buildOfficeSchedule, isPaidLeave, monthOf, isoWeekday } from '../src/modules/attendance/attendance.policy.js';
 import { createLeavesService } from '../src/modules/attendance/leaves.service.js';
 import { createBookingOps } from '../src/modules/customer-requests/customer-requests.service.js';
 import { createAccountScope } from '../src/modules/roles/account-scope.js';
@@ -30,9 +30,9 @@ const vn = (s) => new Date(`${s}+07:00`);
 // chặn giờ hẹn đã qua (VALIDATION_ERROR) trước khi xét ngày nghỉ, nên không viết cứng ngày.
 function upcomingSundayAndMonday() {
   for (let d = 2; ; d += 1) {
-    const sunday = vnYmd(new Date(Date.now() + d * 86400000));
+    const sunday = addDaysYmd(vnYmd(), d);
     const monday = addDaysYmd(sunday, 1);
-    if (new Date(`${sunday}T12:00:00+07:00`).getUTCDay() === 0 && !HOLIDAYS[sunday] && !HOLIDAYS[monday]) return { sunday, monday };
+    if (isoWeekday(sunday) === 7 && !HOLIDAYS[sunday] && !HOLIDAYS[monday]) return { sunday, monday };
   }
 }
 
@@ -211,7 +211,7 @@ test('Khung nhận lịch khi đặt đơn: khách luôn bị chặn; văn phòn
   const workingDays = (client) => ({ ...real(client), async assertBookable() {} });
   const { book } = createBookingOps({ repository, workingDays, dispatch: () => ({}) });
   const customer = { customer_id: '5' };
-  const vnDayAt = (offset, hhmm) => `${vnYmd(new Date(Date.now() + offset * 86400000))}T${hhmm}:00+07:00`;
+  const vnDayAt = (offset, hhmm) => `${addDaysYmd(vnYmd(), offset)}T${hhmm}:00+07:00`;
   const soon = new Date(Date.now() + 10 * 60_000).toISOString();
   const blocked = (data, source) => assert.rejects(book({}, { customer, actorId: '9', source, data }), (e) => {
     assert.equal(e.code, 'OUTSIDE_BOOKING_WINDOW');

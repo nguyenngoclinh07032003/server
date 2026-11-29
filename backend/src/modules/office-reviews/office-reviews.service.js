@@ -89,7 +89,7 @@ export function createOfficeReviewsService({
     // Lưu ý: nhận cả đơn còn ở trạng thái chờ thanh toán, miễn số tiền còn lại (billing.outstanding) = 0.
     async decideAcceptance(staffId, rawId, input) {
       const data = parse(acceptanceSchema, input, 'Invalid acceptance decision.');
-      const done = await base.inTransaction(async (repo, client) => {
+      const { result, acceptance } = await base.inTransaction(async (repo, client) => {
         const request = await lockRequest(repo, rawId);
         if (!['READY_FOR_ACCEPTANCE', ...AWAITING_PAYMENT_STATUSES].includes(request.request_status)) {
           throw new AppError(409, 'NOT_PENDING_REVIEW', 'The request is not awaiting acceptance.');
@@ -102,10 +102,8 @@ export function createOfficeReviewsService({
         }
         // Chưa lập biên bản PASSED (văn phòng bấm "Nghiệm thu đạt" trước): lập biên bản và bắt đầu bảo hành như
         // office-records / payOS tự nghiệm thu. Trước đây đơn COMPLETED mà không có bảo hành (thẻ hiện EXPIRED ngay).
-        const acceptance = typeof ops.ensurePassedAcceptance === 'function'
-          ? await ops.ensurePassedAcceptance(request, { recordedBy: staffId, method: 'PAPER',
-            note: 'Hệ thống lập khi văn phòng bấm "Nghiệm thu đạt" (chưa có biên bản).' })
-          : null;
+        const acceptance = await ops.ensurePassedAcceptance(request, { recordedBy: staffId, method: 'PAPER',
+          note: 'Hệ thống lập khi văn phòng bấm "Nghiệm thu đạt" (chưa có biên bản).' });
         const visit = await repo.latestVisit(request.request_id);
         if (visit) {
           await repo.insertResultReview({ visit_id: visit.visit_id, reviewed_by: staffId, review_outcome: 'APPROVED',
@@ -130,7 +128,6 @@ export function createOfficeReviewsService({
         }
         return { result: { request_id: Number(request.request_id), request_status: 'COMPLETED', completion }, acceptance };
       });
-      const { result, acceptance } = done;
       if (acceptance?.created) {
         log.operation('CREATE', 'acceptance_record', {
           action: 'auto_on_office_acceptance', acceptanceId: Number(acceptance.record.acceptance_id), serviceRequestId: result.request_id,

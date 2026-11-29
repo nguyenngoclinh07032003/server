@@ -323,7 +323,7 @@ test('TC-08: scheduler.jobs.notifyExpiringWarranties skips before 08:30 VN and n
 });
 
 test('Bảo hành: danh sách ngày gợi ý bỏ Chủ nhật / ngày lễ (POST /warranty chặn các ngày này); hôm nay nghỉ -> không có ca hôm nay', async () => {
-  const ymd = (n) => new Date(Date.now() + 7 * 3600e3 + n * 86400e3).toISOString().slice(0, 10);
+  const ymd = (n) => addDaysYmd(toVnClock(new Date()).ymd, n);
   const original = { request_id: '50', request_code: 'REQ-50', customer_id: '5', request_type: 'STANDARD', request_status: 'COMPLETED',
     warranty_days: 30, warranty_start_date: ymd(-1), warranty_end_date: ymd(2), membership_support_days: 30,
     membership_support_end_date: ymd(29), membership_tier_code: 'member', items: [] };
@@ -334,7 +334,7 @@ test('Bảo hành: danh sách ngày gợi ý bỏ Chủ nhật / ngày lễ (POS
   };
   const eligibility = async (closed) => createCustomerRequestsService({
     repository: () => repo, notifier: noopNotifier, dispatch: noopDispatch,
-    workingDays: () => ({ async nonWorking(day) { return closed.includes(day) ? { day, reason: 'HOLIDAY' } : null; } }),
+    workingDays: () => ({ async closedDays() { return new Set(closed); } }),
   }).getWarrantyEligibility('57', '50');
 
   const open = await eligibility([]);

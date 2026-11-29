@@ -174,6 +174,27 @@ export function createTechnicianJobsRepository(context) {
     await warrantyRepo.insertPending(warranties.map(({ external: _, ...w }) => w));
   }
 
+  // Thợ chính: danh mục đang giao cho thợ phụ của lượt đến (đang làm hoặc đã báo xong; bị gỡ thì phần đó về thợ chính).
+  // Gắn job.team_support_category_ids cho mọi việc LEAD trong jobs bằng một câu cho cả danh sách; mapper dùng để
+  // job.procedure của thợ chính bỏ phần của thợ phụ. Dùng chung cho findJob và listJobs để chi tiết và danh sách khớp nhau.
+  async function attachTeamSupportCategories(jobs) {
+    const leadVisitIds = [...new Set(jobs.filter((j) => j.assignment_role === 'LEAD').map((j) => String(j.visit_id)))];
+    if (!leadVisitIds.length) return;
+    const supports = await Assignment.findAll({
+      ...options, raw: true, attributes: ['visit_id', 'support_category_ids'],
+      where: { visit_id: { [Op.in]: leadVisitIds }, assignment_role: 'SUPPORT', assignment_status: { [Op.ne]: 'CANCELLED' } },
+    });
+    const byVisit = new Map();
+    for (const s of supports) {
+      const key = String(s.visit_id);
+      if (!byVisit.has(key)) byVisit.set(key, []);
+      byVisit.get(key).push(...(s.support_category_ids ?? []).map(String));
+    }
+    for (const job of jobs) {
+      if (job.assignment_role === 'LEAD') job.team_support_category_ids = byVisit.get(String(job.visit_id)) ?? [];
+    }
+  }
+
   return {
     // Danh sách việc của thợ (có phân trang): lọc theo trạng thái phân công ('ALL' = không lọc),
     // tìm theo mã đơn, và khoảng ngày nhận việc (giờ VN). Trả { items, total }.
@@ -208,23 +229,7 @@ export function createTechnicianJobsRepository(context) {
         Assignment.count({ ...options, where }),
       ]);
       const items = rows.map((r) => r.get({ plain: true }));
-      // Thợ chính: danh mục đang giao cho thợ phụ của lượt đến, như findJob (trước đây danh sách thiếu bước này nên
-      // job.procedure của thợ chính hiện cả phần của thợ phụ). Một câu cho cả trang, không gọi theo từng việc.
-      const leadVisitIds = [...new Set(items.filter((j) => j.assignment_role === 'LEAD').map((j) => String(j.visit_id)))];
-      if (leadVisitIds.length) {
-        const supports = await Assignment.findAll({
-          ...options, raw: true, attributes: ['visit_id', 'support_category_ids'],
-          where: { visit_id: { [Op.in]: leadVisitIds }, assignment_role: 'SUPPORT', assignment_status: { [Op.ne]: 'CANCELLED' } },
-        });
-        const byVisit = new Map();
-        for (const s of supports) {
-          const key = String(s.visit_id);
-          byVisit.set(key, [...(byVisit.get(key) ?? []), ...(s.support_category_ids ?? []).map(String)]);
-        }
-        for (const job of items) {
-          if (job.assignment_role === 'LEAD') job.team_support_category_ids = byVisit.get(String(job.visit_id)) ?? [];
-        }
-      }
+      await attachTeamSupportCategories(items);
       return { items, total: count };
     },
 
@@ -383,14 +388,7 @@ export function createTechnicianJobsRepository(context) {
       });
       if (!row) return null;
       const job = row.get({ plain: true });
-      // Thợ chính: danh mục đang giao cho thợ phụ của lượt đến (đang làm hoặc đã báo xong; bị gỡ thì phần đó về thợ chính).
-      if (job.assignment_role === 'LEAD') {
-        const supports = await Assignment.findAll({
-          ...options, raw: true, attributes: ['support_category_ids'],
-          where: { visit_id: job.visit_id, assignment_role: 'SUPPORT', assignment_status: { [Op.ne]: 'CANCELLED' } },
-        });
-        job.team_support_category_ids = supports.flatMap((s) => (s.support_category_ids ?? []).map(String));
-      }
+      await attachTeamSupportCategories([job]);
       return job;
     },
 

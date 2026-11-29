@@ -60,6 +60,7 @@ async function start(repo, completedCalls, sent, extraBilling = {}) {
     transaction: (w) => w({}), repository: () => repo,
     billing: () => ({ async outstanding(id) { return { remaining: String(id) === '12' ? 250000 : 0 }; },
       async onCompleted(id, by) { completedCalls.push([id, by]); return { warranty_start_date: '2026-11-09', warranty_end_date: '2027-01-08', points_awarded: 37, points_pending_formula: false }; },
+      async ensurePassedAcceptance() { return null; },
       ...extraBilling }),
     notifier: () => ({
       async requestCustomer(id, n) { sent.push(['customer', id, n.type]); },

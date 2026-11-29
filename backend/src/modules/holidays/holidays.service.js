@@ -7,6 +7,7 @@ import { parseOrThrow } from '../../shared/utils/validation.js';
 import { isoWeekday, vnDate } from '../attendance/attendance.policy.js';
 import { createHolidaysRepository } from './holidays.repository.js';
 import { bookingWindowViolation } from './booking-window.policy.js';
+import { addDaysYmd, ymdOf } from '../../shared/utils/vn-date.js';
 import { createHolidaySchema, holidayDateParams, holidayRangeSchema } from './holidays.validator.js';
 
 const log = logger.child('Holidays');
@@ -47,6 +48,20 @@ export function createWorkingDays(repository = createHolidaysRepository) {
           'Appointments must start 08:00-20:00 (Vietnam time), at least 45 minutes from now and within 7 days.',
           [{ field, message: reason }]);
       },
+
+      // Một giờ hẹn mới (đặt đơn, đổi giờ, đơn KP-, tái khám): Chủ nhật / ngày lễ trước, rồi khung nhận lịch.
+      // Gọi qua this để test thay riêng từng luật được ({ ...workingDays(client), assertBookingWindow() {} }).
+      async assertSchedulable(at, { allowNonWorkingDay = false, allowOutsideWindow = false, field = 'preferred_time', now } = {}) {
+        await this.assertBookable(at, { allowOverride: allowNonWorkingDay, field });
+        await this.assertBookingWindow(at, { allowOverride: allowOutsideWindow, field, ...(now ? { now } : {}) });
+      },
+
+      // Tập ngày nghỉ (Chủ nhật + ngày lễ, 'YYYY-MM-DD') trong khoảng [from, to]: một câu truy vấn cho cả khoảng.
+      async closedDays(from, to) {
+        const closed = new Set((await repo.list({ from, to })).map((h) => ymdOf(h.holiday_date)));
+        for (let day = from; day <= to; day = addDaysYmd(day, 1)) if (isoWeekday(day) === 7) closed.add(day);
+        return closed;
+      },
     };
     return ops;
   };
@@ -54,7 +69,10 @@ export function createWorkingDays(repository = createHolidaysRepository) {
 
 // Mặc định nối DB thật; noopWorkingDays dùng khi service chạy với repository giả (test) — không chặn ngày / giờ nào.
 export const defaultWorkingDays = createWorkingDays();
-export const noopWorkingDays = () => ({ async nonWorking() { return null; }, async assertBookable() {}, async assertBookingWindow() {} });
+export const noopWorkingDays = () => ({
+  async nonWorking() { return null; }, async assertBookable() {}, async assertBookingWindow() {},
+  async assertSchedulable() {}, async closedDays() { return new Set(); },
+});
 
 // API ngày lễ: xem (công khai / văn phòng), thêm, xóa (quyền cấu hình chấm công).
 export function createHolidaysService({ transaction = withTransaction, repository = createHolidaysRepository } = {}) {

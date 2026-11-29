@@ -6,6 +6,7 @@ import { createApp } from '../src/app.js';
 import { createCustomerRequestsService } from '../src/modules/customer-requests/customer-requests.service.js';
 import { errorHandler } from '../src/shared/middlewares/error-handler.js';
 import { noopDispatch } from '../src/modules/dispatch/dispatch.service.js';
+import { vnYmd, addDaysYmd } from '../src/shared/utils/vn-date.js';
 
 const tokens = {
   CUSTOMER_1: 'c1'.repeat(32),
@@ -771,7 +772,7 @@ test('Chống bấm "Đặt" 2 lần: đơn y hệt trong 2 phút -> 409 DUPLICA
     .filter((r) => r.customer_id === String(customerId) && ['RECEIVED', 'ASSIGNED'].includes(r.request_status));
   const { server, request } = await startServer(service);
   // Giờ hẹn phải ở tương lai (đặt từ app): lấy ngày tính từ hôm nay, không viết cứng ngày.
-  const day = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
+  const day = (n) => addDaysYmd(vnYmd(), n);
   const at = `${day(3)}T09:00:00.000Z`;
   const body = { service_address_id: '101', preferred_time: at, items: [{ service_id: '1' }, { service_id: '3' }] };
   try {

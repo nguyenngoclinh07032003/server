@@ -170,10 +170,13 @@ export function createBookingOps({
       throw new AppError(400, 'VALIDATION_ERROR', 'Appointment time must be in the future.',
         [{ field: 'preferred_time', message: 'Appointment time has already passed.' }]);
     }
-    // 0. Không đặt lịch vào Chủ nhật / ngày lễ (giờ VN). Chỉ văn phòng (HOTLINE) được vượt bằng allow_non_working_day.
-    await workingDays(client).assertBookable(data.preferred_time, { allowOverride: source !== 'APP' && data.allow_non_working_day === true });
-    // 0b. Khung nhận lịch: đặt trước ≥ 45 phút, 08:00–20:00 VN, trong 7 ngày. Chỉ văn phòng vượt được (allow_outside_booking_window).
-    await workingDays(client).assertBookingWindow(data.preferred_time, { allowOverride: source !== 'APP' && data.allow_outside_booking_window === true });
+    // 0. Không đặt lịch vào Chủ nhật / ngày lễ (giờ VN), ngoài khung nhận lịch (≥ 45 phút, 08:00–20:00 VN, trong 7 ngày).
+    // Chỉ văn phòng (HOTLINE) được vượt bằng allow_non_working_day / allow_outside_booking_window.
+    const office = source !== 'APP';
+    await workingDays(client).assertSchedulable(data.preferred_time, {
+      allowNonWorkingDay: office && data.allow_non_working_day === true,
+      allowOutsideWindow: office && data.allow_outside_booking_window === true,
+    });
     // Hai lần bấm "Đặt" của cùng khách chạy lần lượt, lần sau thấy đơn lần trước (kiểm tra ở bước 3b).
     if (typeof repo.lockCustomer === 'function') await repo.lockCustomer(customer.customer_id);
 
@@ -382,13 +385,12 @@ export function createCustomerRequestsService({
         const result = evaluateWarrantyEligibility(original, { openWarranty: open });
         const { untilUtc: _until, ...publicEligibility } = result;
         // Không gợi ý Chủ nhật / ngày lễ: POST /warranty chặn các ngày này (NON_WORKING_DAY), trước đây app vẫn cho chọn.
-        if (Array.isArray(publicEligibility.available_dates)) {
-          const days = workingDays();
-          const closed = await Promise.all(publicEligibility.available_dates.map((day) => days.nonWorking(day)));
-          publicEligibility.available_dates = publicEligibility.available_dates.filter((_day, i) => !closed[i]);
-          if (publicEligibility.server_today && await days.nonWorking(publicEligibility.server_today)) {
-            publicEligibility.available_slots_today = [];
-          }
+        const dates = publicEligibility.available_dates;
+        if (Array.isArray(dates) && dates.length) {
+          const today = publicEligibility.server_today;
+          const closed = await workingDays().closedDays(today && today < dates[0] ? today : dates[0], dates.at(-1));
+          publicEligibility.available_dates = dates.filter((day) => !closed.has(day));
+          if (today && closed.has(today)) publicEligibility.available_slots_today = [];
         }
         return publicEligibility;
       },
@@ -983,11 +985,8 @@ export function createCustomerRequestsService({
           if (end && (!start || end <= start || end - start > 12 * 3600 * 1000)) {
             throw new AppError(400, 'VALIDATION_ERROR', 'End time must be after start time (window of at most 12 hours).', [{ field: 'preferred_time_end', message: 'Invalid time window.' }]);
           }
-          // Giờ hẹn mới không được rơi vào Chủ nhật / ngày lễ.
-          if (data.preferred_time !== undefined) {
-            await workingDays(client).assertBookable(start);
-            await workingDays(client).assertBookingWindow(start);
-          }
+          // Giờ hẹn mới không được rơi vào Chủ nhật / ngày lễ hay ngoài khung nhận lịch.
+          if (data.preferred_time !== undefined) await workingDays(client).assertSchedulable(start);
           const fields = {};
           if (data.preferred_time !== undefined || data.preferred_time_end !== undefined) {
             fields.preferred_time = start;

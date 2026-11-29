@@ -25,6 +25,11 @@ const formatVnTime = (d) => new Date(d).toLocaleString('vi-VN', {
 });
 // So sánh hai mốc thời gian theo mili-giây (chấp nhận Date hoặc chuỗi).
 const sameTime = (a, b) => new Date(a).getTime() === new Date(b).getTime();
+// Luật giờ hẹn tái khám: văn phòng vượt Chủ nhật / ngày lễ và khung nhận lịch bằng cờ trong body.
+const scheduleRules = (data, now) => ({
+  allowNonWorkingDay: data.allow_non_working_day === true, allowOutsideWindow: data.allow_outside_booking_window === true,
+  field: 'scheduled_start', now,
+});
 
 // Kiểm tra khung giờ tái khám: bắt đầu ở tương lai, kết thúc sau bắt đầu và dài tối đa 12 giờ; sai thì ném 400.
 function checkWindow(start, end, now) {
@@ -87,8 +92,7 @@ export function createFollowUpVisitsService({
       const at = now();
       checkWindow(start, end, at);
       const result = await base.inTransaction(async (repo, client) => {
-        await workingDays(client).assertBookable(start, { allowOverride: data.allow_non_working_day === true, field: 'scheduled_start' });
-        await workingDays(client).assertBookingWindow(start, { allowOverride: data.allow_outside_booking_window === true, field: 'scheduled_start', now: at });
+        await workingDays(client).assertSchedulable(start, scheduleRules(data, at));
         const request = await lockRequest(repo, rawId);
         const visit = await repo.latestVisit(request.request_id);
         if (!visit || visit.visit_status !== 'IN_PROGRESS' || !visit.follow_up_reason) {
@@ -184,8 +188,7 @@ export function createFollowUpVisitsService({
         }
         if (timeChanged) {
           checkWindow(start, end, at);
-          await workingDays(client).assertBookable(start, { allowOverride: data.allow_non_working_day === true, field: 'scheduled_start' });
-          await workingDays(client).assertBookingWindow(start, { allowOverride: data.allow_outside_booking_window === true, field: 'scheduled_start', now: at });
+          await workingDays(client).assertSchedulable(start, scheduleRules(data, at));
         }
 
         const reason = sanitizeOrNull(data.reason);
