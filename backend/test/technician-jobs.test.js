@@ -262,6 +262,32 @@ test('Technician jobs: gửi báo giá phát sinh, danh mục vật tư & cập 
   } finally { server.close(); }
 });
 
+test('Báo giá phát sinh y hệt báo giá khách đã duyệt -> 409 QUOTATION_DUPLICATE (khách không bị tính 2 lần); khác số lượng vẫn gửi được', async () => {
+  const repo = fakeRepo();
+  const { server, call } = await start(repo);
+  try {
+    repo.job.arrived_at = new Date();
+    await call('/3/start', { method: 'PATCH' });
+    const gas = { item_type: 'MATERIAL', material_id: '1', description_snapshot: 'Gas R32 bổ sung', quantity: 1, unit_price: 250000 };
+    const labor = { item_type: 'LABOR', description_snapshot: 'Công nạp gas', quantity: 1, unit_price: 50000 };
+    const first = await call('/3/quotation', { method: 'POST', body: { items: [gas, labor] } });
+    assert.equal(first.status, 201);
+    const approved = repo.job.visit.request.quotations[0];
+    approved.quotation_status = 'APPROVED';
+
+    // Cùng các dòng (khác thứ tự, khác hoa thường / khoảng trắng) -> trùng.
+    const dup = await call('/3/quotation', { method: 'POST', body: { items: [{ ...labor, description_snapshot: '  công NẠP gas ' }, gas] } });
+    assert.equal(dup.status, 409);
+    assert.equal(dup.body.code, 'QUOTATION_DUPLICATE');
+    assert.equal(dup.body.errors[0].message, approved.quotation_code);
+    assert.equal(repo.job.visit.request.quotations.length, 1, 'không tạo báo giá mới');
+
+    // Thêm 1 bình gas nữa (số lượng khác) là phần việc mới -> gửi được.
+    const more = await call('/3/quotation', { method: 'POST', body: { items: [{ ...gas, quantity: 2 }, labor] } });
+    assert.equal(more.status, 201);
+  } finally { server.close(); }
+});
+
 test('Linh kiện mua ngoài: báo giá phát sinh đánh dấu mua ngoài, khách duyệt rồi mới gắn biên lai; thiếu biên lai không nộp biên bản được', async () => {
   const repo = fakeRepo();
   const { server, call } = await start(repo);

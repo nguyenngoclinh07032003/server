@@ -2683,6 +2683,10 @@ CREATE INDEX IF NOT EXISTS ix_request_membership_support_end ON hrmss.service_re
   WHERE membership_support_end_date IS NOT NULL;
 COMMIT;
 
+-- deploy-indexes:start
+-- Đoạn giữa 2 dấu mốc deploy-indexes chỉ chứa CREATE INDEX IF NOT EXISTS (kèm chú thích, BEGIN/COMMIT).
+-- Bước deploy (database/apply-read-indexes.sh) đọc đúng đoạn này và tạo bằng CREATE INDEX CONCURRENTLY trên DB đang chạy,
+-- nên thêm chỉ mục đọc mới cho bảng đã có dữ liệu thì đặt vào giữa 2 dấu mốc (không cần sửa workflow).
 -- Danh sách việc thợ tải dịch vụ và báo giá theo nhóm request_id (GET /technician/jobs).
 -- Chỉ mục ghép hỗ trợ lọc theo FK và thứ tự ổn định khi phân trang collection.
 CREATE INDEX IF NOT EXISTS ix_request_service_request_item
@@ -2691,19 +2695,22 @@ CREATE INDEX IF NOT EXISTS ix_quotation_request_recent
   ON hrmss.quotation (request_id, quotation_id);
 
 -- ==============================================================================
--- PHẦN 34: 20261128_read_indexes (chỉ mục đọc theo khóa ngoại cho danh sách con / tra cứu theo đơn, theo thợ)
--- Danh sách & chi tiết đơn (khách, thợ) đọc danh sách con bằng truy vấn riêng lọc theo id cha (WHERE fk IN (...)).
--- Các cột dưới đây chưa có chỉ mục dùng được cho mọi dòng (chỉ có chỉ mục một phần: địa chỉ mặc định,
--- bảo hành linh kiện đang mở) -> PostgreSQL phải quét cả bảng. Chỉ thêm chỉ mục, không đổi dữ liệu, chạy lại an toàn.
+-- Chỉ mục đọc thường dùng (29/11/2026; làm lại phần chỉ mục của PHẦN 29 cũ bị gỡ ở commit revert 6c57173).
+-- PostgreSQL không tự tạo chỉ mục cho khóa ngoại: các truy vấn dưới đây đang quét cả bảng.
+-- - technician_shift: ca của 1 thợ (chợ việc lọc đơn theo ca mỗi lần thợ đồng bộ, lịch thợ / văn phòng).
+-- - service_address: sổ địa chỉ của khách (app khách tải mỗi lần đồng bộ); chỉ mục cũ chỉ phủ địa chỉ mặc định.
+-- - notification / customer_voucher / loyalty_point_transaction / quotation_item: tra theo đơn / ảnh biên lai.
+-- Chỉ thêm chỉ mục; chạy lại an toàn.
 -- ==============================================================================
 BEGIN;
-CREATE INDEX IF NOT EXISTS ix_acceptance_record_request ON hrmss.acceptance_record (request_id);
-CREATE INDEX IF NOT EXISTS ix_invoice_record_request ON hrmss.invoice_record (request_id);
-CREATE INDEX IF NOT EXISTS ix_receivable_follow_up_request ON hrmss.receivable_follow_up (request_id);
-CREATE INDEX IF NOT EXISTS ix_material_warranty_item ON hrmss.material_warranty (quotation_item_id);
+CREATE INDEX IF NOT EXISTS ix_technician_shift_technician ON hrmss.technician_shift (technician_id, starts_at);
 CREATE INDEX IF NOT EXISTS ix_service_address_customer ON hrmss.service_address (customer_id);
-CREATE INDEX IF NOT EXISTS ix_technician_shift_tech_start ON hrmss.technician_shift (technician_id, starts_at);
+CREATE INDEX IF NOT EXISTS ix_notification_request ON hrmss.notification (request_id) WHERE request_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS ix_customer_voucher_source_request ON hrmss.customer_voucher (source_request_id) WHERE source_request_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS ix_loyalty_txn_request ON hrmss.loyalty_point_transaction (request_id) WHERE request_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS ix_quotation_item_receipt ON hrmss.quotation_item (receipt_attachment_id) WHERE receipt_attachment_id IS NOT NULL;
 COMMIT;
+-- deploy-indexes:end
 
 -- ==============================================================================
 -- KIỂM TRA SAU KHI CHẠY (mong đợi 57 bảng)

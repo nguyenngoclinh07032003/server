@@ -1,12 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createWorkingDays, createHolidaysService } from '../src/modules/holidays/holidays.service.js';
-import { buildOfficeSchedule, isPaidLeave, monthOf } from '../src/modules/attendance/attendance.policy.js';
+import { buildOfficeSchedule, isPaidLeave, monthOf, isoWeekday } from '../src/modules/attendance/attendance.policy.js';
 import { createLeavesService } from '../src/modules/attendance/leaves.service.js';
 import { createBookingOps } from '../src/modules/customer-requests/customer-requests.service.js';
 import { createAccountScope } from '../src/modules/roles/account-scope.js';
 import { defaultPermissionsForRole } from '../src/shared/constants/permissions.js';
 import { recordingNotifier } from '../src/modules/notifications/notifications.notifier.js';
+import { vnYmd, addDaysYmd } from '../src/shared/utils/vn-date.js';
+import { bookingWindowViolation } from '../src/modules/holidays/booking-window.policy.js';
 
 /*
  * Nhóm chốt 23/11/2026:
@@ -24,6 +26,15 @@ const holidayRepo = () => ({
   },
 });
 const vn = (s) => new Date(`${s}+07:00`);
+// Chủ nhật sắp tới (cách hôm nay ít nhất 2 ngày, giờ VN) có thứ Hai liền sau không phải ngày lễ thử: luồng đặt đơn
+// chặn giờ hẹn đã qua (VALIDATION_ERROR) trước khi xét ngày nghỉ, nên không viết cứng ngày.
+function upcomingSundayAndMonday() {
+  for (let d = 2; ; d += 1) {
+    const sunday = addDaysYmd(vnYmd(), d);
+    const monday = addDaysYmd(sunday, 1);
+    if (isoWeekday(sunday) === 7 && !HOLIDAYS[sunday] && !HOLIDAYS[monday]) return { sunday, monday };
+  }
+}
 
 test('Ngày làm việc: chặn Chủ nhật / ngày lễ theo giờ VN; văn phòng được vượt', async () => {
   const days = createWorkingDays(holidayRepo)();
@@ -159,14 +170,62 @@ test('Hủy nghỉ (đi làm lại) bắt buộc lý do, trả lại suất phé
 test('Đặt đơn: khách không đặt Chủ nhật / ngày lễ; văn phòng (HOTLINE) vượt được bằng allow_non_working_day', async () => {
   const reached = [];
   const repository = () => ({ async lockCustomer() { reached.push('next-step'); throw Object.assign(new Error('stop'), { code: 'STOP' }); } });
-  const { book } = createBookingOps({ repository, workingDays: createWorkingDays(holidayRepo), dispatch: () => ({}) });
+  // Test này chỉ xét luật Chủ nhật / ngày lễ; khung nhận lịch (45 phút, 08–20h, 7 ngày) có test riêng bên dưới.
+  const real = createWorkingDays(holidayRepo);
+  const workingDays = (client) => ({ ...real(client), async assertBookingWindow() {} });
+  const { book } = createBookingOps({ repository, workingDays, dispatch: () => ({}) });
   const customer = { customer_id: '5' };
-  const sunday = '2026-11-29T09:00:00+07:00';
+  const days = upcomingSundayAndMonday();
+  const sunday = `${days.sunday}T09:00:00+07:00`;
   await rejectsWith(book({}, { customer, actorId: '9', data: { preferred_time: sunday } }), 'NON_WORKING_DAY');
   // Khách gửi cờ vượt cũng không có tác dụng (chỉ văn phòng).
   await rejectsWith(book({}, { customer, actorId: '9', data: { preferred_time: sunday, allow_non_working_day: true } }), 'NON_WORKING_DAY');
   await rejectsWith(book({}, { customer, actorId: '9', source: 'HOTLINE', data: { preferred_time: sunday } }), 'NON_WORKING_DAY');
   await rejectsWith(book({}, { customer, actorId: '9', source: 'HOTLINE', data: { preferred_time: sunday, allow_non_working_day: true } }), 'STOP');
-  await rejectsWith(book({}, { customer, actorId: '9', data: { preferred_time: '2026-11-30T09:00:00+07:00' } }), 'STOP');
+  await rejectsWith(book({}, { customer, actorId: '9', data: { preferred_time: `${days.monday}T09:00:00+07:00` } }), 'STOP');
   assert.equal(reached.length, 2);
+});
+
+test('Khung nhận lịch: đặt trước ≥ 45 phút, 08:00–20:00 giờ VN, trong 7 ngày (tính cả hôm nay)', () => {
+  const now = vn('2026-12-02T10:00:00'); // thứ 4, 10:00 VN
+  const reason = (s) => bookingWindowViolation(vn(s), now);
+  assert.equal(bookingWindowViolation(new Date(now.getTime() + 44 * 60_000), now), 'TOO_SOON');
+  assert.equal(bookingWindowViolation(new Date(now.getTime() + 45 * 60_000), now), null);
+  assert.equal(reason('2026-12-03T07:59:00'), 'OUTSIDE_HOURS');
+  assert.equal(reason('2026-12-03T08:00:00'), null);
+  assert.equal(reason('2026-12-03T20:00:00'), null); // app cho chọn tới 20:00
+  assert.equal(reason('2026-12-03T20:01:00'), 'OUTSIDE_HOURS');
+  assert.equal(reason('2026-12-08T09:00:00'), null); // hôm nay + 6 = ngày thứ 7
+  assert.equal(reason('2026-12-09T09:00:00'), 'TOO_FAR');
+  // Ngày tính theo giờ VN: 23:30 VN ngày 02/12 vẫn là "hôm nay" 02/12 -> 08/12 còn trong hạn, 09/12 thì không.
+  const lateNight = vn('2026-12-02T23:30:00');
+  assert.equal(bookingWindowViolation(vn('2026-12-08T19:00:00'), lateNight), null);
+  assert.equal(bookingWindowViolation(vn('2026-12-09T08:00:00'), lateNight), 'TOO_FAR');
+});
+
+test('Khung nhận lịch khi đặt đơn: khách luôn bị chặn; văn phòng (HOTLINE) vượt được bằng allow_outside_booking_window', async () => {
+  const reached = [];
+  const repository = () => ({ async lockCustomer() { reached.push('next-step'); throw Object.assign(new Error('stop'), { code: 'STOP' }); } });
+  // Bỏ luật Chủ nhật / ngày lễ (test riêng ở trên) để ngày tương đối không rơi vào Chủ nhật làm lệch kết quả.
+  const real = createWorkingDays(holidayRepo);
+  const workingDays = (client) => ({ ...real(client), async assertBookable() {} });
+  const { book } = createBookingOps({ repository, workingDays, dispatch: () => ({}) });
+  const customer = { customer_id: '5' };
+  const vnDayAt = (offset, hhmm) => `${addDaysYmd(vnYmd(), offset)}T${hhmm}:00+07:00`;
+  const soon = new Date(Date.now() + 10 * 60_000).toISOString();
+  const blocked = (data, source) => assert.rejects(book({}, { customer, actorId: '9', source, data }), (e) => {
+    assert.equal(e.code, 'OUTSIDE_BOOKING_WINDOW');
+    return true;
+  });
+
+  await blocked({ preferred_time: soon });
+  await blocked({ preferred_time: vnDayAt(1, '21:00') });
+  await blocked({ preferred_time: vnDayAt(10, '10:00') });
+  // Khách gửi cờ vượt cũng không có tác dụng.
+  await blocked({ preferred_time: vnDayAt(10, '10:00'), allow_outside_booking_window: true });
+  await blocked({ preferred_time: vnDayAt(10, '10:00') }, 'HOTLINE');
+  await rejectsWith(book({}, { customer, actorId: '9', data: { preferred_time: vnDayAt(1, '10:00') } }), 'STOP');
+  await rejectsWith(book({}, { customer, actorId: '9', source: 'HOTLINE', data: { preferred_time: soon, allow_outside_booking_window: true } }), 'STOP');
+  await rejectsWith(book({}, { customer, actorId: '9', source: 'HOTLINE', data: { preferred_time: vnDayAt(10, '10:00'), allow_outside_booking_window: true } }), 'STOP');
+  assert.equal(reached.length, 3);
 });

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { isoDateTime, pageFields, ID_PATTERN } from '../../shared/utils/validation.js';
+import { scheduleOverrideFields } from '../holidays/holidays.validator.js';
 
 
 // Nhóm trạng thái cho danh sách đơn của văn phòng (ngoài các mã trạng thái cụ thể).
@@ -41,8 +42,7 @@ export const reworkSchema = z.object({
   preferred_time: isoDateTime,
   preferred_time_end: isoDateTime.optional().nullable(),
   note: z.string().trim().min(5, 'Describe the issue in at least 5 characters.').max(1000, 'Note must be at most 1000 characters.'),
-  // Văn phòng chủ động đặt vào Chủ nhật / ngày lễ (việc gấp); không gửi = bị chặn.
-  allow_non_working_day: z.boolean().optional(),
+  ...scheduleOverrideFields,
 }).strict().refine((d) => !d.preferred_time_end || (new Date(d.preferred_time_end) > new Date(d.preferred_time)
   && new Date(d.preferred_time_end) - new Date(d.preferred_time) <= 12 * 3600 * 1000),
 { message: 'End time must be after start time (window of at most 12 hours).', path: ['preferred_time_end'] });

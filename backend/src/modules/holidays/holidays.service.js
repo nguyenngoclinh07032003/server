@@ -6,6 +6,8 @@ import { sanitizeRichText } from '../../shared/utils/security.js';
 import { parseOrThrow } from '../../shared/utils/validation.js';
 import { isoWeekday, vnDate } from '../attendance/attendance.policy.js';
 import { createHolidaysRepository } from './holidays.repository.js';
+import { bookingWindowViolation } from './booking-window.policy.js';
+import { addDaysYmd, ymdOf } from '../../shared/utils/vn-date.js';
 import { createHolidaySchema, holidayDateParams, holidayRangeSchema } from './holidays.validator.js';
 
 const log = logger.child('Holidays');
@@ -35,14 +37,42 @@ export function createWorkingDays(repository = createHolidaysRepository) {
         throw new AppError(400, 'NON_WORKING_DAY', 'Appointments cannot be scheduled on Sundays or public holidays.',
           [{ field, message: blocked.reason === 'SUNDAY' ? 'SUNDAY' : `HOLIDAY:${blocked.holidayName}` }]);
       },
+
+      // Chặn giờ hẹn ngoài khung nhận lịch (booking-window.policy.js): đặt trước < 45 phút, ngoài 08:00–20:00 VN,
+      // quá 7 ngày. allowOverride = true: văn phòng chủ động vượt luật -> không chặn. errors[0].message = lý do.
+      async assertBookingWindow(at, { allowOverride = false, field = 'preferred_time', now = new Date() } = {}) {
+        if (!at || allowOverride) return;
+        const reason = bookingWindowViolation(at, now);
+        if (!reason) return;
+        throw new AppError(400, 'OUTSIDE_BOOKING_WINDOW',
+          'Appointments must start 08:00-20:00 (Vietnam time), at least 45 minutes from now and within 7 days.',
+          [{ field, message: reason }]);
+      },
+
+      // Một giờ hẹn mới (đặt đơn, đổi giờ, đơn KP-, tái khám): Chủ nhật / ngày lễ trước, rồi khung nhận lịch.
+      // Gọi qua this để test thay riêng từng luật được ({ ...workingDays(client), assertBookingWindow() {} }).
+      async assertSchedulable(at, { allowNonWorkingDay = false, allowOutsideWindow = false, field = 'preferred_time', now } = {}) {
+        await this.assertBookable(at, { allowOverride: allowNonWorkingDay, field });
+        await this.assertBookingWindow(at, { allowOverride: allowOutsideWindow, field, ...(now ? { now } : {}) });
+      },
+
+      // Tập ngày nghỉ (Chủ nhật + ngày lễ, 'YYYY-MM-DD') trong khoảng [from, to]: một câu truy vấn cho cả khoảng.
+      async closedDays(from, to) {
+        const closed = new Set((await repo.list({ from, to })).map((h) => ymdOf(h.holiday_date)));
+        for (let day = from; day <= to; day = addDaysYmd(day, 1)) if (isoWeekday(day) === 7) closed.add(day);
+        return closed;
+      },
     };
     return ops;
   };
 }
 
-// Mặc định nối DB thật; noopWorkingDays dùng khi service chạy với repository giả (test) — không chặn ngày nào.
+// Mặc định nối DB thật; noopWorkingDays dùng khi service chạy với repository giả (test) — không chặn ngày / giờ nào.
 export const defaultWorkingDays = createWorkingDays();
-export const noopWorkingDays = () => ({ async nonWorking() { return null; }, async assertBookable() {} });
+export const noopWorkingDays = () => ({
+  async nonWorking() { return null; }, async assertBookable() {}, async assertBookingWindow() {},
+  async assertSchedulable() {}, async closedDays() { return new Set(); },
+});
 
 // API ngày lễ: xem (công khai / văn phòng), thêm, xóa (quyền cấu hình chấm công).
 export function createHolidaysService({ transaction = withTransaction, repository = createHolidaysRepository } = {}) {

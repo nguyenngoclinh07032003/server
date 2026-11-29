@@ -1,5 +1,14 @@
 import { z } from 'zod';
 
+// Cờ văn phòng chủ động vượt luật giờ hẹn (việc gấp / hẹn theo yêu cầu khách); không gửi = bị chặn như khách.
+// Dùng chung cho đơn hotline, đơn KP-, xếp / đổi lịch tái khám (workingDays.assertSchedulable).
+export const scheduleOverrideFields = {
+  // Đặt vào Chủ nhật / ngày lễ.
+  allow_non_working_day: z.boolean().optional(),
+  // Đặt ngoài khung nhận lịch (booking-window.policy.js).
+  allow_outside_booking_window: z.boolean().optional(),
+};
+
 const isoDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date must be YYYY-MM-DD.')
   .refine((v) => !Number.isNaN(Date.parse(`${v}T00:00:00Z`)) && new Date(`${v}T00:00:00Z`).toISOString().startsWith(v), 'Invalid date.');
 

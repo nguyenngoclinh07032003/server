@@ -211,7 +211,9 @@ export function createOfficeRequestsService({
         const code = `KP-${Date.now().toString().slice(-6)}${Math.floor(1000 + Math.random() * 9000)}`;
         const start = new Date(data.preferred_time);
         const end = data.preferred_time_end ? new Date(data.preferred_time_end) : null;
-        await workingDays(client).assertBookable(start, { allowOverride: data.allow_non_working_day === true });
+        await workingDays(client).assertSchedulable(start, {
+          allowNonWorkingDay: data.allow_non_working_day === true, allowOutsideWindow: data.allow_outside_booking_window === true,
+        });
         const note = sanitizeRichText(data.note);
         const requestId = await customerRepo.insertServiceRequest({
           request: {

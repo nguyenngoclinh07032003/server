@@ -12,7 +12,8 @@ import { createBillingRepository } from './billing.repository.js';
 import { createPayosClient } from './payos-client.js';
 import { bankNameOf } from './bank-names.js';
 import { addDaysYmd, vnYmd } from '../../shared/utils/vn-date.js';
-import { REWORK_FREE_DAYS, warrantyFieldsOnAcceptance, warrantyStartYmd } from '../customer-requests/warranty-policy.js';
+import { REWORK_FREE_DAYS } from '../customer-requests/warranty-policy.js';
+import { startWarrantyOnAcceptance } from '../office-records/office-records.service.js';
 import { parseOrThrow as sharedParse } from '../../shared/utils/validation.js';
 
 // Logger con gắn nhãn "Billing" để lọc log của phần hóa đơn / thanh toán.
@@ -326,13 +327,28 @@ export function createBillingOps(repo, {
       await repo.updateWalletVoucher(wallet.customer_voucher_id, { voucher_status: 'USED', used_at: now, used_request_id: requestId });
     },
 
+    // Bảo đảm đơn có biên bản nghiệm thu PASSED (đã có thì dùng lại, chưa có thì lập mới) rồi bắt đầu bảo hành bằng
+    // cùng hàm với biên bản văn phòng lập (startWarrantyOnAcceptance). Gọi lại an toàn: bảo hành đã có thì giữ nguyên.
+    // Dùng cho payOS tự nghiệm thu và văn phòng bấm "Nghiệm thu đạt" khi chưa lập biên bản (trước đây đơn đó
+    // COMPLETED mà không có bảo hành). records: danh sách biên bản nơi gọi đã đọc (bỏ trống thì tự đọc).
+    // Trả { record, created, warranty, support, parts }.
+    async ensurePassedAcceptance(request, { recordedBy, method, note, at = new Date(), records }) {
+      if (typeof repo.listAcceptances !== 'function' || typeof repo.insertAcceptance !== 'function') return null; // repo giả của test cũ
+      const existing = (records ?? await repo.listAcceptances(request.request_id)).find((r) => r.acceptance_outcome === 'PASSED');
+      const record = existing ?? await repo.insertAcceptance({
+        request_id: request.request_id, recorded_by: recordedBy, acceptance_outcome: 'PASSED',
+        customer_confirmation_method: method, acceptance_date: at, notes: note,
+      });
+      return { record, created: !existing, ...(await startWarrantyOnAcceptance(repo, request, record)) };
+    },
+
     // Nghiệm thu tự động (tài liệu nghiệm thu theo phương thức thanh toán 22/11/2026). Gọi khi đơn VỪA chuyển sang
     // READY_FOR_ACCEPTANCE (thợ đã sửa xong + khách trả đủ), trong cùng transaction và đã khóa dòng đơn.
     // Chỉ tự động khi MỌI khoản đã trả đều do payOS xác nhận (tiền đã về tài khoản công ty, cổng đã đối chiếu). Còn lại
     // để văn phòng nghiệm thu tay: có tiền mặt (kể cả trả hỗn hợp), văn phòng xác nhận chuyển khoản tay, đơn 0đ (không có
     // khoản nào), đơn đã có biên bản FAILED, hoặc DB thiếu tài khoản "Hệ thống" (seed.sql).
     // Làm giống văn phòng nghiệm thu tay: biên bản PASSED (người lập = Hệ thống, cách xác nhận PAYOS_AUTO), bắt đầu bảo hành
-    // (warrantyFieldsOnAcceptance, cùng quy tắc với office-records), ghi duyệt kết quả lượt đến, đơn COMPLETED, cộng điểm
+    // (ensurePassedAcceptance, cùng quy tắc với office-records), ghi duyệt kết quả lượt đến, đơn COMPLETED, cộng điểm
     // (idempotent), báo khách + thợ + văn phòng. Realtime dùng sự kiện sẵn có: request:status (đổi trạng thái) và
     // request:updated { request_id, type: 'ORDER_AUTO_COMPLETED' } (thông báo văn phòng gắn đơn). Trả { acceptance_id, warranty } hoặc null.
     async autoAcceptIfPaidOnline(request) {
@@ -349,17 +365,8 @@ export function createBillingOps(repo, {
       }
       const at = new Date();
       const note = 'Tự động nghiệm thu: khách đã thanh toán đủ qua payOS (không có tiền mặt).';
-      const record = records.find((r) => r.acceptance_outcome === 'PASSED') ?? await repo.insertAcceptance({
-        request_id: requestId, recorded_by: systemId, acceptance_outcome: 'PASSED',
-        customer_confirmation_method: 'PAYOS_AUTO', acceptance_date: at, notes: note,
-      });
-      const acceptedAt = record.acceptance_date ?? at;
-      // Giai đoạn 1 (bảo hành dịch vụ) + giai đoạn 2 (hỗ trợ thành viên theo hạng khách lúc này), ghi một lần.
-      const lifetimePoints = (await repo.customerLifetimePoints?.(request.customer_id)) ?? 0;
-      const { service: warranty, support, fields } = warrantyFieldsOnAcceptance(request, { outcome: 'PASSED', acceptedAt, lifetimePoints });
-      if (fields) await repo.updateRequest(requestId, fields);
-      // Bảo hành linh kiện của báo giá đã duyệt bắt đầu cùng ngày với bảo hành dịch vụ (như office-records).
-      const parts = (await repo.activateMaterialWarranties?.(requestId, warrantyStartYmd(acceptedAt))) ?? 0;
+      const { record, warranty, support, parts } = await ops.ensurePassedAcceptance(request,
+        { recordedBy: systemId, method: 'PAYOS_AUTO', note, at, records });
       const visit = await repo.latestVisit(requestId);
       if (visit) {
         await repo.insertResultReview({ visit_id: visit.visit_id, reviewed_by: systemId, review_outcome: 'APPROVED',

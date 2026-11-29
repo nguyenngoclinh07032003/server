@@ -92,13 +92,9 @@ jobs:
             set -e
             cd /opt/hrmss/server
             git pull --ff-only
-            # Apply the two idempotent list-query indexes to existing database volumes.
-            docker compose exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<'SQL'
-            CREATE INDEX IF NOT EXISTS ix_request_service_request_item
-              ON hrmss.service_request_service (request_id, request_service_id);
-            CREATE INDEX IF NOT EXISTS ix_quotation_request_recent
-              ON hrmss.quotation (request_id, quotation_id);
-            SQL
+            # Áp dụng các chỉ mục đọc (đoạn deploy-indexes cuối database/schema.sql) cho DB đang chạy, không khóa ghi.
+            # Lỗi chỉ cảnh báo để vẫn build lại backend; lần deploy sau tự thử lại.
+            sh database/apply-read-indexes.sh || echo "WARN: read indexes not applied, will retry on next deploy"
             # --wait: chờ healthcheck của container backend "healthy", lỗi thì job đỏ.
             docker compose up -d --build --wait --wait-timeout 180 backend
             docker image prune -f >/dev/null

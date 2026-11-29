@@ -6,6 +6,7 @@ import { createApp } from '../src/app.js';
 import { createCustomerRequestsService } from '../src/modules/customer-requests/customer-requests.service.js';
 import { errorHandler } from '../src/shared/middlewares/error-handler.js';
 import { noopDispatch } from '../src/modules/dispatch/dispatch.service.js';
+import { vnYmd, addDaysYmd } from '../src/shared/utils/vn-date.js';
 
 const tokens = {
   CUSTOMER_1: 'c1'.repeat(32),
@@ -595,6 +596,23 @@ test('Customer requests: Yêu cầu báo giá lại giữ trạng thái đơn, b
   } finally { server.close(); }
 });
 
+test('Customer requests: từ chối báo giá tại chỗ (phí kiểm tra 0đ) -> hủy đơn, lịch sử không ghi sai "thợ chưa đến nhà"', async () => {
+  const { fakeRepo, service } = setup();
+  const { server, request } = await startServer(service);
+  try {
+    await request('', { method: 'POST', body: { service_address_id: '101', items: [{ service_id: '1' }] } });
+    const r = fakeRepo.requests.get('1');
+    r.request_status = 'DIAGNOSED_PENDING_QUOTATION';
+    r.quotations.push({ quotation_id: '502', quotation_code: 'QT-502', quotation_type: 'SUPPLEMENTAL', quotation_status: 'SENT', total_amount: '160000.00', items: [] });
+    const res = await request('/1/quotation-decision', { method: 'POST', body: { decision: 'REJECTED', rejection_reason: 'Chỉ làm phần đã đặt' } });
+    assert.equal(res.status, 200);
+    assert.equal(r.request_status, 'CANCELLED_BY_CUSTOMER');
+    const reason = r.status_history.at(-1).reason;
+    assert.match(reason, /Thợ đã đến kiểm tra/);
+    assert.doesNotMatch(reason, /chưa đến nhà/);
+  } finally { server.close(); }
+});
+
 test('Customer requests: Sửa đơn khi còn chờ (giữ độ dài khung giờ), chặn khi đã có thợ và chặn đơn người khác', async () => {
   const { fakeRepo, service } = setup();
   const { server, request } = await startServer(service);
@@ -753,18 +771,21 @@ test('Chống bấm "Đặt" 2 lần: đơn y hệt trong 2 phút -> 409 DUPLICA
   fakeRepo.findRecentPendingRequests = async (customerId) => [...fakeRepo.requests.values()]
     .filter((r) => r.customer_id === String(customerId) && ['RECEIVED', 'ASSIGNED'].includes(r.request_status));
   const { server, request } = await startServer(service);
-  const body = { service_address_id: '101', preferred_time: '2026-12-01T09:00:00.000Z', items: [{ service_id: '1' }, { service_id: '3' }] };
+  // Giờ hẹn phải ở tương lai (đặt từ app): lấy ngày tính từ hôm nay, không viết cứng ngày.
+  const day = (n) => addDaysYmd(vnYmd(), n);
+  const at = `${day(3)}T09:00:00.000Z`;
+  const body = { service_address_id: '101', preferred_time: at, items: [{ service_id: '1' }, { service_id: '3' }] };
   try {
     assert.equal((await request('', { method: 'POST', body })).status, 201);
     // Cùng dịch vụ (khác thứ tự) + cùng giờ (DB làm tròn mili-giây) + cùng địa chỉ = bấm lại.
-    const again = await request('', { method: 'POST', body: { ...body, preferred_time: '2026-12-01T09:00:00.400Z', items: [{ service_id: '3' }, { service_id: '1' }] } });
+    const again = await request('', { method: 'POST', body: { ...body, preferred_time: at.replace('.000Z', '.400Z'), items: [{ service_id: '3' }, { service_id: '1' }] } });
     assert.deepEqual([again.status, again.body.code], [409, 'DUPLICATE_REQUEST']);
     assert.equal(again.body.errors?.[0]?.message ?? again.body.details?.[0]?.message, '1', 'trả về id đơn đã tạo để app mở lại');
     // Đơn đầu đã được hệ thống tự gán thợ ngay (ASSIGNED) -> bấm lại vẫn bị chặn.
     fakeRepo.requests.get('1').request_status = 'ASSIGNED';
     assert.equal((await request('', { method: 'POST', body })).body.code, 'DUPLICATE_REQUEST');
     // Khác giờ hẹn / khác dịch vụ = đơn mới hợp lệ.
-    assert.equal((await request('', { method: 'POST', body: { ...body, preferred_time: '2026-12-02T09:00:00.000Z' } })).status, 201);
+    assert.equal((await request('', { method: 'POST', body: { ...body, preferred_time: `${day(4)}T09:00:00.000Z` } })).status, 201);
     assert.equal((await request('', { method: 'POST', body: { ...body, items: [{ service_id: '1' }] } })).status, 201);
     assert.equal(fakeRepo.requests.size, 3);
     assert.ok(locked.length >= 4 && locked.every((id) => id === '1'), 'mỗi lần đặt đều khóa hồ sơ khách trước khi kiểm tra trùng');

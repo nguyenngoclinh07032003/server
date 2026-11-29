@@ -87,3 +87,26 @@ test('Lịch sử việc thợ: service chuyển bộ lọc xuống repository; 
   assert.equal(where.assignment_status, 'CANCELLED');
   assert.equal(where.assigned_at[Op.gte].toISOString(), '2026-11-13T17:00:00.000Z');
 });
+
+test('Danh sách việc thợ: thợ chính nhận danh mục đang giao cho thợ phụ (như chi tiết việc), một câu cho cả trang', async () => {
+  const { technician_assignment: Assignment } = getModels();
+  const plain = (o) => ({ ...o, get: () => o });
+  const supportQueries = [];
+  const rows = [
+    plain({ assignment_id: '1', visit_id: '5', assignment_role: 'LEAD' }),
+    plain({ assignment_id: '2', visit_id: '6', assignment_role: 'LEAD' }),
+    plain({ assignment_id: '3', visit_id: '7', assignment_role: 'SUPPORT', support_category_ids: ['1'] }),
+  ];
+  const result = await withStubs([
+    [Assignment, 'findAll', async (o) => {
+      if (!o.raw) return rows;
+      supportQueries.push(o.where);
+      return [{ visit_id: '5', support_category_ids: [1] }, { visit_id: '5', support_category_ids: [4] }];
+    }],
+    [Assignment, 'count', async () => 3],
+  ], () => createTechnicianJobsRepository().listJobs({ technicianId: '54', status: 'ALL', page: 1, limit: 20 }));
+  assert.equal(supportQueries.length, 1, 'một câu cho cả trang');
+  assert.deepEqual(supportQueries[0].visit_id, { [Op.in]: ['5', '6'] });
+  assert.equal(supportQueries[0].assignment_role, 'SUPPORT');
+  assert.deepEqual(result.items.map((j) => j.team_support_category_ids), [['1', '4'], [], undefined]);
+});

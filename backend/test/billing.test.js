@@ -972,3 +972,34 @@ test('Đang chờ xác nhận chuyển khoản: không ghi thêm tiền mặt (4
     assert.equal(repo.state.payments[0].payment_status, 'CONFIRMED');
   } finally { server.close(); }
 });
+
+test('ensurePassedAcceptance: chưa có biên bản -> lập PASSED + bắt đầu bảo hành 2 giai đoạn + linh kiện; đã có -> dùng lại, không ghi đè', async () => {
+  const calls = { inserted: [], updated: [], parts: [] };
+  const request = { request_id: '7', request_type: 'STANDARD', customer_id: '5', warranty_days: 30,
+    warranty_start_date: null, membership_support_end_date: null };
+  const acceptances = [{ acceptance_id: 1, acceptance_outcome: 'FAILED' }];
+  const repo = {
+    async listAcceptances() { return acceptances; },
+    async insertAcceptance(fields) { calls.inserted.push(fields); const row = { acceptance_id: 9, ...fields }; acceptances.push(row); return row; },
+    async customerLifetimePoints() { return 0; },
+    async updateRequest(id, fields) { calls.updated.push([String(id), fields]); Object.assign(request, fields); },
+    async activateMaterialWarranties(id, startYmd) { calls.parts.push([String(id), startYmd]); return 2; },
+  };
+  const ops = createBillingOps(repo, { formulas: {} });
+  const at = new Date('2026-11-29T03:00:00Z'); // 10:00 VN 29/11
+  const first = await ops.ensurePassedAcceptance(request, { recordedBy: '3', method: 'PAPER', note: 'ghi chú', at });
+  assert.equal(first.created, true);
+  assert.deepEqual(calls.inserted.map((f) => [f.acceptance_outcome, f.customer_confirmation_method, String(f.recorded_by)]), [['PASSED', 'PAPER', '3']]);
+  // Bảo hành bắt đầu ngày sau ngày nghiệm thu (VN): giai đoạn 1 tới 03/12, giai đoạn 2 = 30/11 + 30 ngày.
+  assert.deepEqual([request.warranty_start_date, request.warranty_end_date, request.membership_support_end_date], ['2026-11-30', '2026-12-03', '2026-12-30']);
+  assert.deepEqual(calls.parts, [['7', '2026-11-30']]);
+  assert.equal(first.parts, 2);
+
+  const again = await ops.ensurePassedAcceptance(request, { recordedBy: '4', method: 'PAPER', note: 'lần 2', at: new Date('2026-12-05T03:00:00Z') });
+  assert.equal(again.created, false);
+  assert.equal(calls.inserted.length, 1, 'không lập thêm biên bản');
+  assert.equal(calls.updated.length, 1, 'bảo hành đã có thì không ghi đè ngày');
+  assert.equal(request.warranty_start_date, '2026-11-30');
+  // Repo giả thiếu hàm biên bản -> bỏ qua.
+  assert.equal(await createBillingOps({}, { formulas: {} }).ensurePassedAcceptance(request, { recordedBy: '3', method: 'PAPER', note: 'x' }), null);
+});

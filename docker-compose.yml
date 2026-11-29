@@ -9,7 +9,10 @@ services:
       - "127.0.0.1:6379:6379"
     volumes:
       - redisdata:/data
-    command: redis-server --appendonly yes
+    # Giới hạn 256 MB để Redis không ăn hết RAM của VPS (OOM có thể giết PostgreSQL / backend).
+    # noeviction: đầy thì từ chối ghi -> backend trả 503, KHÔNG tự xóa key (allkeys-lru có thể xóa key blacklist
+    # làm token đã thu hồi dùng lại được, hoặc xóa phiên làm người dùng bị đăng xuất ngẫu nhiên).
+    command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy noeviction
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s

@@ -48,6 +48,27 @@ const toInvoice = (r) => ({
   updated_at: toIsoTimestamp(r.updated_at),
 });
 
+// Biên bản PASSED đầu tiên của đơn thường: ghi ngày bảo hành. Đã có thì giữ nguyên;
+// đơn không có dịch vụ được bảo hành (warranty_days NULL) thì không bắt đầu gì.
+// Quy tắc ngày nằm ở warrantyFieldsOnAcceptance. Dùng chung cho biên bản văn phòng lập và billing.ensurePassedAcceptance
+// (payOS tự nghiệm thu, văn phòng bấm "Nghiệm thu đạt" khi chưa lập biên bản) -> mọi đường nghiệm thu bắt đầu bảo hành giống nhau.
+// Biên bản PASSED cũng kích hoạt bảo hành linh kiện (material_warranty) của báo giá đã duyệt, kể cả khi dịch vụ
+// không có bảo hành; bắt đầu cùng ngày nghiệm thu (VN). Bảo hành 2 giai đoạn (26/11/2026): PASSED cũng mở giai đoạn 2
+// theo hạng của khách lúc này (chỉ đơn có dịch vụ được bảo hành), ghi chung một lần với ngày giai đoạn 1.
+// Trả { warranty, support, parts } (parts = số linh kiện vừa kích hoạt; warranty / support null nếu không mở).
+export async function startWarrantyOnAcceptance(repo, request, record) {
+  const acceptedAt = record.acceptance_date ?? Date.now();
+  const passed = record.acceptance_outcome === 'PASSED';
+  // Repo giả của test cũ không có activateMaterialWarranties / customerLifetimePoints.
+  const parts = passed
+    ? (await repo.activateMaterialWarranties?.(request.request_id, warrantyStartYmd(acceptedAt))) ?? 0 : 0;
+  const lifetimePoints = passed && request.customer_id ? (await repo.customerLifetimePoints?.(request.customer_id)) ?? 0 : 0;
+  const { service: warranty, support, fields } = warrantyFieldsOnAcceptance(request,
+    { outcome: record.acceptance_outcome, acceptedAt, lifetimePoints });
+  if (fields) await repo.updateRequest(request.request_id, fields);
+  return { warranty, support, parts };
+}
+
 // Biên bản nghiệm thu (SUC-089→091) và hóa đơn chứng từ (SUC-092→093) do văn phòng ghi cho đơn đã sửa xong.
 // Không đổi trạng thái đơn, không tính tiền (đóng đơn vẫn qua POST /office/requests/:id/acceptance).
 // Riêng biên bản PASSED đầu tiên của đơn thường: bắt đầu bảo hành (tài liệu E-Warranty 22/11/2026).
@@ -59,26 +80,6 @@ export function createOfficeRecordsService({
   // Lấy đơn, không có thì ném 404. opts.forUpdate = true để khóa dòng đơn.
   async function requestOr404(repo, requestId, opts) {
     return base.orNotFound(await repo.findRequest(requestId, opts), 'REQUEST_NOT_FOUND', 'Request not found.');
-  }
-
-  // Biên bản PASSED đầu tiên của đơn thường: ghi ngày bảo hành. Đã có thì giữ nguyên;
-  // đơn không có dịch vụ được bảo hành (warranty_days NULL) thì không bắt đầu gì.
-  // Quy tắc ngày nằm ở warrantyFieldsOnAcceptance (dùng chung với nghiệm thu tự động payOS).
-  // Biên bản PASSED cũng kích hoạt bảo hành linh kiện (material_warranty) của báo giá đã duyệt, kể cả khi dịch vụ
-  // không có bảo hành; bắt đầu cùng ngày nghiệm thu (VN). Trả { warranty, parts } (parts = số linh kiện vừa kích hoạt).
-  // Bảo hành 2 giai đoạn (26/11/2026): PASSED cũng mở giai đoạn 2 "hỗ trợ thành viên" theo hạng của khách lúc này
-  // (chỉ đơn có dịch vụ được bảo hành); ghi chung một lần với ngày giai đoạn 1. Trả thêm support (null nếu không mở).
-  async function startWarranty(repo, request, record) {
-    const acceptedAt = record.acceptance_date ?? Date.now();
-    const passed = record.acceptance_outcome === 'PASSED';
-    // Repo giả của test cũ không có activateMaterialWarranties / customerLifetimePoints.
-    const parts = passed
-      ? (await repo.activateMaterialWarranties?.(request.request_id, warrantyStartYmd(acceptedAt))) ?? 0 : 0;
-    const lifetimePoints = passed && request.customer_id ? (await repo.customerLifetimePoints?.(request.customer_id)) ?? 0 : 0;
-    const { service: warranty, support, fields } = warrantyFieldsOnAcceptance(request,
-      { outcome: record.acceptance_outcome, acceptedAt, lifetimePoints });
-    if (fields) await repo.updateRequest(request.request_id, fields);
-    return { warranty, support, parts };
   }
 
   // Ngày nghiệm thu không được trước ngày đơn được sửa xong (so theo ngày giờ VN): nhập lùi quá xa sẽ làm bảo hành
@@ -102,6 +103,18 @@ export function createOfficeRecordsService({
   }
 
   // Khóa đơn và bắt buộc đơn đã sửa xong (FINISHED_STATUSES), nếu không ném 409.
+  // Mỗi đơn chỉ một biên bản PASSED (biên bản PASSED đầu tiên bắt đầu bảo hành); FAILED ghi bao nhiêu lần cũng được.
+  // Cần sửa nội dung thì PATCH biên bản đang có. Gọi sau khi đã khóa dòng đơn nên 2 lần lập cùng lúc chạy lần lượt.
+  async function assertNoOtherPassed(repo, requestId, exceptId = null) {
+    if (typeof repo.listAcceptances !== 'function') return; // repo giả của test cũ
+    const passed = (await repo.listAcceptances(requestId))
+      .find((r) => r.acceptance_outcome === 'PASSED' && String(r.acceptance_id) !== String(exceptId));
+    if (passed) {
+      throw new AppError(409, 'ACCEPTANCE_ALREADY_PASSED', 'This request already has a passed acceptance record; update that record instead.',
+        [{ field: 'acceptance_record_id', message: String(passed.acceptance_id) }]);
+    }
+  }
+
   async function finishedRequest(repo, requestId) {
     const request = await requestOr404(repo, requestId, { forUpdate: true });
     if (!FINISHED_STATUSES.includes(request.request_status)) {
@@ -135,6 +148,7 @@ export function createOfficeRecordsService({
       const data = parseOrThrow(createAcceptanceSchema, input ?? {}, 'Invalid acceptance record.', 'body');
       const { record, started } = await base.inTransaction(async (repo) => {
         const request = await finishedRequest(repo, id);
+        if (data.acceptance_outcome === 'PASSED') await assertNoOtherPassed(repo, id);
         await assertAcceptanceDate(repo, id, data.acceptance_date ? new Date(data.acceptance_date) : null);
         const inserted = await repo.insertAcceptance({
           request_id: id, recorded_by: staffId,
@@ -143,7 +157,7 @@ export function createOfficeRecordsService({
           ...(data.acceptance_date ? { acceptance_date: new Date(data.acceptance_date) } : {}),
           notes: sanitizeOrNull(data.notes),
         });
-        return { record: inserted, started: await startWarranty(repo, request, inserted) };
+        return { record: inserted, started: await startWarrantyOnAcceptance(repo, request, inserted) };
       });
       log.operation('CREATE', 'acceptance_record', { acceptanceId: toId(record.acceptance_id), serviceRequestId: toId(id) });
       logWarranty(id, started);
@@ -164,13 +178,14 @@ export function createOfficeRecordsService({
         const fields = pickDefined(data);
         if (fields.acceptance_date) fields.acceptance_date = new Date(fields.acceptance_date);
         // Kiểm tra ngày sẽ dùng: ngày mới gửi lên, hoặc ngày đang lưu khi biên bản vừa đổi sang PASSED
-        // (lúc đó startWarranty lấy ngày này làm ngày bắt đầu bảo hành).
+        // (lúc đó startWarrantyOnAcceptance lấy ngày này làm ngày bắt đầu bảo hành).
         const becomesPassed = fields.acceptance_outcome === 'PASSED' && found.acceptance_outcome !== 'PASSED';
+        if (becomesPassed) await assertNoOtherPassed(repo, id, found.acceptance_id);
         await assertAcceptanceDate(repo, id, fields.acceptance_date
           ?? (becomesPassed && found.acceptance_date ? new Date(found.acceptance_date) : null));
         const updated = await repo.updateAcceptance(found.acceptance_id, fields);
         // Sửa FAILED -> PASSED cũng bắt đầu bảo hành (nếu đơn chưa có).
-        return { record: updated, started: await startWarranty(repo, request, updated) };
+        return { record: updated, started: await startWarrantyOnAcceptance(repo, request, updated) };
       });
       log.operation('UPDATE', 'acceptance_record', { acceptanceId: toId(record.acceptance_id), serviceRequestId: toId(id) });
       logWarranty(id, started);

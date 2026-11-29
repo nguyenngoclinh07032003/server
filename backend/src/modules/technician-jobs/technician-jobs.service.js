@@ -82,6 +82,12 @@ export function isSameAsLatestDiagnosis(diagnoses, technicianId, { symptoms, fin
 }
 // So tên dịch vụ: bỏ khoảng trắng thừa, không phân biệt hoa thường.
 const normalizeName = (v) => String(v ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+// "Dấu vân tay" các dòng báo giá (loại, tên, số lượng, đơn giá, mua ngoài; không phụ thuộc thứ tự dòng) để nhận ra
+// báo giá phát sinh gửi lại y hệt báo giá đã duyệt (bấm gửi 2 lần / app tự gửi lại) -> khách bị tính tiền 2 lần.
+const quotationItemsKey = (items = []) => items
+  .map((it) => [it.item_type, normalizeName(it.description_snapshot), Number(it.quantity), Number(it.unit_price),
+    Boolean(it.external_purchase ?? it.is_external_purchase)].join('|'))
+  .sort().join('\n');
 
 // Bộ lọc chuyên môn (đặc tả điều phối: "Chuyên môn — O.category ∈ t.skills"):
 // đơn hợp với thợ khi MỌI dịch vụ trong đơn thuộc danh mục thợ có chuyên môn.
@@ -688,6 +694,11 @@ export function createTechnicianJobsService({
             note: `${STEP_STATUS_LABEL[data.status]} bước ${step.step_no}: ${step.title}`,
           });
           updated = toTechnicianJob(await repo.findJob(job.assignment_id));
+          // Không tạo thông báo (tránh làm phiền khách mỗi bước) nhưng phát realtime sau commit để màn chi tiết đơn của khách,
+          // thợ cùng đội và văn phòng tải lại quy trình / tiến độ. Chỉ phát khi trạng thái bước đổi (sửa checklist / ghi chú thì không).
+          const event = { request_id: toId(job.visit.request_id), type: 'PROCEDURE_STEP_UPDATED' };
+          realtime.toRequest(job.visit.request_id, 'request:updated', event, client);
+          realtime.toOffice('request:updated', event, client);
         }
         return { job: updated };
       });
@@ -843,6 +854,16 @@ export function createTechnicianJobsService({
             throw new AppError(400, 'QUOTATION_DUPLICATES_BOOKED_SERVICE',
               'A supplemental quotation must only contain additional work; booked services are already charged.',
               duplicated.map(({ index }) => ({ field: `items.${index}`, message: 'This service is already in the booked order.' })));
+          }
+          // Báo giá phát sinh y hệt một báo giá phát sinh khách đã duyệt của đơn: chặn, nếu không khách bị tính 2 lần
+          // (mỗi báo giá APPROVED đều được cộng vào hóa đơn). Cần làm lại đúng phần đó thì ghi rõ khác biệt trong tên dòng.
+          const key = quotationItemsKey(data.items);
+          const same = quotes.find((q) => q.quotation_type === 'SUPPLEMENTAL' && q.quotation_status === 'APPROVED'
+            && quotationItemsKey(q.items) === key);
+          if (same) {
+            throw new AppError(409, 'QUOTATION_DUPLICATE',
+              'This supplemental quotation is identical to one the customer already approved.',
+              [{ field: 'items', message: same.quotation_code }]);
           }
         }
 

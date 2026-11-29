@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { idParam, isoDateTime, ID_PATTERN } from '../../shared/utils/validation.js';
 import { historyFilterFields, checkDateRange } from '../../shared/utils/history-filter.js';
+import { scheduleOverrideFields } from '../holidays/holidays.validator.js';
 
 // Ánh xạ 1-1 mã slug dịch vụ trên App Mobile sang service_id chuẩn trong bảng hrmss.service (1..28)
 // Mục đích: app cũ gửi mã chữ (slug) thay vì số id; server tự đổi sang id để tra bảng dịch vụ.
@@ -167,8 +168,7 @@ export const createCustomerRequestSchema = withBookingRules(z.object(bookingFiel
 // Văn phòng đặt hộ khách gọi hotline: khách có sẵn (customer_id) hoặc nhập tên + SĐT (tìm theo SĐT, chưa có thì tạo hồ sơ khách không tài khoản).
 export const officeCreateRequestSchema = withBookingRules(z.object({
   ...bookingFields,
-  // Văn phòng chủ động đặt vào Chủ nhật / ngày lễ (việc gấp); không gửi = bị chặn như khách.
-  allow_non_working_day: z.boolean().optional(),
+  ...scheduleOverrideFields,
   customer_id: positiveBigIntSchema.optional(),
   customer: z.object({
     name: safeString(200, 'Customer name').min(2, 'Customer name must be at least 2 characters.'),

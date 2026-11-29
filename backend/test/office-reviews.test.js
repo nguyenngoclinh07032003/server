@@ -55,11 +55,13 @@ function fakeRepo() {
 const dispatched = [];
 const spyDispatch = () => ({ async autoAssign(id, { actorId }) { dispatched.push([String(id), String(actorId)]); return { assigned: false, opened_to_market: true }; } });
 
-async function start(repo, completedCalls, sent) {
+async function start(repo, completedCalls, sent, extraBilling = {}) {
   const officeReviewsService = createOfficeReviewsService({ dispatch: spyDispatch,
     transaction: (w) => w({}), repository: () => repo,
     billing: () => ({ async outstanding(id) { return { remaining: String(id) === '12' ? 250000 : 0 }; },
-      async onCompleted(id, by) { completedCalls.push([id, by]); return { warranty_start_date: '2026-11-09', warranty_end_date: '2027-01-08', points_awarded: 37, points_pending_formula: false }; } }),
+      async onCompleted(id, by) { completedCalls.push([id, by]); return { warranty_start_date: '2026-11-09', warranty_end_date: '2027-01-08', points_awarded: 37, points_pending_formula: false }; },
+      async ensurePassedAcceptance() { return null; },
+      ...extraBilling }),
     notifier: () => ({
       async requestCustomer(id, n) { sent.push(['customer', id, n.type]); },
       async users(ids, n) { sent.push(['users', ids.join(','), n.type]); },
@@ -105,6 +107,27 @@ test('Văn phòng: hàng chờ, nghiệm thu đạt -> COMPLETED + bảo hành +
     assert.equal((await call('STAFF', 'POST', '/4/acceptance', { decision: 'APPROVED' })).status, 409, 'đã nghiệm thu');
     assert.equal((await call('STAFF', 'POST', '/11/acceptance', { decision: 'APPROVED' })).status, 409, 'thợ chưa nộp biên bản');
     assert.equal((await call('STAFF', 'POST', '/999/acceptance', { decision: 'APPROVED' })).status, 404);
+  } finally { server.close(); }
+});
+
+test('Nghiệm thu đạt khi chưa lập biên bản: lập biên bản PASSED + bắt đầu bảo hành trước khi đơn COMPLETED', async () => {
+  const repo = fakeRepo(); const completed = []; const sent = []; const ensured = [];
+  const { server, call } = await start(repo, completed, sent, {
+    async ensurePassedAcceptance(request, opts) {
+      ensured.push({ requestId: String(request.request_id), status: request.request_status, ...opts });
+      return { record: { acceptance_id: 77 }, created: true, warranty: null, support: null, parts: 0 };
+    },
+  });
+  try {
+    const ok = await call('STAFF', 'POST', '/4/acceptance', { decision: 'APPROVED' });
+    assert.equal(ok.status, 200);
+    assert.equal(ensured.length, 1);
+    assert.equal(ensured[0].requestId, '4');
+    assert.notEqual(ensured[0].status, 'COMPLETED', 'lập biên bản trước khi đổi trạng thái');
+    assert.deepEqual([String(ensured[0].recordedBy), ensured[0].method], ['3', 'PAPER']);
+    // Chưa trả đủ tiền -> không lập biên bản.
+    assert.equal((await call('STAFF', 'POST', '/12/acceptance', { decision: 'APPROVED' })).status, 409);
+    assert.equal(ensured.length, 1);
   } finally { server.close(); }
 });
 
