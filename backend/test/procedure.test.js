@@ -54,7 +54,7 @@ function fakeRepo() {
   };
 }
 
-async function start(repo) {
+async function start(repo, extra = {}) {
   const sessionService = {
     async authenticate(t) {
       if (t === TECH) return { user_id: '54', role: { role_code: 'TECHNICIAN' } };
@@ -64,6 +64,7 @@ async function start(repo) {
   const technicianJobsService = createTechnicianJobsService({ dispatch: noopDispatch,
     transaction: (w) => w({}), repository: () => repo, notifier: noopNotifier,
     billing: () => ({ async recordCashByTechnician() { return { amount: 0 }; }, async settleAfterWork() { return 'PENDING_PAYMENT'; } }),
+    ...extra,
   });
   const server = createApp({ sessionService, technicianJobsService }).listen(0, '127.0.0.1');
   await once(server, 'listening');
@@ -124,6 +125,36 @@ test('Procedure: thợ tick từng bước, % tự tính, complete bị chặn k
     const completed = await call('/3/complete', { method: 'PATCH', body: { work_performed: 'Vệ sinh xong' } });
     assert.equal(completed.status, 200);
     assert.equal(repo.req.request_status, 'PENDING_PAYMENT');
+  } finally {
+    server.close();
+  }
+});
+
+test('Procedure: đổi trạng thái bước phát request:updated (phòng đơn + văn phòng); sửa ghi chú / lỗi thì không phát', async () => {
+  const repo = fakeRepo();
+  const emitted = [];
+  const realtime = {
+    toRequest(requestId, event, payload) { emitted.push({ to: `request:${requestId}`, event, payload }); },
+    toOffice(event, payload) { emitted.push({ to: 'office', event, payload }); },
+    toUser() {},
+    leaveRequest() {},
+  };
+  const { server, call } = await start(repo, { realtime });
+  try {
+    repo.visit.visit_status = 'IN_PROGRESS';
+    assert.equal((await call('/3/procedure/99', { method: 'PATCH', body: { status: 'DONE' } })).status, 404);
+    assert.equal(emitted.length, 0);
+
+    assert.equal((await call('/3/procedure/12', { method: 'PATCH', body: { status: 'DONE' } })).status, 200);
+    const event = { request_id: 9, type: 'PROCEDURE_STEP_UPDATED' };
+    assert.deepEqual(emitted, [
+      { to: 'request:9', event: 'request:updated', payload: event },
+      { to: 'office', event: 'request:updated', payload: event },
+    ]);
+
+    // Bước đã DONE, chỉ sửa ghi chú -> trạng thái không đổi, không phát thêm.
+    assert.equal((await call('/3/procedure/12', { method: 'PATCH', body: { status: 'DONE', note: 'Đã kiểm tra lại' } })).status, 200);
+    assert.equal(emitted.length, 2);
   } finally {
     server.close();
   }

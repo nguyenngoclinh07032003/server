@@ -688,6 +688,11 @@ export function createTechnicianJobsService({
             note: `${STEP_STATUS_LABEL[data.status]} bước ${step.step_no}: ${step.title}`,
           });
           updated = toTechnicianJob(await repo.findJob(job.assignment_id));
+          // Không tạo thông báo (tránh làm phiền khách mỗi bước) nhưng phát realtime sau commit để màn chi tiết đơn của khách,
+          // thợ cùng đội và văn phòng tải lại quy trình / tiến độ. Chỉ phát khi trạng thái bước đổi (sửa checklist / ghi chú thì không).
+          const event = { request_id: toId(job.visit.request_id), type: 'PROCEDURE_STEP_UPDATED' };
+          realtime.toRequest(job.visit.request_id, 'request:updated', event, client);
+          realtime.toOffice('request:updated', event, client);
         }
         return { job: updated };
       });
