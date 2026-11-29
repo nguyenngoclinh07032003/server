@@ -321,3 +321,25 @@ test('TC-08: scheduler.jobs.notifyExpiringWarranties skips before 08:30 VN and n
   assert.ok(sent[1].payload.title.includes('3 ngày'));
   assert.ok(sent[2].payload.title.includes('1 ngày'));
 });
+
+test('Bảo hành: danh sách ngày gợi ý bỏ Chủ nhật / ngày lễ (POST /warranty chặn các ngày này); hôm nay nghỉ -> không có ca hôm nay', async () => {
+  const ymd = (n) => new Date(Date.now() + 7 * 3600e3 + n * 86400e3).toISOString().slice(0, 10);
+  const original = { request_id: '50', request_code: 'REQ-50', customer_id: '5', request_type: 'STANDARD', request_status: 'COMPLETED',
+    warranty_days: 30, warranty_start_date: ymd(-1), warranty_end_date: ymd(2), membership_support_days: 30,
+    membership_support_end_date: ymd(29), membership_tier_code: 'member', items: [] };
+  const repo = {
+    async findOrCreateCustomer() { return { customer_id: '5' }; },
+    async findRequestById(id, { customerId } = {}) { return String(id) === '50' && customerId === '5' ? original : null; },
+    async findOpenWarrantyOf() { return null; },
+  };
+  const eligibility = async (closed) => createCustomerRequestsService({
+    repository: () => repo, notifier: noopNotifier, dispatch: noopDispatch,
+    workingDays: () => ({ async nonWorking(day) { return closed.includes(day) ? { day, reason: 'HOLIDAY' } : null; } }),
+  }).getWarrantyEligibility('57', '50');
+
+  const open = await eligibility([]);
+  assert.ok(open.available_dates.includes(ymd(1)) && open.available_dates.includes(ymd(2)));
+  const closed = await eligibility([ymd(0), ymd(1)]);
+  assert.deepEqual(closed.available_dates, open.available_dates.filter((d) => d !== ymd(0) && d !== ymd(1)));
+  assert.deepEqual(closed.available_slots_today, [], 'hôm nay là ngày nghỉ -> không có ca hôm nay');
+});

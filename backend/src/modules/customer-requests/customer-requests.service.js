@@ -381,6 +381,15 @@ export function createCustomerRequestsService({
         const open = await repo.findOpenWarrantyOf(original.request_id);
         const result = evaluateWarrantyEligibility(original, { openWarranty: open });
         const { untilUtc: _until, ...publicEligibility } = result;
+        // Không gợi ý Chủ nhật / ngày lễ: POST /warranty chặn các ngày này (NON_WORKING_DAY), trước đây app vẫn cho chọn.
+        if (Array.isArray(publicEligibility.available_dates)) {
+          const days = workingDays();
+          const closed = await Promise.all(publicEligibility.available_dates.map((day) => days.nonWorking(day)));
+          publicEligibility.available_dates = publicEligibility.available_dates.filter((_day, i) => !closed[i]);
+          if (publicEligibility.server_today && await days.nonWorking(publicEligibility.server_today)) {
+            publicEligibility.available_slots_today = [];
+          }
+        }
         return publicEligibility;
       },
 

@@ -335,6 +335,29 @@ export function createBillingOps(repo, {
     // (warrantyFieldsOnAcceptance, cùng quy tắc với office-records), ghi duyệt kết quả lượt đến, đơn COMPLETED, cộng điểm
     // (idempotent), báo khách + thợ + văn phòng. Realtime dùng sự kiện sẵn có: request:status (đổi trạng thái) và
     // request:updated { request_id, type: 'ORDER_AUTO_COMPLETED' } (thông báo văn phòng gắn đơn). Trả { acceptance_id, warranty } hoặc null.
+    // Bảo đảm đơn có biên bản nghiệm thu PASSED (đã có thì dùng lại, chưa có thì lập mới) rồi bắt đầu bảo hành như
+    // office-records: giai đoạn 1 + giai đoạn 2 (hạng khách lúc này) + bảo hành linh kiện của báo giá đã duyệt.
+    // Gọi lại an toàn: warrantyFieldsOnAcceptance bỏ qua khi đơn đã có ngày bảo hành, chỉ kích hoạt dòng linh kiện còn chờ.
+    // Dùng cho payOS tự nghiệm thu và văn phòng bấm "Nghiệm thu đạt" khi chưa lập biên bản (trước đây đơn đó
+    // COMPLETED mà không có bảo hành). Trả { record, created, warranty, support, parts }.
+    async ensurePassedAcceptance(request, { recordedBy, method, note, at = new Date() }) {
+      if (typeof repo.listAcceptances !== 'function' || typeof repo.insertAcceptance !== 'function') return null; // repo giả của test cũ
+      const requestId = request.request_id;
+      const existing = (await repo.listAcceptances(requestId)).find((r) => r.acceptance_outcome === 'PASSED');
+      const record = existing ?? await repo.insertAcceptance({
+        request_id: requestId, recorded_by: recordedBy, acceptance_outcome: 'PASSED',
+        customer_confirmation_method: method, acceptance_date: at, notes: note,
+      });
+      const acceptedAt = record.acceptance_date ?? at;
+      // Giai đoạn 1 (bảo hành dịch vụ) + giai đoạn 2 (hỗ trợ thành viên theo hạng khách lúc này), ghi một lần.
+      const lifetimePoints = (await repo.customerLifetimePoints?.(request.customer_id)) ?? 0;
+      const { service: warranty, support, fields } = warrantyFieldsOnAcceptance(request, { outcome: 'PASSED', acceptedAt, lifetimePoints });
+      if (fields) await repo.updateRequest(requestId, fields);
+      // Bảo hành linh kiện của báo giá đã duyệt bắt đầu cùng ngày với bảo hành dịch vụ (như office-records).
+      const parts = (await repo.activateMaterialWarranties?.(requestId, warrantyStartYmd(acceptedAt))) ?? 0;
+      return { record, created: !existing, warranty, support, parts };
+    },
+
     async autoAcceptIfPaidOnline(request) {
       if (typeof repo.findSystemUserId !== 'function') return null; // repo giả của test cũ không có bước này
       const requestId = request.request_id;
@@ -349,17 +372,8 @@ export function createBillingOps(repo, {
       }
       const at = new Date();
       const note = 'Tự động nghiệm thu: khách đã thanh toán đủ qua payOS (không có tiền mặt).';
-      const record = records.find((r) => r.acceptance_outcome === 'PASSED') ?? await repo.insertAcceptance({
-        request_id: requestId, recorded_by: systemId, acceptance_outcome: 'PASSED',
-        customer_confirmation_method: 'PAYOS_AUTO', acceptance_date: at, notes: note,
-      });
-      const acceptedAt = record.acceptance_date ?? at;
-      // Giai đoạn 1 (bảo hành dịch vụ) + giai đoạn 2 (hỗ trợ thành viên theo hạng khách lúc này), ghi một lần.
-      const lifetimePoints = (await repo.customerLifetimePoints?.(request.customer_id)) ?? 0;
-      const { service: warranty, support, fields } = warrantyFieldsOnAcceptance(request, { outcome: 'PASSED', acceptedAt, lifetimePoints });
-      if (fields) await repo.updateRequest(requestId, fields);
-      // Bảo hành linh kiện của báo giá đã duyệt bắt đầu cùng ngày với bảo hành dịch vụ (như office-records).
-      const parts = (await repo.activateMaterialWarranties?.(requestId, warrantyStartYmd(acceptedAt))) ?? 0;
+      const { record, warranty, support, parts } = await ops.ensurePassedAcceptance(request,
+        { recordedBy: systemId, method: 'PAYOS_AUTO', note, at });
       const visit = await repo.latestVisit(requestId);
       if (visit) {
         await repo.insertResultReview({ visit_id: visit.visit_id, reviewed_by: systemId, review_outcome: 'APPROVED',

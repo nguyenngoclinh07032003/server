@@ -99,6 +99,27 @@ test('Biên bản nghiệm thu: chỉ đơn đã sửa xong; tạo / xem / sửa
   } finally { server.close(); }
 });
 
+test('Biên bản nghiệm thu: mỗi đơn chỉ một biên bản PASSED (tạo / sửa thành PASSED lần 2 -> 409); FAILED ghi nhiều lần được', async () => {
+  const repo = fakeRepo();
+  const { server, call } = await start(repo);
+  const body = (outcome) => ({ acceptance_outcome: outcome, customer_confirmation_method: 'PAPER' });
+  try {
+    assert.equal((await call('STAFF', 'POST', '/2/acceptance-records', body('PASSED'))).status, 201); // biên bản 1
+    const again = await call('STAFF', 'POST', '/2/acceptance-records', body('PASSED'));
+    assert.equal(again.status, 409);
+    assert.equal(again.body.code, 'ACCEPTANCE_ALREADY_PASSED');
+    assert.equal(again.body.errors[0].message, '1', 'chỉ ra biên bản PASSED đang có');
+    assert.equal((await call('STAFF', 'POST', '/2/acceptance-records', body('FAILED'))).status, 201); // biên bản 2
+    assert.equal((await call('STAFF', 'POST', '/2/acceptance-records', body('FAILED'))).status, 201); // biên bản 3
+    assert.equal((await call('STAFF', 'PATCH', '/2/acceptance-records/2', { acceptance_outcome: 'PASSED' })).body.code, 'ACCEPTANCE_ALREADY_PASSED');
+    assert.equal((await call('STAFF', 'PATCH', '/2/acceptance-records/1', { notes: 'Sửa ghi chú biên bản đạt' })).status, 200, 'sửa chính biên bản PASSED vẫn được');
+    // Đổi biên bản đạt cũ thành FAILED rồi mới đổi biên bản khác thành PASSED.
+    assert.equal((await call('STAFF', 'PATCH', '/2/acceptance-records/1', { acceptance_outcome: 'FAILED' })).status, 200);
+    assert.equal((await call('STAFF', 'PATCH', '/2/acceptance-records/2', { acceptance_outcome: 'PASSED' })).status, 200);
+    assert.equal(repo.state.acceptances.filter((a) => a.acceptance_outcome === 'PASSED').length, 1);
+  } finally { server.close(); }
+});
+
 test('Hóa đơn chứng từ: tạo / xem / đổi trạng thái; số hóa đơn không trùng; hóa đơn đã hủy không sửa được', async () => {
   const repo = fakeRepo();
   const { server, call } = await start(repo);

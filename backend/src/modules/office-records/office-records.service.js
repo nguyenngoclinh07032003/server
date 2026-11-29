@@ -102,6 +102,18 @@ export function createOfficeRecordsService({
   }
 
   // Khóa đơn và bắt buộc đơn đã sửa xong (FINISHED_STATUSES), nếu không ném 409.
+  // Mỗi đơn chỉ một biên bản PASSED (biên bản PASSED đầu tiên bắt đầu bảo hành); FAILED ghi bao nhiêu lần cũng được.
+  // Cần sửa nội dung thì PATCH biên bản đang có. Gọi sau khi đã khóa dòng đơn nên 2 lần lập cùng lúc chạy lần lượt.
+  async function assertNoOtherPassed(repo, requestId, exceptId = null) {
+    if (typeof repo.listAcceptances !== 'function') return; // repo giả của test cũ
+    const passed = (await repo.listAcceptances(requestId))
+      .find((r) => r.acceptance_outcome === 'PASSED' && String(r.acceptance_id) !== String(exceptId));
+    if (passed) {
+      throw new AppError(409, 'ACCEPTANCE_ALREADY_PASSED', 'This request already has a passed acceptance record; update that record instead.',
+        [{ field: 'acceptance_record_id', message: String(passed.acceptance_id) }]);
+    }
+  }
+
   async function finishedRequest(repo, requestId) {
     const request = await requestOr404(repo, requestId, { forUpdate: true });
     if (!FINISHED_STATUSES.includes(request.request_status)) {
@@ -135,6 +147,7 @@ export function createOfficeRecordsService({
       const data = parseOrThrow(createAcceptanceSchema, input ?? {}, 'Invalid acceptance record.', 'body');
       const { record, started } = await base.inTransaction(async (repo) => {
         const request = await finishedRequest(repo, id);
+        if (data.acceptance_outcome === 'PASSED') await assertNoOtherPassed(repo, id);
         await assertAcceptanceDate(repo, id, data.acceptance_date ? new Date(data.acceptance_date) : null);
         const inserted = await repo.insertAcceptance({
           request_id: id, recorded_by: staffId,
@@ -166,6 +179,7 @@ export function createOfficeRecordsService({
         // Kiểm tra ngày sẽ dùng: ngày mới gửi lên, hoặc ngày đang lưu khi biên bản vừa đổi sang PASSED
         // (lúc đó startWarranty lấy ngày này làm ngày bắt đầu bảo hành).
         const becomesPassed = fields.acceptance_outcome === 'PASSED' && found.acceptance_outcome !== 'PASSED';
+        if (becomesPassed) await assertNoOtherPassed(repo, id, found.acceptance_id);
         await assertAcceptanceDate(repo, id, fields.acceptance_date
           ?? (becomesPassed && found.acceptance_date ? new Date(found.acceptance_date) : null));
         const updated = await repo.updateAcceptance(found.acceptance_id, fields);

@@ -207,7 +207,25 @@ export function createTechnicianJobsRepository(context) {
         }),
         Assignment.count({ ...options, where }),
       ]);
-      return { items: rows.map((r) => r.get({ plain: true })), total: count };
+      const items = rows.map((r) => r.get({ plain: true }));
+      // Thợ chính: danh mục đang giao cho thợ phụ của lượt đến, như findJob (trước đây danh sách thiếu bước này nên
+      // job.procedure của thợ chính hiện cả phần của thợ phụ). Một câu cho cả trang, không gọi theo từng việc.
+      const leadVisitIds = [...new Set(items.filter((j) => j.assignment_role === 'LEAD').map((j) => String(j.visit_id)))];
+      if (leadVisitIds.length) {
+        const supports = await Assignment.findAll({
+          ...options, raw: true, attributes: ['visit_id', 'support_category_ids'],
+          where: { visit_id: { [Op.in]: leadVisitIds }, assignment_role: 'SUPPORT', assignment_status: { [Op.ne]: 'CANCELLED' } },
+        });
+        const byVisit = new Map();
+        for (const s of supports) {
+          const key = String(s.visit_id);
+          byVisit.set(key, [...(byVisit.get(key) ?? []), ...(s.support_category_ids ?? []).map(String)]);
+        }
+        for (const job of items) {
+          if (job.assignment_role === 'LEAD') job.team_support_category_ids = byVisit.get(String(job.visit_id)) ?? [];
+        }
+      }
+      return { items, total: count };
     },
 
     // Danh sách đơn đang chờ thợ tự nhận (tối đa 200, mới nhất trước).
