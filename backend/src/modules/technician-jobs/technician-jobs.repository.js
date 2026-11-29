@@ -346,11 +346,22 @@ export function createTechnicianJobsRepository(context) {
     // forUpdate: khóa dòng phân công (chỉ bảng phân công, không khóa các bảng JOIN); cần transaction.
     async findJob(assignmentId, { forUpdate = false } = {}) {
       if (forUpdate && !options.transaction) throw new TypeError('Transaction required for row lock');
+      // Khóa dòng phân công bằng câu riêng rồi mới đọc chi tiết: các danh sách con đọc bằng truy vấn riêng (separate),
+      // nếu gắn lock vào câu chính thì Sequelize gắn cả "FOR UPDATE OF technician_assignment" vào các câu đọc bảng con
+      // (không có bảng đó trong FROM) -> PostgreSQL báo lỗi. Như trước, chỉ khóa dòng phân công.
+      if (forUpdate) {
+        const locked = await Assignment.findOne({
+          ...options, attributes: ['assignment_id'], where: { assignment_id: assignmentId }, raw: true,
+          lock: { level: Transaction.LOCK.UPDATE, of: Assignment },
+        });
+        if (!locked) return null;
+      }
+      // Danh sách con (dịch vụ, bước, báo giá, chẩn đoán, vật tư, tiến độ) đọc theo lô như danh sách việc:
+      // JOIN chung nhân số dòng của mọi bảng con với nhau (một việc nhiều dịch vụ x bước x báo giá... ra hàng nghìn dòng).
       const row = await Assignment.findOne({
         ...options,
         where: { assignment_id: assignmentId },
-        include: [includeVisit(true)],
-        ...(forUpdate ? { lock: { level: Transaction.LOCK.UPDATE, of: Assignment } } : {}),
+        include: [includeVisit(true, true)],
       });
       if (!row) return null;
       const job = row.get({ plain: true });

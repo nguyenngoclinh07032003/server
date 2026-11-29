@@ -86,6 +86,37 @@ export function createCustomerRequestsRepository(context) {
     })), { ...options });
   }
 
+  // Danh sách con của đơn (dùng chung cho danh sách đơn và chi tiết đơn). Mọi hasMany đọc bằng truy vấn riêng
+  // (separate: 1 câu mỗi bảng con cho cả trang đơn, lọc theo id cha, có chỉ mục khóa ngoại) thay vì JOIN chung:
+  // JOIN chung nhân dịch vụ x bước x lượt đến x lịch sử x báo giá x dòng báo giá -> 50 đơn ra hàng nghìn dòng.
+  // steps: kèm các bước quy trình của từng dịch vụ; warranties: kèm bảo hành linh kiện của từng dòng báo giá
+  // (cả dòng cũ REPLACED / VOID để xem lịch sử đổi linh kiện). Đánh giá (hasOne) vẫn JOIN.
+  function requestChildren({ steps, warranties }) {
+    return [
+      {
+        model: RequestService, as: 'items', separate: true, order: [['request_service_id', 'ASC']],
+        ...(steps ? {
+          include: [{ model: ProcedureStep, as: 'procedure_steps', separate: true, order: [['step_no', 'ASC'], ['step_id', 'ASC']] }],
+        } : {}),
+      },
+      { model: RepairVisit, as: 'visits', separate: true, order: [['visit_number', 'ASC']] },
+      { model: StatusHistory, as: 'status_history', separate: true, order: [['history_id', 'ASC']] },
+      {
+        model: Quotation,
+        as: 'quotations',
+        separate: true,
+        order: [['quotation_id', 'ASC']],
+        include: [{
+          model: QuotationItem, as: 'items', separate: true, order: [['quotation_item_id', 'ASC']],
+          ...(warranties ? {
+            include: [{ model: MaterialWarranty, as: 'warranties', separate: true, order: [['material_warranty_id', 'ASC']] }],
+          } : {}),
+        }],
+      },
+      { model: CustomerReview, as: 'review', required: false },
+    ];
+  }
+
   return {
     // Tài khoản đã xác thực email chưa (điều kiện để đặt đơn).
     // Lỗi DB không được nuốt: đang trong transaction đặt đơn, nuốt lỗi sẽ trả 403 EMAIL_NOT_VERIFIED sai và giấu sự cố.
@@ -297,21 +328,11 @@ export function createCustomerRequestsRepository(context) {
         where.request_status = status;
       }
 
+      // Câu đếm (distinct) chỉ JOIN thêm bảng đánh giá; các danh sách con đọc riêng cho cả trang.
       const { rows, count } = await ServiceRequest.findAndCountAll({
         ...options,
         where,
-        include: [
-          { model: RequestService, as: 'items', required: false },
-          { model: RepairVisit, as: 'visits', required: false },
-          { model: StatusHistory, as: 'status_history', required: false },
-          {
-            model: Quotation,
-            as: 'quotations',
-            required: false,
-            include: [{ model: QuotationItem, as: 'items', required: false }],
-          },
-          { model: CustomerReview, as: 'review', required: false },
-        ],
+        include: requestChildren({ steps: false, warranties: false }),
         order: [['request_id', 'DESC']],
         limit,
         offset: (page - 1) * limit,
@@ -379,29 +400,7 @@ export function createCustomerRequestsRepository(context) {
       const found = await ServiceRequest.findOne({
         ...options,
         where,
-        include: [
-          {
-            model: RequestService, as: 'items', required: false,
-            include: [{ model: ProcedureStep, as: 'procedure_steps', required: false }],
-          },
-          { model: RepairVisit, as: 'visits', required: false },
-          { model: StatusHistory, as: 'status_history', required: false },
-          {
-            model: Quotation,
-            as: 'quotations',
-            required: false,
-            include: [{
-              model: QuotationItem, as: 'items', required: false,
-              // Bảo hành linh kiện của từng dòng (cả dòng cũ REPLACED / VOID để xem lịch sử đổi linh kiện).
-              include: [{ model: MaterialWarranty, as: 'warranties', required: false }],
-            }],
-          },
-          { model: CustomerReview, as: 'review', required: false },
-        ],
-        order: [
-          [{ model: RepairVisit, as: 'visits' }, 'visit_number', 'ASC'],
-          [{ model: StatusHistory, as: 'status_history' }, 'history_id', 'ASC'],
-        ],
+        include: requestChildren({ steps: true, warranties: true }),
       });
 
       if (!found) return null;
