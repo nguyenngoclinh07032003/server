@@ -2691,6 +2691,23 @@ CREATE INDEX IF NOT EXISTS ix_quotation_request_recent
   ON hrmss.quotation (request_id, quotation_id);
 
 -- ==============================================================================
+-- Chỉ mục đọc thường dùng (29/11/2026; làm lại phần chỉ mục của PHẦN 29 cũ bị gỡ ở commit revert 6c57173).
+-- PostgreSQL không tự tạo chỉ mục cho khóa ngoại: các truy vấn dưới đây đang quét cả bảng.
+-- - technician_shift: ca của 1 thợ (chợ việc lọc đơn theo ca mỗi lần thợ đồng bộ, lịch thợ / văn phòng).
+-- - service_address: sổ địa chỉ của khách (app khách tải mỗi lần đồng bộ); chỉ mục cũ chỉ phủ địa chỉ mặc định.
+-- - notification / customer_voucher / loyalty_point_transaction / quotation_item: tra theo đơn / ảnh biên lai.
+-- Chỉ thêm chỉ mục; chạy lại an toàn.
+-- ==============================================================================
+BEGIN;
+CREATE INDEX IF NOT EXISTS ix_technician_shift_technician ON hrmss.technician_shift (technician_id, starts_at);
+CREATE INDEX IF NOT EXISTS ix_service_address_customer ON hrmss.service_address (customer_id);
+CREATE INDEX IF NOT EXISTS ix_notification_request ON hrmss.notification (request_id) WHERE request_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS ix_customer_voucher_source_request ON hrmss.customer_voucher (source_request_id) WHERE source_request_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS ix_loyalty_txn_request ON hrmss.loyalty_point_transaction (request_id) WHERE request_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS ix_quotation_item_receipt ON hrmss.quotation_item (receipt_attachment_id) WHERE receipt_attachment_id IS NOT NULL;
+COMMIT;
+
+-- ==============================================================================
 -- KIỂM TRA SAU KHI CHẠY (mong đợi 57 bảng)
 -- ==============================================================================
 SELECT count(*) AS so_bang FROM information_schema.tables WHERE table_schema = 'hrmss' AND table_type = 'BASE TABLE';
