@@ -92,19 +92,9 @@ jobs:
             set -e
             cd /opt/hrmss/server
             git pull --ff-only
-            # Apply the idempotent read indexes (end of database/schema.sql) to existing database volumes.
-            docker compose exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<'SQL'
-            CREATE INDEX IF NOT EXISTS ix_request_service_request_item
-              ON hrmss.service_request_service (request_id, request_service_id);
-            CREATE INDEX IF NOT EXISTS ix_quotation_request_recent
-              ON hrmss.quotation (request_id, quotation_id);
-            CREATE INDEX IF NOT EXISTS ix_technician_shift_technician ON hrmss.technician_shift (technician_id, starts_at);
-            CREATE INDEX IF NOT EXISTS ix_service_address_customer ON hrmss.service_address (customer_id);
-            CREATE INDEX IF NOT EXISTS ix_notification_request ON hrmss.notification (request_id) WHERE request_id IS NOT NULL;
-            CREATE INDEX IF NOT EXISTS ix_customer_voucher_source_request ON hrmss.customer_voucher (source_request_id) WHERE source_request_id IS NOT NULL;
-            CREATE INDEX IF NOT EXISTS ix_loyalty_txn_request ON hrmss.loyalty_point_transaction (request_id) WHERE request_id IS NOT NULL;
-            CREATE INDEX IF NOT EXISTS ix_quotation_item_receipt ON hrmss.quotation_item (receipt_attachment_id) WHERE receipt_attachment_id IS NOT NULL;
-            SQL
+            # Áp dụng các chỉ mục đọc (đoạn deploy-indexes cuối database/schema.sql) cho DB đang chạy, không khóa ghi.
+            # Lỗi chỉ cảnh báo để vẫn build lại backend; lần deploy sau tự thử lại.
+            sh database/apply-read-indexes.sh || echo "WARN: read indexes not applied, will retry on next deploy"
             # --wait: chờ healthcheck của container backend "healthy", lỗi thì job đỏ.
             docker compose up -d --build --wait --wait-timeout 180 backend
             docker image prune -f >/dev/null

@@ -2683,6 +2683,10 @@ CREATE INDEX IF NOT EXISTS ix_request_membership_support_end ON hrmss.service_re
   WHERE membership_support_end_date IS NOT NULL;
 COMMIT;
 
+-- deploy-indexes:start
+-- Đoạn giữa 2 dấu mốc deploy-indexes chỉ chứa CREATE INDEX IF NOT EXISTS (kèm chú thích, BEGIN/COMMIT).
+-- Bước deploy (database/apply-read-indexes.sh) đọc đúng đoạn này và tạo bằng CREATE INDEX CONCURRENTLY trên DB đang chạy,
+-- nên thêm chỉ mục đọc mới cho bảng đã có dữ liệu thì đặt vào giữa 2 dấu mốc (không cần sửa workflow).
 -- Danh sách việc thợ tải dịch vụ và báo giá theo nhóm request_id (GET /technician/jobs).
 -- Chỉ mục ghép hỗ trợ lọc theo FK và thứ tự ổn định khi phân trang collection.
 CREATE INDEX IF NOT EXISTS ix_request_service_request_item
@@ -2706,6 +2710,7 @@ CREATE INDEX IF NOT EXISTS ix_customer_voucher_source_request ON hrmss.customer_
 CREATE INDEX IF NOT EXISTS ix_loyalty_txn_request ON hrmss.loyalty_point_transaction (request_id) WHERE request_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS ix_quotation_item_receipt ON hrmss.quotation_item (receipt_attachment_id) WHERE receipt_attachment_id IS NOT NULL;
 COMMIT;
+-- deploy-indexes:end
 
 -- ==============================================================================
 -- KIỂM TRA SAU KHI CHẠY (mong đợi 57 bảng)
