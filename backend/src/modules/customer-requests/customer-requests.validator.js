@@ -169,6 +169,8 @@ export const officeCreateRequestSchema = withBookingRules(z.object({
   ...bookingFields,
   // Văn phòng chủ động đặt vào Chủ nhật / ngày lễ (việc gấp); không gửi = bị chặn như khách.
   allow_non_working_day: z.boolean().optional(),
+  // Văn phòng chủ động đặt ngoài khung nhận lịch (< 45 phút, ngoài 08:00–20:00, quá 7 ngày); không gửi = bị chặn như khách.
+  allow_outside_booking_window: z.boolean().optional(),
   customer_id: positiveBigIntSchema.optional(),
   customer: z.object({
     name: safeString(200, 'Customer name').min(2, 'Customer name must be at least 2 characters.'),

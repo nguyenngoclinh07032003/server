@@ -212,6 +212,7 @@ export function createOfficeRequestsService({
         const start = new Date(data.preferred_time);
         const end = data.preferred_time_end ? new Date(data.preferred_time_end) : null;
         await workingDays(client).assertBookable(start, { allowOverride: data.allow_non_working_day === true });
+        await workingDays(client).assertBookingWindow(start, { allowOverride: data.allow_outside_booking_window === true });
         const note = sanitizeRichText(data.note);
         const requestId = await customerRepo.insertServiceRequest({
           request: {

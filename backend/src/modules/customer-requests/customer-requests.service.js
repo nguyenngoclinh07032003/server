@@ -172,6 +172,8 @@ export function createBookingOps({
     }
     // 0. Không đặt lịch vào Chủ nhật / ngày lễ (giờ VN). Chỉ văn phòng (HOTLINE) được vượt bằng allow_non_working_day.
     await workingDays(client).assertBookable(data.preferred_time, { allowOverride: source !== 'APP' && data.allow_non_working_day === true });
+    // 0b. Khung nhận lịch: đặt trước ≥ 45 phút, 08:00–20:00 VN, trong 7 ngày. Chỉ văn phòng vượt được (allow_outside_booking_window).
+    await workingDays(client).assertBookingWindow(data.preferred_time, { allowOverride: source !== 'APP' && data.allow_outside_booking_window === true });
     // Hai lần bấm "Đặt" của cùng khách chạy lần lượt, lần sau thấy đơn lần trước (kiểm tra ở bước 3b).
     if (typeof repo.lockCustomer === 'function') await repo.lockCustomer(customer.customer_id);
 
@@ -972,7 +974,10 @@ export function createCustomerRequestsService({
             throw new AppError(400, 'VALIDATION_ERROR', 'End time must be after start time (window of at most 12 hours).', [{ field: 'preferred_time_end', message: 'Invalid time window.' }]);
           }
           // Giờ hẹn mới không được rơi vào Chủ nhật / ngày lễ.
-          if (data.preferred_time !== undefined) await workingDays(client).assertBookable(start);
+          if (data.preferred_time !== undefined) {
+            await workingDays(client).assertBookable(start);
+            await workingDays(client).assertBookingWindow(start);
+          }
           const fields = {};
           if (data.preferred_time !== undefined || data.preferred_time_end !== undefined) {
             fields.preferred_time = start;

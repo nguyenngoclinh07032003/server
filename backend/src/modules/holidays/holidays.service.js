@@ -6,6 +6,7 @@ import { sanitizeRichText } from '../../shared/utils/security.js';
 import { parseOrThrow } from '../../shared/utils/validation.js';
 import { isoWeekday, vnDate } from '../attendance/attendance.policy.js';
 import { createHolidaysRepository } from './holidays.repository.js';
+import { bookingWindowViolation } from './booking-window.policy.js';
 import { createHolidaySchema, holidayDateParams, holidayRangeSchema } from './holidays.validator.js';
 
 const log = logger.child('Holidays');
@@ -35,14 +36,25 @@ export function createWorkingDays(repository = createHolidaysRepository) {
         throw new AppError(400, 'NON_WORKING_DAY', 'Appointments cannot be scheduled on Sundays or public holidays.',
           [{ field, message: blocked.reason === 'SUNDAY' ? 'SUNDAY' : `HOLIDAY:${blocked.holidayName}` }]);
       },
+
+      // Chặn giờ hẹn ngoài khung nhận lịch (booking-window.policy.js): đặt trước < 45 phút, ngoài 08:00–20:00 VN,
+      // quá 7 ngày. allowOverride = true: văn phòng chủ động vượt luật -> không chặn. errors[0].message = lý do.
+      async assertBookingWindow(at, { allowOverride = false, field = 'preferred_time', now = new Date() } = {}) {
+        if (!at || allowOverride) return;
+        const reason = bookingWindowViolation(at, now);
+        if (!reason) return;
+        throw new AppError(400, 'OUTSIDE_BOOKING_WINDOW',
+          'Appointments must start 08:00-20:00 (Vietnam time), at least 45 minutes from now and within 7 days.',
+          [{ field, message: reason }]);
+      },
     };
     return ops;
   };
 }
 
-// Mặc định nối DB thật; noopWorkingDays dùng khi service chạy với repository giả (test) — không chặn ngày nào.
+// Mặc định nối DB thật; noopWorkingDays dùng khi service chạy với repository giả (test) — không chặn ngày / giờ nào.
 export const defaultWorkingDays = createWorkingDays();
-export const noopWorkingDays = () => ({ async nonWorking() { return null; }, async assertBookable() {} });
+export const noopWorkingDays = () => ({ async nonWorking() { return null; }, async assertBookable() {}, async assertBookingWindow() {} });
 
 // API ngày lễ: xem (công khai / văn phòng), thêm, xóa (quyền cấu hình chấm công).
 export function createHolidaysService({ transaction = withTransaction, repository = createHolidaysRepository } = {}) {

@@ -43,6 +43,8 @@ export const reworkSchema = z.object({
   note: z.string().trim().min(5, 'Describe the issue in at least 5 characters.').max(1000, 'Note must be at most 1000 characters.'),
   // Văn phòng chủ động đặt vào Chủ nhật / ngày lễ (việc gấp); không gửi = bị chặn.
   allow_non_working_day: z.boolean().optional(),
+  // Văn phòng chủ động đặt ngoài khung nhận lịch (< 45 phút, ngoài 08:00–20:00, quá 7 ngày); không gửi = bị chặn.
+  allow_outside_booking_window: z.boolean().optional(),
 }).strict().refine((d) => !d.preferred_time_end || (new Date(d.preferred_time_end) > new Date(d.preferred_time)
   && new Date(d.preferred_time_end) - new Date(d.preferred_time) <= 12 * 3600 * 1000),
 { message: 'End time must be after start time (window of at most 12 hours).', path: ['preferred_time_end'] });

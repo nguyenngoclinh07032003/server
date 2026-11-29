@@ -753,18 +753,21 @@ test('Chống bấm "Đặt" 2 lần: đơn y hệt trong 2 phút -> 409 DUPLICA
   fakeRepo.findRecentPendingRequests = async (customerId) => [...fakeRepo.requests.values()]
     .filter((r) => r.customer_id === String(customerId) && ['RECEIVED', 'ASSIGNED'].includes(r.request_status));
   const { server, request } = await startServer(service);
-  const body = { service_address_id: '101', preferred_time: '2026-12-01T09:00:00.000Z', items: [{ service_id: '1' }, { service_id: '3' }] };
+  // Giờ hẹn phải ở tương lai (đặt từ app): lấy ngày tính từ hôm nay, không viết cứng ngày.
+  const day = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
+  const at = `${day(3)}T09:00:00.000Z`;
+  const body = { service_address_id: '101', preferred_time: at, items: [{ service_id: '1' }, { service_id: '3' }] };
   try {
     assert.equal((await request('', { method: 'POST', body })).status, 201);
     // Cùng dịch vụ (khác thứ tự) + cùng giờ (DB làm tròn mili-giây) + cùng địa chỉ = bấm lại.
-    const again = await request('', { method: 'POST', body: { ...body, preferred_time: '2026-12-01T09:00:00.400Z', items: [{ service_id: '3' }, { service_id: '1' }] } });
+    const again = await request('', { method: 'POST', body: { ...body, preferred_time: at.replace('.000Z', '.400Z'), items: [{ service_id: '3' }, { service_id: '1' }] } });
     assert.deepEqual([again.status, again.body.code], [409, 'DUPLICATE_REQUEST']);
     assert.equal(again.body.errors?.[0]?.message ?? again.body.details?.[0]?.message, '1', 'trả về id đơn đã tạo để app mở lại');
     // Đơn đầu đã được hệ thống tự gán thợ ngay (ASSIGNED) -> bấm lại vẫn bị chặn.
     fakeRepo.requests.get('1').request_status = 'ASSIGNED';
     assert.equal((await request('', { method: 'POST', body })).body.code, 'DUPLICATE_REQUEST');
     // Khác giờ hẹn / khác dịch vụ = đơn mới hợp lệ.
-    assert.equal((await request('', { method: 'POST', body: { ...body, preferred_time: '2026-12-02T09:00:00.000Z' } })).status, 201);
+    assert.equal((await request('', { method: 'POST', body: { ...body, preferred_time: `${day(4)}T09:00:00.000Z` } })).status, 201);
     assert.equal((await request('', { method: 'POST', body: { ...body, items: [{ service_id: '1' }] } })).status, 201);
     assert.equal(fakeRepo.requests.size, 3);
     assert.ok(locked.length >= 4 && locked.every((id) => id === '1'), 'mỗi lần đặt đều khóa hồ sơ khách trước khi kiểm tra trùng');

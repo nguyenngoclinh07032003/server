@@ -88,6 +88,7 @@ export function createFollowUpVisitsService({
       checkWindow(start, end, at);
       const result = await base.inTransaction(async (repo, client) => {
         await workingDays(client).assertBookable(start, { allowOverride: data.allow_non_working_day === true, field: 'scheduled_start' });
+        await workingDays(client).assertBookingWindow(start, { allowOverride: data.allow_outside_booking_window === true, field: 'scheduled_start', now: at });
         const request = await lockRequest(repo, rawId);
         const visit = await repo.latestVisit(request.request_id);
         if (!visit || visit.visit_status !== 'IN_PROGRESS' || !visit.follow_up_reason) {
@@ -184,6 +185,7 @@ export function createFollowUpVisitsService({
         if (timeChanged) {
           checkWindow(start, end, at);
           await workingDays(client).assertBookable(start, { allowOverride: data.allow_non_working_day === true, field: 'scheduled_start' });
+          await workingDays(client).assertBookingWindow(start, { allowOverride: data.allow_outside_booking_window === true, field: 'scheduled_start', now: at });
         }
 
         const reason = sanitizeOrNull(data.reason);
