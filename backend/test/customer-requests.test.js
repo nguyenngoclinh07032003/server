@@ -31,6 +31,12 @@ function createFakeRepository() {
     ['3', { service_id: '3', category_id: '2', service_name: 'Sửa tủ lạnh', base_price: '350000.00', is_active: true, warranty_days: 90 }],
   ]);
 
+  // Hồ sơ tài khoản (user_information): khách 1 chưa nhập SĐT tài khoản, khách 2 đã có.
+  const profiles = new Map([
+    ['10', { full_name: 'Nguyễn Văn A', phone: null }],
+    ['20', { full_name: 'Trần Thị B', phone: '0909999999' }],
+  ]);
+
   const requests = new Map();
   let nextReqId = 1;
   let nextAddrId = 301;
@@ -104,6 +110,25 @@ function createFakeRepository() {
       const record = { address_id: id, customer_id: String(customerId), ...addressData };
       addresses.set(id, record);
       return record;
+    },
+
+    // Hồ sơ tài khoản (user_information) như repository thật: điền SĐT chỉ khi đang trống.
+    profiles,
+    async findProfileContact(userId) {
+      const p = profiles.get(String(userId));
+      return p ? { full_name: p.full_name, phone: p.phone } : null;
+    },
+    async setProfilePhoneIfEmpty(userId, phone) {
+      const p = profiles.get(String(userId));
+      if (!p || p.phone) return 0;
+      p.phone = phone;
+      return 1;
+    },
+    async setCustomerPhoneIfEmpty(customerId, phone) {
+      const c = [...customers.values()].find((x) => x.customer_id === String(customerId));
+      if (!c || c.phone) return 0;
+      c.phone = phone;
+      return 1;
     },
 
     async findActiveServicesByIds(serviceIds) {
@@ -750,6 +775,45 @@ test('Customer addresses: Sửa / xóa địa chỉ của mình; địa chỉ ng
     const del = await call('DELETE', '/101');
     assert.equal(del.status, 200);
     assert.equal((await call('DELETE', '/101')).status, 404);
+  } finally { server.close(); }
+});
+
+test('Sổ địa chỉ: SĐT tài khoản còn trống thì lấy SĐT địa chỉ của chính khách (cùng tên); không lấy SĐT người nhà, không ghi đè', async () => {
+  const { service, fakeRepo } = setup();
+  const { server } = await startServer(service);
+  const base = `http://127.0.0.1:${server.address().port}/api/v1/customer/addresses`;
+  const call = async (method, path, body, token = tokens.CUSTOMER_1) => {
+    const r = await fetch(base + path, { method, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+    return { status: r.status, body: await r.json() };
+  };
+  const newAddr = (contact_name, contact_phone) => ({ address_text: 'Số 12 ngõ 45 Trần Duy Hưng', ward_code: 166, contact_name, contact_phone });
+  try {
+    // Đặt hộ người nhà (tên khác): không lấy SĐT người nhà làm SĐT tài khoản.
+    assert.equal((await call('POST', '', newAddr('Lê Văn Bố', '0911111111'))).status, 201);
+    assert.equal(fakeRepo.profiles.get('10').phone, null);
+    // Địa chỉ của chính khách (cùng tên, khác hoa/thường & khoảng trắng): điền SĐT tài khoản đang trống.
+    assert.equal((await call('POST', '', newAddr('  nguyễn  văn A ', '0356129119'))).status, 201);
+    assert.equal(fakeRepo.profiles.get('10').phone, '0356129119');
+    // Đã có SĐT tài khoản: thêm / sửa địa chỉ không ghi đè.
+    assert.equal((await call('PATCH', '/101', { contact_phone: '0987654321' })).status, 200);
+    assert.equal(fakeRepo.profiles.get('10').phone, '0356129119');
+    assert.equal((await call('POST', '', newAddr('Trần Thị B', '0977777777'), tokens.CUSTOMER_2)).status, 201);
+    assert.equal(fakeRepo.profiles.get('20').phone, '0909999999');
+  } finally { server.close(); }
+});
+
+test('Sổ địa chỉ: sửa địa chỉ của chính khách cũng điền SĐT tài khoản đang trống', async () => {
+  const { service, fakeRepo } = setup();
+  const { server } = await startServer(service);
+  const base = `http://127.0.0.1:${server.address().port}/api/v1/customer/addresses`;
+  try {
+    const r = await fetch(`${base}/101`, {
+      method: 'PATCH', headers: { Authorization: `Bearer ${tokens.CUSTOMER_1}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ contact_phone: '0356129119' }),
+    });
+    assert.equal(r.status, 200);
+    // Địa chỉ 101 đứng tên "Nguyễn Văn A" = tên tài khoản -> lấy SĐT vừa sửa.
+    assert.equal(fakeRepo.profiles.get('10').phone, '0356129119');
   } finally { server.close(); }
 });
 
