@@ -180,6 +180,28 @@ export function createCustomerRequestsRepository(context) {
       return customer;
     },
 
+    // Tên + SĐT tài khoản (user_information, màn "Thông tin cá nhân") để quyết định có điền SĐT từ sổ địa chỉ không.
+    findProfileContact(userId) {
+      return Profile.findOne({ ...options, attributes: ['full_name', 'phone'], where: { user_id: userId }, raw: true });
+    },
+
+    // Điền SĐT tài khoản / hồ sơ khách CHỈ khi đang trống (điều kiện nằm trong câu UPDATE nên không ghi đè số đã có).
+    // Trả số dòng đã ghi (0 = đã có số, không đổi gì).
+    async setProfilePhoneIfEmpty(userId, phone) {
+      const [changed] = await Profile.update(
+        { phone },
+        { ...options, where: { user_id: userId, [Op.or]: [{ phone: null }, { phone: '' }] } },
+      );
+      return changed;
+    },
+    async setCustomerPhoneIfEmpty(customerId, phone) {
+      const [changed] = await Customer.update(
+        { phone },
+        { ...options, where: { customer_id: customerId, [Op.or]: [{ phone: null }, { phone: '' }] } },
+      );
+      return changed;
+    },
+
     // Địa chỉ trong sổ, chỉ khi thuộc đúng khách (không khớp -> null).
     findAddressById(addressId, customerId) {
       return ServiceAddress.findOne({

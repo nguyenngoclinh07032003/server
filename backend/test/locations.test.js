@@ -64,6 +64,10 @@ function fakeAddressRepo() {
       return rec;
     },
     async updateAddress(id, _c, fields) { const a = addresses.get(String(id)); Object.assign(a, fields); return a; },
+    // Điền SĐT tài khoản từ sổ địa chỉ (customer-requests.service): ở đây không có hồ sơ -> không ghi gì.
+    async findProfileContact() { return null; },
+    async setProfilePhoneIfEmpty() { return 0; },
+    async setCustomerPhoneIfEmpty() { return 0; },
   };
 }
 

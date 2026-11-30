@@ -68,6 +68,22 @@ const prepareAddress = (data) => {
   return { ...data, address_text: sanitizeRichText(address_text), ward_code };
 };
 
+// So tên người liên hệ với tên tài khoản: bỏ khoảng trắng thừa, không phân biệt hoa/thường (giữ dấu tiếng Việt).
+const normalizeName = (s) => String(s ?? '').normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase();
+
+// SĐT tài khoản (màn "Thông tin cá nhân") / hồ sơ khách còn trống thì lấy SĐT liên hệ của địa chỉ khách nhập cho
+// CHÍNH MÌNH (tên liên hệ trùng tên tài khoản). Không ghi đè số đã có; không lấy SĐT người nhà khi khách đặt hộ (tên khác).
+// Chạy trong transaction của thao tác địa chỉ. Trả true nếu đã điền SĐT tài khoản.
+async function fillMissingPhoneFromAddress(repo, userId, customer, { contact_name, contact_phone }) {
+  if (!contact_phone) return false;
+  const profile = await repo.findProfileContact(userId);
+  const ownerName = profile?.full_name || customer?.customer_name || '';
+  if (ownerName && normalizeName(ownerName) !== normalizeName(contact_name)) return false;
+  if (customer && !customer.phone) await repo.setCustomerPhoneIfEmpty(customer.customer_id, contact_phone);
+  if (!profile || profile.phone) return false;
+  return (await repo.setProfilePhoneIfEmpty(userId, contact_phone)) > 0;
+}
+
 // Dòng dịch vụ lúc đặt (dùng cho đặt đơn và xem trước tiền):
 //  - gộp dòng trùng dịch vụ (app cũ gửi lặp lại theo số lượng) -> 1 dòng có quantity,
 //    vì service_request_service có UNIQUE (request_id, service_id);
@@ -549,13 +565,15 @@ export function createCustomerRequestsService({
       // Thêm địa chỉ vào sổ (chỉ nhận địa chỉ Hà Nội, xem prepareAddress).
       async addAddress(userId, input) {
         const data = parseOrThrow(newAddressSchema, input, 'Invalid address.', 'body');
-        const result = await transaction(async (client) => {
+        const { result, phoneFilled } = await transaction(async (client) => {
           const repo = repository(client);
           const customer = await repo.findOrCreateCustomer(userId, data.contact_phone || '');
           const created = await repo.createAddress(customer.customer_id, prepareAddress(data));
-          return { address: toAddressDto(created) };
+          const filled = await fillMissingPhoneFromAddress(repo, userId, customer, data);
+          return { result: { address: toAddressDto(created) }, phoneFilled: filled };
         });
         log.operation('CREATE', 'service_address', { addressId: result.address?.address_id });
+        if (phoneFilled) log.operation('UPDATE', 'user_information', { action: 'phone_from_address', userId });
         return result;
       },
 
@@ -1018,7 +1036,7 @@ export function createCustomerRequestsService({
       async updateAddress(userId, rawAddressId, input) {
         const { id: addressId } = parseOrThrow(addressIdParamSchema, { id: rawAddressId }, 'Invalid address ID.', 'params');
         const data = parseOrThrow(updateAddressSchema, input, 'Invalid address.', 'body');
-        const result = await transaction(async (client) => {
+        const { result, phoneFilled } = await transaction(async (client) => {
           const repo = repository(client);
           const customer = await repo.findCustomerByUserId(userId);
           const existing = customer && await repo.findAddressById(addressId, customer.customer_id);
@@ -1030,9 +1048,15 @@ export function createCustomerRequestsService({
             Object.assign(fields, prepareAddress({ address_text: fields.address_text, ward_code: wardCode ?? null }));
           }
           const updated = await repo.updateAddress(addressId, customer.customer_id, fields);
-          return { address: toAddressDto(updated) };
+          // Tên / SĐT sau khi sửa (sửa một phần thì lấy giá trị đang lưu).
+          const filled = await fillMissingPhoneFromAddress(repo, userId, customer, {
+            contact_name: updated?.contact_name ?? existing.contact_name,
+            contact_phone: updated?.contact_phone ?? existing.contact_phone,
+          });
+          return { result: { address: toAddressDto(updated) }, phoneFilled: filled };
         });
         log.operation('UPDATE', 'service_address', { addressId });
+        if (phoneFilled) log.operation('UPDATE', 'user_information', { action: 'phone_from_address', userId });
         return result;
       },
 
