@@ -38,7 +38,7 @@ export function createAuthService({
           const users = repository(client);
           const account = await users.findAccountByIdForShare(userId);
           if (!account || account.account_status !== 'ACTIVE')
-            throw new AppError(401, 'UNAUTHENTICATED', 'Incorrect password.');
+            throw new AppError(401, 'UNAUTHENTICATED', 'Unauthorized.');
           const profile = await users.updateProfile(userId, data);
           if (!profile) throw new AppError(404, 'PROFILE_NOT_FOUND', 'Profile not found.');
           return toPublicProfile(profile);
@@ -55,7 +55,7 @@ export function createAuthService({
           const users = repository(client);
           const account = await users.findCredentialsByUserId(userId);
           if (!account || account.account_status !== 'ACTIVE') {
-            throw new AppError(401, 'UNAUTHENTICATED', 'Incorrect password.');
+            throw new AppError(401, 'UNAUTHENTICATED', 'Unauthorized.');
           }
           // Gõ sai mật khẩu hiện tại là lỗi nhập liệu (400): 401 sẽ khiến app/web tưởng phiên hết hạn và đăng xuất.
           if (!(await verifyPassword(data.current_password, account.password_hash))) {
@@ -74,7 +74,7 @@ export function createAuthService({
           const users = repository(client);
           const account = await users.findCredentialsByUserId(userId);
           if (!account || account.account_status !== 'ACTIVE') {
-            throw new AppError(401, 'UNAUTHENTICATED', 'Incorrect password.');
+            throw new AppError(401, 'UNAUTHENTICATED', 'Unauthorized.');
           }
           // Sai mật khẩu xác nhận: 400 để app không hiểu nhầm là phiên hết hạn.
           if (!(await verifyPassword(data.password, account.password_hash))) {
