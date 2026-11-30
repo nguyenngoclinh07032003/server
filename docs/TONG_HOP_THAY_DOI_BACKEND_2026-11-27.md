@@ -27,7 +27,7 @@ Dành cho: cả nhóm G81. Nhật review phần backend, Duy làm web, Linh làm
   - Khách được **miễn phí kiểm tra tại nhà**. Nếu cần thay linh kiện thì thợ báo giá, linh kiện được giảm theo hạng.
   - Khách gửi yêu cầu (hoặc văn phòng tạo Rework ở Giai đoạn 2) thì hệ thống tạo đơn `warranty_kind = FOLLOW_UP_INSPECTION`, **chỉ sao chép các dịch vụ có bảo hành** từ đơn gốc và tính tiền theo báo giá khách đã duyệt.
 - **Mốc thời gian:**
-  - Cả 2 giai đoạn đều bắt đầu từ ngày sau ngày nghiệm thu PASSED (giờ VN).
+  - Cả 2 giai đoạn đều bắt đầu ngay ngày nghiệm thu PASSED (giờ VN, từ 01/12/2026; trước đó là ngày sau ngày nghiệm thu).
   - Giai đoạn 1 hết sau 3 ngày; Giai đoạn 2 hết hạn vào ngày bắt đầu + max(3 ngày, số ngày bảo hành dịch vụ), nên nối tiếp ngay sau Giai đoạn 1.
 - **API thay đổi:**
   - **Thẻ bảo hành** (`warranty`):

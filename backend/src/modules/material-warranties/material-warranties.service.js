@@ -81,7 +81,7 @@ export function createMaterialWarrantiesService({
     // thợ đã gắn ảnh hóa đơn (yêu cầu 26/11/2026). Chỉ dòng mua ngoài, đã có ảnh hóa đơn, báo giá khách đã duyệt.
     // - Chưa có bảo hành (thợ bỏ trống số ngày): tạo mới, tự sinh mã BHLK-<mã đơn>[-n].
     // - Đã có (thợ nhập lúc báo giá): sửa số ngày / serial / mã hãng; chưa có mã BHLK thì sinh. Dòng thay mới (replaces_id) không sửa.
-    // - Đơn đã nghiệm thu PASSED: bảo hành chạy từ ngày sau ngày nghiệm thu (như kích hoạt lúc nghiệm thu); dòng đang ACTIVE
+    // - Đơn đã nghiệm thu PASSED: bảo hành chạy từ ngày nghiệm thu (như kích hoạt lúc nghiệm thu); dòng đang ACTIVE
     //   giữ ngày bắt đầu, tính lại ngày hết hạn. Chưa nghiệm thu: PENDING, biên bản PASSED sẽ kích hoạt.
     async setExternalWarranty(staffId, rawId, rawItemId, input) {
       const { id, itemId } = base.parseIds({ id: rawId, itemId: rawItemId }, 'Mã không hợp lệ.');

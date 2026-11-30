@@ -11,7 +11,7 @@ Dành cho: Linh (app khách + app thợ), Duy (web văn phòng). Backend làm th
 | Khách được gì | Tái khám / tái sửa chữa lại **miễn phí 100%** cho mọi dịch vụ trong đơn | Miễn phí 100% phí kiểm tra tại nhà; thay linh kiện thì thợ báo giá, linh kiện giảm theo hạng | Đặt đơn mới |
 | Đơn sinh ra khi gửi | Đơn `warranty_kind = REWORK_FREE` (0đ, giữ toàn bộ dịch vụ đơn gốc) | Đơn `warranty_kind = FOLLOW_UP_INSPECTION` (chỉ gồm các dịch vụ có bảo hành) | — |
 
-- Cả hai giai đoạn bắt đầu cùng ngày: **ngày sau ngày nghiệm thu PASSED** (giờ VN, như trước). Giai đoạn 1 hết sau **3 ngày**; Giai đoạn 2 (nếu có dịch vụ bảo hành) hết hạn vào ngày bắt đầu + max(3 ngày, số ngày bảo hành dịch vụ), nối tiếp ngay sau Giai đoạn 1.
+- Cả hai giai đoạn bắt đầu cùng ngày: **ngay ngày nghiệm thu PASSED** (giờ VN; bắt đầu ngay ngày nghiệm thu từ 01/12/2026, trước đó là ngày sau ngày nghiệm thu). Giai đoạn 1 hết sau **3 ngày**; Giai đoạn 2 (nếu có dịch vụ bảo hành) hết hạn vào ngày bắt đầu + max(3 ngày, số ngày bảo hành dịch vụ), nối tiếp ngay sau Giai đoạn 1.
   Ví dụ: nghiệm thu 25/11, dịch vụ sửa điều hòa bảo hành 60 ngày, khách Bạc. Giai đoạn 1 (tái khám 3 ngày) từ 26/11 đến 29/11, Giai đoạn 2 (bảo hành dịch vụ 60 ngày) từ 30/11 đến 25/01/2027.
 - **Đơn chỉ gồm dịch vụ không bảo hành (vệ sinh, bơm ga...):** vẫn có **3 ngày Giai đoạn 1 (tái khám / tái sửa chữa miễn phí)**, nhưng `phase_2 = null` và hết hạn sau 3 ngày.
 - **Giai đoạn 1** giữ toàn bộ dịch vụ của đơn gốc; **Giai đoạn 2** chỉ gồm các dịch vụ có bảo hành (ví dụ đơn "sửa điều hòa + vệ sinh" thì sang Giai đoạn 2 chỉ bảo hành "sửa điều hòa").
@@ -38,7 +38,7 @@ Chi tiết đơn **của khách** giờ cũng có `warranty`; trước đây ch�
 }
 ```
 
-- `current_phase`: `PENDING` (chưa nghiệm thu hoặc đang là ngày nghiệm thu) | `FREE_WARRANTY` | `MEMBERSHIP_SUPPORT` | `EXPIRED`.
+- `current_phase`: `PENDING` (chưa nghiệm thu; từ 01/12/2026 chính ngày nghiệm thu đã là `FREE_WARRANTY`) | `FREE_WARRANTY` | `MEMBERSHIP_SUPPORT` | `EXPIRED`.
 - `allowed_action`: `CLAIM_FREE_REWORK` (giai đoạn 1) | `CLAIM_MEMBER_INSPECTION` (giai đoạn 2) | `BOOK_NEW_REQUEST` (hết hạn) | `null` (chưa bắt đầu).
 - `phase_1` và `phase_2` đều `null` khi dịch vụ không có bảo hành. `phase_2 = null` khi đơn chưa nghiệm thu hoặc là đơn cũ.
 - `remaining_days`: số ngày còn lại tới hạn của giai đoạn đó. Bằng 0 khi đã qua, `null` khi chưa bắt đầu.
@@ -98,7 +98,7 @@ Chi tiết đơn **của khách** giờ cũng có `warranty`; trước đây ch�
 | Tài liệu | Backend | Lý do |
 |---|---|---|
 | Bảng `warranties`, cột `current_phase` lưu sẵn | Thêm 4 cột vào `service_request`; `current_phase` tính lúc đọc | Hệ thống không có bảng `warranties`. Lưu sẵn thì phải có job đổi sang ngày thứ 4 |
-| Mốc là timestamp, cộng giờ từ lúc nghiệm thu | Ngày `YYYY-MM-DD` giờ VN, bắt đầu từ ngày sau nghiệm thu | Giữ luật nhóm đã chốt 24/11 |
+| Mốc là timestamp, cộng giờ từ lúc nghiệm thu | Ngày `YYYY-MM-DD` giờ VN, bắt đầu ngay ngày nghiệm thu | Luật chốt 01/12/2026 (thay luật 24/11 "ngày sau nghiệm thu") |
 | Loại đơn `STANDARD_REQUEST` cho hết hạn | Đơn thường `STANDARD` như cũ; `allowed_action = BOOK_NEW_REQUEST` | Database chỉ có 2 loại đơn `STANDARD` / `WARRANTY`; loại bảo hành nằm ở `warranty_kind` |
 | Mã hạng `COPPER/SILVER/...`, tên "Đồng" | Mã `member/silver/gold/diamond`, tên "Thành viên" giữ nguyên; chỉ đổi số ngày | Đơn và app đang lưu mã cũ. Muốn đổi tên "Thành viên" thành "Đồng" thì app và backend phải đổi cùng lúc |
 | Ví dụ "Hạng Bạc giảm 10% linh kiện" | % giảm giữ như cũ: Bạc 0%, Vàng 5%, Kim cương 10% | Tài liệu chỉ ghi "giảm theo hạng"; số 10% trong ví dụ không khớp bảng hạng |

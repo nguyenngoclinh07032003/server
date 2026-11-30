@@ -29,7 +29,7 @@ export function replacementWindow(old, now = new Date()) {
 // | REPLACED (đã đổi linh kiện mới) | VOID (đã hủy).
 export function materialWarrantyStatus(row, now = new Date()) {
   if (row.warranty_status !== 'ACTIVE') return row.warranty_status;
-  // Đã kích hoạt nhưng chưa tới ngày hiệu lực (ngày sau nghiệm thu) -> vẫn hiện PENDING.
+  // Đã kích hoạt nhưng chưa tới ngày hiệu lực (dữ liệu nghiệm thu trước 01/12/2026 bắt đầu từ hôm sau) -> vẫn hiện PENDING.
   if (vnYmd(now) < ymdOf(row.warranty_start_date)) return 'PENDING';
   const remaining = diffDaysYmd(vnYmd(now), ymdOf(row.warranty_end_date));
   return remaining < 0 ? 'OUT_OF_WARRANTY' : remaining <= EXPIRING_SOON_DAYS ? 'EXPIRING_SOON' : 'VALID';

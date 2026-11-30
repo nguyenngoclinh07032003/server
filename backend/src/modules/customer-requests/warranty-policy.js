@@ -194,7 +194,7 @@ function serviceWarrantyCard(request, now) {
       remaining_days: null, status: window.days ? 'NONE' : 'NO_WARRANTY', terms: null };
   }
   const { startYmd: startsAt, endYmd: expiresAt, days } = window;
-  // Đã nghiệm thu nhưng chưa tới ngày hiệu lực (chính ngày nghiệm thu): vẫn là NONE, kèm ngày bắt đầu / hết hạn.
+  // Ngày bắt đầu còn ở tương lai (dữ liệu nghiệm thu trước 01/12/2026, khi còn bắt đầu từ hôm sau): vẫn là NONE, kèm ngày bắt đầu / hết hạn.
   if (vnYmd(now) < startsAt) {
     return { warranty_code: code, warranty_days: days, starts_at: startsAt, expires_at: expiresAt, remaining_days: null,
       status: 'NONE', terms: null };

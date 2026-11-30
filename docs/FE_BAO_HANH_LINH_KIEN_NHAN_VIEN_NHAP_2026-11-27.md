@@ -41,7 +41,7 @@ Bảo hành linh kiện chỉ được tạo khi dòng báo giá **có số ngà
 - **Dòng đã có bảo hành** (thợ nhập lúc báo giá): sửa số ngày, mã hãng, serial; chưa có mã BHLK thì sinh thêm.
 - **Ngày hiệu lực:**
   - Đơn chưa nghiệm thu: bảo hành ở trạng thái `PENDING`, biên bản nghiệm thu PASSED sẽ kích hoạt như mọi linh kiện khác.
-  - Đơn đã nghiệm thu: bảo hành chạy ngay, tính từ ngày sau ngày nghiệm thu.
+  - Đơn đã nghiệm thu: bảo hành chạy ngay, tính từ ngày nghiệm thu (bắt đầu ngay ngày nghiệm thu từ 01/12/2026).
   - Bảo hành đang chạy mà sửa số ngày: giữ ngày bắt đầu, tính lại ngày hết hạn.
 - Kết quả: `{ "material_warranty": { ...giống quotations[].items[].warranties[] }, "created": true | false }`.
 

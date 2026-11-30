@@ -34,7 +34,7 @@ export function createMaterialWarrantyRepository(context) {
     },
 
     // Nghiệm thu PASSED: kích hoạt các dòng PENDING của đơn thuộc báo giá đã APPROVED.
-    // Bắt đầu = startYmd (ngày sau ngày nghiệm thu, giờ VN — warrantyStartYmd), hết hạn = bắt đầu + số ngày đã chụp. Chạy lại không đổi gì (chỉ PENDING).
+    // Bắt đầu = startYmd (ngày nghiệm thu, giờ VN — warrantyStartYmd), hết hạn = bắt đầu + số ngày đã chụp. Chạy lại không đổi gì (chỉ PENDING).
     // Trả số dòng được kích hoạt.
     async activateForRequest(requestId, startYmd) {
       const rows = await database.query(`
@@ -84,7 +84,7 @@ export function createMaterialWarrantyRepository(context) {
       });
     },
 
-    // Lúc lập biên bản nghiệm thu PASSED đầu tiên của đơn (bảo hành bắt đầu từ hôm sau); null nếu chưa nghiệm thu.
+    // Lúc lập biên bản nghiệm thu PASSED đầu tiên của đơn (bảo hành bắt đầu ngay ngày nghiệm thu); null nếu chưa nghiệm thu.
     async firstPassedAcceptanceAt(requestId) {
       const row = await models.acceptance_record.findOne({
         ...options, raw: true, attributes: ['acceptance_date'],
