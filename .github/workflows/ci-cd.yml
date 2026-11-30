@@ -98,6 +98,9 @@ jobs:
             # --wait: chờ healthcheck của container backend "healthy", lỗi thì job đỏ.
             docker compose up -d --build --wait --wait-timeout 180 backend
             docker image prune -f >/dev/null
+            # Dọn build cache cũ hơn 7 ngày để ổ đĩa VPS không đầy dần; giữ cache gần đây cho lần build sau nhanh.
+            # KHÔNG dùng "docker system prune --volumes": volume chứa dữ liệu PostgreSQL / Redis / ảnh upload.
+            docker builder prune -f --filter until=168h >/dev/null || true
             git log --oneline -1
 
   smoke:
