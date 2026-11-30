@@ -114,10 +114,11 @@ test('Biên bản PASSED kích hoạt bảo hành linh kiện (kể cả dịch 
   const ok = await service.createAcceptance(3, 5, {
     acceptance_outcome: 'PASSED', customer_confirmation_method: 'PAPER', acceptance_date: '2026-11-21T20:00:00Z' });
   // Dịch vụ không có bảo hành: vẫn có GĐ1 (3 ngày tái khám), KHÔNG có GĐ2, và linh kiện vẫn kích hoạt từ 22/11.
-  assert.deepEqual(ok.warranty_started, { warranty_start_date: '2026-11-22', warranty_end_date: '2026-11-25' });
+  // Đặc tả 01/12/2026: dịch vụ không bảo hành -> không ghi ngày bảo hành dịch vụ; linh kiện vẫn kích hoạt.
+  assert.equal(ok.warranty_started, null);
   assert.equal(ok.membership_support_started, null);
   assert.equal(ok.material_warranties_started, 2);
-  assert.equal(updates.length, 1);
+  assert.equal(updates.length, 0);
   assert.deepEqual(calls, [[5, '2026-11-22']], '03:00 ngày 22/11 giờ VN -> hiệu lực ngay 22/11');
 });
 

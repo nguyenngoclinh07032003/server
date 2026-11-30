@@ -35,6 +35,10 @@ export function warrantyDaysForServices(services) {
 // Mã bảo hành điện tử = "BH-" + mã đơn gốc.
 export const warrantyCodeOf = (requestCode) => `BH-${requestCode}`;
 
+// Đơn có bảo hành dịch vụ khi có ít nhất một dịch vụ bảo hành (số ngày chụp lúc đặt > 0). Không có -> không có thẻ BH-,
+// không vào sổ bảo hành, khách không tự gửi yêu cầu bảo hành (đặc tả bảo hành & đơn khắc phục 01/12/2026).
+export const hasServiceWarranty = (request) => Number(request?.warranty_days) > 0;
+
 // Tái khám & bảo hành (dịch vụ và linh kiện) hiệu lực NGAY TỪ ngày nghiệm thu PASSED (ngày hoàn thành), theo giờ VN
 // (01/12/2026; trước đó từ 24/11/2026 là ngày SAU ngày nghiệm thu).
 export const warrantyStartYmd = (acceptedAt = new Date()) => vnYmd(new Date(acceptedAt));
@@ -43,8 +47,11 @@ export const warrantyStartYmd = (acceptedAt = new Date()) => vnYmd(new Date(acce
 // Dùng chung cho văn phòng lập biên bản (office-records) và nghiệm thu tự động payOS (billing).
 // MỌI đơn thường (kể cả dịch vụ không có bảo hành như vệ sinh, bơm ga) đều được hưởng 3 ngày Giai đoạn 1; chỉ ghi một lần.
 // Bắt đầu = ngày nghiệm thu (giờ VN, xem warrantyStartYmd); hết hạn = bắt đầu + 3 ngày.
+// Đặc tả 01/12/2026: đơn KHÔNG có dịch vụ bảo hành (vệ sinh, bơm ga...) không ghi ngày bảo hành nào — 72 giờ khắc phục
+// miễn phí của các đơn này do văn phòng tạo đơn KP- (POST /office/requests/:id/rework), không phải thẻ bảo hành.
 export function warrantyOnAcceptance(request, { outcome, acceptedAt = new Date() } = {}) {
   if (outcome !== 'PASSED' || request?.request_type !== 'STANDARD' || request?.warranty_start_date) return null;
+  if (!hasServiceWarranty(request)) return null;
   const start = warrantyStartYmd(acceptedAt);
   return { warranty_start_date: start, warranty_end_date: addDaysYmd(start, REWORK_FREE_DAYS) };
 }
@@ -167,44 +174,34 @@ function phaseCard(request, p, inspectionFee) {
   };
 }
 
-// Thẻ bảo hành điện tử của một đơn thường (null nếu không phải đơn thường).
-// Các trường cũ (warranty_days, expires_at, remaining_days, status, terms) vẫn là của giai đoạn 1 như trước để app / web cũ
-// không đổi; thêm current_phase, phase_1, phase_2, allowed_action của bảo hành 2 giai đoạn.
-// status: NO_WARRANTY (dịch vụ trong đơn không có bảo hành) | NONE (có bảo hành, chưa nghiệm thu PASSED)
-//       | VALID | EXPIRING_SOON | OUT_OF_WARRANTY; ngày tính theo giờ Việt Nam.
+// Thẻ bảo hành điện tử của một đơn thường. null khi không phải đơn thường HOẶC đơn không có dịch vụ bảo hành
+// (đặc tả 01/12/2026: đơn vệ sinh / bơm ga... trả warranty = null, kể cả đơn cũ đã lỡ ghi ngày giai đoạn 1).
+// Các trường chính (warranty_days, starts_at, expires_at, remaining_days, status, terms) là của BẢO HÀNH DỊCH VỤ
+// (số ngày theo dịch vụ, bắt đầu ngày nghiệm thu); giữ thêm current_phase, phase_1, phase_2, allowed_action cho app / web hiện tại.
+// status: NONE (chưa nghiệm thu PASSED) | VALID | EXPIRING_SOON | OUT_OF_WARRANTY; ngày tính theo giờ Việt Nam.
 export function warrantyInfo(request, now = new Date(), { inspectionFee = env.INSPECTION_FEE_VND } = {}) {
-  if (!request || request.request_type !== 'STANDARD') return null;
-  const card = serviceWarrantyCard(request, now);
+  if (!request || request.request_type !== 'STANDARD' || !hasServiceWarranty(request)) return null;
   const p = warrantyPhases(request, now);
-  return {
-    ...card,
-    // Có giai đoạn 2 thì luôn có thẻ (mã BH-) và ngày bắt đầu (dữ liệu cũ không có giai đoạn 1 vẫn hiện đúng).
-    warranty_code: card.warranty_code ?? (p.supportEnd ? warrantyCodeOf(request.request_code) : null),
-    starts_at: card.starts_at ?? (p.supportEnd ? p.startYmd : null),
-    ...phaseCard(request, p, inspectionFee),
-  };
+  return { ...serviceWarrantyCard(request, p, now), ...phaseCard(request, p, inspectionFee) };
 }
 
-// Thẻ của giai đoạn 1 (bảo hành dịch vụ) — đúng như thẻ bảo hành trước khi có 2 giai đoạn.
-function serviceWarrantyCard(request, now) {
+// Phần chính của thẻ: bảo hành dịch vụ. Hết hạn = cột giai đoạn 2 (đơn nghiệm thu từ 26/11) hoặc bắt đầu + số ngày (đơn cũ).
+function serviceWarrantyCard(request, p, now) {
   const code = warrantyCodeOf(request.request_code);
-  const window = warrantyWindow(request);
-  if (window.state !== 'STARTED') {
-    return { warranty_code: window.days ? code : null, warranty_days: window.days, starts_at: null, expires_at: null,
-      remaining_days: null, status: window.days ? 'NONE' : 'NO_WARRANTY', terms: null };
+  const days = Number(request.membership_support_days) > 0 ? Number(request.membership_support_days) : Number(request.warranty_days);
+  if (!p.startYmd) {
+    return { warranty_code: code, warranty_days: days, starts_at: null, expires_at: null, remaining_days: null, status: 'NONE', terms: null };
   }
-  const { startYmd: startsAt, endYmd: expiresAt, days } = window;
-  // Ngày bắt đầu còn ở tương lai (dữ liệu nghiệm thu trước 01/12/2026, khi còn bắt đầu từ hôm sau): vẫn là NONE, kèm ngày bắt đầu / hết hạn.
+  const startsAt = p.startYmd;
+  const expiresAt = p.supportEnd ?? addDaysYmd(startsAt, days);
+  const terms = `Bảo hành dịch vụ ${days} ngày.`;
+  // Ngày bắt đầu còn ở tương lai (dữ liệu nghiệm thu trước 01/12/2026, khi còn bắt đầu từ hôm sau): vẫn là NONE.
   if (vnYmd(now) < startsAt) {
-    return { warranty_code: code, warranty_days: days, starts_at: startsAt, expires_at: expiresAt, remaining_days: null,
-      status: 'NONE', terms: null };
+    return { warranty_code: code, warranty_days: days, starts_at: startsAt, expires_at: expiresAt, remaining_days: null, status: 'NONE', terms };
   }
   const remaining = diffDaysYmd(vnYmd(now), expiresAt);
   const status = remaining < 0 ? 'OUT_OF_WARRANTY' : remaining <= EXPIRING_SOON_DAYS ? 'EXPIRING_SOON' : 'VALID';
-  return {
-    warranty_code: code, warranty_days: days, starts_at: startsAt, expires_at: expiresAt, remaining_days: remaining, status,
-    terms: `Tái khám / tái sửa chữa miễn phí ${days} ngày cho các hạng mục trong đơn theo biên bản nghiệm thu.`,
-  };
+  return { warranty_code: code, warranty_days: days, starts_at: startsAt, expires_at: expiresAt, remaining_days: remaining, status, terms };
 }
 
 // Các ca 2 tiếng (giờ VN) khách được chọn khi đặt lịch bảo hành; id là chuỗi app gửi lên trong time_slot.
@@ -277,6 +274,12 @@ export function evaluateWarrantyEligibility(original, { openWarranty = null, now
   const base = { request_id: Number(original.request_id) };
   if (original.request_type === 'WARRANTY') {
     return { ...base, eligible: false, reason_code: 'NOT_WARRANTABLE', message: 'This is a warranty request; request warranty on the original request.' };
+  }
+  // Đơn không có dịch vụ bảo hành (vệ sinh, bơm ga...): không có thẻ BH- để gửi; trong 72 giờ sau khi xong khách gọi hotline,
+  // văn phòng tạo đơn khắc phục KP- miễn phí (đặc tả 01/12/2026).
+  if (!hasServiceWarranty(original)) {
+    return { ...base, eligible: false, reason_code: 'NO_WARRANTY',
+      message: 'This request has no service warranty. Within 72 hours after completion, call the hotline for a free rework.' };
   }
   if (!DONE_WARRANTY_STATUSES.includes(original.request_status)) {
     return { ...base, eligible: false, reason_code: 'WARRANTY_NOT_STARTED', message: 'Warranty only starts once the request is completed.' };

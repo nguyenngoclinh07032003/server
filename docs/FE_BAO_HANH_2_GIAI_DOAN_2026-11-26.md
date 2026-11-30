@@ -3,6 +3,11 @@
 Dành cho: Linh (app khách + app thợ), Duy (web văn phòng). Backend làm theo tài liệu
 `HUONG-DAN-TRIEN-KHAI-BAO-HANH-2-GIAI-DOAN-WEB-APP-BE.md`. **App và web bản cũ vẫn chạy được**: chỉ thêm trường mới, không xóa / đổi trường cũ.
 
+> **Cập nhật 01/12/2026** (đặc tả `backend/docs/BACKEND-WARRANTY-REWORK-SPEC-2026-12-01.md`) — các điểm dưới đây thay cho mô tả cũ trong tài liệu này:
+> - Đơn **không có dịch vụ bảo hành** (`warranty_days` null/0: vệ sinh, bơm ga…) **không có thẻ** (`warranty: null`, ngày bảo hành `null`), không vào `GET /office/warranties`; khách gửi bảo hành nhận `409 NO_WARRANTY`. Khắc phục 72 giờ cho đơn này là đơn `KP-` do văn phòng tạo.
+> - Đơn có bảo hành: `status` / `starts_at` / `expires_at` / `warranty_days` của thẻ = **bảo hành dịch vụ** (bắt đầu ngày nghiệm thu, hết hạn = bắt đầu + số ngày). `current_phase`, `phase_1`, `phase_2`, `allowed_action` giữ nguyên.
+> - `POST /office/requests/:id/rework` chỉ trong **đúng 72 giờ** sau khi đơn gốc hoàn thành, luôn `REWORK_FREE`, 0đ, giữ toàn bộ dịch vụ. Quá 72 giờ → **400** `REWORK_WINDOW_EXPIRED`; đã có đơn mở → **409** `REWORK_ALREADY_EXISTS`.
+
 ## 1. Luật mới (tóm tắt — cập nhật 27/11/2026)
 
 | | Giai đoạn 1 `FREE_WARRANTY` (Tái khám / tái sửa chữa) | Giai đoạn 2 `MEMBERSHIP_SUPPORT` (Bảo hành dịch vụ) | Hết hạn `EXPIRED` |
@@ -85,13 +90,12 @@ Chi tiết đơn **của khách** giờ cũng có `warranty`; trước đây ch�
      - "Hỗ trợ Hạng X: N ngày" = `phase_2.title` / `support_days`.
      - "Còn N ngày" = `remaining_days` của giai đoạn đang `is_active`.
 2. **Nút [Tạo Rework]:** vẫn là `POST /office/requests/:id/rework` (body không đổi).
-   - Trước đây chỉ được tạo trong 3 ngày sau khi đơn xong.
-   - Nay tạo được thêm khi đơn gốc còn giai đoạn 1 hoặc 2.
-   - Loại đơn tự chọn: trong 3 ngày đầu hoặc giai đoạn 1 là `REWORK_FREE`, giai đoạn 2 là `FOLLOW_UP_INSPECTION` (lấy hạng và % giảm của đơn gốc).
-   - Hết cả hai giai đoạn thì vẫn báo lỗi 409 `REWORK_WINDOW_EXPIRED`.
+   - Từ 01/12/2026: chỉ tạo được trong **đúng 72 giờ** sau khi đơn gốc hoàn thành (mọi đơn, kể cả vệ sinh), luôn `REWORK_FREE`, 0đ, giữ toàn bộ dịch vụ, gán lại thợ cũ.
+   - Quá 72 giờ → **400** `REWORK_WINDOW_EXPIRED` (trước là 409 và còn tạo được khi đơn gốc còn giai đoạn 1/2). Đơn gốc đang có đơn bảo hành/khắc phục mở → **409** `REWORK_ALREADY_EXISTS` (trước là `WARRANTY_ALREADY_OPEN`).
+   - Còn bảo hành dịch vụ sau 72 giờ: khách gửi yêu cầu bảo hành `BH-` từ app, văn phòng duyệt ở mục 5.
 3. **Modal chi tiết đơn** (mục 4.2): `GET /office/requests/:id`, đọc `warranty` như mục 2. Thanh tiến trình 2 đoạn = `phase_1` / `phase_2`.
 4. **Lập biên bản nghiệm thu PASSED** (`POST /office/requests/:id/acceptance-records`): kết quả trả thêm `membership_support_started` (hạng, số ngày, hạn giai đoạn 2) bên cạnh `warranty_started`.
-5. **Duyệt hồ sơ bảo hành:** chỉ cảnh báo `APPROVED_OUT_OF_WARRANTY` khi đơn gốc đã hết **cả** giai đoạn 2.
+5. **Duyệt hồ sơ bảo hành:** chỉ cảnh báo `APPROVED_OUT_OF_WARRANTY` khi đơn gốc đã hết **cả** giai đoạn 2 hoặc đơn gốc không có bảo hành dịch vụ.
 
 ## 6. Khác với tài liệu gốc (backend chọn để không làm hỏng dữ liệu / app cũ)
 

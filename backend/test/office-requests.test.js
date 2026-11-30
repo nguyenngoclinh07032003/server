@@ -213,7 +213,7 @@ test('Đơn khắc phục trong 3 ngày: tạo đơn WARRANTY nguồn REWORK mi�
     assert.equal(state.refilled.length, 1, 'không cử được thợ chính thì không ghép thợ phụ');
 
     state.openWarranty = { request_id: 101, request_code: 'KP-1' };
-    assert.equal((await call('STAFF', 'POST', '/3/rework', body)).body.code, 'WARRANTY_ALREADY_OPEN');
+    assert.equal((await call('STAFF', 'POST', '/3/rework', body)).body.code, 'REWORK_ALREADY_EXISTS');
     state.openWarranty = null;
     state.completedAt[3] = new Date(Date.now() - 4 * DAY);
     assert.equal((await call('STAFF', 'POST', '/3/rework', body)).body.code, 'REWORK_WINDOW_EXPIRED');
