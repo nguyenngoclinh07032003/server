@@ -68,7 +68,7 @@ export function createPayosClient({ clientId, apiKey, checksumKey, baseUrl = PAY
   // Gọi API payOS kèm header xác thực, có timeout; trả JSON khi code "00".
   // Lưu ý: chưa cấu hình -> 503; mạng lỗi / payOS từ chối -> 502 (AppError).
   async function call(method, path, body) {
-    if (!configured) throw new AppError(503, 'PAYOS_NOT_CONFIGURED', 'payOS is not configured (PAYOS_CLIENT_ID, PAYOS_API_KEY, PAYOS_CHECKSUM_KEY).');
+    if (!configured) throw new AppError(503, 'PAYOS_NOT_CONFIGURED', 'Chuyển khoản tạm thời không khả dụng.');
     let res;
     try {
       res = await fetchImpl(`${baseUrl}${path}`, {
@@ -79,13 +79,13 @@ export function createPayosClient({ clientId, apiKey, checksumKey, baseUrl = PAY
       });
     } catch (error) {
       log.warn(`payOS ${method} ${path} unreachable`, { err: error });
-      throw new AppError(502, 'PAYOS_UNAVAILABLE', 'The payment gateway is not reachable. Please try again.');
+      throw new AppError(502, 'PAYOS_UNAVAILABLE', 'Không kết nối được cổng thanh toán. Vui lòng thử lại.');
     }
     const json = await res.json().catch(() => null);
     // payOS trả code "00" khi thành công; mã khác (vd. orderCode trùng, sai tham số) -> lỗi cổng thanh toán.
     if (!res.ok || !json || json.code !== '00') {
       log.warn(`payOS ${method} ${path} failed`, { meta: { status: res.status, code: json?.code ?? null, desc: json?.desc ?? null } });
-      throw new AppError(502, 'PAYOS_ERROR', 'The payment gateway rejected the request.');
+      throw new AppError(502, 'PAYOS_ERROR', 'Cổng thanh toán đã từ chối yêu cầu.');
     }
     return json;
   }
@@ -102,11 +102,11 @@ export function createPayosClient({ clientId, apiKey, checksumKey, baseUrl = PAY
       // Dữ liệu trả về có chữ ký: không khớp -> không tin (có thể bị chèn giữa đường).
       if (!verifyPayosSignature(json.data, json.signature, checksumKey)) {
         log.warn('payOS create response signature mismatch', { meta: { orderCode } });
-        throw new AppError(502, 'PAYOS_BAD_RESPONSE', 'The payment gateway response could not be verified.');
+        throw new AppError(502, 'PAYOS_BAD_RESPONSE', 'Không xác minh được phản hồi từ cổng thanh toán.');
       }
       const data = json.data;
       if (Number(data.orderCode) !== Number(orderCode) || Number(data.amount) !== Number(amount)) {
-        throw new AppError(502, 'PAYOS_BAD_RESPONSE', 'The payment gateway returned a different order or amount.');
+        throw new AppError(502, 'PAYOS_BAD_RESPONSE', 'Cổng thanh toán trả về mã đơn hoặc số tiền không khớp.');
       }
       return data;
     },

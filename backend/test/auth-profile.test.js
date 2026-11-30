@@ -29,7 +29,7 @@ test('password change rejects wrong password and revokes sessions only after upd
   }) });
   const session = { logoutAll: async id => { assert.equal(id, '1'); calls.push('revoke'); } };
   await assert.rejects(service.changePassword('1', { current_password: 'WrongPassword!',
-    new_password: 'NewPassword123!', confirm_password: 'NewPassword123!' }, session), { status: 401 });
+    new_password: 'NewPassword123!', confirm_password: 'NewPassword123!' }, session), { status: 400, code: 'INVALID_CURRENT_PASSWORD' });
   assert.deepEqual(calls, []);
   await service.changePassword('1', { current_password: 'OldPassword123!',
     new_password: 'NewPassword123!', confirm_password: 'NewPassword123!' }, session);

@@ -14,11 +14,11 @@ const basePriceSchema = z
   .transform(String)
   .superRefine((value, ctx) => {
     if (value.startsWith("-")) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Service price must not be negative." });
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Giá dịch vụ không được âm." });
     } else if (!/^\d{1,13}(\.\d{1,2})?$/.test(value)) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
-        message: "Service price must be a number with at most 13 integer digits and 2 decimal places.",
+        message: "Giá dịch vụ phải là số có tối đa 13 chữ số phần nguyên và 2 chữ số thập phân.",
       });
     }
   });
@@ -66,7 +66,7 @@ export const updateServiceSchema = z
     is_active: z.boolean().optional(),
   })
   .strict()
-  .refine((data) => Object.keys(data).length > 0, "At least one field must be provided to update.");
+  .refine((data) => Object.keys(data).length > 0, "Vui lòng cung cấp ít nhất một trường cần cập nhật.");
 
 // PATCH /services/:id/status — bật / tắt dịch vụ.
 export const serviceStatusSchema = z.object({ is_active: z.boolean() }).strict();
@@ -80,4 +80,4 @@ export const updateServiceImageSchema = z
     sort_order: z.number().int().min(0).max(1000).optional(),
   })
   .strict()
-  .refine((data) => Object.keys(data).length > 0, "Either is_primary or sort_order must be provided.");
+  .refine((data) => Object.keys(data).length > 0, "Vui lòng cung cấp is_primary hoặc sort_order.");

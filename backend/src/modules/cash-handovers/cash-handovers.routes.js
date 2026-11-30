@@ -15,13 +15,13 @@ export function createTechnicianHandoverRoutes(service, sessionService) {
 
   // Khai báo /pending trước để không bị hiểu là ID.
   router.get('/pending', canRead, asyncHandler(async (req, res) =>
-    success(res, { code: 'PENDING_CASH_RETRIEVED', message: 'Pending cash retrieved.', data: await service.listPendingCash(me(req)) })));
+    success(res, { code: 'PENDING_CASH_RETRIEVED', message: 'Đã lấy danh sách tiền mặt chờ bàn giao.', data: await service.listPendingCash(me(req)) })));
   // Các đợt bàn giao của thợ đang đăng nhập.
   router.get('/', canRead, asyncHandler(async (req, res) =>
-    success(res, { code: 'HANDOVERS_RETRIEVED', message: 'Handovers retrieved.', data: await service.listMine(me(req), req.query) })));
+    success(res, { code: 'HANDOVERS_RETRIEVED', message: 'Đã lấy danh sách bàn giao tiền mặt.', data: await service.listMine(me(req), req.query) })));
   // Thợ nộp một đợt bàn giao tiền mặt.
   router.post('/', canWrite, asyncHandler(async (req, res) =>
-    success(res, { status: 201, code: 'HANDOVER_SUBMITTED', message: 'Cash handover submitted.', data: await service.submit(me(req), req.body) })));
+    success(res, { status: 201, code: 'HANDOVER_SUBMITTED', message: 'Đã gửi bàn giao tiền mặt.', data: await service.submit(me(req), req.body) })));
   return router;
 }
 
@@ -34,15 +34,15 @@ export function createOfficeHandoverRoutes(service, sessionService) {
 
   // Danh sách đợt bàn giao của mọi thợ.
   router.get('/', asyncHandler(async (req, res) =>
-    success(res, { code: 'HANDOVERS_RETRIEVED', message: 'Handovers retrieved.', data: await service.listForOffice(req.query) })));
+    success(res, { code: 'HANDOVERS_RETRIEVED', message: 'Đã lấy danh sách bàn giao tiền mặt.', data: await service.listForOffice(req.query) })));
   // Chi tiết một đợt bàn giao.
   router.get('/:id', asyncHandler(async (req, res) =>
-    success(res, { code: 'HANDOVER_RETRIEVED', message: 'Handover retrieved.', data: await service.getForOffice(req.params.id) })));
+    success(res, { code: 'HANDOVER_RETRIEVED', message: 'Đã lấy chi tiết bàn giao tiền mặt.', data: await service.getForOffice(req.params.id) })));
   // Xác nhận / từ chối đợt bàn giao.
   // Lưu ý: chỉ cần một trong OFFICE_WORK_PERMISSIONS, không bắt riêng request.manage như receivables.
   router.post('/:id/confirm', asyncHandler(async (req, res) =>
-    success(res, { code: 'HANDOVER_CONFIRMED', message: 'Cash handover confirmed.', data: await service.confirm(me(req), req.params.id, req.body) })));
+    success(res, { code: 'HANDOVER_CONFIRMED', message: 'Đã xác nhận bàn giao tiền mặt.', data: await service.confirm(me(req), req.params.id, req.body) })));
   router.post('/:id/reject', asyncHandler(async (req, res) =>
-    success(res, { code: 'HANDOVER_REJECTED', message: 'Cash handover rejected.', data: await service.reject(me(req), req.params.id, req.body) })));
+    success(res, { code: 'HANDOVER_REJECTED', message: 'Đã từ chối bàn giao tiền mặt.', data: await service.reject(me(req), req.params.id, req.body) })));
   return router;
 }

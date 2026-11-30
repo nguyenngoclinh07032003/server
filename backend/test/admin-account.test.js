@@ -123,7 +123,9 @@ test('Admin APIs với Sequelize, phân quyền, thu hồi phiên và bảo vệ
       assert.equal((await status(owner.id, 'LOCKED')).result.code, 'CANNOT_LOCK_SELF');
       assert.equal((await status(customer.id, 'LOCKED')).status, 200);
       assert.equal((await request('/auth/profile', { token: customerToken })).status, 401);
-      assert.equal((await request('/auth/login', { method: 'POST', body: { identifier: customer.username, password } })).status, 401);
+      const lockedLogin = await request('/auth/login', { method: 'POST', body: { identifier: customer.username, password } });
+      assert.equal(lockedLogin.status, 403);
+      assert.equal(lockedLogin.result.code, 'ACCOUNT_LOCKED');
       assert.equal((await status(customer.id, 'ACTIVE')).status, 200);
       assert.equal((await request('/auth/profile', { token: customerToken })).status, 401);
       // Phiên cũ đã bị thu hồi khi khóa; các subtest sau cần token CUSTOMER còn hiệu lực.

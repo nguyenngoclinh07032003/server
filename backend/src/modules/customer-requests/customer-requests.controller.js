@@ -10,7 +10,7 @@ export function createCustomerRequestsController(service) {
       return success(res, {
         status: 201,
         code: 'REQUEST_CREATED',
-        message: 'Repair request created.',
+        message: 'Đã tạo đơn sửa chữa.',
         data: result,
       });
     }),
@@ -20,7 +20,7 @@ export function createCustomerRequestsController(service) {
       const result = await service.listRequests(req.auth.account.user_id, req.query);
       return success(res, {
         code: 'REQUESTS_RETRIEVED',
-        message: 'Requests retrieved.',
+        message: 'Đã lấy danh sách đơn.',
         data: result,
       });
     }),
@@ -30,7 +30,7 @@ export function createCustomerRequestsController(service) {
       const result = await service.getRequestDetail(req.auth.account.user_id, req.params.id);
       return success(res, {
         code: 'REQUEST_DETAIL_RETRIEVED',
-        message: 'Request details retrieved.',
+        message: 'Đã lấy chi tiết đơn.',
         data: result,
       });
     }),
@@ -40,7 +40,7 @@ export function createCustomerRequestsController(service) {
       const result = await service.cancelRequest(req.auth.account.user_id, req.params.id, req.body);
       return success(res, {
         code: 'REQUEST_CANCELLED',
-        message: 'Repair request cancelled.',
+        message: 'Đã hủy đơn sửa chữa.',
         data: result,
       });
     }),
@@ -50,7 +50,7 @@ export function createCustomerRequestsController(service) {
       const result = await service.decideQuotation(req.auth.account.user_id, req.params.id, req.body);
       return success(res, {
         code: 'QUOTATION_DECIDED',
-        message: 'Quotation response recorded.',
+        message: 'Đã ghi nhận phản hồi báo giá.',
         data: result,
       });
     }),
@@ -61,7 +61,7 @@ export function createCustomerRequestsController(service) {
       return success(res, {
         status: 201,
         code: 'REVIEW_SUBMITTED',
-        message: 'Service review submitted.',
+        message: 'Đã gửi đánh giá dịch vụ.',
         data: result,
       });
     }),

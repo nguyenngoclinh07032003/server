@@ -123,7 +123,7 @@ test('Tích hợp PostgreSQL: khách xem chẩn đoán, chẩn đoán gửi lặ
     assert.equal(detail.diagnoses[1].symptoms, d1.symptoms);
     assert.equal(detail.diagnoses[1].repair_recommendation, d1.repair_recommendation);
     assert.equal(detail.diagnoses[0].recorded_at, '2026-01-01T03:00:00.000Z');
-    await rejectsWith(customerRequests.getRequestDetail(otherCustUser, requestId), 'FORBIDDEN');
+    await rejectsWith(customerRequests.getRequestDetail(otherCustUser, requestId), 'REQUEST_NOT_FOUND');
 
     // ---------- #3 Biên lai linh kiện mua ngoài ----------
     const { quotation_id: quotationId } = await one(`INSERT INTO hrmss.quotation (quotation_code, request_id, created_by,

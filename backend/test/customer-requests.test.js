@@ -461,8 +461,8 @@ test('Customer requests: Phòng vệ chống BOLA / IDOR (Không cho xem đơn k
 
     // Khách 2 cố tình xem đơn của Khách 1 -> 403 FORBIDDEN (Chặn đứng IDOR!)
     const hackReq = await request('/1', { token: tokens.CUSTOMER_2 });
-    assert.equal(hackReq.status, 403);
-    assert.equal(hackReq.body.code, 'FORBIDDEN');
+    assert.equal(hackReq.status, 404);
+    assert.equal(hackReq.body.code, 'REQUEST_NOT_FOUND');
   } finally {
     server.close();
   }
@@ -529,7 +529,7 @@ test('Customer requests: Khách hàng duyệt báo giá & gửi đánh giá dị
       token: tokens.CUSTOMER_2,
       body: { decision: 'APPROVED' },
     });
-    assert.equal(idorDecide.status, 403);
+    assert.equal(idorDecide.status, 404);
 
     // Khách 1 duyệt báo giá -> Chuyển sang READY_FOR_REPAIR
     const approveRes = await request('/1/quotation-decision', {
@@ -592,7 +592,7 @@ test('Customer requests: Yêu cầu báo giá lại giữ trạng thái đơn, b
     assert.equal(r.quotations[0].quotation_status, 'REVISION_REQUESTED');
     assert.equal(r.quotations[0].revision_note, 'Giá vật tư cao quá');
     // Không còn báo giá SENT -> quyết định tiếp phải chờ báo giá mới
-    assert.equal((await request('/1/quotation-decision', { method: 'POST', body: { decision: 'APPROVED' } })).body.code, 'QUOTATION_NOT_FOUND');
+    assert.equal((await request('/1/quotation-decision', { method: 'POST', body: { decision: 'APPROVED' } })).body.code, 'NO_PENDING_QUOTATION');
   } finally { server.close(); }
 });
 
@@ -634,7 +634,7 @@ test('Customer requests: Sửa đơn khi còn chờ (giữ độ dài khung gi�
     assert.equal((await request('/1', { method: 'PATCH', body: {} })).status, 400);
     assert.equal((await request('/1', { method: 'PATCH', body: { request_status: 'COMPLETED' } })).status, 400);
     assert.equal((await request('/1', { method: 'PATCH', body: { preferred_time_end: at(77) } })).status, 400);
-    assert.equal((await request('/1', { method: 'PATCH', token: tokens.CUSTOMER_2, body: { site_condition: 'nha-pho' } })).status, 403);
+    assert.equal((await request('/1', { method: 'PATCH', token: tokens.CUSTOMER_2, body: { site_condition: 'nha-pho' } })).status, 404);
     // Giờ mới phải cách hiện tại hơn 1 giờ.
     assert.equal((await request('/1', { method: 'PATCH', body: { preferred_time: new Date(Date.now() + 30 * 60e3).toISOString() } })).status, 400);
     // Thợ đang làm / đã xong: không sửa được.
@@ -727,7 +727,7 @@ test('Customer requests: Theo dõi thợ: chỉ lộ vị trí khi đang đến,
     assert.equal((await request('/1/tracking')).body.data.location, null, 'đến nơi rồi thì không trả vị trí');
     fakeRepo.tracking.assignment.assignment_status = 'ENDED';
     assert.equal((await request('/1/tracking')).body.data.technician.phone, null);
-    assert.equal((await request('/1/tracking', { token: tokens.CUSTOMER_2 })).status, 403);
+    assert.equal((await request('/1/tracking', { token: tokens.CUSTOMER_2 })).status, 404);
   } finally { server.close(); }
 });
 

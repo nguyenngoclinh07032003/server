@@ -93,7 +93,7 @@ test('Văn phòng đổi linh kiện mới: dòng cũ REPLACED, dòng mới ACTI
   await assert.rejects(service.void(4, '7', '2', { reason: 'Hủy lần hai' }), { code: 'MATERIAL_WARRANTY_CLOSED' });
 });
 
-test('Biên bản PASSED kích hoạt bảo hành linh kiện (kể cả dịch vụ không có bảo hành), ngày bắt đầu = ngày sau ngày nghiệm thu VN', async () => {
+test('Biên bản PASSED kích hoạt bảo hành linh kiện (kể cả dịch vụ không có bảo hành), ngày bắt đầu = ngày nghiệm thu VN', async () => {
   const calls = [];
   const updates = [];
   const repo = {
@@ -113,12 +113,12 @@ test('Biên bản PASSED kích hoạt bảo hành linh kiện (kể cả dịch 
 
   const ok = await service.createAcceptance(3, 5, {
     acceptance_outcome: 'PASSED', customer_confirmation_method: 'PAPER', acceptance_date: '2026-11-21T20:00:00Z' });
-  // Dịch vụ không có bảo hành: vẫn có GĐ1 (3 ngày tái khám), KHÔNG có GĐ2, và linh kiện vẫn kích hoạt từ 23/11.
-  assert.deepEqual(ok.warranty_started, { warranty_start_date: '2026-11-23', warranty_end_date: '2026-11-26' });
+  // Dịch vụ không có bảo hành: vẫn có GĐ1 (3 ngày tái khám), KHÔNG có GĐ2, và linh kiện vẫn kích hoạt từ 22/11.
+  assert.deepEqual(ok.warranty_started, { warranty_start_date: '2026-11-22', warranty_end_date: '2026-11-25' });
   assert.equal(ok.membership_support_started, null);
   assert.equal(ok.material_warranties_started, 2);
   assert.equal(updates.length, 1);
-  assert.deepEqual(calls, [[5, '2026-11-23']], '03:00 ngày 22/11 giờ VN -> hiệu lực từ 23/11');
+  assert.deepEqual(calls, [[5, '2026-11-22']], '03:00 ngày 22/11 giờ VN -> hiệu lực ngay 22/11');
 });
 
 test('Chi tiết đơn: mỗi dòng báo giá kèm warranties (cũ trước)', () => {

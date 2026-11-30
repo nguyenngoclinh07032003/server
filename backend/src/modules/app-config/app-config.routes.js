@@ -12,7 +12,7 @@ export function createAppConfigRoutes(service = createAppConfigService()) {
   // Cho cache công khai 5 phút. Handler đồng bộ nên không cần asyncHandler.
   router.get('/public', (_req, res) => {
     res.set('Cache-Control', 'public, max-age=300');
-    success(res, { code: 'CONFIG_RETRIEVED', message: 'Public configuration retrieved.', data: service.getPublicConfig() });
+    success(res, { code: 'CONFIG_RETRIEVED', message: 'Đã lấy cấu hình công khai.', data: service.getPublicConfig() });
   });
   return router;
 }

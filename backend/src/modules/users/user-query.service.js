@@ -12,7 +12,7 @@ import { pageMeta } from '../../shared/utils/response.js';
 
 // Kiểm tra đầu vào bằng schema và chuyển lỗi thành định dạng thống nhất của API.
 function parse(schema, input) {
-  return parseOrThrow(schema, input, 'Invalid data.', 'input');
+  return parseOrThrow(schema, input, 'Dữ liệu không hợp lệ.', 'input');
 }
 
 // Các hàm truy vấn nội bộ, chưa phải API công khai.
@@ -58,7 +58,7 @@ export function createUserQueryService({
     async hasPermission(id, code) {
       const userId = parse(userIdSchema, id);
       if (typeof code !== 'string' || !/^[a-z][a-z0-9_.]{0,99}$/.test(code)) {
-        throw new AppError(400, 'VALIDATION_ERROR', 'Invalid permission code.');
+        throw new AppError(400, 'VALIDATION_ERROR', 'Mã quyền không hợp lệ.');
       }
       return permissions.hasPermission(userId, code);
     },

@@ -14,7 +14,7 @@ export function createLocationsRoutes(service = createLocationsService()) {
   router.get('/hanoi/wards', asyncHandler(async (req, res) => {
     // Danh mục gần như không đổi: cho app/web cache 1 ngày.
     res.set('Cache-Control', 'public, max-age=86400');
-    success(res, { code: 'WARDS_RETRIEVED', message: 'Hà Nội wards retrieved.', data: service.listHanoiWards(req.query) });
+    success(res, { code: 'WARDS_RETRIEVED', message: 'Đã lấy danh sách phường/xã Hà Nội.', data: service.listHanoiWards(req.query) });
   }));
   return router;
 }

@@ -56,15 +56,17 @@ test('Thẻ bảo hành: NO_WARRANTY / NONE / VALID / EXPIRING_SOON (<= 7 ngày)
   assert.deepEqual([expired.status, expired.remaining_days], ['OUT_OF_WARRANTY', -5]);
 });
 
-test('Ngày nghiệm thu (bảo hành hiệu lực từ hôm sau): thẻ NONE kèm ngày, chưa gửi yêu cầu bảo hành được', () => {
-  const now = new Date('2026-11-22T03:00:00Z'); // 10:00 ngày 22/11 giờ VN
+test('Ngày nghiệm thu (bảo hành hiệu lực ngay ngày nghiệm thu, từ 01/12/2026): thẻ VALID, gửi yêu cầu bảo hành được; chưa nghiệm thu thì chưa', () => {
+  const now = new Date('2026-11-22T03:00:00Z'); // 10:00 ngày 22/11 giờ VN = ngày nghiệm thu
   const req = { request_id: 1, request_type: 'STANDARD', request_status: 'COMPLETED', request_code: 'REQ-1', warranty_days: 30,
-    warranty_start_date: '2026-11-23', warranty_end_date: '2026-12-23' };
+    warranty_start_date: '2026-11-22', warranty_end_date: '2026-12-22' };
   const card = warrantyInfo(req, now);
-  assert.deepEqual([card.status, card.starts_at, card.expires_at, card.remaining_days], ['NONE', '2026-11-23', '2026-12-23', null]);
-  const check = evaluateWarrantyEligibility(req, { now });
+  assert.deepEqual([card.status, card.starts_at, card.expires_at, card.remaining_days], ['VALID', '2026-11-22', '2026-12-22', 30]);
+  assert.equal(evaluateWarrantyEligibility(req, { now }).eligible, true, 'ngay ngày nghiệm thu đã gửi được');
+  const notAccepted = { ...req, warranty_start_date: null, warranty_end_date: null };
+  assert.equal(warrantyInfo(notAccepted, now).status, 'NONE');
+  const check = evaluateWarrantyEligibility(notAccepted, { now });
   assert.deepEqual([check.eligible, check.reason_code], [false, 'WARRANTY_NOT_STARTED']);
-  assert.equal(evaluateWarrantyEligibility(req, { now: new Date('2026-11-23T03:00:00Z') }).eligible, true, 'từ hôm sau thì gửi được');
 });
 
 function recordsRepo(request) {
@@ -91,12 +93,12 @@ test('Biên bản nghiệm thu PASSED đầu tiên bắt đầu GĐ1 (3 ngày) +
   const failed = await service.createAcceptance(3, 5, { ...passed, acceptance_outcome: 'FAILED' });
   assert.equal(failed.warranty_started, null, 'FAILED không bắt đầu bảo hành');
 
-  // 20:00 UTC ngày 21/11 = 03:00 ngày 22/11 giờ VN -> hiệu lực từ 23/11 (GĐ1 3 ngày -> 26/11; GĐ2 90 ngày -> 21/02/2027).
+  // 20:00 UTC ngày 21/11 = 03:00 ngày 22/11 giờ VN -> hiệu lực ngay 22/11 (GĐ1 3 ngày -> 25/11; GĐ2 90 ngày -> 20/02/2027).
   const first = await service.createAcceptance(3, 5, passed);
-  assert.deepEqual(first.warranty_started, { warranty_start_date: '2026-11-23', warranty_end_date: '2026-11-26' });
+  assert.deepEqual(first.warranty_started, { warranty_start_date: '2026-11-22', warranty_end_date: '2026-11-25' });
   assert.deepEqual(first.membership_support_started,
-    { membership_tier_code: 'member', membership_support_days: 90, membership_support_end_date: '2027-02-21' });
-  assert.equal(repo.state.request.warranty_start_date, '2026-11-23');
+    { membership_tier_code: 'member', membership_support_days: 90, membership_support_end_date: '2027-02-20' });
+  assert.equal(repo.state.request.warranty_start_date, '2026-11-22');
 
   const again = await service.createAcceptance(3, 5, { ...passed, acceptance_date: '2026-11-21T23:00:00Z' });
   assert.equal(again.warranty_started, null);
@@ -111,7 +113,7 @@ test('Ngày nghiệm thu trước ngày sửa xong bị chặn (so theo ngày VN
   assert.equal(repo.state.records.length, 0, 'không ghi biên bản');
   // 00:30 ngày 21/11 giờ VN: cùng ngày sửa xong (sớm hơn giờ sửa xong) vẫn nhận.
   const sameDay = await service.createAcceptance(3, 5, { ...passed, acceptance_date: '2026-11-20T17:30:00Z' });
-  assert.equal(sameDay.warranty_started.warranty_start_date, '2026-11-22');
+  assert.equal(sameDay.warranty_started.warranty_start_date, '2026-11-21');
   await assert.rejects(() => service.updateAcceptance(5, 1, { acceptance_date: '2026-10-01T03:00:00Z' }),
     (e) => e.code === 'VALIDATION_ERROR');
 
@@ -136,7 +138,7 @@ test('Sửa biên bản FAILED -> PASSED cũng bắt đầu GĐ1 (3 ngày); đơ
   const noWarranty = recordsRepo({ ...finished, warranty_days: null });
   const service2 = createOfficeRecordsService({ transaction: (w) => w({}), repository: () => noWarranty });
   const res2 = await service2.createAcceptance(3, 5, passed);
-  assert.deepEqual(res2.warranty_started, { warranty_start_date: '2026-11-23', warranty_end_date: '2026-11-26' });
+  assert.deepEqual(res2.warranty_started, { warranty_start_date: '2026-11-22', warranty_end_date: '2026-11-25' });
   assert.equal(res2.membership_support_started, null);
   assert.equal(noWarranty.state.updates.length, 1);
 });

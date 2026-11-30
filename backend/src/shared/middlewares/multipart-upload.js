@@ -15,11 +15,11 @@ function createParser({ field, maxFiles, maxBytes, fields, fieldSize }) {
   const sizeLabel = `${Math.round(maxBytes / 1048576)} MB`;
   return (req, res, next) => parse(req, res, (error) => {
     if (!error) return next();
-    if (error.code === 'LIMIT_FILE_SIZE') return next(new AppError(413, 'FILE_TOO_LARGE', `Each file must be at most ${sizeLabel}.`));
+    if (error.code === 'LIMIT_FILE_SIZE') return next(new AppError(413, 'FILE_TOO_LARGE', `Mỗi tệp tối đa ${sizeLabel}.`));
     if (error.code === 'LIMIT_FILE_COUNT' || error.code === 'LIMIT_UNEXPECTED_FILE') {
-      return next(new AppError(400, 'INVALID_UPLOAD', `Send at most ${maxFiles} file(s) in the "${field}" field.`));
+      return next(new AppError(400, 'INVALID_UPLOAD', `Chỉ gửi tối đa ${maxFiles} tệp ở trường "${field}".`));
     }
-    return next(new AppError(400, 'INVALID_UPLOAD', 'Could not read the uploaded data.'));
+    return next(new AppError(400, 'INVALID_UPLOAD', 'Không đọc được dữ liệu tải lên.'));
   });
 }
 
@@ -29,7 +29,7 @@ export function multipartFiles({ field, maxFiles, maxBytes }) {
   const parse = createParser({ field, maxFiles, maxBytes, fields: 5, fieldSize: 1024 });
   return (req, res, next) => {
     if (!req.is('multipart/form-data')) {
-      return next(new AppError(415, 'UNSUPPORTED_MEDIA_TYPE', 'Send files using multipart/form-data.'));
+      return next(new AppError(415, 'UNSUPPORTED_MEDIA_TYPE', 'Vui lòng gửi tệp bằng multipart/form-data.'));
     }
     return parse(req, res, next);
   };
@@ -59,7 +59,7 @@ export function optionalMultipartJson({ field, maxFiles, maxBytes }) {
 
 // Các trường chữ của multipart chỉ được có "data": chuỗi JSON object (không gửi thì là {}).
 function parseDataField(body) {
-  const invalidData = new AppError(400, 'INVALID_UPLOAD', 'The "data" field must be a JSON object string.');
+  const invalidData = new AppError(400, 'INVALID_UPLOAD', 'Trường "data" phải là chuỗi JSON dạng đối tượng.');
   const { data, ...others } = body ?? {};
   if (Object.keys(others).length > 0) throw invalidData;
   if (data === undefined) return {};

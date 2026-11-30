@@ -4,11 +4,11 @@ import { Op } from 'sequelize';
 // Bộ lọc dùng chung cho danh sách lịch sử đơn (khách / thợ): tìm theo mã đơn và khoảng ngày.
 // Ngày nhận dạng YYYY-MM-DD theo giờ Việt Nam (+07:00), tính trọn ngày: from 00:00 -> hết ngày to.
 // day: luật kiểm tra một chuỗi ngày hợp lệ dạng YYYY-MM-DD; sai thì báo câu lỗi bên trong.
-const day = z.string().date('Date must be in YYYY-MM-DD format.');
+const day = z.string().date('Ngày phải có định dạng YYYY-MM-DD.');
 
 // Các trường lọc để module khác gộp vào schema của mình (vd. schema danh sách đơn).
 export const historyFilterFields = {
-  search: z.string().trim().max(50, 'Search must be at most 50 characters.').optional(),
+  search: z.string().trim().max(50, 'Từ khóa tìm kiếm tối đa 50 ký tự.').optional(),
   from: day.optional(),
   to: day.optional(),
 };

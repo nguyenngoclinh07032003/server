@@ -75,11 +75,11 @@ test('Thợ bỏ trống số ngày: văn phòng nhập -> tạo bảo hành, t�
     a.material_warranty.external_warranty_code], ['PENDING', 'BHLK-REQ-7-2', 365, 'HANG-9']);
   assert.equal(pending.state.inserted[0].status_changed_by, 4);
 
-  // Nghiệm thu 20:00 UTC 21/11 = 03:00 22/11 giờ VN -> bảo hành từ 23/11 (như lúc nghiệm thu kích hoạt).
+  // Nghiệm thu 20:00 UTC 21/11 = 03:00 22/11 giờ VN -> bảo hành từ 22/11 (như lúc nghiệm thu kích hoạt).
   const accepted = partRepo({ item: external, passedAt: new Date('2026-11-21T20:00:00Z') });
   const b = await make(accepted).setExternalWarranty(4, '7', '70', { warranty_days: 365 });
   assert.deepEqual([accepted.state.inserted[0].warranty_status, b.material_warranty.starts_at, b.material_warranty.expires_at],
-    ['ACTIVE', '2026-11-23', '2027-11-23']);
+    ['ACTIVE', '2026-11-22', '2027-11-22']);
 });
 
 test('Đã có bảo hành (thợ nhập lúc báo giá): sửa số ngày; PENDING + đã nghiệm thu thì kích hoạt; ACTIVE giữ ngày bắt đầu; dòng thay mới không sửa', async () => {
@@ -96,7 +96,7 @@ test('Đã có bảo hành (thợ nhập lúc báo giá): sửa số ngày; PEND
   const act = partRepo({ item: external, open, passedAt: new Date('2026-11-21T20:00:00Z') });
   await make(act).setExternalWarranty(4, '7', '70', { warranty_days: 90, serial_number: null });
   assert.deepEqual([act.state.updated[0].warranty_status, act.state.updated[0].warranty_start_date, act.state.updated[0].warranty_end_date,
-    act.state.updated[0].serial_number], ['ACTIVE', '2026-11-23', '2027-02-21', null]);
+    act.state.updated[0].serial_number], ['ACTIVE', '2026-11-22', '2027-02-20', null]);
 
   const active = partRepo({ item: external, open: { ...open, warranty_status: 'ACTIVE', warranty_code: 'BHLK-REQ-7',
     warranty_start_date: '2026-11-23', warranty_end_date: '2026-12-23' }, passedAt: new Date('2026-11-21T20:00:00Z') });

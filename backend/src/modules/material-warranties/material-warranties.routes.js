@@ -14,14 +14,14 @@ export function createMaterialWarrantiesRoutes(service, sessionService) {
   const me = (req) => req.auth.account.user_id;
 
   router.post('/:id/material-warranties/:warrantyId/replace', canManage, asyncHandler(async (req, res) =>
-    success(res, { code: 'MATERIAL_WARRANTY_REPLACED', message: 'Part replaced under warranty.',
+    success(res, { code: 'MATERIAL_WARRANTY_REPLACED', message: 'Đã thay linh kiện theo bảo hành.',
       data: await service.replace(me(req), req.params.id, req.params.warrantyId, req.body) })));
   router.post('/:id/material-warranties/:warrantyId/void', canManage, asyncHandler(async (req, res) =>
-    success(res, { code: 'MATERIAL_WARRANTY_VOIDED', message: 'Part warranty voided.',
+    success(res, { code: 'MATERIAL_WARRANTY_VOIDED', message: 'Đã hủy bảo hành linh kiện.',
       data: await service.void(me(req), req.params.id, req.params.warrantyId, req.body) })));
   // Văn phòng nhập bảo hành linh kiện mua ngoài sau khi thợ gắn ảnh hóa đơn: { warranty_days, serial_number?, external_warranty_code? }.
   router.put('/:id/quotation-items/:itemId/warranty', canManage, asyncHandler(async (req, res) =>
-    success(res, { code: 'MATERIAL_WARRANTY_SET', message: 'Part warranty saved.',
+    success(res, { code: 'MATERIAL_WARRANTY_SET', message: 'Đã lưu bảo hành linh kiện.',
       data: await service.setExternalWarranty(me(req), req.params.id, req.params.itemId, req.body) })));
   return router;
 }

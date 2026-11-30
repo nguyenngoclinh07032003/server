@@ -11,7 +11,7 @@ export const scheduleFollowUpSchema = z.object({
   scheduled_start: isoDateTime,
   scheduled_end: isoDateTime,
   technician_id: bodyId.optional(),
-  note: z.string().trim().max(500, 'Note must be at most 500 characters.').optional().nullable(),
+  note: z.string().trim().max(500, 'Ghi chú tối đa 500 ký tự.').optional().nullable(),
   ...scheduleOverrideFields,
 }).strict();
 
@@ -20,7 +20,7 @@ export const rescheduleFollowUpSchema = z.object({
   scheduled_start: isoDateTime.optional(),
   scheduled_end: isoDateTime.optional(),
   technician_id: bodyId.optional(),
-  reason: z.string().trim().min(5, 'Reason must be at least 5 characters.').max(500, 'Reason must be at most 500 characters.'),
+  reason: z.string().trim().min(5, 'Lý do phải có ít nhất 5 ký tự.').max(500, 'Lý do tối đa 500 ký tự.'),
   ...scheduleOverrideFields,
 }).strict().refine((d) => d.scheduled_start || d.scheduled_end || d.technician_id,
-  { message: 'Provide a new time or a technician.', path: ['scheduled_start'] });
+  { message: 'Vui lòng nhập giờ mới hoặc chọn thợ.', path: ['scheduled_start'] });

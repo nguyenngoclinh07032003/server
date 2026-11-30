@@ -40,17 +40,17 @@ test('Danh mục ca: tạo ca viết hoa mã, không gửi sortOrder thì xếp 
   assert.equal(repo.calls[1][1].sort_order, 0, 'sortOrder = 0 vẫn được giữ');
 
   await assert.rejects(shifts(repo).create(1, { code: 'S4', name: 'Lỗi', startTime: '08:00', endTime: '08:00' }),
-    { status: 400, code: 'VALIDATION_ERROR', details: [{ field: 'endTime', message: 'endTime must differ from startTime.' }] });
+    { status: 400, code: 'VALIDATION_ERROR', details: [{ field: 'endTime', message: 'Giờ kết thúc phải khác giờ bắt đầu.' }] });
 
   const dup = shiftRepo({ async insertShift() { throw pgError('23505'); } });
   await assert.rejects(shifts(dup).create(1, { code: 'S', name: 'Sáng', startTime: '07:30', endTime: '11:30' }),
-    { status: 409, code: 'SHIFT_CODE_EXISTS', details: [{ field: 'code', message: 'Shift code already exists.' }] });
+    { status: 409, code: 'SHIFT_CODE_EXISTS', details: [{ field: 'code', message: 'Mã ca đã tồn tại.' }] });
 });
 
 test('Danh mục ca: sửa một phần ghép giờ cũ; ghép ra giờ trùng -> 400 không ghi; trùng mã -> 409', async () => {
   const repo = shiftRepo();
   await assert.rejects(shifts(repo).update(1, '3', { endTime: '07:30' }),
-    { status: 400, code: 'VALIDATION_ERROR', details: [{ field: 'endTime', message: 'endTime must differ from startTime.' }] });
+    { status: 400, code: 'VALIDATION_ERROR', details: [{ field: 'endTime', message: 'Giờ kết thúc phải khác giờ bắt đầu.' }] });
   assert.equal(repo.calls.length, 0, 'không ghi khi giờ không hợp lệ');
 
   await shifts(repo).update(2, '3', { name: 'Ca sáng' });
@@ -119,21 +119,21 @@ test('Kỳ công: khóa bảng rồi mới kiểm tra chồng ngày; chồng -> 
 
   const clash = periodRepo({ async overlappingPeriod() { return { pay_month: 11, pay_year: 2026 }; } });
   await assert.rejects(periods(clash).createPeriod(1, newPeriod), {
-    status: 409, code: 'PERIOD_OVERLAP', message: 'The dates overlap period 11/2026.',
-    details: [{ field: 'periodStart', message: 'Overlaps period 11/2026.' }],
+    status: 409, code: 'PERIOD_OVERLAP', message: 'Khoảng ngày bị trùng với kỳ công 11/2026.',
+    details: [{ field: 'periodStart', message: 'Trùng với kỳ công 11/2026.' }],
   });
   assert.ok(!clash.calls.some((c) => c[0] === 'insert'), 'không ghi khi chồng ngày');
 
   const dup = periodRepo({ async insertPeriod() { throw pgError('23505'); } });
   await assert.rejects(periods(dup).createPeriod(1, newPeriod),
-    { status: 409, code: 'PERIOD_EXISTS', message: 'A period for 12/2026 already exists.' });
+    { status: 409, code: 'PERIOD_EXISTS', message: 'Kỳ công 12/2026 đã tồn tại.' });
 
   await assert.rejects(periods(repo).createPeriod(1, { ...newPeriod, periodEnd: '2027-03-01' }),
-    { status: 400, code: 'VALIDATION_ERROR', details: [{ field: 'periodEnd', message: 'A period must be at most 62 days.' }] });
+    { status: 400, code: 'VALIDATION_ERROR', details: [{ field: 'periodEnd', message: 'Kỳ công tối đa 62 ngày.' }] });
 });
 
 test('Kỳ công: sửa ghép ngày mới với ngày cũ, kiểm tra 0–62 ngày và chồng kỳ (trừ chính nó)', async () => {
-  const rangeError = { status: 400, code: 'VALIDATION_ERROR', details: [{ field: 'periodEnd', message: 'periodEnd must be 0-62 days after periodStart.' }] };
+  const rangeError = { status: 400, code: 'VALIDATION_ERROR', details: [{ field: 'periodEnd', message: 'Ngày kết thúc kỳ công phải cách ngày bắt đầu từ 0 đến 62 ngày.' }] };
   const repo = periodRepo();
   await assert.rejects(periods(repo).updatePeriod(1, '4', { periodEnd: '2027-03-15' }), rangeError);
   await assert.rejects(periods(repo).updatePeriod(1, '4', { periodStart: '2027-01-05' }), rangeError, 'bắt đầu sau ngày kết thúc cũ');

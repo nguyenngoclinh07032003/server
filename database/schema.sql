@@ -1,5 +1,5 @@
 -- ==============================================================================
--- HRMSS (SEP490_G81) - CẤU TRÚC DATABASE 42 BẢNG (PostgreSQL >= 15)
+-- HRMSS (SEP490_G81) - CẤU TRÚC DATABASE 57 BẢNG (PostgreSQL >= 15)
 --
 -- Nguồn DUY NHẤT cho cấu trúc DB. Chạy TRƯỚC database/seed.sql.
 --
@@ -22,7 +22,9 @@
 -- SỬA SCHEMA: thêm một PHẦN mới ở CUỐI file này (trước khối KIỂM TRA), bọc BEGIN; ... COMMIT;,
 -- viết idempotent (IF NOT EXISTS / IF EXISTS) rồi chạy lại file trên VPS. Không tạo file migration riêng;
 -- lịch sử thay đổi xem bằng git log -p database/schema.sql.
--- Mỗi bảng phải có đúng một model trong backend/src/db/sequelize.models.js.
+-- 45 bảng có model trong backend/src/db/sequelize.models.js; 12 bảng còn lại truy cập bằng repository SQL thuần
+-- (attendance_day, attendance_entry, attendance_period, employee_violation, leave_request, public_holiday,
+--  salary_allowance, salary_attendance_bonus, salary_position_policy, salary_shift_rate, system_setting, work_shift).
 -- ==============================================================================
 
 

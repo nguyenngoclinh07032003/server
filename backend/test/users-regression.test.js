@@ -465,7 +465,7 @@ test('Tạo/sửa thợ kèm categoryIds: ghi technician_specialty cùng transac
   // Không phải thợ -> 400; danh mục tắt / không tồn tại -> lỗi và không tạo tài khoản.
   await assert.rejects(f.service.update('1', '1', { categoryIds: ['1'] }), { status: 400, code: 'NOT_TECHNICIAN' });
   const before = f.accounts().length;
-  await assert.rejects(f.service.create('1', input('tech3', { categoryIds: ['3'] })), { status: 400, code: 'CATEGORY_INACTIVE' });
+  await assert.rejects(f.service.create('1', input('tech3', { categoryIds: ['3'] })), { status: 409, code: 'CATEGORY_INACTIVE' });
   await assert.rejects(f.service.create('1', input('tech4', { categoryIds: ['99'] })), { status: 404, code: 'CATEGORY_NOT_FOUND' });
   assert.equal(f.accounts().length, before);
 

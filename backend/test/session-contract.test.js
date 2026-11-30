@@ -45,7 +45,7 @@ test('login contract, shared Bearer across endpoints and live role enforcement',
     assert.equal(response.status, 200);
     const body = await response.json();
     assert.deepEqual(Object.keys(body).sort(), ['code', 'data', 'message', 'success']);
-    assert.deepEqual(body, { success: true, code: 'LOGIN_SUCCESS', message: 'Success.', data: {
+    assert.deepEqual(body, { success: true, code: 'LOGIN_SUCCESS', message: 'Thành công.', data: {
       access_token: body.data.access_token, expires_in: 900,
       account: { user_id: 11, username: 'admin_fixture', email: 'private@example.test', role: { role_code: 'ADMIN' } },
     } });
@@ -71,7 +71,7 @@ test('login contract, shared Bearer across endpoints and live role enforcement',
     const me = await fetch(base + '/auth/me', { headers });
     assert.equal(me.status, 200);
     const meBody = await me.json();
-    assert.deepEqual(meBody, { success: true, code: 'OK', message: 'Success.',
+    assert.deepEqual(meBody, { success: true, code: 'OK', message: 'Thành công.',
       data: { ...profile, permissions: ['user.create', 'user.read'] } });
     assert.deepEqual(Object.keys(meBody.data.account).sort(),
       ['user_id', 'username', 'email', 'account_status', 'role', 'created_at', 'updated_at'].sort());
@@ -88,7 +88,7 @@ test('login contract, shared Bearer across endpoints and live role enforcement',
     const profileResponse = await fetch(base + '/auth/profile', { headers });
     assert.equal(profileResponse.status, 200);
     assert.deepEqual(await profileResponse.json(), {
-      success: true, code: 'OK', message: 'Success.', data: profile.profile,
+      success: true, code: 'OK', message: 'Thành công.', data: profile.profile,
     });
     assert.match(profileResponse.headers.get('x-request-id'), /^[0-9a-f-]{36}$/);
     assert.deepEqual((await (await fetch(base + '/auth/profile?user_id=999', { headers })).json()).data, profile.profile);

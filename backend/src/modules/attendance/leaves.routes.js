@@ -23,9 +23,9 @@ export function createLeaveRoutes(service, sessionService) {
   const canRead = requireAnyPermission(P.ATTENDANCE_MANAGE, P.ATTENDANCE_READ_ALL);
   const canManage = requirePermission(P.ATTENDANCE_MANAGE);
 
-  router.get('/me', canClock, ok('LEAVES_RETRIEVED', 'Own leave records retrieved.', (req) => service.listMine(actorOf(req), req.query)));
-  router.get('/', canRead, ok('LEAVES_RETRIEVED', 'Leave records retrieved.', (req) => service.list(req.query)));
-  router.post('/', canManage, ok('LEAVE_RECORDED', 'Leave recorded.', (req) => service.create(actorOf(req), req.body), 201));
-  router.delete('/:id', canManage, ok('LEAVE_CANCELLED', 'Leave cancelled.', (req) => service.cancel(actorOf(req), req.params.id, req.body)));
+  router.get('/me', canClock, ok('LEAVES_RETRIEVED', 'Đã lấy danh sách nghỉ phép của bạn.', (req) => service.listMine(actorOf(req), req.query)));
+  router.get('/', canRead, ok('LEAVES_RETRIEVED', 'Đã lấy danh sách nghỉ phép.', (req) => service.list(req.query)));
+  router.post('/', canManage, ok('LEAVE_RECORDED', 'Đã ghi nhận nghỉ phép.', (req) => service.create(actorOf(req), req.body), 201));
+  router.delete('/:id', canManage, ok('LEAVE_CANCELLED', 'Đã hủy nghỉ phép.', (req) => service.cancel(actorOf(req), req.params.id, req.body)));
   return router;
 }

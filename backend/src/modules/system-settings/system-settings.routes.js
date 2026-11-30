@@ -12,10 +12,10 @@ export function createDispatchSettingsRoutes(service, sessionService) {
   router.use(authenticate(sessionService));
   // Xem cờ tự động phân công.
   router.get('/', requireAnyPermission(...OFFICE_WORK_PERMISSIONS), asyncHandler(async (_req, res) =>
-    success(res, { code: 'DISPATCH_SETTINGS', message: 'Dispatch settings retrieved.', data: await service.getDispatchSettings() })));
+    success(res, { code: 'DISPATCH_SETTINGS', message: 'Đã lấy cài đặt điều phối.', data: await service.getDispatchSettings() })));
   // Bật / tắt tự động phân công.
   router.put('/', requirePermission(PERMISSIONS.REQUEST_MANAGE), asyncHandler(async (req, res) =>
-    success(res, { code: 'DISPATCH_SETTINGS_UPDATED', message: 'Dispatch settings updated.',
+    success(res, { code: 'DISPATCH_SETTINGS_UPDATED', message: 'Đã cập nhật cài đặt điều phối.',
       data: await service.updateDispatchSettings(req.auth.account.user_id, req.body) })));
   return router;
 }

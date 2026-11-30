@@ -152,7 +152,7 @@ test('Technician jobs: RBAC và chống IDOR giữa các thợ', async () => {
     assert.equal(list.body.data.items[0].request.request_code, 'REQ-9');
     assert.equal((await call('', { token: tokens.TECH_B })).body.data.items.length, 0);
     const other = await call('/3/start', { method: 'PATCH', token: tokens.TECH_B });
-    assert.equal(other.status, 403);
+    assert.equal(other.status, 404);
     assert.equal((await call('/999')).status, 404);
     assert.equal((await call('/abc')).status, 400);
   } finally { server.close(); }
@@ -461,7 +461,7 @@ test('Ghi chú sửa chữa: thêm, sửa và xóa ghi chú lưu DB qua /progres
 
     assert.equal((await call('/3/progress/1', { method: 'PATCH', body: { note: '' } })).status, 400);
     assert.equal((await call('/3/progress/999', { method: 'PATCH', body: { note: 'x' } })).status, 404);
-    assert.equal((await call('/3/progress/1', { method: 'PATCH', token: tokens.TECH_B, body: { note: 'x' } })).status, 403);
+    assert.equal((await call('/3/progress/1', { method: 'PATCH', token: tokens.TECH_B, body: { note: 'x' } })).status, 404);
 
     const upd = await call('/3/progress/1', { method: 'PATCH', body: { note: 'Đã thay tụ mới 400V' } });
     assert.equal(upd.status, 200);
@@ -490,7 +490,7 @@ test('Sửa chẩn đoán (SUC-044): PATCH chỉ sửa trường gửi lên, kh�
     assert.equal((await call('/3/diagnosis/1', { method: 'PATCH', body: { findings: 'x' } })).status, 400);
     assert.equal((await call('/3/diagnosis/1', { method: 'PATCH', body: { needs_quotation: true } })).status, 400);
     assert.equal((await call('/3/diagnosis/999', { method: 'PATCH', body: { findings: 'Hở ống đồng' } })).status, 404);
-    assert.equal((await call('/3/diagnosis/1', { method: 'PATCH', token: tokens.TECH_B, body: { findings: 'Hở ống đồng' } })).status, 403);
+    assert.equal((await call('/3/diagnosis/1', { method: 'PATCH', token: tokens.TECH_B, body: { findings: 'Hở ống đồng' } })).status, 404);
 
     const upd = await call('/3/diagnosis/1', { method: 'PATCH', body: { findings: 'Hở ống đồng <script>x</script>' } });
     assert.equal(upd.status, 200);
@@ -518,7 +518,7 @@ test('Gia hạn: thợ đang sửa gửi đề nghị (giờ đề xuất tùy c
     assert.equal((await call('/3/extension', { method: 'POST', body: { reason: 'x' } })).status, 400);
     const past = await call('/3/extension', { method: 'POST', body: { reason: 'Chờ linh kiện', proposed_end: new Date(Date.now() + 60_000).toISOString() } });
     assert.equal(past.status, 400, 'giờ đề xuất phải sau giờ kết thúc hiện tại');
-    assert.equal((await call('/3/extension', { method: 'POST', token: tokens.TECH_B, body: { reason: 'Chờ linh kiện' } })).status, 403);
+    assert.equal((await call('/3/extension', { method: 'POST', token: tokens.TECH_B, body: { reason: 'Chờ linh kiện' } })).status, 404);
 
     const proposed = new Date(Date.now() + 7200_000).toISOString();
     const ok = await call('/3/extension', { method: 'POST', body: { reason: 'Chờ linh kiện', proposed_end: proposed } });
@@ -578,7 +578,7 @@ test('Thợ phụ: không được báo giá / chẩn đoán / hoàn thành; ch�
   await service.updateProcedureStep('54', '3', '12', { status: 'DONE' });
   assert.equal(steps[12].step_status, 'DONE');
 
-  await assert.rejects(service.updateProgress('54', '3', '21', { note: 'Sửa ghi chú của thợ chính' }), leadOnly);
+  await assert.rejects(service.updateProgress('54', '3', '21', { note: 'Sửa ghi chú của thợ chính' }), (e) => e.status === 403 && e.code === 'NOT_OWN_RECORD');
   await service.updateProgress('54', '3', '22', { note: 'Ghi chú của tôi' });
 });
 
@@ -655,7 +655,7 @@ test('Khách không có app (hotline): không báo giá trước khi đi; thợ 
     assert.equal((await approve({ photo_ids: [] })).status, 400, 'bắt buộc có ảnh');
     assert.equal((await approve({ photo_ids: [70], extra: 1 })).status, 400, 'trường lạ');
     assert.equal((await approve({ photo_ids: [71] })).body.code, 'INVALID_PHOTO', 'ảnh không phải của thợ cho việc này');
-    assert.equal((await approve({ photo_ids: [70] }, tokens.TECH_B)).status, 403, 'thợ khác không ghi nhận được');
+    assert.equal((await approve({ photo_ids: [70] }, tokens.TECH_B)).status, 404, 'thợ khác không ghi nhận được');
 
     const ok = await approve({ photo_ids: [70, '70'], note: 'Khách ký trên báo giá giấy' });
     assert.equal(ok.status, 200);

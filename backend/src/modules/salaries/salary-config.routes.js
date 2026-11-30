@@ -19,11 +19,11 @@ export function createSalaryConfigRoutes(service, sessionService) {
 
   // Mỗi nhóm: GET /current (đang áp dụng), GET / (lịch sử, lọc theo người / chức vụ), POST, PATCH /:id, DELETE /:id.
   const crud = (path, name, h) => {
-    router.get(`/${path}/current`, canRead, ok(`${name}_CURRENT_RETRIEVED`, 'Current configuration retrieved.', (req) => h.current(req.query)));
-    router.get(`/${path}`, canRead, ok(`${name}_LIST_RETRIEVED`, 'Configuration history retrieved.', (req) => h.list(req.query)));
-    router.post(`/${path}`, canManage, ok(`${name}_CREATED`, 'Configuration created.', (req) => h.create(actorId(req), req.body), 201));
-    router.patch(`/${path}/:id`, canManage, ok(`${name}_UPDATED`, 'Configuration updated.', (req) => h.update(actorId(req), req.params.id, req.body)));
-    router.delete(`/${path}/:id`, canManage, ok(`${name}_DELETED`, 'Configuration deleted.', async (req) => { await h.remove(req.params.id); return null; }));
+    router.get(`/${path}/current`, canRead, ok(`${name}_CURRENT_RETRIEVED`, 'Đã lấy cấu hình lương hiện hành.', (req) => h.current(req.query)));
+    router.get(`/${path}`, canRead, ok(`${name}_LIST_RETRIEVED`, 'Đã lấy lịch sử cấu hình lương.', (req) => h.list(req.query)));
+    router.post(`/${path}`, canManage, ok(`${name}_CREATED`, 'Đã tạo cấu hình lương.', (req) => h.create(actorId(req), req.body), 201));
+    router.patch(`/${path}/:id`, canManage, ok(`${name}_UPDATED`, 'Đã cập nhật cấu hình lương.', (req) => h.update(actorId(req), req.params.id, req.body)));
+    router.delete(`/${path}/:id`, canManage, ok(`${name}_DELETED`, 'Đã xóa cấu hình lương.', async (req) => { await h.remove(req.params.id); return null; }));
   };
 
   crud('position-policies', 'POSITION_POLICY', {

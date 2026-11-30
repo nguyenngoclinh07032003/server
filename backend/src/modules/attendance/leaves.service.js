@@ -43,15 +43,15 @@ export function createLeavesService({
   // Ghi / hủy nghỉ cho người khác: chỉ người role dưới mình, không tự sửa lịch của chính mình.
   async function assertCanEdit(actor, user) {
     if (String(user.user_id) === String(actor.userId))
-      throw new AppError(403, 'CANNOT_EDIT_OWN_SCHEDULE', 'You cannot change your own shift schedule; ask your manager.');
-    await accountScope.assertCanManage(actor, [user.role_code], 'You can only manage the schedule of staff below your role.');
+      throw new AppError(403, 'CANNOT_EDIT_OWN_SCHEDULE', 'Bạn không thể tự thay đổi lịch ca của mình, vui lòng liên hệ quản lý.');
+    await accountScope.assertCanManage(actor, [user.role_code], 'Bạn chỉ có thể quản lý lịch ca của nhân viên có vai trò thấp hơn bạn.');
   }
 
   // Người phải tồn tại và thuộc nhóm có lịch ca văn phòng.
   function assertOfficeUser(user) {
-    if (!user) throw new AppError(404, 'ACCOUNT_NOT_FOUND', 'User not found.');
+    if (!user) throw new AppError(404, 'ACCOUNT_NOT_FOUND', 'Không tìm thấy người dùng.');
     if (!OFFICE_ROLES.includes(user.role_code))
-      throw new AppError(422, 'SCHEDULE_NOT_APPLICABLE', 'Only office staff have a fixed shift schedule; technicians use technician shifts.');
+      throw new AppError(422, 'SCHEDULE_NOT_APPLICABLE', 'Chỉ nhân viên văn phòng có lịch ca cố định, thợ dùng ca của thợ.');
   }
 
   // Lịch tháng của một người: ca từng ngày, số ca phép có lương đã dùng / hạn mức.
@@ -88,26 +88,26 @@ export function createLeavesService({
     // POST /attendance/leaves — quản lý ghi nghỉ cho nhân viên (một ngày, ca S / C, bỏ trống = cả ngày), kèm lý do.
     // Có hiệu lực ngay; được ghi cả ngày đã qua (sửa lịch). Ca đã chấm công / đã ghi nghỉ thì 409.
     async create(actor, input) {
-      const data = parseOrThrow(leaveCreateSchema, input ?? {}, 'Invalid leave data.');
+      const data = parseOrThrow(leaveCreateSchema, input ?? {}, 'Dữ liệu nghỉ phép không hợp lệ.');
       const result = await base.inTransaction(async (repo, client) => {
         // Khóa người: 2 lần ghi nghỉ cùng lúc đếm suất phép đúng (lần sau thấy lần trước).
         const user = await repo.lockUser(data.userId);
         assertOfficeUser(user);
         await assertCanEdit(actor, user);
         const blocked = await workingDays(client).nonWorking(data.leaveDate);
-        if (blocked) throw new AppError(409, 'NOT_A_WORKING_DAY', 'This day is a Sunday or public holiday; there is no shift to take off.',
+        if (blocked) throw new AppError(409, 'NOT_A_WORKING_DAY', 'Ngày này là Chủ nhật hoặc ngày lễ, không có ca để nghỉ phép.',
           [{ field: 'leaveDate', message: blocked.reason === 'SUNDAY' ? 'SUNDAY' : `HOLIDAY:${blocked.holidayName}` }]);
 
         const shifts = (await repo.officeScheduleShifts(policy.shiftCodes))
           .filter((s) => !data.shiftCodes || data.shiftCodes.includes(s.shift_code));
-        if (!shifts.length) throw new AppError(422, 'SHIFT_NOT_USABLE', 'The office shifts (S / C) are not configured or inactive.');
+        if (!shifts.length) throw new AppError(422, 'SHIFT_NOT_USABLE', 'Ca văn phòng (ca sáng / ca chiều) chưa được cấu hình hoặc đã ngừng hoạt động.');
         const recorded = await repo.recordedOn(data.userId, data.leaveDate);
         const active = await repo.activeLeaves(data.userId, data.leaveDate, data.leaveDate);
         for (const s of shifts) {
           if (recorded.some((r) => String(r.shift_id) === String(s.shift_id)))
-            throw new AppError(409, 'SHIFT_ALREADY_RECORDED', `${s.shift_name} of this day has already been checked in; remove that record first.`);
+            throw new AppError(409, 'SHIFT_ALREADY_RECORDED', `${s.shift_name} của ngày này đã được check-in, vui lòng xóa bản ghi đó trước.`);
           if (active.some((l) => String(l.shift_id) === String(s.shift_id)))
-            throw new AppError(409, 'LEAVE_DUPLICATE', `${s.shift_name} of this day is already marked as leave.`);
+            throw new AppError(409, 'LEAVE_DUPLICATE', `${s.shift_name} của ngày này đã được ghi là nghỉ phép.`);
         }
 
         const { from, to } = monthOf(data.leaveDate);
@@ -131,12 +131,12 @@ export function createLeavesService({
 
     // DELETE /attendance/leaves/:id — quản lý hủy một lần nghỉ (nhân viên đi làm lại như lịch), kèm lý do; trả lại suất phép.
     async cancel(actor, rawId, input) {
-      const { id } = base.parseIds({ id: rawId }, 'Invalid leave ID.');
-      const { reason } = parseOrThrow(leaveCancelSchema, input ?? {}, 'Invalid cancellation.');
+      const { id } = base.parseIds({ id: rawId }, 'Mã nghỉ phép không hợp lệ.');
+      const { reason } = parseOrThrow(leaveCancelSchema, input ?? {}, 'Dữ liệu hủy không hợp lệ.');
       await base.inTransaction(async (repo, client) => {
-        const leave = base.orNotFound(await repo.findLeave(id), 'LEAVE_NOT_FOUND', 'Leave record not found.');
+        const leave = base.orNotFound(await repo.findLeave(id), 'LEAVE_NOT_FOUND', 'Không tìm thấy bản ghi nghỉ phép.');
         await assertCanEdit(actor, leave);
-        if (leave.status !== 'ACTIVE') throw new AppError(409, 'LEAVE_NOT_ACTIVE', 'This leave has already been cancelled.');
+        if (leave.status !== 'ACTIVE') throw new AppError(409, 'LEAVE_NOT_ACTIVE', 'Lượt nghỉ phép này đã được hủy.');
         await repo.updateLeave(id, { status: 'CANCELLED', cancelled_by: actor.userId, cancelled_at: now(), cancel_reason: sanitizeOrNull(reason) });
         await notifier(client).users([leave.user_id], workNotices.leaveCancelled(leave.leave_date, leave.shift_name, sanitizeOrNull(reason)));
       });

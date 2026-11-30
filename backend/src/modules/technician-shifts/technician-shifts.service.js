@@ -54,11 +54,11 @@ const toJob = (a) => ({
 });
 
 // Lỗi 400 về giờ ca, gắn vào trường ends_at.
-const timeIssue = (message) => new AppError(400, 'VALIDATION_ERROR', 'Invalid shift.', [{ field: 'ends_at', message }]);
+const timeIssue = (message) => new AppError(400, 'VALIDATION_ERROR', 'Dữ liệu ca không hợp lệ.', [{ field: 'ends_at', message }]);
 // Giờ kết thúc phải sau giờ bắt đầu và ca không dài quá MAX_SHIFT_HOURS.
 function checkTimes(start, end) {
-  if (end <= start) throw timeIssue('ends_at must be after starts_at.');
-  if (end - start > MAX_SHIFT_HOURS * 3600_000) throw timeIssue(`A shift must be at most ${MAX_SHIFT_HOURS} hours.`);
+  if (end <= start) throw timeIssue('Giờ kết thúc phải sau giờ bắt đầu.');
+  if (end - start > MAX_SHIFT_HOURS * 3600_000) throw timeIssue(`Một ca tối đa ${MAX_SHIFT_HOURS} giờ.`);
 }
 
 // Ca làm việc của thợ (RP3 I.3.3, SUC-038). Chỉ để xem lịch: tự giao thợ (dispatch) KHÔNG dựa vào ca.
@@ -72,14 +72,14 @@ export function createTechnicianShiftsService({
   const base = createBaseService({ transaction, repository });
   // Khóa tài khoản thợ để tạo / sửa ca tuần tự; không phải thợ hoặc không có -> 404.
   const lockTechnician = async (repo, technicianId) =>
-    base.orNotFound(await repo.lockTechnician(technicianId), 'TECHNICIAN_NOT_FOUND', 'Technician not found.');
+    base.orNotFound(await repo.lockTechnician(technicianId), 'TECHNICIAN_NOT_FOUND', 'Không tìm thấy thợ.');
 
   // Báo 409 SHIFT_OVERLAP nếu thợ đã có ca chưa hủy chồng giờ (trừ ca đang sửa).
   async function assertNoOverlap(repo, technicianId, start, end, exceptShiftId = null) {
     const clash = await repo.findOverlap(technicianId, start, end, exceptShiftId);
     if (clash) {
-      throw new AppError(409, 'SHIFT_OVERLAP', 'The technician already has a shift in this time range.',
-        [{ field: 'starts_at', message: `Overlaps shift ${toId(clash.shift_id)}.` }]);
+      throw new AppError(409, 'SHIFT_OVERLAP', 'Thợ đã có ca trong khoảng thời gian này.',
+        [{ field: 'starts_at', message: `Trùng với ca ${toId(clash.shift_id)}.` }]);
     }
   }
 
@@ -109,13 +109,13 @@ export function createTechnicianShiftsService({
 
     // POST /office/shifts — tạo ca cho thợ đang ACTIVE, không chồng ca cũ, rồi báo cho thợ.
     async createShift(actorId, input) {
-      const data = parseOrThrow(createShiftSchema, input ?? {}, 'Invalid shift.');
+      const data = parseOrThrow(createShiftSchema, input ?? {}, 'Dữ liệu ca không hợp lệ.');
       const start = new Date(data.starts_at);
       const end = new Date(data.ends_at);
       checkTimes(start, end);
       const result = await base.inTransaction(async (repo, client) => {
         const tech = await lockTechnician(repo, data.technician_id);
-        if (tech.account_status !== 'ACTIVE') throw new AppError(409, 'TECHNICIAN_INACTIVE', 'The technician account is not active.');
+        if (tech.account_status !== 'ACTIVE') throw new AppError(409, 'TECHNICIAN_INACTIVE', 'Tài khoản thợ không ở trạng thái hoạt động.');
         await assertNoOverlap(repo, data.technician_id, start, end);
         const created = await repo.insertShift({
           technician_id: data.technician_id, starts_at: start, ends_at: end, shift_status: data.shift_status,
@@ -131,18 +131,18 @@ export function createTechnicianShiftsService({
 
     // PATCH /office/shifts/:id — đổi giờ / trạng thái; hủy ca = shift_status CANCELLED. Ca đã hủy không sửa được.
     async updateShift(actorId, rawId, input) {
-      const { id } = base.parseIds({ id: rawId }, 'Invalid shift ID.');
-      const data = parseOrThrow(updateShiftSchema, input ?? {}, 'Invalid shift.');
+      const { id } = base.parseIds({ id: rawId }, 'Mã ca không hợp lệ.');
+      const data = parseOrThrow(updateShiftSchema, input ?? {}, 'Dữ liệu ca không hợp lệ.');
       const result = await base.inTransaction(async (repo, client) => {
-        const found = base.orNotFound(await repo.findShift(id), 'SHIFT_NOT_FOUND', 'Shift not found.');
+        const found = base.orNotFound(await repo.findShift(id), 'SHIFT_NOT_FOUND', 'Không tìm thấy ca.');
         await lockTechnician(repo, found.technician_id);
         const shift = await repo.findShift(id, { forUpdate: true });
-        if (shift.shift_status === 'CANCELLED') throw new AppError(409, 'SHIFT_CANCELLED', 'A cancelled shift cannot be changed.');
+        if (shift.shift_status === 'CANCELLED') throw new AppError(409, 'SHIFT_CANCELLED', 'Không thể thay đổi ca đã bị hủy.');
         const status = data.shift_status ?? shift.shift_status;
         // Đổi sang trạng thái cần lý do mà không gửi lý do: dùng lại lý do cũ nếu có.
         const reason = status === 'AVAILABLE' ? null : (('status_reason' in data) ? sanitizeOrNull(data.status_reason) : shift.status_reason);
         if (status !== 'AVAILABLE' && !reason) {
-          throw new AppError(400, 'VALIDATION_ERROR', 'Invalid shift.', [{ field: 'status_reason', message: 'A reason is required when the shift is not AVAILABLE.' }]);
+          throw new AppError(400, 'VALIDATION_ERROR', 'Dữ liệu ca không hợp lệ.', [{ field: 'status_reason', message: 'Cần nhập lý do khi ca không ở trạng thái sẵn sàng (AVAILABLE).' }]);
         }
         const start = data.starts_at ? new Date(data.starts_at) : new Date(shift.starts_at);
         const end = data.ends_at ? new Date(data.ends_at) : new Date(shift.ends_at);

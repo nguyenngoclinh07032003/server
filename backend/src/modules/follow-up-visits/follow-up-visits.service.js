@@ -33,17 +33,17 @@ const scheduleRules = (data, now) => ({
 
 // Kiểm tra khung giờ tái khám: bắt đầu ở tương lai, kết thúc sau bắt đầu và dài tối đa 12 giờ; sai thì ném 400.
 function checkWindow(start, end, now) {
-  const issue = (field, message) => new AppError(400, 'VALIDATION_ERROR', 'Invalid follow-up schedule.', [{ field, message }]);
-  if (start <= now) throw issue('scheduled_start', 'The follow-up visit must start in the future.');
-  if (end <= start || end - start > MAX_WINDOW_MS) throw issue('scheduled_end', 'End time must be after start time (window of at most 12 hours).');
+  const issue = (field, message) => new AppError(400, 'VALIDATION_ERROR', 'Lịch lượt sửa tiếp không hợp lệ.', [{ field, message }]);
+  if (start <= now) throw issue('scheduled_start', 'Lượt sửa tiếp phải bắt đầu sau thời điểm hiện tại.');
+  if (end <= start || end - start > MAX_WINDOW_MS) throw issue('scheduled_end', 'Giờ kết thúc phải sau giờ bắt đầu (khung giờ tối đa 12 tiếng).');
 }
 
 // Thợ không nhận được lượt này -> 404 / 409 kèm lý do như khi văn phòng giao thợ (dispatch.eligibility).
 // reasons = null nghĩa là không tìm thấy thợ đang hoạt động; mảng rỗng = đủ điều kiện.
 function assertEligible(reasons) {
-  if (!reasons) throw new AppError(404, 'TECHNICIAN_NOT_FOUND', 'Active technician not found.');
+  if (!reasons) throw new AppError(404, 'TECHNICIAN_NOT_FOUND', 'Không tìm thấy thợ đang hoạt động.');
   if (reasons.length) {
-    throw new AppError(409, 'TECHNICIAN_NOT_ELIGIBLE', 'The technician cannot take this follow-up visit.',
+    throw new AppError(409, 'TECHNICIAN_NOT_ELIGIBLE', 'Thợ không thể nhận lượt sửa tiếp này.',
       reasons.map((r) => ({ field: 'technician_id', message: r })));
   }
 }
@@ -64,13 +64,13 @@ export function createFollowUpVisitsService({
   // Kiểm tra id, khóa dòng đơn (FOR UPDATE) và chặn nếu đơn không ở trạng thái đang sửa.
   // Lưu ý: chỉ khóa được khi repo đang chạy trong transaction.
   async function lockRequest(repo, rawId) {
-    const { id } = base.parseIds({ id: rawId }, 'Invalid request ID.');
-    const request = base.orNotFound(await repo.findRequest(id, { forUpdate: true }), 'REQUEST_NOT_FOUND', 'Request not found.');
+    const { id } = base.parseIds({ id: rawId }, 'ID đơn không hợp lệ.');
+    const request = base.orNotFound(await repo.findRequest(id, { forUpdate: true }), 'REQUEST_NOT_FOUND', 'Không tìm thấy đơn.');
     if (request.request_status === 'DIAGNOSED_PENDING_QUOTATION') {
-      throw new AppError(409, 'QUOTATION_PENDING', 'The customer has not decided on the additional quotation yet.');
+      throw new AppError(409, 'QUOTATION_PENDING', 'Khách hàng chưa quyết định về báo giá bổ sung.');
     }
     if (!FOLLOW_UP_STATUSES.includes(request.request_status)) {
-      throw new AppError(409, 'INVALID_REQUEST_STATE', 'Only a request under repair can have a follow-up visit.');
+      throw new AppError(409, 'INVALID_REQUEST_STATE', 'Chỉ đơn đang sửa mới được lên lượt sửa tiếp.');
     }
     return request;
   }
@@ -86,7 +86,7 @@ export function createFollowUpVisitsService({
     // Lưu ý: bỏ trống technician_id = giao lại thợ của lượt trước; xét điều kiện thợ SAU khi đã kết thúc phân công cũ
     // (để thợ cũ không bị tính trùng giờ với chính mình). Thông báo chỉ gửi đi sau khi commit.
     async scheduleFollowUp(staffId, rawId, input) {
-      const data = parseOrThrow(scheduleFollowUpSchema, input ?? {}, 'Invalid follow-up schedule.');
+      const data = parseOrThrow(scheduleFollowUpSchema, input ?? {}, 'Lịch lượt sửa tiếp không hợp lệ.');
       const start = new Date(data.scheduled_start);
       const end = new Date(data.scheduled_end);
       const at = now();
@@ -96,15 +96,15 @@ export function createFollowUpVisitsService({
         const request = await lockRequest(repo, rawId);
         const visit = await repo.latestVisit(request.request_id);
         if (!visit || visit.visit_status !== 'IN_PROGRESS' || !visit.follow_up_reason) {
-          throw new AppError(409, 'FOLLOW_UP_NOT_REQUESTED', 'The technician has not requested a follow-up visit for the current visit.');
+          throw new AppError(409, 'FOLLOW_UP_NOT_REQUESTED', 'Thợ chưa đề nghị lượt sửa tiếp cho lượt sửa hiện tại.');
         }
         if (visit.extension_status === 'PENDING') {
-          throw new AppError(409, 'EXTENSION_PENDING', 'Decide the pending extension request of the current visit first.');
+          throw new AppError(409, 'EXTENSION_PENDING', 'Vui lòng duyệt yêu cầu gia hạn đang chờ của lượt sửa hiện tại trước.');
         }
         const current = await repo.activeAssignmentOfVisit(visit.visit_id);
         const technicianId = data.technician_id ?? (current ? String(current.technician_id) : null);
         if (!technicianId) {
-          throw new AppError(400, 'VALIDATION_ERROR', 'Invalid follow-up schedule.', [{ field: 'technician_id', message: 'Select a technician.' }]);
+          throw new AppError(400, 'VALIDATION_ERROR', 'Lịch lượt sửa tiếp không hợp lệ.', [{ field: 'technician_id', message: 'Vui lòng chọn thợ.' }]);
         }
 
         // Đóng lượt đang dở: thợ xong phần việc của lượt này.
@@ -163,17 +163,17 @@ export function createFollowUpVisitsService({
     // Chỉ áp dụng cho lượt mới nhất (visit_number >= 2) còn SCHEDULED. Đổi giờ thì cập nhật cả giờ hẹn của đơn
     // và ghi lịch sử đổi lịch; khách chỉ được báo khi giờ đổi.
     async rescheduleFollowUp(staffId, rawId, input) {
-      const data = parseOrThrow(rescheduleFollowUpSchema, input ?? {}, 'Invalid follow-up schedule.');
+      const data = parseOrThrow(rescheduleFollowUpSchema, input ?? {}, 'Lịch lượt sửa tiếp không hợp lệ.');
       const at = now();
       const result = await base.inTransaction(async (repo, client) => {
         const request = await lockRequest(repo, rawId);
         const visit = await repo.latestVisit(request.request_id);
         if (!visit || Number(visit.visit_number) < 2 || visit.visit_status !== 'SCHEDULED') {
-          throw new AppError(409, 'NO_SCHEDULED_FOLLOW_UP', 'The request has no follow-up visit waiting to start.');
+          throw new AppError(409, 'NO_SCHEDULED_FOLLOW_UP', 'Đơn không có lượt sửa tiếp nào đang chờ bắt đầu.');
         }
         const current = await repo.activeAssignmentOfVisit(visit.visit_id);
         if (current?.travel_started_at) {
-          throw new AppError(409, 'CANNOT_RESCHEDULE', 'The technician has already departed; the follow-up visit cannot be changed.');
+          throw new AppError(409, 'CANNOT_RESCHEDULE', 'Thợ đã xuất phát, không thể thay đổi lượt sửa tiếp.');
         }
         const start = data.scheduled_start ? new Date(data.scheduled_start) : new Date(visit.scheduled_start);
         const end = data.scheduled_end ? new Date(data.scheduled_end) : new Date(visit.scheduled_end);
@@ -181,10 +181,10 @@ export function createFollowUpVisitsService({
         const technicianId = data.technician_id ?? (current ? String(current.technician_id) : null);
         const techChanged = !current || String(current.technician_id) !== technicianId;
         if (!technicianId) {
-          throw new AppError(400, 'VALIDATION_ERROR', 'Invalid follow-up schedule.', [{ field: 'technician_id', message: 'Select a technician.' }]);
+          throw new AppError(400, 'VALIDATION_ERROR', 'Lịch lượt sửa tiếp không hợp lệ.', [{ field: 'technician_id', message: 'Vui lòng chọn thợ.' }]);
         }
         if (!timeChanged && !techChanged) {
-          throw new AppError(400, 'VALIDATION_ERROR', 'Invalid follow-up schedule.', [{ field: 'scheduled_start', message: 'Nothing to change.' }]);
+          throw new AppError(400, 'VALIDATION_ERROR', 'Lịch lượt sửa tiếp không hợp lệ.', [{ field: 'scheduled_start', message: 'Không có thay đổi nào.' }]);
         }
         if (timeChanged) {
           checkWindow(start, end, at);

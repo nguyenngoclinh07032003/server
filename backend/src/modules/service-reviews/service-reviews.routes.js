@@ -13,7 +13,7 @@ export function createServiceReviewsRoutes(service = createServiceReviewsService
   // Cho phép cache công khai 60 giây (dữ liệu không riêng tư).
   router.get('/:id/reviews', asyncHandler(async (req, res) => {
     res.set('Cache-Control', 'public, max-age=60');
-    success(res, { code: 'SERVICE_REVIEWS_RETRIEVED', message: 'Service reviews retrieved.', data: await service.list(req.params, req.query) });
+    success(res, { code: 'SERVICE_REVIEWS_RETRIEVED', message: 'Đã lấy đánh giá dịch vụ.', data: await service.list(req.params, req.query) });
   }));
   return router;
 }

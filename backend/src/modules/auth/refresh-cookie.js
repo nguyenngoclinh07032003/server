@@ -35,13 +35,13 @@ export function checkAuthOrigin(req, _res, next) {
 
   if (!origin) {
     if (cookieAuthentication) {
-      return next(new AppError(403, 'ORIGIN_FORBIDDEN', 'Invalid request origin.'));
+      return next(new AppError(403, 'ORIGIN_FORBIDDEN', 'Nguồn gửi yêu cầu không hợp lệ.'));
     }
     return next();
   }
 
   if (!isAllowedOrigin(origin)) {
-    return next(new AppError(403, 'ORIGIN_FORBIDDEN', 'Invalid request origin.'));
+    return next(new AppError(403, 'ORIGIN_FORBIDDEN', 'Nguồn gửi yêu cầu không hợp lệ.'));
   }
   next();
 }

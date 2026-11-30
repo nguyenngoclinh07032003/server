@@ -84,7 +84,7 @@ test('Realtime: phòng riêng của tài khoản và phòng đơn chỉ cho ch�
     hub.toUser('57', 'notification:new', { type: 'TEST' });
     assert.deepEqual(await own, { type: 'TEST' });
 
-    assert.deepEqual(await other.emitWithAck('request:subscribe', { request_id: 9 }), { ok: false, code: 'FORBIDDEN', message: 'You do not have access to this request.' });
+    assert.deepEqual(await other.emitWithAck('request:subscribe', { request_id: 9 }), { ok: false, code: 'FORBIDDEN', message: 'Bạn không có quyền truy cập yêu cầu này.' });
     assert.equal((await other.emitWithAck('request:subscribe', { request_id: 'x' })).code, 'VALIDATION_ERROR');
     assert.deepEqual(await owner.emitWithAck('request:subscribe', { request_id: 9 }), { ok: true });
 

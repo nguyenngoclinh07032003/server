@@ -79,7 +79,7 @@ export function createOfficeRecordsService({
   const base = createBaseService({ transaction, repository });
   // Lấy đơn, không có thì ném 404. opts.forUpdate = true để khóa dòng đơn.
   async function requestOr404(repo, requestId, opts) {
-    return base.orNotFound(await repo.findRequest(requestId, opts), 'REQUEST_NOT_FOUND', 'Request not found.');
+    return base.orNotFound(await repo.findRequest(requestId, opts), 'REQUEST_NOT_FOUND', 'Không tìm thấy đơn.');
   }
 
   // Ngày nghiệm thu không được trước ngày đơn được sửa xong (so theo ngày giờ VN): nhập lùi quá xa sẽ làm bảo hành
@@ -89,8 +89,8 @@ export function createOfficeRecordsService({
     const finishedAt = await repo.finishedAt(requestId, FINISHED_STATUSES);
     const finishedYmd = finishedAt ? vnYmd(new Date(finishedAt)) : null;
     if (finishedYmd && vnYmd(acceptanceDate) < finishedYmd) {
-      throw new AppError(400, 'VALIDATION_ERROR', 'Invalid acceptance record.', [{
-        field: 'acceptance_date', message: `Acceptance date cannot be before the repair was finished (${finishedYmd}).`,
+      throw new AppError(400, 'VALIDATION_ERROR', 'Biên bản nghiệm thu không hợp lệ.', [{
+        field: 'acceptance_date', message: `Ngày nghiệm thu không được trước ngày sửa xong (${finishedYmd}).`,
       }]);
     }
   }
@@ -110,7 +110,7 @@ export function createOfficeRecordsService({
     const passed = (await repo.listAcceptances(requestId))
       .find((r) => r.acceptance_outcome === 'PASSED' && String(r.acceptance_id) !== String(exceptId));
     if (passed) {
-      throw new AppError(409, 'ACCEPTANCE_ALREADY_PASSED', 'This request already has a passed acceptance record; update that record instead.',
+      throw new AppError(409, 'ACCEPTANCE_ALREADY_PASSED', 'Đơn đã có biên bản nghiệm thu đạt, vui lòng cập nhật biên bản đó.',
         [{ field: 'acceptance_record_id', message: String(passed.acceptance_id) }]);
     }
   }
@@ -118,7 +118,7 @@ export function createOfficeRecordsService({
   async function finishedRequest(repo, requestId) {
     const request = await requestOr404(repo, requestId, { forUpdate: true });
     if (!FINISHED_STATUSES.includes(request.request_status)) {
-      throw new AppError(409, 'REQUEST_NOT_FINISHED', 'Records can only be created after the repair is finished.');
+      throw new AppError(409, 'REQUEST_NOT_FINISHED', 'Chỉ lập được biên bản nghiệm thu và hóa đơn sau khi sửa xong.');
     }
     return request;
   }
@@ -126,14 +126,14 @@ export function createOfficeRecordsService({
   // Chặn trùng số hóa đơn với hóa đơn khác chưa hủy (bỏ qua hóa đơn exceptId đang sửa).
   async function assertReferenceFree(repo, reference, exceptId = null) {
     if (await repo.findActiveInvoiceByReference(reference, exceptId)) {
-      throw new AppError(409, 'INVOICE_REFERENCE_EXISTS', 'Another active invoice already uses this reference.');
+      throw new AppError(409, 'INVOICE_REFERENCE_EXISTS', 'Số hóa đơn này đã được dùng cho một hóa đơn khác đang hiệu lực.');
     }
   }
 
   return {
     // GET /office/requests/:id/acceptance-records — danh sách biên bản nghiệm thu của đơn (cũ trước).
     async listAcceptances(rawId) {
-      const { id } = base.parseIds({ id: rawId }, 'Invalid request ID.');
+      const { id } = base.parseIds({ id: rawId }, 'ID đơn không hợp lệ.');
       const repo = base.repository();
       await requestOr404(repo, id);
       return { items: (await repo.listAcceptances(id)).map(toAcceptance) };
@@ -144,8 +144,8 @@ export function createOfficeRecordsService({
     // material_warranties_started = số linh kiện vừa kích hoạt bảo hành (0 nếu không có);
     // membership_support_started = giai đoạn 2 vừa mở { membership_tier_code, membership_support_days, membership_support_end_date } hoặc null.
     async createAcceptance(staffId, rawId, input) {
-      const { id } = base.parseIds({ id: rawId }, 'Invalid request ID.');
-      const data = parseOrThrow(createAcceptanceSchema, input ?? {}, 'Invalid acceptance record.', 'body');
+      const { id } = base.parseIds({ id: rawId }, 'ID đơn không hợp lệ.');
+      const data = parseOrThrow(createAcceptanceSchema, input ?? {}, 'Biên bản nghiệm thu không hợp lệ.', 'body');
       const { record, started } = await base.inTransaction(async (repo) => {
         const request = await finishedRequest(repo, id);
         if (data.acceptance_outcome === 'PASSED') await assertNoOtherPassed(repo, id);
@@ -169,12 +169,12 @@ export function createOfficeRecordsService({
     // Lưu ý: không kiểm tra lại trạng thái đơn như khi tạo; bảo hành đã bắt đầu thì giữ nguyên
     // (đổi ngày nghiệm thu hay đổi PASSED -> FAILED đều không sửa ngày bảo hành).
     async updateAcceptance(rawId, rawRecordId, input) {
-      const { id, recordId } = base.parseIds({ id: rawId, recordId: rawRecordId }, 'Invalid ID.');
-      const data = parseOrThrow(updateAcceptanceSchema, input ?? {}, 'Invalid acceptance record.', 'body');
+      const { id, recordId } = base.parseIds({ id: rawId, recordId: rawRecordId }, 'ID không hợp lệ.');
+      const data = parseOrThrow(updateAcceptanceSchema, input ?? {}, 'Biên bản nghiệm thu không hợp lệ.', 'body');
       const { record, started } = await base.inTransaction(async (repo) => {
         const request = await requestOr404(repo, id, { forUpdate: true });
         const found = base.orNotFound(await repo.findAcceptance(recordId, id, { forUpdate: true }),
-          'ACCEPTANCE_RECORD_NOT_FOUND', 'Acceptance record not found for this request.');
+          'ACCEPTANCE_RECORD_NOT_FOUND', 'Không tìm thấy biên bản nghiệm thu của đơn này.');
         const fields = pickDefined(data);
         if (fields.acceptance_date) fields.acceptance_date = new Date(fields.acceptance_date);
         // Kiểm tra ngày sẽ dùng: ngày mới gửi lên, hoặc ngày đang lưu khi biên bản vừa đổi sang PASSED
@@ -195,7 +195,7 @@ export function createOfficeRecordsService({
 
     // GET /office/requests/:id/invoices — danh sách hóa đơn chứng từ của đơn (cũ trước).
     async listInvoices(rawId) {
-      const { id } = base.parseIds({ id: rawId }, 'Invalid request ID.');
+      const { id } = base.parseIds({ id: rawId }, 'ID đơn không hợp lệ.');
       const repo = base.repository();
       await requestOr404(repo, id);
       return { items: (await repo.listInvoices(id)).map(toInvoice) };
@@ -203,8 +203,8 @@ export function createOfficeRecordsService({
 
     // POST /office/requests/:id/invoices — số tiền lấy từ chứng từ văn phòng nhập, server không tự tính.
     async createInvoice(staffId, rawId, input) {
-      const { id } = base.parseIds({ id: rawId }, 'Invalid request ID.');
-      const data = parseOrThrow(createInvoiceSchema, input ?? {}, 'Invalid invoice.', 'body');
+      const { id } = base.parseIds({ id: rawId }, 'ID đơn không hợp lệ.');
+      const data = parseOrThrow(createInvoiceSchema, input ?? {}, 'Hóa đơn không hợp lệ.', 'body');
       const invoice = await base.inTransaction(async (repo) => {
         await finishedRequest(repo, id);
         await assertReferenceFree(repo, data.invoice_reference);
@@ -223,13 +223,13 @@ export function createOfficeRecordsService({
     // PATCH /office/requests/:id/invoices/:invoiceId — sửa thông tin / đổi trạng thái (ISSUED, PAID, CANCELLED).
     // Hóa đơn đã hủy không sửa được nữa (xuất hóa đơn mới thay thế).
     async updateInvoice(rawId, rawInvoiceId, input) {
-      const { id, invoiceId } = base.parseIds({ id: rawId, invoiceId: rawInvoiceId }, 'Invalid ID.');
-      const data = parseOrThrow(updateInvoiceSchema, input ?? {}, 'Invalid invoice.', 'body');
+      const { id, invoiceId } = base.parseIds({ id: rawId, invoiceId: rawInvoiceId }, 'ID không hợp lệ.');
+      const data = parseOrThrow(updateInvoiceSchema, input ?? {}, 'Hóa đơn không hợp lệ.', 'body');
       const invoice = await base.inTransaction(async (repo) => {
         const found = base.orNotFound(await repo.findInvoice(invoiceId, id, { forUpdate: true }),
-          'INVOICE_NOT_FOUND', 'Invoice not found for this request.');
+          'INVOICE_NOT_FOUND', 'Không tìm thấy hóa đơn của đơn này.');
         if (found.invoice_status === 'CANCELLED') {
-          throw new AppError(409, 'INVOICE_CANCELLED', 'A cancelled invoice cannot be changed; issue a new invoice instead.');
+          throw new AppError(409, 'INVOICE_CANCELLED', 'Không thể sửa hóa đơn đã hủy, vui lòng xuất hóa đơn mới.');
         }
         const fields = pickDefined(data);
         const reference = fields.invoice_reference ?? found.invoice_reference;

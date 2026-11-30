@@ -21,17 +21,17 @@ const num = (value) => (value == null ? null : Number(value));
 // Ba loại ghi đè riêng theo nhân viên: cùng luồng thêm / sửa / xóa, khác cột tiền và mã lỗi.
 const RESOURCES = {
   shiftRates: {
-    code: 'SHIFT_RATE', label: 'Shift rate', table: USER_TABLES.shiftRates.table, map: toShiftRate,
+    code: 'SHIFT_RATE', label: 'Đơn giá ca', table: USER_TABLES.shiftRates.table, map: toShiftRate,
     create: shiftRateCreateSchema, update: shiftRateUpdateSchema,
     fields: (d) => ({ rate_per_shift: d.ratePerCa, day_type: d.dayType }),
   },
   allowances: {
-    code: 'ALLOWANCE', label: 'Allowance', table: USER_TABLES.allowances.table, map: toAllowance,
+    code: 'ALLOWANCE', label: 'Phụ cấp', table: USER_TABLES.allowances.table, map: toAllowance,
     create: allowanceCreateSchema, update: allowanceUpdateSchema,
     fields: (d) => ({ amount: d.amount }),
   },
   attendanceBonuses: {
-    code: 'ATTENDANCE_BONUS', label: 'Attendance bonus', table: USER_TABLES.attendanceBonuses.table, map: toAttendanceBonus,
+    code: 'ATTENDANCE_BONUS', label: 'Thưởng chuyên cần', table: USER_TABLES.attendanceBonuses.table, map: toAttendanceBonus,
     create: attendanceBonusCreateSchema, update: attendanceBonusUpdateSchema,
     fields: (d) => ({ bonus_amount: d.bonusAmount }),
   },
@@ -54,7 +54,7 @@ export function createSalaryConfigService({
 } = {}) {
   const base = createBaseService({ transaction, repository });
   // Kiểm tra ID trên URL, sai -> 400.
-  const parseId = (raw, label) => base.parseIds({ id: raw }, `Invalid ${label} ID.`).id;
+  const parseId = (raw, label) => base.parseIds({ id: raw }, `Mã ${label} không hợp lệ.`).id;
   // Hôm nay theo giờ VN (YYYY-MM-DD), mặc định cho asOf.
   const today = () => vnDate(now());
 
@@ -67,7 +67,7 @@ export function createSalaryConfigService({
 
   // Dữ liệu chung cho các API /current: ngày asOf, danh sách nhân viên, ghi đè theo người, chính sách theo chức vụ.
   async function currentContext(resource, query) {
-    const { asOf = today(), includeInactive } = parseOrThrow(currentQuerySchema, query ?? {}, 'Invalid query.');
+    const { asOf = today(), includeInactive } = parseOrThrow(currentQuerySchema, query ?? {}, 'Tham số truy vấn không hợp lệ.');
     const repo = repository();
     const [employees, items] = await Promise.all([repo.listEmployees({ includeInactive }), repo.listUserItems(resource)]);
     const itemsByUser = byKey(items, 'user_id');
@@ -82,24 +82,24 @@ export function createSalaryConfigService({
   function userOps(resource) {
     const r = RESOURCES[resource];
     // Không thấy dòng ghi đè -> 404 <CODE>_NOT_FOUND.
-    const found = (row) => base.orNotFound(row, `${r.code}_NOT_FOUND`, `${r.label} not found.`);
-    const exists = () => new AppError(409, `${r.code}_EXISTS`, `${r.label} already exists for this effective date.`,
-      [{ field: 'effectiveDate', message: 'Another record already uses this effective date.' }]);
+    const found = (row) => base.orNotFound(row, `${r.code}_NOT_FOUND`, `Không tìm thấy ${r.label.toLowerCase()}.`);
+    const exists = () => new AppError(409, `${r.code}_EXISTS`, `${r.label} cho ngày hiệu lực này đã tồn tại.`,
+      [{ field: 'effectiveDate', message: 'Đã có bản ghi khác dùng ngày hiệu lực này.' }]);
 
     return {
       // Lịch sử ghi đè, lọc theo userId nếu có.
       async list(query) {
-        const { userId } = parseOrThrow(userFilterSchema, query ?? {}, 'Invalid query.');
+        const { userId } = parseOrThrow(userFilterSchema, query ?? {}, 'Tham số truy vấn không hợp lệ.');
         return (await repository().listUserItems(resource, { userId })).map(r.map);
       },
 
       // Thêm ghi đè cho nhân viên có cấu hình lương.
       // Lưu ý: trùng ngày hiệu lực bị DB chặn (UNIQUE) và đổi thành 409 *_EXISTS.
       async create(actorId, input) {
-        const data = parseOrThrow(r.create, input ?? {}, `Invalid ${r.label.toLowerCase()}.`);
+        const data = parseOrThrow(r.create, input ?? {}, `${r.label} không hợp lệ.`);
         const row = await base.onUnique(() => base.inTransaction(async (repo) => {
           if (!(await repo.findEmployee(data.userId)))
-            throw new AppError(404, 'EMPLOYEE_NOT_FOUND', 'Employee not found.', [{ field: 'userId', message: 'Employee not found.' }]);
+            throw new AppError(404, 'EMPLOYEE_NOT_FOUND', 'Không tìm thấy nhân viên.', [{ field: 'userId', message: 'Không tìm thấy nhân viên.' }]);
           const rowId = await repo.insertUserItem(resource, {
             user_id: data.userId, ...r.fields(data), effective_date: data.effectiveDate, note: data.note ?? null,
             created_by: actorId, updated_by: actorId,
@@ -113,7 +113,7 @@ export function createSalaryConfigService({
       // Sửa ghi đè (tiền / ngày hiệu lực / ghi chú); không đổi được nhân viên hay loại ngày.
       async update(actorId, rawId, input) {
         const rowId = parseId(rawId, r.label.toLowerCase());
-        const data = parseOrThrow(r.update, input ?? {}, `Invalid ${r.label.toLowerCase()}.`);
+        const data = parseOrThrow(r.update, input ?? {}, `${r.label} không hợp lệ.`);
         const row = await base.onUnique(() => base.inTransaction(async (repo) => {
           found(await repo.findUserItem(resource, rowId));
           await repo.updateUserItem(resource, rowId, {
@@ -141,9 +141,9 @@ export function createSalaryConfigService({
   const allowances = userOps('allowances');
   const attendanceBonuses = userOps('attendanceBonuses');
 
-  const policyFound = (row) => base.orNotFound(row, 'POSITION_POLICY_NOT_FOUND', 'Position policy not found.');
-  const policyExists = () => new AppError(409, 'POSITION_POLICY_EXISTS', 'Position policy already exists for this effective date.',
-    [{ field: 'effectiveDate', message: 'Another policy already uses this effective date.' }]);
+  const policyFound = (row) => base.orNotFound(row, 'POSITION_POLICY_NOT_FOUND', 'Không tìm thấy chính sách chức vụ.');
+  const policyExists = () => new AppError(409, 'POSITION_POLICY_EXISTS', 'Chính sách chức vụ cho ngày hiệu lực này đã tồn tại.',
+    [{ field: 'effectiveDate', message: 'Đã có chính sách khác dùng ngày hiệu lực này.' }]);
 
   return {
     // ------------------------------------------------------------ đơn giá ca
@@ -218,7 +218,7 @@ export function createSalaryConfigService({
     // ------------------------------------------------------------ chính sách chức vụ
     // Mỗi chức vụ đang dùng kèm chính sách có hiệu lực tại asOf (chưa có -> policy null).
     async positionPoliciesCurrent(query) {
-      const { asOf = today() } = parseOrThrow(asOfQuerySchema, query ?? {}, 'Invalid query.');
+      const { asOf = today() } = parseOrThrow(asOfQuerySchema, query ?? {}, 'Tham số truy vấn không hợp lệ.');
       const repo = repository();
       const [positions, policyOf] = await Promise.all([repo.listPositions(), policiesAsOf(repo, asOf)]);
       return positions.map((pos) => {
@@ -229,16 +229,16 @@ export function createSalaryConfigService({
 
     // Lịch sử chính sách của một chức vụ (positionId bắt buộc).
     async listPositionPolicies(query) {
-      const { positionId } = parseOrThrow(positionFilterSchema, query ?? {}, 'Invalid query.');
+      const { positionId } = parseOrThrow(positionFilterSchema, query ?? {}, 'Tham số truy vấn không hợp lệ.');
       return (await repository().listPolicies({ positionId })).map(toPositionPolicy);
     },
 
     // Thêm chính sách cho chức vụ; trùng ngày hiệu lực -> 409 POSITION_POLICY_EXISTS.
     async createPositionPolicy(actorId, input) {
-      const data = parseOrThrow(positionPolicyCreateSchema, input ?? {}, 'Invalid position policy.');
+      const data = parseOrThrow(positionPolicyCreateSchema, input ?? {}, 'Chính sách chức vụ không hợp lệ.');
       const row = await base.onUnique(() => base.inTransaction(async (repo) => {
         if (!(await repo.findPosition(data.positionId)))
-          throw new AppError(404, 'POSITION_NOT_FOUND', 'Position not found.', [{ field: 'positionId', message: 'Position not found.' }]);
+          throw new AppError(404, 'POSITION_NOT_FOUND', 'Không tìm thấy chức vụ.', [{ field: 'positionId', message: 'Không tìm thấy chức vụ.' }]);
         const rowId = await repo.insertPolicy({
           position_id: data.positionId, weekday_rate: data.weekdayRate, sunday_rate: data.sundayRate,
           allowance: data.allowance, attendance_bonus: data.attendanceBonus, effective_date: data.effectiveDate,
@@ -252,8 +252,8 @@ export function createSalaryConfigService({
 
     // Sửa chính sách chức vụ (không đổi được chức vụ); trùng ngày hiệu lực -> 409.
     async updatePositionPolicy(actorId, rawId, input) {
-      const rowId = parseId(rawId, 'position policy');
-      const data = parseOrThrow(positionPolicyUpdateSchema, input ?? {}, 'Invalid position policy.');
+      const rowId = parseId(rawId, 'chính sách chức vụ');
+      const data = parseOrThrow(positionPolicyUpdateSchema, input ?? {}, 'Chính sách chức vụ không hợp lệ.');
       const row = await base.onUnique(() => base.inTransaction(async (repo) => {
         policyFound(await repo.findPolicy(rowId));
         await repo.updatePolicy(rowId, {
@@ -268,7 +268,7 @@ export function createSalaryConfigService({
 
     // Xóa cứng một chính sách chức vụ.
     async deletePositionPolicy(rawId) {
-      const rowId = parseId(rawId, 'position policy');
+      const rowId = parseId(rawId, 'chính sách chức vụ');
       await base.inTransaction(async (repo) => {
         policyFound(await repo.findPolicy(rowId));
         await repo.deletePolicy(rowId);

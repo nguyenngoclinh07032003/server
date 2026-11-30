@@ -60,7 +60,7 @@ export function createSessionController(service) {
     // (App mobile) Thu hồi nhóm phiên bằng refresh token trong body (dùng được khi access token đã hết hạn).
     mobileLogout: asyncHandler(async (req, res) => {
       await service.logoutRefresh(bodyRefreshToken(req));
-      return success(res, { code: 'LOGOUT_SUCCESS', message: 'Logged out.' });
+      return success(res, { code: 'LOGOUT_SUCCESS', message: 'Đã đăng xuất.' });
     }),
 
     // Trả account, profile và permissions của người đang đăng nhập.
@@ -79,7 +79,7 @@ export function createSessionController(service) {
       if (req.auth) await service.logout(req.auth.token);
       else await service.logoutRefresh(readRefreshCookie(req));
       clearRefreshCookie(res);
-      return success(res, { code: 'LOGOUT_SUCCESS', message: 'Logged out successfully.' });
+      return success(res, { code: 'LOGOUT_SUCCESS', message: 'Đã đăng xuất.' });
     }),
 
     // Luôn trả cùng thông báo để không tiết lộ tài khoản có tồn tại hay không.
@@ -87,7 +87,7 @@ export function createSessionController(service) {
       await service.forgotPassword(req.body, req.ip);
       return success(res, {
         code: 'PASSWORD_RESET_REQUESTED',
-        message: 'If the account exists and has an email, a password reset code has been sent. The code is valid for 10 minutes.',
+        message: 'Nếu tài khoản tồn tại và có email, mã đặt lại mật khẩu đã được gửi. Mã có hiệu lực trong 10 phút.',
       });
     }),
 
@@ -97,7 +97,7 @@ export function createSessionController(service) {
       clearRefreshCookie(res);
       return success(res, {
         code: 'PASSWORD_RESET',
-        message: 'Password reset successfully. Please log in again.',
+        message: 'Đã đặt lại mật khẩu. Vui lòng đăng nhập lại.',
       });
     }),
 
@@ -105,7 +105,7 @@ export function createSessionController(service) {
     logoutAll: asyncHandler(async (req, res) => {
       await service.logoutAll(req.auth.account.user_id);
       clearRefreshCookie(res);
-      return success(res, { code: 'LOGOUT_ALL_SUCCESS', message: 'Logged out of all devices successfully.' });
+      return success(res, { code: 'LOGOUT_ALL_SUCCESS', message: 'Đã đăng xuất khỏi tất cả thiết bị.' });
     }),
   };
 }

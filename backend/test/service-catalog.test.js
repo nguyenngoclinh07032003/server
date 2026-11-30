@@ -261,8 +261,8 @@ test('Admin services: tạo dịch vụ, dữ liệu sai, trùng tên và danh m
     assert.equal(priceAsString.body.data.service.description, null);
 
     const invalidBodies = [
-      [{ category_id: '1', service_name: 'Giá âm', base_price: -1 }, 'base_price', 'Service price must not be negative.'],
-      [{ category_id: '1', service_name: 'Giá âm chuỗi', base_price: '-0.01' }, 'base_price', 'Service price must not be negative.'],
+      [{ category_id: '1', service_name: 'Giá âm', base_price: -1 }, 'base_price', 'Giá dịch vụ không được âm.'],
+      [{ category_id: '1', service_name: 'Giá âm chuỗi', base_price: '-0.01' }, 'base_price', 'Giá dịch vụ không được âm.'],
       [{ category_id: '1', service_name: 'Giá lẻ', base_price: '10.123' }, 'base_price'],
       [{ category_id: '1', service_name: 'Giá quá lớn', base_price: '10000000000000' }, 'base_price'],
       [{ category_id: '1', service_name: 'Giá chữ', base_price: 'abc' }, 'base_price'],
@@ -802,7 +802,7 @@ test('Excel: export kèm ảnh, import tạo/sửa + ảnh cột new_images, l�
       { category_id: 3, service_name: 'Sửa quạt mới', base_price: 1000, newImage: png },
     ]));
     assert.equal(inactive.status, 409);
-    assert.match(inactive.body.message, /^Row 2: /);
+    assert.match(inactive.body.message, /^Dòng 2: /);
     assert.equal(countFiles(), filesBefore);
 
     // Không phải file Excel / thiếu cột bắt buộc / không có quyền.

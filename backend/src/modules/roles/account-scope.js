@@ -35,7 +35,7 @@ export function createAccountScope({ permissionsForRole = (code) => accessContro
     isBelow,
 
     /** Ném 403 nếu có role nào trong danh sách không nằm dưới người thao tác. */
-    async assertCanManage(actor, roleCodes, message = 'You do not have permission to manage accounts with this role.') {
+    async assertCanManage(actor, roleCodes, message = 'Bạn không có quyền quản lý tài khoản thuộc vai trò này.') {
       for (const code of roleCodes) {
         if (!(await isBelow(actor, code))) throw new AppError(403, 'FORBIDDEN', message);
       }
@@ -51,5 +51,5 @@ export function createAccountScope({ permissionsForRole = (code) => accessContro
 
 /** Ném 403 nếu người thao tác thiếu quyền (kiểm tra lại trong transaction, không chỉ ở route). */
 export function assertPermission(actor, code) {
-  if (!actor.permissions.has(code)) throw new AppError(403, 'FORBIDDEN', 'You do not have permission to perform this action.');
+  if (!actor.permissions.has(code)) throw new AppError(403, 'FORBIDDEN', 'Bạn không có quyền thực hiện thao tác này.');
 }

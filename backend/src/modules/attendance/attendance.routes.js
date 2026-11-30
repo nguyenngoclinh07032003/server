@@ -20,11 +20,11 @@ export function createShiftRoutes(service, sessionService) {
   router.use(authenticate(sessionService));
   const canRead = requireAnyPermission(P.ATTENDANCE_CONFIG_MANAGE, P.ATTENDANCE_READ_ALL);
   const canManage = requirePermission(P.ATTENDANCE_CONFIG_MANAGE);
-  router.get('/', canRead, ok('SHIFTS_RETRIEVED', 'Shifts retrieved.', () => service.list()));
-  router.get('/:id', canRead, ok('SHIFT_RETRIEVED', 'Shift retrieved.', (req) => service.get(req.params.id)));
-  router.post('/', canManage, ok('SHIFT_CREATED', 'Shift created.', (req) => service.create(actorOf(req).userId, req.body), 201));
-  router.patch('/:id', canManage, ok('SHIFT_UPDATED', 'Shift updated.', (req) => service.update(actorOf(req).userId, req.params.id, req.body)));
-  router.delete('/:id', canManage, ok('SHIFT_DELETED', 'Shift deleted.', async (req) => { await service.remove(req.params.id); return null; }));
+  router.get('/', canRead, ok('SHIFTS_RETRIEVED', 'Đã lấy danh sách ca.', () => service.list()));
+  router.get('/:id', canRead, ok('SHIFT_RETRIEVED', 'Đã lấy ca.', (req) => service.get(req.params.id)));
+  router.post('/', canManage, ok('SHIFT_CREATED', 'Đã tạo ca.', (req) => service.create(actorOf(req).userId, req.body), 201));
+  router.patch('/:id', canManage, ok('SHIFT_UPDATED', 'Đã cập nhật ca.', (req) => service.update(actorOf(req).userId, req.params.id, req.body)));
+  router.delete('/:id', canManage, ok('SHIFT_DELETED', 'Đã xóa ca.', async (req) => { await service.remove(req.params.id); return null; }));
   return router;
 }
 
@@ -34,11 +34,11 @@ export function createAttendancePeriodRoutes(service, sessionService) {
   router.use(authenticate(sessionService));
   const canRead = requirePermission(P.SALARY_CONFIG_READ);
   const canManage = requirePermission(P.SALARY_CONFIG_MANAGE);
-  router.get('/', canRead, ok('PERIODS_RETRIEVED', 'Attendance periods retrieved.', (req) => service.listPeriods(req.query)));
-  router.get('/:id', canRead, ok('PERIOD_RETRIEVED', 'Attendance period retrieved.', (req) => service.getPeriod(req.params.id)));
-  router.post('/', canManage, ok('PERIOD_CREATED', 'Attendance period created.', (req) => service.createPeriod(actorOf(req).userId, req.body), 201));
-  router.patch('/:id', canManage, ok('PERIOD_UPDATED', 'Attendance period updated.', (req) => service.updatePeriod(actorOf(req).userId, req.params.id, req.body)));
-  router.delete('/:id', canManage, ok('PERIOD_DELETED', 'Attendance period deleted.', (req) => service.deletePeriod(req.params.id)));
+  router.get('/', canRead, ok('PERIODS_RETRIEVED', 'Đã lấy danh sách kỳ công.', (req) => service.listPeriods(req.query)));
+  router.get('/:id', canRead, ok('PERIOD_RETRIEVED', 'Đã lấy kỳ công.', (req) => service.getPeriod(req.params.id)));
+  router.post('/', canManage, ok('PERIOD_CREATED', 'Đã tạo kỳ công.', (req) => service.createPeriod(actorOf(req).userId, req.body), 201));
+  router.patch('/:id', canManage, ok('PERIOD_UPDATED', 'Đã cập nhật kỳ công.', (req) => service.updatePeriod(actorOf(req).userId, req.params.id, req.body)));
+  router.delete('/:id', canManage, ok('PERIOD_DELETED', 'Đã xóa kỳ công.', (req) => service.deletePeriod(req.params.id)));
   return router;
 }
 
@@ -53,27 +53,27 @@ export function createAttendanceRoutes(service, sessionService, leaves = null) {
   const canReview = requirePermission(P.ATTENDANCE_REVIEW);
 
   // Ca mình được chọn để vào ca / ca có thể ghi hộ cho một người (văn phòng).
-  router.get('/me/shift-options', canClock, ok('SHIFT_OPTIONS', 'Shift options retrieved.', (req) => service.myShiftOptions(actorOf(req))));
-  router.get('/shift-options', canManage, ok('SHIFT_OPTIONS', 'Shift options retrieved.', (req) => service.shiftOptionsFor(actorOf(req), req.query)));
+  router.get('/me/shift-options', canClock, ok('SHIFT_OPTIONS', 'Đã lấy danh sách ca có thể chọn.', (req) => service.myShiftOptions(actorOf(req))));
+  router.get('/shift-options', canManage, ok('SHIFT_OPTIONS', 'Đã lấy danh sách ca có thể chọn.', (req) => service.shiftOptionsFor(actorOf(req), req.query)));
   // Tự vào ca (GPS) và xem bảng công của chính mình.
-  router.post('/check-in', canClock, ok('CHECKED_IN', 'Checked in.', (req) => service.checkIn(actorOf(req), req.body), 201));
-  router.get('/me', canClock, ok('ATTENDANCE_ME', 'Own attendance retrieved.', (req) => service.myGrid(actorOf(req), req.query)));
+  router.post('/check-in', canClock, ok('CHECKED_IN', 'Đã check-in.', (req) => service.checkIn(actorOf(req), req.body), 201));
+  router.get('/me', canClock, ok('ATTENDANCE_ME', 'Đã lấy bảng chấm công của bạn.', (req) => service.myGrid(actorOf(req), req.query)));
   // Lịch ca NVVP theo tháng (ca S / C, Thứ 2 – Thứ 7, nghỉ Chủ nhật + ngày lễ, trạng thái nghỉ phép).
   if (leaves) {
-    router.get('/me/schedule', canClock, ok('SCHEDULE_RETRIEVED', 'Own shift schedule retrieved.', (req) => leaves.mySchedule(actorOf(req), req.query)));
-    router.get('/schedule', canReadAll, ok('SCHEDULE_RETRIEVED', 'Shift schedule retrieved.', (req) => leaves.scheduleFor(actorOf(req), req.query)));
+    router.get('/me/schedule', canClock, ok('SCHEDULE_RETRIEVED', 'Đã lấy lịch ca của bạn.', (req) => leaves.mySchedule(actorOf(req), req.query)));
+    router.get('/schedule', canReadAll, ok('SCHEDULE_RETRIEVED', 'Đã lấy lịch ca.', (req) => leaves.scheduleFor(actorOf(req), req.query)));
   }
   // Danh sách chờ duyệt, lưới công cả công ty, ghi nhận hộ, sửa ngày, xóa ca.
-  router.get('/pending', canReview, ok('ATTENDANCE_PENDING', 'Pending shifts retrieved.', (req) => service.pending(req.query)));
-  router.get('/', canReadAll, ok('ATTENDANCE_GRID', 'Attendance retrieved.', (req) => service.companyGrid(req.query)));
-  router.post('/', canManage, ok('ATTENDANCE_RECORDED', 'Shifts recorded.', (req) => service.record(actorOf(req), req.body), 201));
-  router.patch('/:id', canManage, ok('ATTENDANCE_DAY_UPDATED', 'Attendance day updated.', (req) => service.updateDay(actorOf(req), req.params.id, req.body)));
-  router.delete('/:id/shifts/:entryId', canManage, ok('ATTENDANCE_SHIFT_REMOVED', 'Shift removed.',
+  router.get('/pending', canReview, ok('ATTENDANCE_PENDING', 'Đã lấy danh sách ca chờ duyệt.', (req) => service.pending(req.query)));
+  router.get('/', canReadAll, ok('ATTENDANCE_GRID', 'Đã lấy bảng chấm công.', (req) => service.companyGrid(req.query)));
+  router.post('/', canManage, ok('ATTENDANCE_RECORDED', 'Đã ghi nhận ca.', (req) => service.record(actorOf(req), req.body), 201));
+  router.patch('/:id', canManage, ok('ATTENDANCE_DAY_UPDATED', 'Đã cập nhật ngày công.', (req) => service.updateDay(actorOf(req), req.params.id, req.body)));
+  router.delete('/:id/shifts/:entryId', canManage, ok('ATTENDANCE_SHIFT_REMOVED', 'Đã xóa ca.',
     (req) => service.deleteEntry(actorOf(req), req.params.id, req.params.entryId)));
   // Duyệt / từ chối một ca đã chấm.
-  router.post('/:id/shifts/:entryId/approve', canReview, ok('ATTENDANCE_SHIFT_APPROVED', 'Shift approved.',
+  router.post('/:id/shifts/:entryId/approve', canReview, ok('ATTENDANCE_SHIFT_APPROVED', 'Đã duyệt ca.',
     (req) => service.review(actorOf(req), req.params.id, req.params.entryId, 'approved')));
-  router.post('/:id/shifts/:entryId/reject', canReview, ok('ATTENDANCE_SHIFT_REJECTED', 'Shift rejected.',
+  router.post('/:id/shifts/:entryId/reject', canReview, ok('ATTENDANCE_SHIFT_REJECTED', 'Đã từ chối ca.',
     (req) => service.review(actorOf(req), req.params.id, req.params.entryId, 'rejected', req.body)));
   return router;
 }
@@ -83,11 +83,11 @@ export function createViolationRoutes(service, sessionService) {
   const router = Router();
   router.use(authenticate(sessionService));
   const canManage = requirePermission(P.VIOLATION_MANAGE);
-  router.get('/me', requirePermission(P.ATTENDANCE_CLOCK_OWN), ok('VIOLATIONS_ME', 'Own violations retrieved.',
+  router.get('/me', requirePermission(P.ATTENDANCE_CLOCK_OWN), ok('VIOLATIONS_ME', 'Đã lấy danh sách vi phạm của bạn.',
     (req) => service.myViolations(actorOf(req), req.query)));
-  router.get('/', requirePermission(P.VIOLATION_READ), ok('VIOLATIONS_RETRIEVED', 'Violations retrieved.', (req) => service.listViolations(req.query)));
-  router.post('/', canManage, ok('VIOLATION_CREATED', 'Violation created.', (req) => service.createViolation(actorOf(req), req.body), 201));
-  router.patch('/:id', canManage, ok('VIOLATION_UPDATED', 'Violation updated.', (req) => service.updateViolation(actorOf(req), req.params.id, req.body)));
-  router.delete('/:id', canManage, ok('VIOLATION_DELETED', 'Violation deleted.', (req) => service.deleteViolation(actorOf(req), req.params.id)));
+  router.get('/', requirePermission(P.VIOLATION_READ), ok('VIOLATIONS_RETRIEVED', 'Đã lấy danh sách vi phạm.', (req) => service.listViolations(req.query)));
+  router.post('/', canManage, ok('VIOLATION_CREATED', 'Đã ghi nhận vi phạm.', (req) => service.createViolation(actorOf(req), req.body), 201));
+  router.patch('/:id', canManage, ok('VIOLATION_UPDATED', 'Đã cập nhật vi phạm.', (req) => service.updateViolation(actorOf(req), req.params.id, req.body)));
+  router.delete('/:id', canManage, ok('VIOLATION_DELETED', 'Đã xóa vi phạm.', (req) => service.deleteViolation(actorOf(req), req.params.id)));
   return router;
 }

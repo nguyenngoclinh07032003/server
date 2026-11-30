@@ -45,7 +45,7 @@ export function createSystemSettingsService({
 
     // Bật/tắt tự động phân công trong một transaction; luôn ghi DB (kể cả cùng giá trị) nhưng chỉ thông báo + log khi cờ thật sự đổi.
     async updateDispatchSettings(actorId, input) {
-      const data = parseOrThrow(dispatchSettingsSchema, input ?? {}, 'Invalid dispatch settings.');
+      const data = parseOrThrow(dispatchSettingsSchema, input ?? {}, 'Cấu hình điều phối không hợp lệ.');
       const { before, after } = await transaction(async (client) => {
         const repo = repository(client);
         const previous = await isAutoAssignEnabled(repo);

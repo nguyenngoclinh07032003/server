@@ -15,11 +15,11 @@ export function createHolidayRoutes(service, sessionService) {
   const canRead = requireAnyPermission(P.ATTENDANCE_CONFIG_MANAGE, P.ATTENDANCE_READ_ALL);
   const canManage = requirePermission(P.ATTENDANCE_CONFIG_MANAGE);
   router.get('/', canRead, asyncHandler(async (req, res) =>
-    success(res, { code: 'HOLIDAYS_RETRIEVED', message: 'Public holidays retrieved.', data: await service.list(req.query) })));
+    success(res, { code: 'HOLIDAYS_RETRIEVED', message: 'Đã lấy danh sách ngày lễ.', data: await service.list(req.query) })));
   router.post('/', canManage, asyncHandler(async (req, res) =>
-    success(res, { status: 201, code: 'HOLIDAY_CREATED', message: 'Public holiday created.', data: await service.create(String(req.auth.account.user_id), req.body) })));
+    success(res, { status: 201, code: 'HOLIDAY_CREATED', message: 'Đã tạo ngày lễ.', data: await service.create(String(req.auth.account.user_id), req.body) })));
   router.delete('/:date', canManage, asyncHandler(async (req, res) =>
-    success(res, { code: 'HOLIDAY_DELETED', message: 'Public holiday deleted.', data: await service.remove(req.params.date) })));
+    success(res, { code: 'HOLIDAY_DELETED', message: 'Đã xóa ngày lễ.', data: await service.remove(req.params.date) })));
   return router;
 }
 
@@ -27,6 +27,6 @@ export function createHolidayRoutes(service, sessionService) {
 export function createPublicHolidayRoutes(service) {
   const router = Router();
   router.get('/', asyncHandler(async (req, res) =>
-    success(res, { code: 'HOLIDAYS_RETRIEVED', message: 'Public holidays retrieved.', data: await service.list(req.query) })));
+    success(res, { code: 'HOLIDAYS_RETRIEVED', message: 'Đã lấy danh sách ngày lễ.', data: await service.list(req.query) })));
   return router;
 }

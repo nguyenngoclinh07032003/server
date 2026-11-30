@@ -22,7 +22,7 @@ import {
 const log = logger.child('RoleService');
 
 // Mã/câu lỗi 404 khi không có vai trò.
-const ROLE_NOT_FOUND = ['ROLE_NOT_FOUND', 'Role not found.'];
+const ROLE_NOT_FOUND = ['ROLE_NOT_FOUND', 'Không tìm thấy vai trò.'];
 const cleanText = (value) => (value === null || value === undefined ? value : sanitizeRichText(value));
 
 /**
@@ -53,7 +53,7 @@ export function createRoleService({
   // Base gắn với roleRepository (repo ghi trong transaction); đọc chi tiết vẫn qua permissionRepository.
   const base = createBaseService({ transaction, repository: roleRepository });
   // Kiểm tra và trả về ID vai trò từ params (400 nếu sai).
-  const parseRoleId = (id) => base.parseIds({ id }, 'Invalid role ID.').id;
+  const parseRoleId = (id) => base.parseIds({ id }, 'ID vai trò không hợp lệ.').id;
 
   // Đọc vai trò kèm quyền và số người giữ (ngoài transaction); không có thì 404.
   async function loadRole(roleId) {
@@ -64,13 +64,13 @@ export function createRoleService({
   function assertNotSystem(role, action) {
     if (!SYSTEM_ROLE_CODES.includes(role.role_code)) return;
     throw new AppError(409, 'ROLE_IS_SYSTEM',
-      `Cannot ${action} system role ${role.role_code}: system workflows depend on this role.`);
+      `Không thể ${action} vai trò hệ thống ${role.role_code}: quy trình của hệ thống phụ thuộc vào vai trò này.`);
   }
 
   // Ma trận của ADMIN chỉ ADMIN sửa được; role khác (kể cả có role.permission.manage) thì không.
   function assertPermissionsEditable(role, actor) {
     if (role.role_code !== LOCKED_PERMISSION_ROLE || actor.roleCode === LOCKED_PERMISSION_ROLE) return;
-    throw new AppError(409, 'ROLE_PERMISSIONS_LOCKED', 'Only ADMIN can change the permissions of the ADMIN role.');
+    throw new AppError(409, 'ROLE_PERMISSIONS_LOCKED', 'Chỉ ADMIN mới có thể đổi quyền của vai trò ADMIN.');
   }
 
   // Mọi permission_id gửi lên phải có trong DB; thiếu thì 404 kèm danh sách id thiếu.
@@ -78,7 +78,7 @@ export function createRoleService({
     const found = new Set(await repo.findExistingPermissionIds(permissionIds));
     const missing = permissionIds.filter((id) => !found.has(id));
     if (missing.length > 0)
-      throw new AppError(404, 'PERMISSION_NOT_FOUND', `Permissions not found: ${missing.join(', ')}.`);
+      throw new AppError(404, 'PERMISSION_NOT_FOUND', `Không tìm thấy quyền: ${missing.join(', ')}.`);
   }
 
   /**
@@ -91,7 +91,7 @@ export function createRoleService({
     const added = nextCodes.filter((code) => !currentCodes.includes(code));
     const notHeld = added.filter((code) => !actor.permissions.has(code));
     if (notHeld.length > 0)
-      throw new AppError(403, 'PERMISSION_ESCALATION', 'You cannot grant permissions you do not have yourself.');
+      throw new AppError(403, 'PERMISSION_ESCALATION', 'Bạn không thể cấp quyền mà chính bạn không có.');
   }
 
   /**
@@ -104,7 +104,7 @@ export function createRoleService({
     const missing = SELF_LOCKOUT_PERMISSIONS.filter((code) => !nextCodes.includes(code));
     if (missing.length === 0) return;
     throw new AppError(409, 'ROLE_SELF_LOCKOUT',
-      `Cannot remove ${missing.join(', ')} from your own role - you would lock yourself out of the permission screen.`);
+      `Không thể gỡ ${missing.join(', ')} khỏi vai trò của chính bạn vì bạn sẽ mất quyền truy cập màn hình phân quyền.`);
   }
 
   /** Xóa cache trong transaction (lỗi -> rollback) và lần nữa sau commit (chặn đua đọc-ghi). */
@@ -147,7 +147,7 @@ export function createRoleService({
     // Tạo vai trò mới (is_internal = true) kèm quyền ban đầu trong một transaction.
     // Lưu ý: vẫn kiểm tra chống leo thang — không gán cho role mới quyền mình không có (trừ ADMIN).
     async createRole(actor, input) {
-      const data = parseOrThrow(createRoleSchema, input, 'Invalid role data.', 'body');
+      const data = parseOrThrow(createRoleSchema, input, 'Dữ liệu vai trò không hợp lệ.', 'body');
       const permissionIds = [...new Set(data.permission_ids ?? [])];
       const roleId = await base.onUnique(() => base.inTransaction(async (repo) => {
         await assertPermissionsExist(repo, permissionIds);
@@ -159,7 +159,7 @@ export function createRoleService({
         });
         await repo.replacePermissions(id, permissionIds);
         return id;
-      }), () => new AppError(409, 'ROLE_CODE_EXISTS', 'Role code already exists.'));
+      }), () => new AppError(409, 'ROLE_CODE_EXISTS', 'Mã vai trò đã tồn tại.'));
       // Không cần xóa cache: role vừa tạo chưa ai giữ và chưa có key cache.
       log.auth('ROLE_CREATED', actor.userId, `${data.role_code} with ${permissionIds.length} permission(s)`,
         { meta: { roleId, roleCode: data.role_code } });
@@ -169,10 +169,10 @@ export function createRoleService({
     // Sửa tên/mô tả vai trò; role_code không đổi. Role ADMIN không sửa được qua API (409).
     async updateRole(actor, id, input) {
       const roleId = parseRoleId(id);
-      const data = parseOrThrow(updateRoleSchema, input, 'Invalid role data.', 'body');
+      const data = parseOrThrow(updateRoleSchema, input, 'Dữ liệu vai trò không hợp lệ.', 'body');
       const role = await loadRole(roleId);
       if (role.role_code === LOCKED_PERMISSION_ROLE)
-        throw new AppError(409, 'ROLE_IS_SYSTEM', 'The ADMIN role cannot be changed via the API.');
+        throw new AppError(409, 'ROLE_IS_SYSTEM', 'Không thể sửa vai trò ADMIN.');
       await base.repository().updateRole(roleId, {
         roleName: data.role_name,
         description: data.description === undefined ? undefined : cleanText(data.description),
@@ -188,7 +188,7 @@ export function createRoleService({
     // Lưu ý: currentCodes đọc trước khi khóa dòng role; có thay đổi thì gửi thông báo cho người giữ role.
     async setPermissions(actor, id, input) {
       const roleId = parseRoleId(id);
-      const { permission_ids } = parseOrThrow(setRolePermissionsSchema, input, 'Invalid permission list.', 'body');
+      const { permission_ids } = parseOrThrow(setRolePermissionsSchema, input, 'Danh sách quyền không hợp lệ.', 'body');
       const permissionIds = [...new Set(permission_ids)];
       const role = await loadRole(roleId);
       assertPermissionsEditable(role, actor);
@@ -229,13 +229,13 @@ export function createRoleService({
     async deleteRole(actor, id) {
       const roleId = parseRoleId(id);
       const role = await loadRole(roleId);
-      assertNotSystem(role, 'delete');
+      assertNotSystem(role, 'xóa');
       await base.inTransaction(async (repo) => {
         base.orNotFound(await repo.findRoleById(roleId, { forUpdate: true }), ...ROLE_NOT_FOUND);
         const holders = await repo.countUsers(roleId);
         if (holders > 0)
           throw new AppError(409, 'ROLE_HAS_USERS',
-            `${holders} account(s) still hold this role. Move them to another role before deleting.`);
+            `Còn ${holders} tài khoản đang giữ vai trò này. Vui lòng chuyển họ sang vai trò khác trước khi xóa.`);
         await repo.deleteRole(roleId);
         await accessControl.invalidateRole(role.role_code);
       });

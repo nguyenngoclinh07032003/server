@@ -27,23 +27,23 @@ test('Hằng số Giai đoạn 1 tái khám / tái sửa chữa = 3 ngày cho m�
 });
 
 test('Nghiệm thu PASSED: mọi dịch vụ có GĐ1 (3 ngày); chỉ dịch vụ có bảo hành mới mở GĐ2 theo số ngày bảo hành dịch vụ', () => {
-  // 10:00 ngày 25/11 giờ VN -> bắt đầu 26/11; GĐ1 = 3 ngày (đến 29/11); dịch vụ BH 60 ngày -> GĐ2 hết 25/01/2027.
+  // 10:00 ngày 25/11 giờ VN -> bắt đầu ngay 25/11; GĐ1 = 3 ngày (đến 28/11); dịch vụ BH 60 ngày -> GĐ2 hết 24/01/2027.
   const repaired = warrantyFieldsOnAcceptance(original(), { outcome: 'PASSED', acceptedAt: at('2026-11-25'), lifetimePoints: 250 });
   assert.deepEqual(repaired.fields, {
-    warranty_start_date: '2026-11-26', warranty_end_date: '2026-11-29',
-    membership_tier_code: 'silver', membership_support_days: 60, membership_support_end_date: '2027-01-25',
+    warranty_start_date: '2026-11-25', warranty_end_date: '2026-11-28',
+    membership_tier_code: 'silver', membership_support_days: 60, membership_support_end_date: '2027-01-24',
   });
 
   // Vệ sinh / bơm ga (dịch vụ không bảo hành): VẪN có GĐ1 (3 ngày tái khám), KHÔNG có GĐ2.
   const cleaning = warrantyFieldsOnAcceptance(original({ warranty_days: null }),
     { outcome: 'PASSED', acceptedAt: at('2026-11-25'), lifetimePoints: 1200 });
-  assert.deepEqual(cleaning.service, { warranty_start_date: '2026-11-26', warranty_end_date: '2026-11-29' });
+  assert.deepEqual(cleaning.service, { warranty_start_date: '2026-11-25', warranty_end_date: '2026-11-28' });
   assert.equal(cleaning.support, null);
-  assert.deepEqual(cleaning.fields, { warranty_start_date: '2026-11-26', warranty_end_date: '2026-11-29' });
+  assert.deepEqual(cleaning.fields, { warranty_start_date: '2026-11-25', warranty_end_date: '2026-11-28' });
 
   // Bảo hành dịch vụ ngắn hơn 3 ngày (vd 2 ngày): hạn cuối vẫn tối thiểu là 3 ngày (max(3, 2)).
   const shortService = warrantyFieldsOnAcceptance(original({ warranty_days: 2 }), { outcome: 'PASSED', acceptedAt: at('2026-11-25') });
-  assert.equal(shortService.support.membership_support_end_date, '2026-11-29');
+  assert.equal(shortService.support.membership_support_end_date, '2026-11-28');
 
   assert.equal(warrantyFieldsOnAcceptance(original(), { outcome: 'FAILED', acceptedAt: at('2026-11-25') }).fields, null);
   assert.equal(warrantyFieldsOnAcceptance(original({ request_type: 'WARRANTY' }), { outcome: 'PASSED' }).fields, null);
@@ -166,16 +166,16 @@ test('Biên bản PASSED (văn phòng): mọi dịch vụ mở 3 ngày GĐ1; ch�
     return { out, state };
   };
 
-  // Dịch vụ bảo hành 90 ngày, khách 600 điểm (Vàng): GĐ1 3 ngày (23/11 -> 26/11), GĐ2 90 ngày (hết 21/02/2027).
+  // Dịch vụ bảo hành 90 ngày, khách 600 điểm (Vàng): GĐ1 3 ngày (22/11 -> 25/11), GĐ2 90 ngày (hết 20/02/2027).
   const repair = await acceptance(90);
-  assert.deepEqual(repair.out.warranty_started, { warranty_start_date: '2026-11-23', warranty_end_date: '2026-11-26' });
+  assert.deepEqual(repair.out.warranty_started, { warranty_start_date: '2026-11-22', warranty_end_date: '2026-11-25' });
   assert.deepEqual(repair.out.membership_support_started,
-    { membership_tier_code: 'gold', membership_support_days: 90, membership_support_end_date: '2027-02-21' });
+    { membership_tier_code: 'gold', membership_support_days: 90, membership_support_end_date: '2027-02-20' });
   assert.equal(repair.state.updates.length, 1, 'ghi giai đoạn 1 + 2 trong một lần');
 
   // Dịch vụ không bảo hành (vệ sinh): mở GĐ1 3 ngày, GĐ2 null.
   const cleaning = await acceptance(null);
-  assert.deepEqual(cleaning.out.warranty_started, { warranty_start_date: '2026-11-23', warranty_end_date: '2026-11-26' });
+  assert.deepEqual(cleaning.out.warranty_started, { warranty_start_date: '2026-11-22', warranty_end_date: '2026-11-25' });
   assert.equal(cleaning.out.membership_support_started, null);
   assert.equal(cleaning.state.updates.length, 1);
 });

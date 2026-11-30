@@ -22,25 +22,25 @@ const assignSchema = z.object({ technician_id: idValue }).strict();
 // Thêm thợ phụ: category_ids bỏ trống = mọi danh mục thợ phủ được mà đội chưa có ai phụ trách.
 const supportSchema = z.object({
   technician_id: idValue,
-  category_ids: z.array(idValue).min(1, 'Select at least 1 category.').max(20).optional(),
+  category_ids: z.array(idValue).min(1, 'Chọn ít nhất 1 danh mục.').max(20).optional(),
 }).strict();
 // Gán cả đội một lần: thợ chính + 0..10 thợ phụ (mỗi thợ một lần, không trùng thợ chính); note = ghi chú điều phối.
 const teamSchema = z.object({
   lead_technician_id: idValue,
-  supports: z.array(supportSchema).max(10, 'At most 10 support technicians.').default([]),
-  note: z.string().trim().max(1000, 'Note must be at most 1000 characters.').optional().nullable(),
+  supports: z.array(supportSchema).max(10, 'Tối đa 10 thợ phụ.').default([]),
+  note: z.string().trim().max(1000, 'Ghi chú tối đa 1000 ký tự.').optional().nullable(),
 }).strict().superRefine((data, ctx) => {
   const seen = new Set([data.lead_technician_id]);
   data.supports.forEach((s, i) => {
     if (seen.has(s.technician_id)) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['supports', i, 'technician_id'], message: 'Each technician can only appear once in the team.' });
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['supports', i, 'technician_id'], message: 'Mỗi thợ chỉ được xuất hiện một lần trong đội thợ.' });
     }
     seen.add(s.technician_id);
   });
 });
 const supportParamsSchema = z.object({
   id: idParam,
-  technicianId: z.string().regex(ID_PATTERN, 'Technician ID must be a valid positive integer.'),
+  technicianId: z.string().regex(ID_PATTERN, 'ID thợ phải là số nguyên dương hợp lệ.'),
 });
 
 // Thông báo cho khách khi đơn đã có thợ (hệ thống / văn phòng gán, hoặc thợ tự nhận).
@@ -315,7 +315,7 @@ export function createDispatchService({
   settings = createSystemSettingsRepository,
 } = {}) {
   // Kiểm tra id đơn trên URL, trả về chuỗi id.
-  const parseId = (raw) => parseOrThrow(idSchema, { id: String(raw ?? '') }, 'Invalid request ID.', 'params').id;
+  const parseId = (raw) => parseOrThrow(idSchema, { id: String(raw ?? '') }, 'ID đơn không hợp lệ.', 'params').id;
   // Tạo bộ phân việc dùng chung client / transaction đang chạy.
   const opsFor = (client) => createDispatchOps({ repo: repository(client), notify: notifier(client), hub, context: client, settings: settings(client) });
 
@@ -325,7 +325,7 @@ export function createDispatchService({
     async listCandidates(rawRequestId) {
       const requestId = parseId(rawRequestId);
       const request = await repository().findRequest(requestId);
-      if (!request) throw new AppError(404, 'REQUEST_NOT_FOUND', 'Request not found.');
+      if (!request) throw new AppError(404, 'REQUEST_NOT_FOUND', 'Không tìm thấy đơn.');
       const rows = await repository().candidateRows(requestId);
       const candidates = rankCandidates(rows);
       const categoryIds = (rows[0]?.request_category_ids ?? []).map(String);
@@ -351,33 +351,33 @@ export function createDispatchService({
     // Văn phòng được bỏ qua việc thợ từng từ chối đơn, và được chọn thợ chỉ phủ một phần danh mục (rồi thêm thợ phụ).
     async assignTechnician(staffId, rawRequestId, input) {
       const requestId = parseId(rawRequestId);
-      const { technician_id: technicianId } = parseOrThrow(assignSchema, input, 'Invalid assignment data.', 'body');
+      const { technician_id: technicianId } = parseOrThrow(assignSchema, input, 'Dữ liệu gán thợ không hợp lệ.', 'body');
       const result = await transaction(async (client) => {
         const repo = repository(client);
         const dispatch = opsFor(client);
         const request = await repo.findRequest(requestId, { forUpdate: true });
-        if (!request) throw new AppError(404, 'REQUEST_NOT_FOUND', 'Request not found.');
+        if (!request) throw new AppError(404, 'REQUEST_NOT_FOUND', 'Không tìm thấy đơn.');
 
         let previous = null;
         if (request.request_status === 'ASSIGNED') {
           previous = await repo.findActiveAssignment(requestId);
           if (previous && String(previous.technician_id) === technicianId) {
-            throw new AppError(409, 'ALREADY_ASSIGNED', 'This technician is already assigned to the request.');
+            throw new AppError(409, 'ALREADY_ASSIGNED', 'Thợ này đã được gán cho đơn.');
           }
           if (previous && (previous.travel_started_at || previous.visit.visit_status !== 'SCHEDULED')) {
-            throw new AppError(409, 'CANNOT_REASSIGN', 'The technician has already departed or started; the job cannot be reassigned.');
+            throw new AppError(409, 'CANNOT_REASSIGN', 'Thợ đã xuất phát hoặc đã bắt đầu làm, không thể đổi thợ.');
           }
         } else if (request.request_status !== 'RECEIVED') {
-          throw new AppError(409, 'INVALID_REQUEST_STATE', 'Only requests awaiting a technician or not yet started can be assigned.');
+          throw new AppError(409, 'INVALID_REQUEST_STATE', 'Chỉ gán thợ được cho đơn đang chờ thợ hoặc chưa bắt đầu làm.');
         }
         if ((await repo.findActiveTeam(requestId)).some((a) => String(a.technician_id) === technicianId)) {
-          throw new AppError(409, 'ALREADY_ASSIGNED', 'This technician is already assigned to the request.');
+          throw new AppError(409, 'ALREADY_ASSIGNED', 'Thợ này đã được gán cho đơn.');
         }
 
         const reasons = await dispatch.eligibility(requestId, technicianId, { partial: true });
-        if (!reasons) throw new AppError(404, 'TECHNICIAN_NOT_FOUND', 'Active technician not found.');
+        if (!reasons) throw new AppError(404, 'TECHNICIAN_NOT_FOUND', 'Không tìm thấy thợ đang hoạt động.');
         if (reasons.length) {
-          throw new AppError(409, 'TECHNICIAN_NOT_ELIGIBLE', 'The technician cannot take this request.',
+          throw new AppError(409, 'TECHNICIAN_NOT_ELIGIBLE', 'Thợ không thể nhận đơn này.',
             reasons.map((r) => ({ field: 'technician_id', message: r })));
         }
 
@@ -390,7 +390,7 @@ export function createDispatchService({
           }, request.request_id);
         }
         const assignmentId = await dispatch.assign(request, technicianId, { staffId, from: previous ? 'ASSIGNED' : 'RECEIVED' });
-        if (!assignmentId) throw new AppError(409, 'REQUEST_NOT_AVAILABLE', 'The request was just taken by another technician.');
+        if (!assignmentId) throw new AppError(409, 'REQUEST_NOT_AVAILABLE', 'Đơn vừa được thợ khác nhận.');
         // Thợ chính mới có thể phủ ít danh mục hơn: tự bù thợ phụ cho phần còn hở.
         const supports = await dispatch.refillMissing(request);
         return {
@@ -408,15 +408,15 @@ export function createDispatchService({
     // chỉ chọn thợ chính thì tự bù thợ phụ cho phần còn hở như /assign. Đổi đội của đơn đã có thợ: dùng /assign và /support-technicians.
     async assignTeam(staffId, rawRequestId, input) {
       const requestId = parseId(rawRequestId);
-      const data = parseOrThrow(teamSchema, input, 'Invalid team assignment data.', 'body');
+      const data = parseOrThrow(teamSchema, input, 'Dữ liệu gán đội thợ không hợp lệ.', 'body');
       const leadId = data.lead_technician_id;
       const result = await transaction(async (client) => {
         const repo = repository(client);
         const dispatch = opsFor(client);
         const request = await repo.findRequest(requestId, { forUpdate: true });
-        if (!request) throw new AppError(404, 'REQUEST_NOT_FOUND', 'Request not found.');
+        if (!request) throw new AppError(404, 'REQUEST_NOT_FOUND', 'Không tìm thấy đơn.');
         if (request.request_status !== 'RECEIVED') {
-          throw new AppError(409, 'INVALID_REQUEST_STATE', 'Only requests awaiting a technician can be assigned a team; use /assign and /support-technicians to change an existing team.');
+          throw new AppError(409, 'INVALID_REQUEST_STATE', 'Chỉ gán được đội thợ cho đơn đang chờ thợ. Để thay đổi đội thợ hiện có, hãy đổi thợ chính hoặc thêm thợ phụ.');
         }
 
         // Khóa mọi thợ theo id tăng dần (cùng thứ tự với tự gán) rồi mới kiểm tra số việc / trùng giờ.
@@ -424,9 +424,9 @@ export function createDispatchService({
         for (const id of [...ids].sort((a, b) => Number(a) - Number(b))) await repo.lockTechnician(id);
         const checkOne = async (technicianId, field) => {
           const checked = await dispatch.check(requestId, technicianId, { partial: true });
-          if (!checked) throw new AppError(404, 'TECHNICIAN_NOT_FOUND', 'Active technician not found.', [{ field, message: technicianId }]);
+          if (!checked) throw new AppError(404, 'TECHNICIAN_NOT_FOUND', 'Không tìm thấy thợ đang hoạt động.', [{ field, message: 'Không tìm thấy thợ hoặc thợ không còn hoạt động.' }]);
           if (checked.reasons.length) {
-            throw new AppError(409, 'TECHNICIAN_NOT_ELIGIBLE', 'The technician cannot take this request.',
+            throw new AppError(409, 'TECHNICIAN_NOT_ELIGIBLE', 'Thợ không thể nhận đơn này.',
               checked.reasons.map((r) => ({ field, message: r })));
           }
           return checked.candidate;
@@ -442,7 +442,7 @@ export function createDispatchService({
           if (s.category_ids) {
             const outside = s.category_ids.filter((id) => !covered.includes(id));
             if (outside.length) {
-              throw new AppError(409, 'TECHNICIAN_NOT_ELIGIBLE', 'The technician has no specialty for some selected categories.',
+              throw new AppError(409, 'TECHNICIAN_NOT_ELIGIBLE', 'Thợ không có chuyên môn cho một số danh mục đã chọn.',
                 outside.map((id) => ({ field: `${field}.category_ids`, message: `SPECIALTY_MISMATCH:${id}` })));
             }
             categoryIds = [...new Set(s.category_ids)];
@@ -450,7 +450,7 @@ export function createDispatchService({
             // Không chọn danh mục: phần thợ phủ được mà thợ chính / thợ phụ trước đó chưa giữ.
             categoryIds = covered.filter((id) => !taken.has(id));
             if (!categoryIds.length) {
-              throw new AppError(409, 'NO_CATEGORY_TO_SUPPORT', 'Every category this technician covers already has a technician; pass category_ids explicitly.',
+              throw new AppError(409, 'NO_CATEGORY_TO_SUPPORT', 'Mọi danh mục thợ này đảm nhận đều đã có thợ phụ trách, vui lòng chọn danh mục cụ thể.',
                 [{ field: `${field}.technician_id`, message: s.technician_id }]);
             }
           }
@@ -460,12 +460,12 @@ export function createDispatchService({
 
         const note = data.note ? sanitizeRichText(data.note) : null;
         const assignmentId = await dispatch.assign(request, leadId, { staffId, ...(note ? { note } : {}) });
-        if (!assignmentId) throw new AppError(409, 'REQUEST_NOT_AVAILABLE', 'The request was just taken by another technician.');
+        if (!assignmentId) throw new AppError(409, 'REQUEST_NOT_AVAILABLE', 'Đơn vừa được thợ khác nhận.');
         let supports;
         if (members.length) {
           supports = await dispatch.addSupports(request, members, { source: 'MANAGER', staffId });
           if (supports.length !== members.length) {
-            throw new AppError(409, 'REQUEST_NOT_AVAILABLE', 'The request team changed; please reload and try again.');
+            throw new AppError(409, 'REQUEST_NOT_AVAILABLE', 'Đội thợ của đơn vừa thay đổi, vui lòng tải lại và thử lại.');
           }
         } else {
           supports = await dispatch.refillMissing(request);
@@ -487,24 +487,24 @@ export function createDispatchService({
     // Thợ phụ phải phủ được các danh mục được giao; không truyền category_ids = phần đội chưa ai phụ trách.
     async addSupportTechnician(staffId, rawRequestId, input) {
       const requestId = parseId(rawRequestId);
-      const data = parseOrThrow(supportSchema, input, 'Invalid support technician data.', 'body');
+      const data = parseOrThrow(supportSchema, input, 'Dữ liệu thợ phụ không hợp lệ.', 'body');
       const result = await transaction(async (client) => {
         const repo = repository(client);
         const dispatch = opsFor(client);
         const request = await repo.findRequest(requestId, { forUpdate: true });
-        if (!request) throw new AppError(404, 'REQUEST_NOT_FOUND', 'Request not found.');
+        if (!request) throw new AppError(404, 'REQUEST_NOT_FOUND', 'Không tìm thấy đơn.');
         const team = await repo.findActiveTeam(requestId);
         const lead = team.find((a) => a.assignment_role === 'LEAD');
         if (!lead || !['SCHEDULED', 'IN_PROGRESS'].includes(lead.visit.visit_status)) {
-          throw new AppError(409, 'INVALID_REQUEST_STATE', 'Support technicians can only be added while the lead technician has an unfinished visit.');
+          throw new AppError(409, 'INVALID_REQUEST_STATE', 'Chỉ thêm được thợ phụ khi thợ chính còn lượt sửa chưa hoàn thành.');
         }
         if (team.some((a) => String(a.technician_id) === data.technician_id)) {
-          throw new AppError(409, 'ALREADY_ASSIGNED', 'This technician is already assigned to the request.');
+          throw new AppError(409, 'ALREADY_ASSIGNED', 'Thợ này đã được gán cho đơn.');
         }
         const checked = await dispatch.check(requestId, data.technician_id, { partial: true });
-        if (!checked) throw new AppError(404, 'TECHNICIAN_NOT_FOUND', 'Active technician not found.');
+        if (!checked) throw new AppError(404, 'TECHNICIAN_NOT_FOUND', 'Không tìm thấy thợ đang hoạt động.');
         if (checked.reasons.length) {
-          throw new AppError(409, 'TECHNICIAN_NOT_ELIGIBLE', 'The technician cannot take this request.',
+          throw new AppError(409, 'TECHNICIAN_NOT_ELIGIBLE', 'Thợ không thể nhận đơn này.',
             checked.reasons.map((r) => ({ field: 'technician_id', message: r })));
         }
         const covered = checked.candidate.covered_category_ids;
@@ -512,7 +512,7 @@ export function createDispatchService({
         if (data.category_ids) {
           const outside = data.category_ids.filter((id) => !covered.includes(id));
           if (outside.length) {
-            throw new AppError(409, 'TECHNICIAN_NOT_ELIGIBLE', 'The technician has no specialty for some selected categories.',
+            throw new AppError(409, 'TECHNICIAN_NOT_ELIGIBLE', 'Thợ không có chuyên môn cho một số danh mục đã chọn.',
               outside.map((id) => ({ field: 'category_ids', message: `SPECIALTY_MISMATCH:${id}` })));
           }
           categoryIds = [...new Set(data.category_ids)];
@@ -522,12 +522,12 @@ export function createDispatchService({
           const taken = new Set([...leadCovered, ...team.flatMap((a) => (a.support_category_ids ?? []).map(String))]);
           categoryIds = covered.filter((id) => !taken.has(id));
           if (!categoryIds.length) {
-            throw new AppError(409, 'NO_CATEGORY_TO_SUPPORT', 'Every category this technician covers already has a technician; pass category_ids explicitly.');
+            throw new AppError(409, 'NO_CATEGORY_TO_SUPPORT', 'Mọi danh mục thợ này đảm nhận đều đã có thợ phụ trách, vui lòng chọn danh mục cụ thể.');
           }
         }
         const [added] = await dispatch.addSupports(request, [{ candidate: { technician_id: data.technician_id }, category_ids: categoryIds }],
           { source: 'MANAGER', staffId });
-        if (!added) throw new AppError(409, 'REQUEST_NOT_AVAILABLE', 'The request team changed; please reload and try again.');
+        if (!added) throw new AppError(409, 'REQUEST_NOT_AVAILABLE', 'Đội thợ của đơn vừa thay đổi, vui lòng tải lại và thử lại.');
         return { request_id: toId(request.request_id), role: 'SUPPORT', ...added };
       });
       log.operation('CREATE', 'technician_assignment', { action: 'office_add_support', serviceRequestId: result.request_id, assignmentId: result.assignment_id });
@@ -536,14 +536,14 @@ export function createDispatchService({
 
     // DELETE /office/requests/:id/support-technicians/:technicianId — gỡ thợ phụ đang làm đơn.
     async removeSupportTechnician(staffId, params) {
-      const { id: requestId, technicianId } = parseOrThrow(supportParamsSchema, params, 'Invalid support technician ID.', 'params');
+      const { id: requestId, technicianId } = parseOrThrow(supportParamsSchema, params, 'ID thợ phụ không hợp lệ.', 'params');
       const result = await transaction(async (client) => {
         const repo = repository(client);
         const request = await repo.findRequest(requestId, { forUpdate: true });
-        if (!request) throw new AppError(404, 'REQUEST_NOT_FOUND', 'Request not found.');
+        if (!request) throw new AppError(404, 'REQUEST_NOT_FOUND', 'Không tìm thấy đơn.');
         const support = (await repo.findActiveTeam(requestId))
           .find((a) => a.assignment_role === 'SUPPORT' && String(a.technician_id) === technicianId);
-        if (!support) throw new AppError(404, 'SUPPORT_NOT_FOUND', 'This technician is not a support technician of the request.');
+        if (!support) throw new AppError(404, 'SUPPORT_NOT_FOUND', 'Thợ này không phải thợ phụ của đơn.');
         await repo.endAssignment(support.assignment_id, 'Văn phòng gỡ thợ phụ');
         hub.leaveRequest(support.technician_id, request.request_id, client);
         await notifier(client).users([support.technician_id], workNotices.supportRemoved(request.request_code), request.request_id);

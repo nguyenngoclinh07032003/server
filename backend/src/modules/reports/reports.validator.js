@@ -10,12 +10,12 @@ export const DEFAULT_PERIOD_DAYS = 30;
 // Ngày theo giờ Việt Nam, dạng YYYY-MM-DD; chặn ngày không tồn tại (2026-02-30).
 // Zod vẫn chạy refine khi regex đã sai -> tự kiểm định dạng trước, tránh Date không hợp lệ ném RangeError.
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
-const day = z.string().regex(DAY_RE, 'Date must use the YYYY-MM-DD format.')
+const day = z.string().regex(DAY_RE, 'Ngày phải theo định dạng YYYY-MM-DD.')
   .refine((v) => {
     if (!DAY_RE.test(v)) return true;
     const ms = Date.parse(`${v}T00:00:00Z`);
     return !Number.isNaN(ms) && new Date(ms).toISOString().startsWith(v);
-  }, 'Invalid date.');
+  }, 'Ngày không hợp lệ.');
 
 export const periodSchema = z.object({
   from: day.optional(),

@@ -165,7 +165,7 @@ test('Hành trình: xuất phát -> check-in trễ 30 phút (ghi mức trễ và
     assert.equal(repo.state.usages.length, 0);
 
     // Thợ khác không đụng được việc này
-    assert.equal((await call('PATCH', '/500/travel', undefined, TECH2)).status, 403);
+    assert.equal((await call('PATCH', '/500/travel', undefined, TECH2)).status, 404);
   } finally { server.close(); }
 });
 

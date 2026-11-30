@@ -29,7 +29,7 @@ export function createImageStorage({ rootDir, maxDimension = 1600, quality = 80 
           .webp({ quality })
           .toBuffer({ resolveWithObject: true });
       } catch {
-        throw new AppError(415, 'UNSUPPORTED_FILE_TYPE', 'The image is corrupted or unreadable.');
+        throw new AppError(415, 'UNSUPPORTED_FILE_TYPE', 'Ảnh bị lỗi hoặc không đọc được.');
       }
       const storageKey = `${folder}/${randomUUID()}.webp`;
       const file = fileOf(storageKey);

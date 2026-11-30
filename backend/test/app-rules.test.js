@@ -93,7 +93,7 @@ test('Hủy đơn: đơn đã có thợ còn ≤ 1 giờ tới giờ hẹn / đ�
   try {
     const near = await cancel(1);
     assert.equal(near.body.code, 'CANCEL_TOO_LATE');
-    assert.match(near.body.message, /minutes until the appointment/);
+    assert.match(near.body.message, /phút nữa là đến giờ hẹn/);
     assert.equal((await cancel(2)).body.code, 'CANCEL_TOO_LATE');
     assert.equal((await cancel(3)).status, 200);
     assert.equal((await cancel(4)).status, 200, 'chưa chọn giờ hẹn thì hủy được');

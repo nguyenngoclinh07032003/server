@@ -18,17 +18,17 @@ function singleImage(maxBytes) {
   }).single('file');
   return (req, res, next) => {
     if (!req.is('multipart/form-data')) {
-      return next(new AppError(415, 'UNSUPPORTED_MEDIA_TYPE', 'Send images using multipart/form-data.'));
+      return next(new AppError(415, 'UNSUPPORTED_MEDIA_TYPE', 'Vui lòng gửi ảnh dưới dạng multipart/form-data.'));
     }
     return parse(req, res, (error) => {
       if (!error) return next();
       if (error.code === 'LIMIT_FILE_SIZE') {
-        return next(new AppError(413, 'FILE_TOO_LARGE', `Images must be at most ${Math.round(maxBytes / 1048576)} MB.`));
+        return next(new AppError(413, 'FILE_TOO_LARGE', `Ảnh tối đa ${Math.round(maxBytes / 1048576)} MB.`));
       }
       if (error instanceof multer.MulterError) {
-        return next(new AppError(400, 'INVALID_UPLOAD', 'Invalid upload data (only 1 image in the "file" field).'));
+        return next(new AppError(400, 'INVALID_UPLOAD', 'Dữ liệu tải lên không hợp lệ (chỉ gửi 1 ảnh trong trường "file").'));
       }
-      return next(new AppError(400, 'INVALID_UPLOAD', 'Could not read the uploaded data.'));
+      return next(new AppError(400, 'INVALID_UPLOAD', 'Không đọc được dữ liệu tải lên.'));
     });
   };
 }
@@ -46,21 +46,21 @@ export function createUploadsRoutes(service, sessionService, { maxBytes = env.UP
   // Tải 1 ảnh lên (có giới hạn tần suất theo người dùng).
   router.post('/', own, limitUserAction(sessionService, 'upload'), singleImage(maxBytes), asyncHandler(async (req, res) =>
     success(res, {
-      status: 201, code: 'ATTACHMENT_UPLOADED', message: 'Image uploaded.',
+      status: 201, code: 'ATTACHMENT_UPLOADED', message: 'Đã tải ảnh lên.',
       data: await service.upload(req.auth.account, req.body, req.file),
     })));
   // Danh sách ảnh theo đơn (request_id) hoặc theo việc (job_id).
   router.get('/', own, asyncHandler(async (req, res) =>
-    success(res, { code: 'ATTACHMENTS_RETRIEVED', message: 'Images retrieved.', data: await service.listAttachments(req.auth.account, req.query) })));
+    success(res, { code: 'ATTACHMENTS_RETRIEVED', message: 'Đã lấy danh sách ảnh.', data: await service.listAttachments(req.auth.account, req.query) })));
   // Xem 1 ảnh; nhân viên văn phòng (asStaff) bỏ qua kiểm tra sở hữu.
   router.get('/:id', viewer, asyncHandler(async (req, res) =>
-    success(res, { code: 'ATTACHMENT_RETRIEVED', message: 'Image retrieved.',
+    success(res, { code: 'ATTACHMENT_RETRIEVED', message: 'Đã lấy ảnh.',
       data: await service.getAttachment(req.auth.account, req.params.id, { asStaff: hasPermission(req, ...OFFICE_WORK_PERMISSIONS) }) })));
   // Sửa ghi chú ảnh của chính mình.
   router.patch('/:id', own, asyncHandler(async (req, res) =>
-    success(res, { code: 'ATTACHMENT_UPDATED', message: 'Image note updated.', data: await service.updateAttachment(req.auth.account, req.params.id, req.body) })));
+    success(res, { code: 'ATTACHMENT_UPDATED', message: 'Đã cập nhật ghi chú ảnh.', data: await service.updateAttachment(req.auth.account, req.params.id, req.body) })));
   // Xóa ảnh của chính mình.
   router.delete('/:id', own, asyncHandler(async (req, res) =>
-    success(res, { code: 'ATTACHMENT_DELETED', message: 'Image deleted.', data: await service.deleteAttachment(req.auth.account, req.params.id) })));
+    success(res, { code: 'ATTACHMENT_DELETED', message: 'Đã xóa ảnh.', data: await service.deleteAttachment(req.auth.account, req.params.id) })));
   return router;
 }

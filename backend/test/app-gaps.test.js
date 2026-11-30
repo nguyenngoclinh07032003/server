@@ -169,7 +169,7 @@ test('Thợ: đánh giá của mình, nhắc duyệt báo giá (chống spam), g
     repo.state.job.visit.request.quotations = [{ quotation_id: '9', quotation_status: 'SENT' }];
     assert.equal((await tech('POST', '/technician/jobs/500/remind-quote')).status, 200);
     assert.equal((await tech('POST', '/technician/jobs/500/remind-quote')).status, 429, 'nhắc lại trong 10 phút bị chặn');
-    assert.equal((await tech('POST', '/technician/jobs/500/remind-quote', undefined, T.TECH2)).status, 403);
+    assert.equal((await tech('POST', '/technician/jobs/500/remind-quote', undefined, T.TECH2)).status, 404);
     assert.equal(sent.filter((n) => n.type === 'QUOTE_REMINDER').length, 1);
 
     // #6 tiến độ & ghi chú
@@ -261,7 +261,7 @@ test('Xóa tài khoản: chỉ khách, đúng mật khẩu, không còn đơn m�
   const session = { logoutAll: async (id) => { calls.push(['revoke', id]); } };
   const del = (id, body) => service.deleteOwnAccount(id, body, session);
 
-  await assert.rejects(del('10', { password: 'Sai12345!' }), { status: 401 });
+  await assert.rejects(del('10', { password: 'Sai12345!' }), { status: 400, code: 'INVALID_PASSWORD' });
   await assert.rejects(del('10', {}), { status: 400 });
   await assert.rejects(del('30', { password: 'Customer123!' }), { status: 403 }, 'thợ không tự xóa');
   await assert.rejects(del('11', { password: 'Customer123!' }), { code: 'HAS_OPEN_REQUESTS' });

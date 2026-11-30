@@ -196,7 +196,7 @@ test('HTTP tổng luồng với đủ role, PostgreSQL và Redis thật', { skip
     });
     await t.test('tài khoản LOCKED bị chặn login, /me và refresh', async () => {
       await db.query("UPDATE hrmss.user_account SET account_status='LOCKED' WHERE user_id=$1", [accounts.OFFICE_STAFF.id]);
-      assert.equal((await request('/auth/login', { body: { identifier: accounts.OFFICE_STAFF.username, password } })).status, 401);
+      assert.equal((await request('/auth/login', { body: { identifier: accounts.OFFICE_STAFF.username, password } })).status, 403);
       assert.equal((await request('/auth/me', { token: accounts.OFFICE_STAFF.session.token })).status, 401);
       assert.equal((await request('/auth/refresh', { body: {}, cookie: accounts.OFFICE_STAFF.session.cookie })).status, 401);
     });

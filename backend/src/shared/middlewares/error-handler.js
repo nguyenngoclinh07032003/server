@@ -8,7 +8,7 @@ const log = logger.child('ErrorHandler');
 // Trả lỗi 404 khi không có tuyến API khớp yêu cầu.
 // Được gắn cuối cùng trong app.js: request đi qua hết các route mà không khớp thì rơi vào đây.
 export function notFound(_req, _res, next) {
-  next(new AppError(404, 'NOT_FOUND', 'API not found.'));
+  next(new AppError(404, 'NOT_FOUND', 'Không tìm thấy API.'));
 }
 
 /**
@@ -21,17 +21,17 @@ function resolve(error) {
     return { safe: error, tag: 'HTTP', sourceCode: String(error.status) };
   }
   if (error.type === 'entity.parse.failed') {
-    return { safe: new AppError(400, 'INVALID_JSON', 'Invalid JSON.'), tag: 'HTTP', sourceCode: '400' };
+    return { safe: new AppError(400, 'INVALID_JSON', 'Dữ liệu JSON không hợp lệ.'), tag: 'HTTP', sourceCode: '400' };
   }
   if (error.type === 'entity.too.large') {
-    return { safe: new AppError(413, 'PAYLOAD_TOO_LARGE', 'Payload too large.'), tag: 'HTTP', sourceCode: '413' };
+    return { safe: new AppError(413, 'PAYLOAD_TOO_LARGE', 'Dữ liệu gửi lên quá lớn.'), tag: 'HTTP', sourceCode: '413' };
   }
   if (isUniqueViolation(error)) {
-    return { safe: new AppError(409, 'RESOURCE_CONFLICT', 'Data already exists.'), tag: 'DB', sourceCode: '23505', dbError: true };
+    return { safe: new AppError(409, 'RESOURCE_CONFLICT', 'Dữ liệu đã tồn tại.'), tag: 'DB', sourceCode: '23505', dbError: true };
   }
   if (isForeignKeyViolation(error)) {
     return {
-      safe: new AppError(409, 'FOREIGN_KEY_VIOLATION', 'Foreign key reference is invalid or the data is still referenced.'),
+      safe: new AppError(409, 'FOREIGN_KEY_VIOLATION', 'Dữ liệu tham chiếu không hợp lệ hoặc đang được sử dụng ở nơi khác.'),
       tag: 'DB', sourceCode: '23503', dbError: true,
     };
   }
@@ -40,12 +40,12 @@ function resolve(error) {
   // transaction và rollback sạch, chỉ cần gửi lại -> 409 thay vì 500.
   if (state === '40P01' || state === '40001' || state === '55P03') {
     return {
-      safe: new AppError(409, 'CONCURRENT_UPDATE', 'The data was changed by another action at the same time. Please try again.'),
+      safe: new AppError(409, 'CONCURRENT_UPDATE', 'Dữ liệu vừa được thay đổi bởi thao tác khác. Vui lòng thử lại.'),
       tag: 'DB', sourceCode: state, dbError: true,
     };
   }
   return {
-    safe: new AppError(500, 'INTERNAL_ERROR', 'Internal server error.'),
+    safe: new AppError(500, 'INTERNAL_ERROR', 'Lỗi hệ thống. Vui lòng thử lại sau.'),
     tag: state ? 'DB' : 'HTTP',
     sourceCode: state ?? '500',
     dbError: Boolean(state),

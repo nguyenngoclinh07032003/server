@@ -58,7 +58,7 @@ export function createApp({
           return callback(null, true);
         }
         // Trả 403 theo hợp đồng lỗi chung thay vì để Error thường thành 500.
-        return callback(new AppError(403, 'ORIGIN_FORBIDDEN', 'Invalid request origin.'));
+        return callback(new AppError(403, 'ORIGIN_FORBIDDEN', 'Nguồn gửi yêu cầu không hợp lệ.'));
       },
       credentials: true,
       // Cho FE đọc X-Request-Id để hiển thị/gửi kèm khi báo lỗi, tra đúng dòng log phía server.

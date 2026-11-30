@@ -66,10 +66,10 @@ export function createCashHandoversService({
   // Khóa đợt bàn giao và bắt buộc đang SUBMITTED (404 nếu không có, 409 nếu đã xử lý).
   // Lưu ý: phải gọi trong transaction để khóa dòng có tác dụng.
   async function lockSubmitted(repo, rawId) {
-    const { id } = base.parseIds({ id: rawId }, 'Invalid handover ID.');
-    const handover = base.orNotFound(await repo.findHandover(id, { forUpdate: true }), 'HANDOVER_NOT_FOUND', 'Handover not found.');
+    const { id } = base.parseIds({ id: rawId }, 'ID phiếu bàn giao tiền mặt không hợp lệ.');
+    const handover = base.orNotFound(await repo.findHandover(id, { forUpdate: true }), 'HANDOVER_NOT_FOUND', 'Không tìm thấy phiếu bàn giao tiền mặt.');
     if (handover.handover_status !== 'SUBMITTED') {
-      throw new AppError(409, 'HANDOVER_NOT_PENDING', 'This handover has already been processed.');
+      throw new AppError(409, 'HANDOVER_NOT_PENDING', 'Phiếu bàn giao tiền mặt này đã được xử lý.');
     }
     return handover;
   }
@@ -90,20 +90,20 @@ export function createCashHandoversService({
 
     // POST /technician/handovers — chỉ nộp khoản tiền mặt CHÍNH THỢ đã xác nhận nhận, chưa nằm trong đợt còn hiệu lực.
     async submit(technicianId, input) {
-      const data = parseOrThrow(submitHandoverSchema, input ?? {}, 'Invalid handover.', 'body');
+      const data = parseOrThrow(submitHandoverSchema, input ?? {}, 'Phiếu bàn giao tiền mặt không hợp lệ.', 'body');
       const ids = data.payment_ids;
       const handover = await base.inTransaction(async (repo, client) => {
         const payments = await repo.lockPayments(ids);
         const own = (p) => p.payment_method === 'CASH' && p.payment_status === 'CONFIRMED' && String(p.received_by) === String(technicianId);
         const invalid = ids.filter((pid) => !payments.some((p) => String(p.payment_id) === pid && own(p)));
         if (invalid.length) {
-          throw new AppError(409, 'PAYMENT_NOT_HANDOVERABLE', 'Some payments are not confirmed cash collected by you.',
+          throw new AppError(409, 'PAYMENT_NOT_HANDOVERABLE', 'Một số khoản thanh toán không phải tiền mặt do bạn thu và đã được xác nhận.',
             invalid.map((pid) => ({ field: 'payment_ids', message: pid })));
         }
         const existing = await repo.itemsOfPayments(ids);
         const taken = existing.filter((i) => ACTIVE_HANDOVER_STATUSES.includes(i.handover.handover_status));
         if (taken.length) {
-          throw new AppError(409, 'PAYMENT_ALREADY_HANDED_OVER', 'Some payments are already in a pending or confirmed handover.',
+          throw new AppError(409, 'PAYMENT_ALREADY_HANDED_OVER', 'Một số khoản thanh toán đã nằm trong phiếu bàn giao đang chờ hoặc đã xác nhận.',
             taken.map((i) => ({ field: 'payment_ids', message: String(i.payment_id) })));
         }
         await repo.releaseItems(existing);
@@ -130,14 +130,14 @@ export function createCashHandoversService({
 
     // GET /office/handovers/:id — chi tiết một đợt bàn giao.
     async getForOffice(rawId) {
-      const { id } = base.parseIds({ id: rawId }, 'Invalid handover ID.');
-      const handover = base.orNotFound(await base.repository().findHandoverDetail(id), 'HANDOVER_NOT_FOUND', 'Handover not found.');
+      const { id } = base.parseIds({ id: rawId }, 'ID phiếu bàn giao tiền mặt không hợp lệ.');
+      const handover = base.orNotFound(await base.repository().findHandoverDetail(id), 'HANDOVER_NOT_FOUND', 'Không tìm thấy phiếu bàn giao tiền mặt.');
       return { handover: toHandover(handover) };
     },
 
     // POST /office/handovers/:id/confirm — văn phòng đã nhận đủ tiền.
     async confirm(staffId, rawId, input) {
-      const data = parseOrThrow(confirmHandoverSchema, input ?? {}, 'Invalid confirmation.', 'body');
+      const data = parseOrThrow(confirmHandoverSchema, input ?? {}, 'Dữ liệu xác nhận không hợp lệ.', 'body');
       const handover = await base.inTransaction(async (repo, client) => {
         const found = await lockSubmitted(repo, rawId);
         await repo.updateHandover(found.handover_id, {
@@ -158,7 +158,7 @@ export function createCashHandoversService({
 
     // POST /office/handovers/:id/reject — thiếu / sai tiền: thợ nộp lại các khoản này trong đợt mới.
     async reject(staffId, rawId, input) {
-      const data = parseOrThrow(rejectHandoverSchema, input ?? {}, 'Invalid rejection.', 'body');
+      const data = parseOrThrow(rejectHandoverSchema, input ?? {}, 'Dữ liệu từ chối không hợp lệ.', 'body');
       const handover = await base.inTransaction(async (repo, client) => {
         const found = await lockSubmitted(repo, rawId);
         const reason = sanitizeOrNull(data.reason);

@@ -25,7 +25,7 @@ export function authenticate(sessionService) {
     if (req.auth?.account && req.auth.permissions) return next();
     // Chỉ lọc ký tự/độ dài; chữ ký và hạn của JWT do sessionService.authenticate kiểm tra.
     const match = (req.headers.authorization ?? '').match(/^Bearer ([A-Za-z0-9_.-]{1,2048})$/);
-    if (!match) throw new AppError(401, 'UNAUTHENTICATED', 'Please log in.');
+    if (!match) throw new AppError(401, 'UNAUTHENTICATED', 'Vui lòng đăng nhập.');
     const account = await sessionService.authenticate(match[1]);
     req.auth = { account, token: match[1] };
     RequestContextStore.setUser(account.user_id);

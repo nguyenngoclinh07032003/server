@@ -15,7 +15,7 @@ export function createAdminAccountController(service, sessionService) {
       return success(res, {
         status: 201,
         code: 'CUSTOMER_ACCOUNT_CREATED',
-        message: 'Customer account created.',
+        message: 'Đã tạo tài khoản khách hàng.',
         data: result,
       });
     }),
@@ -25,7 +25,7 @@ export function createAdminAccountController(service, sessionService) {
       const result = await service.listAccounts(req.query, readScope(req));
       return success(res, {
         code: 'ACCOUNTS_RETRIEVED',
-        message: 'Account list retrieved.',
+        message: 'Đã lấy danh sách tài khoản.',
         data: result,
       });
     }),
@@ -35,7 +35,7 @@ export function createAdminAccountController(service, sessionService) {
       const result = await service.listRoles();
       return success(res, {
         code: 'ROLES_RETRIEVED',
-        message: 'Role list retrieved.',
+        message: 'Đã lấy danh sách vai trò.',
         data: result,
       });
     }),
@@ -45,7 +45,7 @@ export function createAdminAccountController(service, sessionService) {
       const result = await service.getAccountDetail(req.params.id, readScope(req));
       return success(res, {
         code: 'ACCOUNT_DETAIL_RETRIEVED',
-        message: 'Account details retrieved.',
+        message: 'Đã lấy chi tiết tài khoản.',
         data: result,
       });
     }),
@@ -60,7 +60,7 @@ export function createAdminAccountController(service, sessionService) {
       );
       return success(res, {
         code: 'ACCOUNT_STATUS_UPDATED',
-        message: 'Account status updated.',
+        message: 'Đã cập nhật trạng thái tài khoản.',
         data: result,
       });
     }),
@@ -70,7 +70,7 @@ export function createAdminAccountController(service, sessionService) {
       await service.deleteAccount(req.auth.account.user_id, req.params.id, sessionService);
       return success(res, {
         code: 'ACCOUNT_DELETED',
-        message: 'Account deleted.',
+        message: 'Đã xóa tài khoản.',
       });
     }),
   };

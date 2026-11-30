@@ -17,18 +17,18 @@ export function createOfficeRequestsRoutes(service, sessionService) {
 
   // Khai báo /all trước /:id để không bị hiểu là ID đơn.
   router.get('/all', canWork, asyncHandler(async (req, res) =>
-    success(res, { code: 'OFFICE_REQUESTS_RETRIEVED', message: 'Requests retrieved.', data: await service.listRequests(req.query) })));
+    success(res, { code: 'OFFICE_REQUESTS_RETRIEVED', message: 'Đã lấy danh sách đơn.', data: await service.listRequests(req.query) })));
   // Chi tiết một đơn (kèm thẻ bảo hành).
   router.get('/:id', canWork, asyncHandler(async (req, res) =>
-    success(res, { code: 'OFFICE_REQUEST_RETRIEVED', message: 'Request retrieved.', data: await service.getRequest(req.params.id) })));
+    success(res, { code: 'OFFICE_REQUEST_RETRIEVED', message: 'Đã lấy chi tiết đơn.', data: await service.getRequest(req.params.id) })));
   // Đặt đơn hộ khách gọi hotline.
   router.post('/', canWork, asyncHandler(async (req, res) =>
-    success(res, { status: 201, code: 'REQUEST_CREATED', message: 'Request created.', data: await service.createForCustomer(me(req), req.body) })));
+    success(res, { status: 201, code: 'REQUEST_CREATED', message: 'Đã tạo đơn.', data: await service.createForCustomer(me(req), req.body) })));
   // Văn phòng hủy đơn.
   router.post('/:id/cancel', canWork, asyncHandler(async (req, res) =>
-    success(res, { code: 'REQUEST_CANCELLED', message: 'Request cancelled.', data: await service.cancelRequest(me(req), req.params.id, req.body) })));
+    success(res, { code: 'REQUEST_CANCELLED', message: 'Đã hủy đơn.', data: await service.cancelRequest(me(req), req.params.id, req.body) })));
   // Tạo đơn khắc phục cho đơn đã hoàn thành.
   router.post('/:id/rework', canWork, asyncHandler(async (req, res) =>
-    success(res, { status: 201, code: 'REWORK_CREATED', message: 'Rework request created.', data: await service.createRework(me(req), req.params.id, req.body) })));
+    success(res, { status: 201, code: 'REWORK_CREATED', message: 'Đã tạo đơn khắc phục.', data: await service.createRework(me(req), req.params.id, req.body) })));
   return router;
 }

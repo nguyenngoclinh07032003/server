@@ -89,13 +89,13 @@ async function snapshotBookingLines(repo, items) {
   const lines = [...merged.values()];
   const tooMany = lines.find((l) => l.quantity > MAX_SERVICE_QUANTITY);
   if (tooMany) {
-    throw new AppError(400, 'VALIDATION_ERROR', `Each service allows at most ${MAX_SERVICE_QUANTITY} units.`, [
-      { field: 'items', message: `service_id ${tooMany.service_id} exceeds ${MAX_SERVICE_QUANTITY}.` },
+    throw new AppError(400, 'VALIDATION_ERROR', `Mỗi dịch vụ chỉ được đặt tối đa ${MAX_SERVICE_QUANTITY} đơn vị.`, [
+      { field: 'items', message: `Dịch vụ ${tooMany.service_id} vượt quá số lượng tối đa ${MAX_SERVICE_QUANTITY}.` },
     ]);
   }
   const activeServices = await repo.findActiveServicesByIds(lines.map((l) => l.service_id));
   if (activeServices.length !== lines.length) {
-    throw new AppError(400, 'INVALID_SERVICE', 'One or more services do not exist or are currently unavailable.');
+    throw new AppError(400, 'INVALID_SERVICE', 'Có dịch vụ không tồn tại hoặc hiện đã ngừng cung cấp.');
   }
   const serviceMap = new Map(activeServices.map((s) => [String(s.service_id), s]));
   const warrantyDays = warrantyDaysForServices(activeServices);
@@ -167,8 +167,8 @@ export function createBookingOps({
     // 0a. Khách đặt trên app: giờ hẹn phải ở tương lai. Trước đây app gửi giờ đã qua (lệch múi giờ máy) thì đơn
     // được tạo rồi bị scheduler tự hủy ngay; giờ báo lỗi luôn để app sửa.
     if (source === 'APP' && data.preferred_time && new Date(data.preferred_time).getTime() <= Date.now()) {
-      throw new AppError(400, 'VALIDATION_ERROR', 'Appointment time must be in the future.',
-        [{ field: 'preferred_time', message: 'Appointment time has already passed.' }]);
+      throw new AppError(400, 'VALIDATION_ERROR', 'Giờ hẹn phải là thời điểm trong tương lai.',
+        [{ field: 'preferred_time', message: 'Giờ hẹn đã qua.' }]);
     }
     // 0. Không đặt lịch vào Chủ nhật / ngày lễ (giờ VN), ngoài khung nhận lịch (≥ 45 phút, 08:00–20:00 VN, trong 7 ngày).
     // Chỉ văn phòng (HOTLINE) được vượt bằng allow_non_working_day / allow_outside_booking_window.
@@ -189,7 +189,7 @@ export function createBookingOps({
     if (data.service_address_id) {
       address = await repo.findAddressById(data.service_address_id, customer.customer_id);
       if (!address) {
-        throw new AppError(404, 'ADDRESS_NOT_FOUND', 'Selected service address not found.');
+        throw new AppError(404, 'ADDRESS_NOT_FOUND', 'Không tìm thấy địa chỉ sửa chữa đã chọn.');
       }
       addressText = address.address_text;
       contactName = address.contact_name || customer.customer_name;
@@ -212,7 +212,7 @@ export function createBookingOps({
         && sameMoment(r.preferred_time, data.preferred_time)
         && serviceKey((r.items || []).map((it) => it.service_id)) === key);
       if (dup) {
-        throw new AppError(409, 'DUPLICATE_REQUEST', `Request ${dup.request_code} with the same services and time was just created.`,
+        throw new AppError(409, 'DUPLICATE_REQUEST', `Đơn ${dup.request_code} với cùng dịch vụ và giờ hẹn vừa được tạo.`,
           [{ field: 'request_id', message: String(dup.request_id) }]);
       }
     }
@@ -310,7 +310,7 @@ export function createCustomerRequestsService({
         const data = parseOrThrow(
           createCustomerRequestSchema,
           input,
-          'Invalid booking data.',
+          'Dữ liệu đặt đơn không hợp lệ.',
           'body'
         );
 
@@ -322,7 +322,7 @@ export function createCustomerRequestsService({
               throw new AppError(
                 403,
                 'EMAIL_NOT_VERIFIED',
-                'Your email address has not been verified. Please verify your email before booking a service.'
+                'Email của bạn chưa được xác thực. Vui lòng xác thực email trước khi đặt dịch vụ.'
               );
             }
           }
@@ -337,7 +337,7 @@ export function createCustomerRequestsService({
       // Lưu ý: vẫn chạy trong transaction và có thể tạo hồ sơ khách (findOrCreateCustomer) nếu chưa có.
       // Voucher sai / hết hạn / không áp được trả cùng mã lỗi như lúc đặt để app báo ngay.
       async quotePreview(userId, input) {
-        const data = parseOrThrow(quotePreviewSchema, input, 'Invalid quote preview data.', 'body');
+        const data = parseOrThrow(quotePreviewSchema, input, 'Dữ liệu xem trước giá không hợp lệ.', 'body');
         return transaction(async (client) => {
           const repo = repository(client);
           const customer = await repo.findOrCreateCustomer(userId);
@@ -376,11 +376,11 @@ export function createCustomerRequestsService({
       // và chưa hết hạn, chưa có đơn bảo hành đang mở.
       // Kiểm tra điều kiện bảo hành + trả về danh sách ngày/ca khả dụng theo giờ máy chủ (VN UTC+7); không ném lỗi khi không đủ điều kiện.
       async getWarrantyEligibility(userId, rawRequestId) {
-        const { id: originalId } = parseOrThrow(requestIdParamSchema, { id: rawRequestId }, 'Invalid request ID.', 'params');
+        const { id: originalId } = parseOrThrow(requestIdParamSchema, { id: rawRequestId }, 'Mã đơn không hợp lệ.', 'params');
         const repo = repository();
         const customer = await repo.findOrCreateCustomer(userId);
         const original = await repo.findRequestById(originalId, { customerId: customer.customer_id });
-        if (!original) throw new AppError(404, 'REQUEST_NOT_FOUND', 'Repair request not found.');
+        if (!original) throw new AppError(404, 'REQUEST_NOT_FOUND', 'Không tìm thấy đơn sửa chữa.');
         const open = await repo.findOpenWarrantyOf(original.request_id);
         const result = evaluateWarrantyEligibility(original, { openWarranty: open });
         const { untilUtc: _until, ...publicEligibility } = result;
@@ -398,15 +398,15 @@ export function createCustomerRequestsService({
       // Tạo đơn WARRANTY trỏ về đơn gốc, giữ địa chỉ và dịch vụ của đơn gốc, giá 0đ, trạng thái WARRANTY_PENDING.
       // Lưu ý: khóa đơn gốc trước khi đếm số lần bảo hành để sinh mã BH-... không trùng.
       async requestWarranty(userId, rawRequestId, input) {
-        const { id: originalId } = parseOrThrow(requestIdParamSchema, { id: rawRequestId }, 'Invalid request ID.', 'params');
-        const data = parseOrThrow(warrantyRequestSchema, input ?? {}, 'Invalid warranty data.', 'body');
+        const { id: originalId } = parseOrThrow(requestIdParamSchema, { id: rawRequestId }, 'Mã đơn không hợp lệ.', 'params');
+        const data = parseOrThrow(warrantyRequestSchema, input ?? {}, 'Dữ liệu yêu cầu bảo hành không hợp lệ.', 'body');
 
         return transaction(async (client) => {
           const repo = repository(client);
           const customer = await repo.findOrCreateCustomer(userId);
           await lockRequestRow(repo, originalId);
           const original = await repo.findRequestById(originalId, { customerId: customer.customer_id });
-          if (!original) throw new AppError(404, 'REQUEST_NOT_FOUND', 'Repair request not found.');
+          if (!original) throw new AppError(404, 'REQUEST_NOT_FOUND', 'Không tìm thấy đơn sửa chữa.');
 
           const open = await repo.findOpenWarrantyOf(original.request_id);
           const now = new Date();
@@ -417,31 +417,31 @@ export function createCustomerRequestsService({
                 [{ field: 'request_id', message: eligibility.open_request_id }]);
             }
             if (eligibility.reason_code === 'WARRANTY_FINAL_DAY_CUTOFF') {
-              throw new AppError(400, 'WARRANTY_FINAL_DAY_CUTOFF', eligibility.message);
+              throw new AppError(409, 'WARRANTY_FINAL_DAY_CUTOFF', eligibility.message);
             }
             throw new AppError(409, eligibility.reason_code, eligibility.message);
           }
 
           if (Boolean(data.scheduled_date) !== Boolean(data.time_slot)) {
-            throw new AppError(400, 'VALIDATION_ERROR', 'Both scheduled_date and time_slot are required when scheduling a warranty visit.');
+            throw new AppError(400, 'VALIDATION_ERROR', 'Vui lòng chọn cả ngày và khung giờ khi đặt lịch bảo hành.');
           }
 
           let scheduledStart = null;
           let scheduledEnd = null;
           if (data.scheduled_date && data.time_slot) {
             if (!WORKING_SLOT_IDS.includes(data.time_slot)) {
-              throw new AppError(400, 'INVALID_TIME_SLOT', 'Invalid time slot.');
+              throw new AppError(400, 'INVALID_TIME_SLOT', 'Khung giờ không hợp lệ.');
             }
             if (eligibility.is_final_day && data.scheduled_date !== eligibility.server_today) {
-              throw new AppError(400, 'WARRANTY_MUST_BE_TODAY', 'On the final day of warranty, the visit must be scheduled for today.');
+              throw new AppError(400, 'WARRANTY_MUST_BE_TODAY', 'Vào ngày cuối của thời hạn bảo hành, bạn chỉ được đặt lịch trong hôm nay.');
             }
             if (data.scheduled_date < eligibility.server_today || data.scheduled_date > eligibility.max_selectable_date) {
-              throw new AppError(400, 'DATE_OUT_OF_RANGE', 'Selected date is outside the allowed warranty booking range.');
+              throw new AppError(400, 'DATE_OUT_OF_RANGE', 'Ngày đã chọn nằm ngoài khoảng được phép đặt lịch bảo hành.');
             }
             // Cùng luật với danh sách ca trả cho app: ngày hết hạn bảo hành chỉ nhận ca bắt đầu trước 18h00.
             const validSlots = warrantySlotsForDate(data.scheduled_date, eligibility.warranty_end_date, now);
             if (!validSlots.includes(data.time_slot)) {
-              throw new AppError(400, 'INVALID_TIME_SLOT', 'The selected time slot is no longer available.');
+              throw new AppError(400, 'INVALID_TIME_SLOT', 'Khung giờ đã chọn không còn khả dụng.');
             }
             ({ scheduled_start: scheduledStart, scheduled_end: scheduledEnd } = parseSlotRangeUtc(data.scheduled_date, data.time_slot));
             // Lịch bảo hành cũng không rơi vào Chủ nhật / ngày lễ.
@@ -548,7 +548,7 @@ export function createCustomerRequestsService({
 
       // Thêm địa chỉ vào sổ (chỉ nhận địa chỉ Hà Nội, xem prepareAddress).
       async addAddress(userId, input) {
-        const data = parseOrThrow(newAddressSchema, input, 'Invalid address.', 'body');
+        const data = parseOrThrow(newAddressSchema, input, 'Địa chỉ không hợp lệ.', 'body');
         const result = await transaction(async (client) => {
           const repo = repository(client);
           const customer = await repo.findOrCreateCustomer(userId, data.contact_phone || '');
@@ -564,7 +564,7 @@ export function createCustomerRequestsService({
         const filters = parseOrThrow(
           customerRequestListQuerySchema,
           query,
-          'Invalid search parameters.',
+          'Tham số tìm kiếm không hợp lệ.',
           'query'
         );
 
@@ -600,7 +600,7 @@ export function createCustomerRequestsService({
         const { id: requestId } = parseOrThrow(
           requestIdParamSchema,
           { id: rawRequestId },
-          'Invalid request ID.',
+          'Mã đơn không hợp lệ.',
           'params'
         );
 
@@ -615,13 +615,13 @@ export function createCustomerRequestsService({
         const { id: requestId } = parseOrThrow(
           requestIdParamSchema,
           { id: rawRequestId },
-          'Invalid request ID.',
+          'Mã đơn không hợp lệ.',
           'params'
         );
         const { reason } = parseOrThrow(
           cancelCustomerRequestSchema,
           input,
-          'Invalid cancellation reason.',
+          'Lý do hủy không hợp lệ.',
           'body'
         );
 
@@ -632,18 +632,18 @@ export function createCustomerRequestsService({
           const request = await repo.findRequestById(requestId);
 
           if (!request) {
-            throw new AppError(404, 'REQUEST_NOT_FOUND', 'Repair request not found.');
+            throw new AppError(404, 'REQUEST_NOT_FOUND', 'Không tìm thấy đơn sửa chữa.');
           }
 
           if (String(request.customer_id) !== String(customer.customer_id)) {
-            throw new AppError(403, 'FORBIDDEN', 'You do not have permission to cancel this request.');
+            throw new AppError(404, 'REQUEST_NOT_FOUND', 'Không tìm thấy đơn sửa chữa.');
           }
 
           if (!['RECEIVED', 'ASSIGNED', 'WARRANTY_PENDING'].includes(request.request_status)) {
             throw new AppError(
               409,
               'CANNOT_CANCEL',
-              'A request can only be cancelled while it is awaiting acceptance.'
+              'Chỉ có thể hủy đơn trước khi bắt đầu sửa chữa.'
             );
           }
 
@@ -654,15 +654,15 @@ export function createCustomerRequestsService({
             if (msLeft <= CANCEL_CUTOFF_MS) {
               const minsLeft = Math.max(0, Math.floor(msLeft / 60000));
               throw new AppError(409, 'CANCEL_TOO_LATE', msLeft <= 0
-                ? 'The appointment time has passed; you cannot cancel this request yourself. Please call the hotline.'
-                : `Only ${minsLeft} minutes until the appointment. Requests cannot be cancelled within 1 hour of the appointment; please call the hotline.`);
+                ? 'Đã qua giờ hẹn nên bạn không thể tự hủy đơn. Vui lòng gọi hotline.'
+                : `Chỉ còn ${minsLeft} phút nữa là đến giờ hẹn. Không thể tự hủy đơn trong vòng 1 giờ trước giờ hẹn, vui lòng gọi hotline.`);
             }
           }
           // Thợ đã xuất phát / bắt đầu làm thì khách không tự huỷ (như khi sửa đơn), kể cả đơn không có giờ hẹn.
           if (request.request_status === 'ASSIGNED') {
             const job = await dispatch(client).activeAssignment(requestId);
             if (job && (job.travel_started_at || job.visit?.visit_status !== 'SCHEDULED')) {
-              throw new AppError(409, 'CANCEL_TOO_LATE', 'The technician has already departed; please call the hotline to cancel.');
+              throw new AppError(409, 'CANCEL_TOO_LATE', 'Thợ đã xuất phát, vui lòng gọi hotline để hủy đơn.');
             }
           }
 
@@ -693,13 +693,13 @@ export function createCustomerRequestsService({
         const { id: requestId } = parseOrThrow(
           requestIdParamSchema,
           { id: rawRequestId },
-          'Invalid request ID.',
+          'Mã đơn không hợp lệ.',
           'params'
         );
         const { decision, rejection_reason } = parseOrThrow(
           quotationDecisionSchema,
           input,
-          'Invalid quotation decision.',
+          'Phản hồi báo giá không hợp lệ.',
           'body'
         );
 
@@ -710,15 +710,15 @@ export function createCustomerRequestsService({
           const request = await repo.findRequestById(requestId);
 
           if (!request) {
-            throw new AppError(404, 'REQUEST_NOT_FOUND', 'Repair request not found.');
+            throw new AppError(404, 'REQUEST_NOT_FOUND', 'Không tìm thấy đơn sửa chữa.');
           }
           if (String(request.customer_id) !== String(customer.customer_id)) {
-            throw new AppError(403, 'FORBIDDEN', 'You do not have permission to respond to the quotation for this request.');
+            throw new AppError(404, 'REQUEST_NOT_FOUND', 'Không tìm thấy đơn sửa chữa.');
           }
 
           const quotation = await repo.findLatestSentQuotation(requestId);
           if (!quotation) {
-            throw new AppError(404, 'QUOTATION_NOT_FOUND', 'No quotation is pending approval for this request.');
+            throw new AppError(409, 'NO_PENDING_QUOTATION', 'Đơn này không có báo giá nào đang chờ duyệt.');
           }
 
           const cleanReason = rejection_reason ? sanitizeRichText(rejection_reason) : null;
@@ -728,7 +728,7 @@ export function createCustomerRequestsService({
           const isPreVisit = request.request_status === 'ASSIGNED';
           const isOnSite = request.request_status === 'DIAGNOSED_PENDING_QUOTATION';
           if (!isPreVisit && !isOnSite) {
-            throw new AppError(409, 'INVALID_REQUEST_STATE', 'The request is not awaiting quotation approval.');
+            throw new AppError(409, 'INVALID_REQUEST_STATE', 'Đơn không ở trạng thái chờ duyệt báo giá.');
           }
 
           // Báo thợ đang phụ trách (trước khi từ chối làm đóng phân công).
@@ -740,7 +740,7 @@ export function createCustomerRequestsService({
               : decision === 'REVISE' ? `Khách yêu cầu báo giá lại · ${request.request_code}` : `Khách từ chối báo giá · ${request.request_code}`,
             body: decision === 'APPROVED'
               ? (isPreVisit ? 'Bạn có thể xuất phát đến nhà khách.' : 'Bắt đầu thực hiện sửa chữa.')
-              : (cleanReason || (decision === 'REVISE' ? 'Vui lòng trao đổi với khách và gửi lại báo giá.' : 'The request has been cancelled.')),
+              : (cleanReason || (decision === 'REVISE' ? 'Vui lòng trao đổi với khách và gửi lại báo giá.' : 'Đơn đã bị hủy.')),
           });
 
           // Yêu cầu báo giá lại: không đổi trạng thái đơn, thợ gửi báo giá mới.
@@ -802,13 +802,13 @@ export function createCustomerRequestsService({
         const { id: requestId } = parseOrThrow(
           requestIdParamSchema,
           { id: rawRequestId },
-          'Invalid request ID.',
+          'Mã đơn không hợp lệ.',
           'params'
         );
         const data = parseOrThrow(
           customerReviewSchema,
           input,
-          'Invalid review data.',
+          'Dữ liệu đánh giá không hợp lệ.',
           'body'
         );
 
@@ -819,18 +819,18 @@ export function createCustomerRequestsService({
           const request = await repo.findRequestById(requestId);
 
           if (!request) {
-            throw new AppError(404, 'REQUEST_NOT_FOUND', 'Repair request not found.');
+            throw new AppError(404, 'REQUEST_NOT_FOUND', 'Không tìm thấy đơn sửa chữa.');
           }
           if (String(request.customer_id) !== String(customer.customer_id)) {
-            throw new AppError(403, 'FORBIDDEN', 'You do not have permission to review this request.');
+            throw new AppError(404, 'REQUEST_NOT_FOUND', 'Không tìm thấy đơn sửa chữa.');
           }
           if (!['COMPLETED', 'PENDING_REVIEW', 'READY_FOR_ACCEPTANCE', 'PENDING_PAYMENT', 'PARTIALLY_PAID_RECEIVABLE'].includes(request.request_status)) {
-            throw new AppError(409, 'REQUEST_NOT_COMPLETED', 'A review can only be submitted after the request is completed.');
+            throw new AppError(409, 'REQUEST_NOT_COMPLETED', 'Chỉ có thể đánh giá sau khi đơn hoàn thành.');
           }
 
           const existingReview = await repo.findReviewByRequestId(requestId);
           if (existingReview) {
-            throw new AppError(409, 'REVIEW_ALREADY_EXISTS', 'This request has already been reviewed.');
+            throw new AppError(409, 'REVIEW_ALREADY_EXISTS', 'Đơn này đã được đánh giá.');
           }
 
           // Gắn đánh giá cho thợ đã làm đơn để tính điểm sao trung bình của thợ.
@@ -872,15 +872,15 @@ export function createCustomerRequestsService({
 
       // Theo dõi thợ của đơn: thông tin thợ, mốc hành trình, vị trí (chỉ khi đang đến), tiến độ.
       async getTracking(userId, rawRequestId) {
-        const { id: requestId } = parseOrThrow(requestIdParamSchema, { id: rawRequestId }, 'Invalid request ID.', 'params');
+        const { id: requestId } = parseOrThrow(requestIdParamSchema, { id: rawRequestId }, 'Mã đơn không hợp lệ.', 'params');
         const repo = repository();
         const [customer, request] = await Promise.all([
           repo.findCustomerByUserId(userId),
           repo.findTrackingRequest(requestId),
         ]);
-        if (!request) throw new AppError(404, 'REQUEST_NOT_FOUND', 'Repair request not found.');
+        if (!request) throw new AppError(404, 'REQUEST_NOT_FOUND', 'Không tìm thấy đơn sửa chữa.');
         if (!customer || String(request.customer_id) !== String(customer.customer_id)) {
-          throw new AppError(403, 'FORBIDDEN', 'You do not have permission to access this request.');
+          throw new AppError(404, 'REQUEST_NOT_FOUND', 'Không tìm thấy đơn sửa chữa.');
         }
         const t = await repo.findTracking(requestId);
         const base = {
@@ -946,33 +946,33 @@ export function createCustomerRequestsService({
       // Sửa / đổi lịch đơn: khi chưa có thợ (RECEIVED) hoặc đã có thợ nhưng thợ chưa xuất phát (ASSIGNED).
       // Còn ≤ 1 giờ tới giờ hẹn thì không sửa được gì (như hủy đơn). Đã có thợ thì không đổi thợ chỉ định.
       async updatePendingRequest(userId, rawRequestId, input) {
-        const { id: requestId } = parseOrThrow(requestIdParamSchema, { id: rawRequestId }, 'Invalid request ID.', 'params');
-        const data = parseOrThrow(updatePendingRequestSchema, input, 'Invalid request update data.', 'body');
+        const { id: requestId } = parseOrThrow(requestIdParamSchema, { id: rawRequestId }, 'Mã đơn không hợp lệ.', 'params');
+        const data = parseOrThrow(updatePendingRequestSchema, input, 'Dữ liệu cập nhật đơn không hợp lệ.', 'body');
         const result = await transaction(async (client) => {
           const repo = repository(client);
           await lockRequestRow(repo, requestId);
           const request = await ownRequest(repo, userId, requestId);
           if (!EDITABLE_STATUSES.includes(request.request_status)) {
-            throw new AppError(409, 'CANNOT_EDIT', 'A request can only be edited before the technician departs.');
+            throw new AppError(409, 'CANNOT_EDIT', 'Chỉ có thể sửa đơn trước khi thợ xuất phát.');
           }
           if (request.preferred_time && new Date(request.preferred_time).getTime() - Date.now() <= CANCEL_CUTOFF_MS) {
-            throw new AppError(409, 'EDIT_TOO_LATE', 'Requests cannot be changed within 1 hour of the appointment; please call the hotline.');
+            throw new AppError(409, 'EDIT_TOO_LATE', 'Không thể sửa đơn trong vòng 1 giờ trước giờ hẹn, vui lòng gọi hotline.');
           }
           const assigned = request.request_status === 'ASSIGNED';
           if (assigned) {
             const job = await dispatch(client).activeAssignment(requestId);
             if (job && (job.travel_started_at || job.visit?.visit_status !== 'SCHEDULED')) {
-              throw new AppError(409, 'CANNOT_EDIT', 'The technician has already departed; please call the hotline.');
+              throw new AppError(409, 'CANNOT_EDIT', 'Thợ đã xuất phát, vui lòng gọi hotline.');
             }
             // FE gửi lại cả form: chỉ chặn khi thật sự đổi thợ chỉ định.
             if (data.preferred_technician_code !== undefined
               && (data.preferred_technician_code || null) !== (request.preferred_technician_code || null)) {
-              throw new AppError(409, 'CANNOT_EDIT', 'The technician cannot be changed after assignment.');
+              throw new AppError(409, 'CANNOT_EDIT', 'Không thể đổi thợ sau khi đơn đã được giao thợ.');
             }
           }
           if (data.preferred_time !== undefined && new Date(data.preferred_time).getTime() - Date.now() <= CANCEL_CUTOFF_MS) {
-            throw new AppError(400, 'VALIDATION_ERROR', 'The new appointment must be more than 1 hour from now.',
-              [{ field: 'preferred_time', message: 'Too soon.' }]);
+            throw new AppError(400, 'VALIDATION_ERROR', 'Giờ hẹn mới phải cách hiện tại hơn 1 giờ.',
+              [{ field: 'preferred_time', message: 'Giờ hẹn quá gần.' }]);
           }
           const start = data.preferred_time !== undefined ? new Date(data.preferred_time) : (request.preferred_time ? new Date(request.preferred_time) : null);
           let end = data.preferred_time_end !== undefined
@@ -983,7 +983,7 @@ export function createCustomerRequestsService({
             end = new Date(start.getTime() + (new Date(request.preferred_time_end) - new Date(request.preferred_time)));
           }
           if (end && (!start || end <= start || end - start > 12 * 3600 * 1000)) {
-            throw new AppError(400, 'VALIDATION_ERROR', 'End time must be after start time (window of at most 12 hours).', [{ field: 'preferred_time_end', message: 'Invalid time window.' }]);
+            throw new AppError(400, 'VALIDATION_ERROR', 'Giờ kết thúc phải sau giờ bắt đầu (khung giờ tối đa 12 tiếng).', [{ field: 'preferred_time_end', message: 'Khung giờ không hợp lệ.' }]);
           }
           // Giờ hẹn mới không được rơi vào Chủ nhật / ngày lễ hay ngoài khung nhận lịch.
           if (data.preferred_time !== undefined) await workingDays(client).assertSchedulable(start);
@@ -999,7 +999,7 @@ export function createCustomerRequestsService({
           const visitFields = 'preferred_time' in fields ? { scheduled_start: start, scheduled_end: end } : null;
           const previousTime = request.preferred_time;
           const changed = await repo.updatePendingRequest(requestId, request.customer_id, fields, visitFields, EDITABLE_STATUSES);
-          if (!changed) throw new AppError(409, 'CANNOT_EDIT', 'A request can only be edited before the technician departs.');
+          if (!changed) throw new AppError(409, 'CANNOT_EDIT', 'Chỉ có thể sửa đơn trước khi thợ xuất phát.');
           // Đã có thợ mà đổi giờ: thợ rảnh ở giờ mới thì giữ, trùng lịch thì phân lại thợ.
           const reschedule = assigned && visitFields && !sameMoment(start, previousTime)
             ? await dispatch(client).afterReschedule(requestId, { actorId: userId, timeText: formatVnTime(start) })
@@ -1016,13 +1016,13 @@ export function createCustomerRequestsService({
 
       // Sửa địa chỉ trong sổ của khách; sửa số nhà/đường thì ghép lại địa chỉ đầy đủ theo phường/xã.
       async updateAddress(userId, rawAddressId, input) {
-        const { id: addressId } = parseOrThrow(addressIdParamSchema, { id: rawAddressId }, 'Invalid address ID.', 'params');
-        const data = parseOrThrow(updateAddressSchema, input, 'Invalid address.', 'body');
+        const { id: addressId } = parseOrThrow(addressIdParamSchema, { id: rawAddressId }, 'Mã địa chỉ không hợp lệ.', 'params');
+        const data = parseOrThrow(updateAddressSchema, input, 'Địa chỉ không hợp lệ.', 'body');
         const result = await transaction(async (client) => {
           const repo = repository(client);
           const customer = await repo.findCustomerByUserId(userId);
           const existing = customer && await repo.findAddressById(addressId, customer.customer_id);
-          if (!existing) throw new AppError(404, 'ADDRESS_NOT_FOUND', 'Address not found.');
+          if (!existing) throw new AppError(404, 'ADDRESS_NOT_FOUND', 'Không tìm thấy địa chỉ.');
           const fields = { ...data };
           if (fields.address_text !== undefined) {
             // Chỉ sửa số nhà/đường thì giữ phường/xã đang lưu.
@@ -1038,12 +1038,12 @@ export function createCustomerRequestsService({
 
       // Xóa địa chỉ trong sổ của khách (không thấy -> 404).
       async deleteAddress(userId, rawAddressId) {
-        const { id: addressId } = parseOrThrow(addressIdParamSchema, { id: rawAddressId }, 'Invalid address ID.', 'params');
+        const { id: addressId } = parseOrThrow(addressIdParamSchema, { id: rawAddressId }, 'Mã địa chỉ không hợp lệ.', 'params');
         const result = await transaction(async (client) => {
           const repo = repository(client);
           const customer = await repo.findCustomerByUserId(userId);
           const deleted = customer ? await repo.deleteAddress(addressId, customer.customer_id) : 0;
-          if (!deleted) throw new AppError(404, 'ADDRESS_NOT_FOUND', 'Address not found.');
+          if (!deleted) throw new AppError(404, 'ADDRESS_NOT_FOUND', 'Không tìm thấy địa chỉ.');
           return { address_id: toId(addressId), deleted: true };
         });
         log.operation('DELETE', 'service_address', { addressId });
@@ -1055,9 +1055,9 @@ export function createCustomerRequestsService({
   async function ownRequest(repo, userId, requestId) {
     const customer = await repo.findCustomerByUserId(userId);
     const request = await repo.findRequestById(requestId);
-    if (!request) throw new AppError(404, 'REQUEST_NOT_FOUND', 'Repair request not found.');
+    if (!request) throw new AppError(404, 'REQUEST_NOT_FOUND', 'Không tìm thấy đơn sửa chữa.');
     if (!customer || String(request.customer_id) !== String(customer.customer_id)) {
-      throw new AppError(403, 'FORBIDDEN', 'You do not have permission to access this request.');
+      throw new AppError(404, 'REQUEST_NOT_FOUND', 'Không tìm thấy đơn sửa chữa.');
     }
     return request;
   }

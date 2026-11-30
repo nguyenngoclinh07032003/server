@@ -27,7 +27,7 @@ const methodSchema = z.object({ method: z.enum(['CASH', 'BANK_TRANSFER']) }).str
 // Văn phòng xác nhận tay.
 const officeConfirmSchema = z.object({
   method: z.enum(['CASH', 'BANK_TRANSFER']),
-  note: z.string().trim().max(500, 'Note must be at most 500 characters.').optional().nullable(),
+  note: z.string().trim().max(500, 'Ghi chú tối đa 500 ký tự.').optional().nullable(),
 }).strict();
 // Payload webhook payOS (payos.vn/docs/du-lieu-tra-ve/webhook). Chữ ký đã kiểm ở route; giữ các trường khác (passthrough).
 const payosWebhookSchema = z.object({
@@ -269,7 +269,7 @@ export function createBillingOps(repo, {
     async recordCashByTechnician(requestId, technicianId, now = new Date()) {
       const request = await repo.findRequest(requestId, { forUpdate: true });
       if (request.preferred_payment_method === 'BANK_TRANSFER') {
-        throw new AppError(409, 'CUSTOMER_PAYS_BY_QR', 'The customer chose VietQR bank transfer; the technician must not collect cash.');
+        throw new AppError(409, 'CUSTOMER_PAYS_BY_QR', 'Khách hàng đã chọn chuyển khoản VietQR, thợ không được thu tiền mặt.');
       }
       return ops.collectCash(requestId, technicianId, 'Thợ thu tiền mặt khi bàn giao', now);
     },
@@ -291,17 +291,20 @@ export function createBillingOps(repo, {
       const code = String(rawCode).trim().toUpperCase();
       const wallet = await repo.findWalletVoucherByCode(code, { forUpdate: true });
       if (wallet) {
-        if (String(wallet.customer_id) !== String(customerId)) throw new AppError(404, 'VOUCHER_NOT_FOUND', 'Voucher not found.');
-        if (wallet.voucher_status !== 'AVAILABLE') throw new AppError(409, 'VOUCHER_NOT_AVAILABLE', 'Voucher has already been used or has expired.');
-        if (wallet.expires_at && new Date(wallet.expires_at) <= now) throw new AppError(409, 'VOUCHER_EXPIRED', 'Voucher has expired.');
+        if (String(wallet.customer_id) !== String(customerId)) throw new AppError(404, 'VOUCHER_NOT_FOUND', 'Không tìm thấy voucher.');
+        if (wallet.voucher_status !== 'AVAILABLE') throw new AppError(409, 'VOUCHER_NOT_AVAILABLE', 'Voucher đã được sử dụng hoặc đã hết hạn.');
+        if (wallet.expires_at && new Date(wallet.expires_at) <= now) throw new AppError(409, 'VOUCHER_EXPIRED', 'Voucher đã hết hạn.');
         const template = await repo.findVoucherTemplate({ voucher_id: wallet.voucher_id, is_active: true });
-        if (!template) throw new AppError(409, 'VOUCHER_NOT_AVAILABLE', 'This voucher program has ended.');
+        if (!template) throw new AppError(409, 'VOUCHER_NOT_AVAILABLE', 'Chương trình voucher này đã kết thúc.');
         return { template, wallet };
       }
       const template = await repo.findVoucherTemplate({ voucher_code: code, voucher_source: 'PUBLIC', is_active: true });
-      if (!template) throw new AppError(404, 'VOUCHER_NOT_FOUND', 'Voucher not found.');
-      if ((template.valid_from && new Date(template.valid_from) > now) || (template.valid_to && new Date(template.valid_to) <= now)) {
-        throw new AppError(409, 'VOUCHER_EXPIRED', 'Voucher is not valid at this time.');
+      if (!template) throw new AppError(404, 'VOUCHER_NOT_FOUND', 'Không tìm thấy voucher.');
+      if (template.valid_from && new Date(template.valid_from) > now) {
+        throw new AppError(409, 'VOUCHER_NOT_STARTED', 'Voucher này chưa đến thời gian áp dụng.');
+      }
+      if (template.valid_to && new Date(template.valid_to) <= now) {
+        throw new AppError(409, 'VOUCHER_EXPIRED', 'Voucher đã hết hạn.');
       }
       return { template, wallet: null };
     },
@@ -313,7 +316,7 @@ export function createBillingOps(repo, {
       try {
         const amounts = bookingAmounts(formulas, lines, picked?.template ?? null);
         if (picked && !(amounts.voucher_discount_amount > 0)) {
-          throw new AppError(409, 'VOUCHER_NOT_APPLICABLE', 'This request does not meet the conditions for this voucher.');
+          throw new AppError(409, 'VOUCHER_NOT_APPLICABLE', 'Đơn không đáp ứng điều kiện áp dụng voucher này.');
         }
         return { amounts, voucher: picked, pricing_pending: false };
       } catch (error) {
@@ -464,11 +467,11 @@ export function createBillingService({
 
   // Chống IDOR: đơn phải thuộc khách của phiên đăng nhập.
   async function ownRequest(repo, userId, rawId, { forUpdate = false } = {}) {
-    const { id } = parse(idSchema, { id: rawId }, 'Invalid request ID.');
+    const { id } = parse(idSchema, { id: rawId }, 'Mã đơn không hợp lệ.');
     const customer = await repo.findCustomerByUser(userId);
     const request = customer ? await repo.findRequest(id, { forUpdate }) : null;
     if (!request || String(request.customer_id) !== String(customer.customer_id)) {
-      throw new AppError(404, 'REQUEST_NOT_FOUND', 'Request not found.');
+      throw new AppError(404, 'REQUEST_NOT_FOUND', 'Không tìm thấy đơn.');
     }
     return request;
   }
@@ -501,13 +504,13 @@ export function createBillingService({
   // Kiểm tra đơn đã tới lúc trả tiền (trạng thái cho phép, còn số phải trả); trả { bill, state, remaining } hoặc ném 409.
   async function payable(repo, request, ops) {
     if (!PAYABLE_STATUSES.has(request.request_status)) {
-      throw new AppError(409, 'NOT_PAYABLE_YET', 'The request is not ready for payment yet (the quotation must be approved or the job completed).');
+      throw new AppError(409, 'NOT_PAYABLE_YET', 'Đơn chưa đến bước thanh toán (báo giá phải được duyệt hoặc việc đã hoàn thành).');
     }
     const bill = await ops.bill(request);
     const state = await ops.paymentState(request.request_id);
     const remaining = bill.amount_due - state.paid;
-    if (bill.amount_due <= 0) throw new AppError(409, 'NOTHING_TO_PAY', 'Nothing to pay for this request.');
-    if (remaining <= 0) throw new AppError(409, 'ALREADY_PAID', 'This request has already been paid in full.');
+    if (bill.amount_due <= 0) throw new AppError(409, 'NOTHING_TO_PAY', 'Đơn này không có khoản nào cần thanh toán.');
+    if (remaining <= 0) throw new AppError(409, 'ALREADY_PAID', 'Đơn này đã được thanh toán đủ.');
     return { bill, state, remaining };
   }
 
@@ -537,15 +540,15 @@ export function createBillingService({
     // GET /technician/jobs/:id/bill — thợ xem hóa đơn việc của mình (đang làm hoặc đã xong) để biết số tiền mặt cần thu.
     // Phân công bị hủy (trả việc / đổi thợ) không còn xem được. Không trả danh sách giao dịch chi tiết của khách.
     async getTechnicianBill(technicianId, rawAssignmentId) {
-      const { id } = parse(idSchema, { id: rawAssignmentId }, 'Invalid job ID.');
+      const { id } = parse(idSchema, { id: rawAssignmentId }, 'Mã việc không hợp lệ.');
       return transaction(async (client) => {
         const repo = repository(client);
         const job = await repo.findAssignmentRequest(id);
         if (!job || String(job.technician_id) !== String(technicianId) || job.assignment_status === 'CANCELLED') {
-          throw new AppError(404, 'JOB_NOT_FOUND', 'Job not found.');
+          throw new AppError(404, 'JOB_NOT_FOUND', 'Không tìm thấy việc.');
         }
         // Đội nhiều thợ: chỉ thợ chính xem hóa đơn và thu tiền mặt (tiền mặt bàn giao theo người nhận).
-        if (job.assignment_role === 'SUPPORT') throw new AppError(403, 'LEAD_ONLY', 'Only the lead technician of this request can do this.');
+        if (job.assignment_role === 'SUPPORT') throw new AppError(403, 'LEAD_ONLY', 'Chỉ thợ chính của đơn mới được thực hiện thao tác này.');
         const ops = createBillingOps(repo, { formulas, inspectionFee, notify: notifier });
         const request = await repo.findRequest(job.request_id);
         const { payments, ...rest } = summary(request, await ops.bill(request), await ops.paymentState(request.request_id));
@@ -567,7 +570,7 @@ export function createBillingService({
     // Thêm mã giao dịch, ghi chú, người ghi / người nhận tiền để đối soát (khách và thợ không thấy các trường này).
     // payment_summary: kênh trả (payOS / tiền mặt / hỗn hợp), tình trạng nộp tiền mặt của thợ, đã tự động nghiệm thu chưa.
     async getOfficeBill(rawId) {
-      const { id } = parse(idSchema, { id: rawId }, 'Invalid request ID.');
+      const { id } = parse(idSchema, { id: rawId }, 'Mã đơn không hợp lệ.');
       return officeBill(id);
     },
 
@@ -578,11 +581,11 @@ export function createBillingService({
 
     // PATCH /customer/requests/:id/payment-method — app switchToQRPayment (đổi tiền mặt <-> VietQR).
     async choosePaymentMethod(userId, rawId, input) {
-      const { method } = parse(methodSchema, input, 'Invalid payment method.');
+      const { method } = parse(methodSchema, input, 'Phương thức thanh toán không hợp lệ.');
       const result = await transaction(async (client) => {
         const repo = repository(client);
         const request = await ownRequest(repo, userId, rawId, { forUpdate: true });
-        if (isCancelled(request)) throw new AppError(409, 'REQUEST_CLOSED', 'The request has been cancelled.');
+        if (isCancelled(request)) throw new AppError(409, 'REQUEST_CLOSED', 'Đơn đã bị hủy.');
         const ops = createBillingOps(repo, { formulas, inspectionFee, notify: notifier });
         const state = await ops.paymentState(request.request_id);
         // Đổi sang tiền mặt khi đang có giao dịch VietQR chờ: hủy giao dịch QR chưa thanh toán để thợ thu tiền mặt được.
@@ -605,7 +608,7 @@ export function createBillingService({
     // Giữ tên API và các trường cũ để app không phải sửa; thêm provider / qr_code / checkout_url / expires_at.
     async createVietQr(userId, rawId) {
       if (!payos.configured) {
-        throw new AppError(503, 'PAYOS_NOT_CONFIGURED', 'Bank transfer is not configured (PAYOS_CLIENT_ID, PAYOS_API_KEY, PAYOS_CHECKSUM_KEY).');
+        throw new AppError(503, 'PAYOS_NOT_CONFIGURED', 'Chuyển khoản tạm thời không khả dụng.');
       }
       const result = await transaction(async (client) => {
         const repo = repository(client);
@@ -684,7 +687,7 @@ export function createBillingService({
     // đã trả khi thợ (POST /technician/jobs/:id/payments/confirm-cash) hoặc văn phòng xác nhận đã nhận tiền.
     // Chuyển khoản do payOS báo tiền về (webhook) hoặc văn phòng xác nhận tay.
     async confirmPayment(userId, rawId, input) {
-      const { method } = parse(methodSchema, input, 'Invalid payment method.');
+      const { method } = parse(methodSchema, input, 'Phương thức thanh toán không hợp lệ.');
       const result = await transaction(async (client) => {
         const repo = repository(client);
         const ops = createBillingOps(repo, { formulas, inspectionFee, notify: notifier });
@@ -692,7 +695,7 @@ export function createBillingService({
         const { state, remaining } = await payable(repo, request, ops);
         if (method === 'BANK_TRANSFER') {
           throw new AppError(409, 'BANK_TRANSFER_AUTO_CONFIRMED',
-            'Bank transfers are confirmed automatically when the money arrives. Please wait a moment.');
+            'Chuyển khoản được xác nhận tự động khi tiền về. Vui lòng chờ trong giây lát.');
         }
         // Khách báo đã trả tiền mặt khi trước đó lỡ tạo mã VietQR -> hủy giao dịch QR đang chờ để thợ xác nhận thu tiền mặt.
         if (state.pending) {
@@ -726,22 +729,22 @@ export function createBillingService({
     // POST /technician/jobs/:id/payments/confirm-cash — thợ xác nhận ĐÃ NHẬN tiền mặt của khách (sau khi nộp biên bản,
     // hoặc khi khách bấm "đã trả tiền mặt"). id = assignment_id; chỉ thợ của việc (đang làm hoặc vừa xong) được xác nhận.
     async confirmCashByTechnician(technicianId, rawAssignmentId) {
-      const { id } = parse(idSchema, { id: rawAssignmentId }, 'Invalid job ID.');
+      const { id } = parse(idSchema, { id: rawAssignmentId }, 'Mã việc không hợp lệ.');
       const result = await transaction(async (client) => {
         const repo = repository(client);
         const job = await repo.findAssignmentRequest(id);
         if (!job || String(job.technician_id) !== String(technicianId) || job.assignment_status === 'CANCELLED') {
-          throw new AppError(404, 'JOB_NOT_FOUND', 'Job not found.');
+          throw new AppError(404, 'JOB_NOT_FOUND', 'Không tìm thấy việc.');
         }
         // Đội nhiều thợ: chỉ thợ chính xem hóa đơn và thu tiền mặt (tiền mặt bàn giao theo người nhận).
-        if (job.assignment_role === 'SUPPORT') throw new AppError(403, 'LEAD_ONLY', 'Only the lead technician of this request can do this.');
+        if (job.assignment_role === 'SUPPORT') throw new AppError(403, 'LEAD_ONLY', 'Chỉ thợ chính của đơn mới được thực hiện thao tác này.');
         const ops = createBillingOps(repo, { formulas, inspectionFee, notify: notifier });
         const request = await repo.findRequest(job.request_id, { forUpdate: true });
         if (request.preferred_payment_method === 'BANK_TRANSFER') {
-          throw new AppError(409, 'CUSTOMER_PAYS_BY_QR', 'The customer chose VietQR bank transfer; the technician must not collect cash.');
+          throw new AppError(409, 'CUSTOMER_PAYS_BY_QR', 'Khách hàng đã chọn chuyển khoản VietQR, thợ không được thu tiền mặt.');
         }
         const { state } = await payable(repo, request, ops);
-        if (state.pending) throw new AppError(409, 'PAYMENT_IN_PROGRESS', 'A bank transfer is awaiting confirmation.');
+        if (state.pending) throw new AppError(409, 'PAYMENT_IN_PROGRESS', 'Đang chờ xác nhận một giao dịch chuyển khoản.');
         const { amount } = await ops.collectCash(request.request_id, technicianId, 'Thợ xác nhận đã nhận tiền mặt');
         await notifier(client).requestCustomer(request.request_id, {
           type: 'PAYMENT_RECEIVED', icon: '💰', title: `Đã nhận thanh toán đơn ${request.request_code}`,
@@ -759,7 +762,7 @@ export function createBillingService({
     // Luôn trả kết quả để payOS nhận 2XX; chỉ ghi nhận tiền khi: giao dịch thành công (code "00"), orderCode là link
     // payOS hệ thống đã tạo (cùng paymentLinkId), số tiền > 0, chưa xử lý giao dịch ngân hàng này (chống gửi lại).
     async handlePayosWebhook(input) {
-      const body = parse(payosWebhookSchema, input, 'Invalid payOS payload.');
+      const body = parse(payosWebhookSchema, input, 'Dữ liệu payOS không hợp lệ.');
       const result = await transaction((client) => applyPayosTransaction(repository(client), client,
         { ...body.data, code: body.data.code ?? body.code }));
       log.operation('UPDATE', 'payment', { action: 'payos_' + result.result.toLowerCase(), paymentId: result.payment_id });
@@ -770,10 +773,10 @@ export function createBillingService({
     // (webhook trễ / mất): hỏi payOS các link của đơn, ghi nhận giao dịch chưa có như webhook (trùng mã thì bỏ qua),
     // đủ tiền thì tự động nghiệm thu như webhook. Trả kết quả từng link + hóa đơn văn phòng mới nhất.
     async officeCheckPayos(staffId, rawId) {
-      const { id } = parse(idSchema, { id: rawId }, 'Invalid request ID.');
+      const { id } = parse(idSchema, { id: rawId }, 'Mã đơn không hợp lệ.');
       const repo = repository();
-      if (!await repo.findRequest(id)) throw new AppError(404, 'REQUEST_NOT_FOUND', 'Request not found.');
-      if (!payos.configured) throw new AppError(503, 'PAYOS_NOT_CONFIGURED', 'payOS is not configured.');
+      if (!await repo.findRequest(id)) throw new AppError(404, 'REQUEST_NOT_FOUND', 'Không tìm thấy đơn.');
+      if (!payos.configured) throw new AppError(503, 'PAYOS_NOT_CONFIGURED', 'Chuyển khoản qua payOS chưa được cấu hình.');
       const links = await repo.payosLinksOfRequest(id);
       const checked = [];
       for (const link of links) {
@@ -785,7 +788,7 @@ export function createBillingService({
         }
       }
       if (links.length && checked.every((c) => c.error)) {
-        throw new AppError(502, 'PAYOS_UNAVAILABLE', 'The payment gateway is not reachable. Please try again.');
+        throw new AppError(502, 'PAYOS_UNAVAILABLE', 'Không kết nối được cổng thanh toán. Vui lòng thử lại.');
       }
       const credited = checked.reduce((n, c) => n + c.results.filter((r) => PAYOS_CREDITED.has(r)).length, 0);
       log.operation('UPDATE', 'payment', { action: 'office_check_payos', serviceRequestId: id });
@@ -821,20 +824,20 @@ export function createBillingService({
 
     // POST /office/requests/:id/payments/confirm — văn phòng đối soát tay (webhook lỗi, khách ghi sai nội dung, nộp tiền mặt).
     async officeConfirmPayment(staffId, rawId, input) {
-      const data = parse(officeConfirmSchema, input, 'Invalid payment confirmation.');
-      const { id } = parse(idSchema, { id: rawId }, 'Invalid request ID.');
+      const data = parse(officeConfirmSchema, input, 'Dữ liệu xác nhận thanh toán không hợp lệ.');
+      const { id } = parse(idSchema, { id: rawId }, 'Mã đơn không hợp lệ.');
       const result = await transaction(async (client) => {
         const repo = repository(client);
         const ops = createBillingOps(repo, { formulas, inspectionFee, notify: notifier });
         const request = await repo.findRequest(id, { forUpdate: true });
-        if (!request) throw new AppError(404, 'REQUEST_NOT_FOUND', 'Request not found.');
+        if (!request) throw new AppError(404, 'REQUEST_NOT_FOUND', 'Không tìm thấy đơn.');
         const { state, remaining } = await payable(repo, request, ops);
         const note = 'Văn phòng xác nhận' + (data.note ? ': ' + data.note : '');
         if (state.pending && data.method === 'BANK_TRANSFER') {
           await confirmTransfer(repo, client, state.pending, { reference: null, by: staffId, note,
             customerBody: 'Văn phòng HRMSS đã xác nhận nhận được tiền chuyển khoản của bạn.' });
         } else {
-          if (state.pending) throw new AppError(409, 'PAYMENT_IN_PROGRESS', 'A bank transfer is awaiting confirmation.');
+          if (state.pending) throw new AppError(409, 'PAYMENT_IN_PROGRESS', 'Đang chờ xác nhận một giao dịch chuyển khoản.');
           if (data.method === 'CASH') {
             // Có khoản tiền mặt khách báo đang chờ thì xác nhận khoản đó (không ghi trùng).
             await ops.collectCash(request.request_id, staffId, note);
@@ -1011,7 +1014,7 @@ export function createBillingService({
     return transaction(async (client) => {
       const repo = repository(client);
       const request = await repo.findRequest(id);
-      if (!request) throw new AppError(404, 'REQUEST_NOT_FOUND', 'Request not found.');
+      if (!request) throw new AppError(404, 'REQUEST_NOT_FOUND', 'Không tìm thấy đơn.');
       const ops = createBillingOps(repo, { formulas, inspectionFee, notify: notifier });
       const state = await ops.paymentState(request.request_id);
       const out = summary(request, await ops.bill(request), state);

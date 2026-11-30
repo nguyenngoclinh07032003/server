@@ -22,7 +22,7 @@ export function createLoyaltyRoutes(service, sessionService) {
   const router = customerRouter(sessionService);
   // Số dư điểm, hạng và sổ điểm.
   router.get('/', asyncHandler(async (req, res) =>
-    success(res, { code: 'LOYALTY_RETRIEVED', message: 'Loyalty points retrieved.', data: await service.getSummary(me(req), req.query) })));
+    success(res, { code: 'LOYALTY_RETRIEVED', message: 'Đã lấy điểm thưởng.', data: await service.getSummary(me(req), req.query) })));
   return router;
 }
 
@@ -32,12 +32,12 @@ export function createVoucherRoutes(service, sessionService) {
   const router = customerRouter(sessionService);
   // Ví voucher của khách (lọc theo status).
   router.get('/', asyncHandler(async (req, res) =>
-    success(res, { code: 'VOUCHER_WALLET_RETRIEVED', message: 'Voucher wallet retrieved.', data: await service.listWallet(me(req), req.query) })));
+    success(res, { code: 'VOUCHER_WALLET_RETRIEVED', message: 'Đã lấy ví voucher.', data: await service.listWallet(me(req), req.query) })));
   // Mã công khai và các mẫu đổi điểm đang mở.
   router.get('/catalog', asyncHandler(async (_req, res) =>
-    success(res, { code: 'VOUCHER_CATALOG_RETRIEVED', message: 'Offers retrieved.', data: await service.listCatalog() })));
+    success(res, { code: 'VOUCHER_CATALOG_RETRIEVED', message: 'Đã lấy danh sách ưu đãi.', data: await service.listCatalog() })));
   // Đổi điểm lấy voucher (có giới hạn tần suất theo người dùng).
   router.post('/redeem', limitUserAction(sessionService, 'redeem-points'), asyncHandler(async (req, res) =>
-    success(res, { status: 201, code: 'POINTS_REDEEMED', message: 'Points redeemed.', data: await service.redeem(me(req), req.body) })));
+    success(res, { status: 201, code: 'POINTS_REDEEMED', message: 'Đã đổi điểm.', data: await service.redeem(me(req), req.body) })));
   return router;
 }

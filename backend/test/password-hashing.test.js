@@ -85,7 +85,9 @@ test('Nâng cấp hash lỗi (DB) thì vẫn cho đăng nhập; tài khoản kh�
 
   const locked = { user_id: 9, username: 'khach3', password_hash: LEGACY, account_status: 'LOCKED', role_code: 'CUSTOMER' };
   const { service, updates } = loginService(locked);
-  await assert.rejects(service.login({ identifier: 'khach3', password: 'LegacyPass123!' }), { status: 401 });
+  await assert.rejects(service.login({ identifier: 'khach3', password: 'LegacyPass123!' }), { status: 403, code: 'ACCOUNT_LOCKED' });
+  // Sai mật khẩu với tài khoản bị khóa: vẫn chỉ báo sai thông tin, không lộ trạng thái khóa.
+  await assert.rejects(service.login({ identifier: 'khach3', password: 'WrongPass123!' }), { status: 401, code: 'UNAUTHENTICATED' });
   assert.equal(updates.length, 0);
 });
 

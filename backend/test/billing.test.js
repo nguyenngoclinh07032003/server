@@ -783,9 +783,9 @@ test('Nghiệm thu tự động: thợ đã xong + payOS báo đủ tiền -> bi
     assert.equal(req.request_status, 'COMPLETED');
     assert.deepEqual(repo.state.acceptances.map((a) => [a.acceptance_outcome, a.customer_confirmation_method, a.recorded_by]),
       [['PASSED', 'PAYOS_AUTO', 1]]);
-    // Giai đoạn 1 (tái khám 3 ngày) + Giai đoạn 2 (bảo hành dịch vụ 60 ngày) bắt đầu từ ngày sau ngày nghiệm thu (giờ VN).
-    assert.deepEqual([req.warranty_start_date, req.warranty_end_date], [plusDays(todayVn(), 1), plusDays(todayVn(), 4)]);
-    assert.deepEqual([req.membership_support_days, req.membership_support_end_date], [60, plusDays(todayVn(), 61)]);
+    // Giai đoạn 1 (tái khám 3 ngày) + Giai đoạn 2 (bảo hành dịch vụ 60 ngày) bắt đầu ngay ngày nghiệm thu (giờ VN).
+    assert.deepEqual([req.warranty_start_date, req.warranty_end_date], [todayVn(), plusDays(todayVn(), 3)]);
+    assert.deepEqual([req.membership_support_days, req.membership_support_end_date], [60, plusDays(todayVn(), 60)]);
     assert.deepEqual(repo.state.reviews.map((r) => [r.visit_id, r.review_outcome, r.reviewed_by]), [[900, 'APPROVED', 1]]);
     assert.deepEqual(repo.state.history.slice(-2).map((h) => [h.from, h.to, h.changedBy]),
       [['PENDING_PAYMENT', 'READY_FOR_ACCEPTANCE', null], ['READY_FOR_ACCEPTANCE', 'COMPLETED', 1]]);
@@ -793,7 +793,7 @@ test('Nghiệm thu tự động: thợ đã xong + payOS báo đủ tiền -> bi
 
     const types = rec.sent.map((s) => s.slice(0, 3).join(':'));
     assert.ok(types.includes('customer:5:REQUEST_COMPLETED'));
-    assert.ok(rec.sent.find((s) => s[2] === 'REQUEST_COMPLETED')[3].includes(`đến hết ${plusDays(todayVn(), 61).split('-').reverse().join('/')}`));
+    assert.ok(rec.sent.find((s) => s[2] === 'REQUEST_COMPLETED')[3].includes(`đến hết ${plusDays(todayVn(), 60).split('-').reverse().join('/')}`));
     assert.ok(types.includes('users:40:ACCEPTANCE_APPROVED'));
     // Thông báo văn phòng gắn đơn 5 -> notifier thật phát request:updated { request_id: 5, type: 'ORDER_AUTO_COMPLETED' }.
     assert.deepEqual(rec.sent.find((s) => s[0] === 'permission'), ['permission', 'request.manage', 'ORDER_AUTO_COMPLETED', '5']);
@@ -990,16 +990,16 @@ test('ensurePassedAcceptance: chưa có biên bản -> lập PASSED + bắt đ�
   const first = await ops.ensurePassedAcceptance(request, { recordedBy: '3', method: 'PAPER', note: 'ghi chú', at });
   assert.equal(first.created, true);
   assert.deepEqual(calls.inserted.map((f) => [f.acceptance_outcome, f.customer_confirmation_method, String(f.recorded_by)]), [['PASSED', 'PAPER', '3']]);
-  // Bảo hành bắt đầu ngày sau ngày nghiệm thu (VN): giai đoạn 1 tới 03/12, giai đoạn 2 = 30/11 + 30 ngày.
-  assert.deepEqual([request.warranty_start_date, request.warranty_end_date, request.membership_support_end_date], ['2026-11-30', '2026-12-03', '2026-12-30']);
-  assert.deepEqual(calls.parts, [['7', '2026-11-30']]);
+  // Bảo hành bắt đầu ngay ngày nghiệm thu (VN): giai đoạn 1 tới 02/12, giai đoạn 2 = 29/11 + 30 ngày.
+  assert.deepEqual([request.warranty_start_date, request.warranty_end_date, request.membership_support_end_date], ['2026-11-29', '2026-12-02', '2026-12-29']);
+  assert.deepEqual(calls.parts, [['7', '2026-11-29']]);
   assert.equal(first.parts, 2);
 
   const again = await ops.ensurePassedAcceptance(request, { recordedBy: '4', method: 'PAPER', note: 'lần 2', at: new Date('2026-12-05T03:00:00Z') });
   assert.equal(again.created, false);
   assert.equal(calls.inserted.length, 1, 'không lập thêm biên bản');
   assert.equal(calls.updated.length, 1, 'bảo hành đã có thì không ghi đè ngày');
-  assert.equal(request.warranty_start_date, '2026-11-30');
+  assert.equal(request.warranty_start_date, '2026-11-29');
   // Repo giả thiếu hàm biên bản -> bỏ qua.
   assert.equal(await createBillingOps({}, { formulas: {} }).ensurePassedAcceptance(request, { recordedBy: '3', method: 'PAPER', note: 'x' }), null);
 });

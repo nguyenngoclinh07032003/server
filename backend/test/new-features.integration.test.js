@@ -101,7 +101,7 @@ test('Tích hợp PostgreSQL: sắp xếp, sửa chẩn đoán, gia hạn, ca l�
     assert.deepEqual([row.symptoms, row.findings, row.repair_recommendation], ['Không lạnh', 'Hở ống đồng dàn nóng', null]);
     assert.notEqual(row.updated_at.getTime(), before.getTime(), 'updated_at được cập nhật');
     assert.equal((await one('SELECT request_status FROM hrmss.service_request WHERE request_id = $1', [d.requestId])).request_status, 'IN_PROGRESS');
-    await assert.rejects(techJobs.updateDiagnosis(techB, d.assignmentId, String(diagnosisId), { findings: 'Thợ khác sửa' }), (e) => code(e, 'FORBIDDEN'));
+    await assert.rejects(techJobs.updateDiagnosis(techB, d.assignmentId, String(diagnosisId), { findings: 'Thợ khác sửa' }), (e) => code(e, 'JOB_NOT_FOUND'));
     await assert.rejects(techJobs.updateDiagnosis(techA, d.assignmentId, '999999999', { findings: 'Không tồn tại' }), (e) => code(e, 'DIAGNOSIS_NOT_FOUND'));
 
     // ---------- Gia hạn lượt đến ----------

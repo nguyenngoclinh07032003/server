@@ -17,11 +17,11 @@ const log = logger.child('PayOSWebhook');
 export function createPaymentWebhookRoutes(service, { checksumKey = service.payosChecksumKey ?? env.PAYOS_CHECKSUM_KEY } = {}) {
   const router = Router();
   router.post('/payos/webhook', asyncHandler(async (req, res) => {
-    if (!checksumKey) throw new AppError(503, 'PAYOS_NOT_CONFIGURED', 'payOS webhook is not configured (PAYOS_CHECKSUM_KEY).');
+    if (!checksumKey) throw new AppError(503, 'PAYOS_NOT_CONFIGURED', 'Webhook thanh toán hiện không khả dụng.');
     const body = req.body ?? {};
     if (!verifyPayosSignature(body.data, body.signature, checksumKey)) {
       log.warn('Rejected payOS webhook: bad signature');
-      throw new AppError(401, 'INVALID_SIGNATURE', 'Invalid webhook signature.');
+      throw new AppError(401, 'INVALID_SIGNATURE', 'Chữ ký webhook không hợp lệ.');
     }
     const result = await service.handlePayosWebhook(body);
     return res.status(200).json({ success: true, ...result });

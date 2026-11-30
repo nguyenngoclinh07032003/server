@@ -121,7 +121,7 @@ export function createRoutes(
   const serviceCategoryRoutes = createServiceCategoryRoutes(serviceCategoryService, sessionService);
 
   router.get("/", (_req, res) =>
-    res.status(200).json({ message: "Connected to the server." }),
+    res.status(200).json({ message: "Đã kết nối tới máy chủ." }),
   );
 
   // #1 Dịch vụ & danh mục: khách xem mục đang bật; nội bộ có quyền quản lý xem cả mục đã ẩn và tạo/sửa/bật tắt.

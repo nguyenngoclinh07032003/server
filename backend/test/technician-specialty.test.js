@@ -153,12 +153,12 @@ test('Chuyên môn thợ: từ chối sai role/không ACTIVE/danh mục không h
   const { service, state, links } = createFake();
   const put = (userId, categoryIds) => service.replaceSpecialties('1', userId, { category_ids: categoryIds });
   await assert.rejects(put('13', ['1']), { status: 400, code: 'NOT_TECHNICIAN' });
-  await assert.rejects(put('12', ['1']), { status: 400, code: 'TECHNICIAN_INACTIVE' });
+  await assert.rejects(put('12', ['1']), { status: 409, code: 'TECHNICIAN_INACTIVE' });
   await assert.rejects(put('99', ['1']), { status: 404, code: 'ACCOUNT_NOT_FOUND' });
   await assert.rejects(put('11', ['1', '42']), { status: 404, code: 'CATEGORY_NOT_FOUND' });
   // Danh mục đang tắt không được gán mới (ở đây thợ 11 bỏ 3 rồi gán lại).
   await put('11', []);
-  await assert.rejects(put('11', ['3']), { status: 400, code: 'CATEGORY_INACTIVE' });
+  await assert.rejects(put('11', ['3']), { status: 409, code: 'CATEGORY_INACTIVE' });
   for (const body of [{}, { category_ids: 'x' }, { category_ids: ['abc'] }, { category_ids: Array(101).fill('1') }]) {
     await assert.rejects(service.replaceSpecialties('1', '11', body), { status: 400 }, JSON.stringify(body));
   }

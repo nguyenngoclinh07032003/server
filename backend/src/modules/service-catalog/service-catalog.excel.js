@@ -94,16 +94,16 @@ export async function buildServiceWorkbook(services, { thumbnail, imageUrl }) {
 export async function readServiceWorkbook(buffer) {
   // File .xlsx là ZIP: kiểm tra chữ ký trước khi đưa cho thư viện đọc.
   if (!buffer || buffer.length < 4 || buffer.readUInt32LE(0) !== 0x04034b50) {
-    throw new AppError(415, 'UNSUPPORTED_FILE_TYPE', 'Only Excel .xlsx files are accepted.');
+    throw new AppError(415, 'UNSUPPORTED_FILE_TYPE', 'Chỉ chấp nhận file Excel .xlsx.');
   }
   const workbook = new ExcelJS.Workbook();
   try {
     await workbook.xlsx.load(buffer);
   } catch {
-    throw new AppError(415, 'UNSUPPORTED_FILE_TYPE', 'The Excel file is corrupted or unreadable.');
+    throw new AppError(415, 'UNSUPPORTED_FILE_TYPE', 'File Excel bị hỏng hoặc không đọc được.');
   }
   const sheet = workbook.getWorksheet(SHEET_NAME) ?? workbook.worksheets[0];
-  if (!sheet) throw new AppError(400, 'VALIDATION_ERROR', 'The Excel file has no sheets.');
+  if (!sheet) throw new AppError(400, 'VALIDATION_ERROR', 'File Excel không có trang tính nào.');
 
   const headers = new Map();
   sheet.getRow(1).eachCell((cell, col) => {
@@ -112,7 +112,7 @@ export async function readServiceWorkbook(buffer) {
   });
   const missing = ['category_id', 'service_name', 'base_price'].filter((key) => !headers.has(key));
   if (missing.length > 0) {
-    throw new AppError(400, 'VALIDATION_ERROR', `The Excel file is missing columns: ${missing.join(', ')}.`);
+    throw new AppError(400, 'VALIDATION_ERROR', `File Excel thiếu cột: ${missing.join(', ')}.`);
   }
 
   // Ảnh trong cột new_images, gom theo số dòng Excel (ExcelJS đánh số dòng/cột của ảnh từ 0).
@@ -148,10 +148,10 @@ export async function readServiceWorkbook(buffer) {
     // Có cột warranty_days: ô trống = không bảo hành (null); không có cột thì không đụng tới.
     if (headers.has('warranty_days')) values.warranty_days = toNumberIfNumeric(warrantyRaw) ?? null;
     if (rows.length >= MAX_IMPORT_ROWS) {
-      throw new AppError(400, 'VALIDATION_ERROR', `Each import can have at most ${MAX_IMPORT_ROWS} rows.`);
+      throw new AppError(400, 'VALIDATION_ERROR', `Mỗi lần nhập tối đa ${MAX_IMPORT_ROWS} dòng.`);
     }
     rows.push({ rowNumber: number, values, images });
   }
-  if (rows.length === 0) throw new AppError(400, 'VALIDATION_ERROR', 'The Excel file has no data rows.');
+  if (rows.length === 0) throw new AppError(400, 'VALIDATION_ERROR', 'File Excel không có dòng dữ liệu nào.');
   return rows;
 }

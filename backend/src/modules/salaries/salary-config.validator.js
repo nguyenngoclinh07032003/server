@@ -10,9 +10,9 @@ const day = ymdDate;
 const note = z.string().trim().max(500).transform((v) => v || null);
 // NUMERIC(12,2): tối đa 10 chữ số phần nguyên, 2 chữ số thập phân.
 const money = z.number().min(0).max(9_999_999_999.99)
-  .refine((v) => Math.round(v * 100) === v * 100, 'At most 2 decimal places.');
+  .refine((v) => Math.round(v * 100) === v * 100, 'Tối đa 2 chữ số thập phân.');
 const atLeastOne = (d) => Object.keys(d).length > 0;
-const atLeastOneIssue = { message: 'Provide at least one field to update.' };
+const atLeastOneIssue = { message: 'Vui lòng cung cấp ít nhất một trường cần cập nhật.' };
 
 // GET .../current — asOf bỏ trống = hôm nay; includeInactive = 'true' để lấy cả tài khoản không ACTIVE.
 export const currentQuerySchema = z.object({

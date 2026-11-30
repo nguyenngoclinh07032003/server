@@ -134,11 +134,11 @@ const STEP_STATUS_LABEL = Object.freeze({ DONE: 'Hoàn thành', SKIPPED: 'Bỏ q
 // Kiểm tra dữ liệu thợ gửi cho một bước: bước bắt buộc không được bỏ qua và item phải thuộc bước.
 function validateProcedureStep(step, data) {
   if (data.status === 'SKIPPED' && step.is_required)
-    throw new AppError(409, 'STEP_REQUIRED', 'Required steps cannot be skipped.');
+    throw new AppError(409, 'STEP_REQUIRED', 'Không được bỏ qua bước bắt buộc.');
   const items = step.items || [];
   if ((data.checked_items || []).some((i) => !items.includes(i))) {
-    throw new AppError(400, 'VALIDATION_ERROR', 'Invalid procedure step data.',
-      [{ field: 'checked_items', message: 'Checklist items must match the items of this step.' }]);
+    throw new AppError(400, 'VALIDATION_ERROR', 'Dữ liệu bước thực hiện không hợp lệ.',
+      [{ field: 'checked_items', message: 'Các mục kiểm tra phải thuộc danh sách của bước này.' }]);
   }
 }
 
@@ -157,23 +157,24 @@ export function createTechnicianJobsService({
   // Khóa phân công và chặn IDOR: thợ chỉ thao tác trên việc ACTIVE của chính mình.
   // lead = true: thao tác chỉ thợ chính được làm (báo giá, chẩn đoán, hoàn thành...); thợ phụ nhận 403 LEAD_ONLY.
   async function lockOwnActiveJob(repo, technicianId, rawId, { lead = false } = {}) {
-    const { id } = parseOrThrow(assignmentIdSchema, { id: rawId }, 'Invalid assignment ID.');
+    const { id } = parseOrThrow(assignmentIdSchema, { id: rawId }, 'Mã việc không hợp lệ.');
     if (typeof repo.lockRequestOfAssignment === 'function') await repo.lockRequestOfAssignment(id);
     const job = await repo.findJob(id, { forUpdate: true });
-    if (!job) throw new AppError(404, 'JOB_NOT_FOUND', 'Job not found.');
+    if (!job) throw new AppError(404, 'JOB_NOT_FOUND', 'Không tìm thấy việc.');
+    // Việc của thợ khác trả 404 như không tồn tại (không lộ id), giống billing / uploads.
     if (String(job.technician_id) !== String(technicianId))
-      throw new AppError(403, 'FORBIDDEN', 'This job is not assigned to you.');
+      throw new AppError(404, 'JOB_NOT_FOUND', 'Không tìm thấy việc.');
     if (job.assignment_status !== 'ACTIVE')
-      throw new AppError(409, 'JOB_NOT_ACTIVE', 'The job has ended or been cancelled.');
+      throw new AppError(409, 'JOB_NOT_ACTIVE', 'Việc đã kết thúc hoặc đã bị hủy.');
     if (lead && isSupport(job))
-      throw new AppError(403, 'LEAD_ONLY', 'Only the lead technician of this request can do this.');
+      throw new AppError(403, 'LEAD_ONLY', 'Chỉ thợ chính của đơn mới được thực hiện thao tác này.');
     return job;
   }
 
   // Thợ phụ chỉ được sửa / xóa dòng tiến độ, vật tư do chính mình ghi.
   function assertOwnRecord(job, row, technicianId) {
     if (isSupport(job) && String(row.recorded_by) !== String(technicianId))
-      throw new AppError(403, 'LEAD_ONLY', 'Support technicians can only change records they created.');
+      throw new AppError(403, 'NOT_OWN_RECORD', 'Thợ phụ chỉ được sửa các mục do chính mình tạo.');
   }
 
   // Trước khi xuất phát / check-in: báo giá trước khi đi phải được khách chốt. Đang chờ duyệt (SENT) hoặc khách yêu cầu
@@ -181,15 +182,15 @@ export function createTechnicianJobsService({
   function assertQuotationSettled(job) {
     const quotes = job.visit.request.quotations || [];
     if (quotes.some((q) => q.quotation_status === 'SENT'))
-      throw new AppError(409, 'QUOTATION_PENDING', 'The customer has not approved the quotation yet.');
+      throw new AppError(409, 'QUOTATION_PENDING', 'Khách hàng chưa duyệt báo giá.');
     if (quotes.some((q) => q.quotation_type === 'INITIAL' && q.quotation_status === 'REVISION_REQUESTED'))
-      throw new AppError(409, 'QUOTATION_REVISION_PENDING', 'The customer asked for a revised quotation. Send the new quotation first.');
+      throw new AppError(409, 'QUOTATION_REVISION_PENDING', 'Khách hàng yêu cầu sửa báo giá. Bạn hãy gửi báo giá mới trước.');
   }
 
   // visit SCHEDULED -> IN_PROGRESS, ghi started_at, đơn ASSIGNED/READY_FOR_REPAIR -> IN_PROGRESS.
   async function startVisit(repo, job, technicianId) {
     if (job.visit.visit_status !== 'SCHEDULED')
-      throw new AppError(409, 'INVALID_VISIT_STATE', 'The visit is not waiting to start.');
+      throw new AppError(409, 'INVALID_VISIT_STATE', 'Lượt sửa không ở trạng thái chờ bắt đầu.');
     assertQuotationSettled(job);
     await repo.updateVisit(job.visit_id, { visit_status: 'IN_PROGRESS' });
     if (!job.started_at) await repo.updateAssignment(job.assignment_id, { started_at: new Date() });
@@ -211,8 +212,8 @@ export function createTechnicianJobsService({
     const tolerance = Math.min(position.location_accuracy, TECH_POLICY.checkInAccuracyCapM);
     if (distanceM - tolerance > checkInRadiusM) {
       throw new AppError(409, 'TOO_FAR_FROM_CUSTOMER',
-        `You are about ${distanceM} m from the customer address. Check in within ${checkInRadiusM} m.`,
-        [{ field: 'latitude', message: `Distance to the customer address: ${distanceM} m.` }]);
+        `Bạn đang cách nhà khách hàng khoảng ${distanceM} m. Hãy check-in trong phạm vi ${checkInRadiusM} m.`,
+        [{ field: 'latitude', message: `Khoảng cách đến nhà khách hàng: ${distanceM} m.` }]);
     }
     return distanceM;
   }
@@ -231,11 +232,11 @@ export function createTechnicianJobsService({
 
   // Đọc việc (không khóa) và chặn IDOR: chỉ thợ được giao mới xem được.
   async function findOwnJob(technicianId, rawId) {
-    const { id } = parseOrThrow(assignmentIdSchema, { id: rawId }, 'Invalid assignment ID.');
+    const { id } = parseOrThrow(assignmentIdSchema, { id: rawId }, 'Mã việc không hợp lệ.');
     const job = await repository().findJob(id);
-    if (!job) throw new AppError(404, 'JOB_NOT_FOUND', 'Job not found.');
+    if (!job) throw new AppError(404, 'JOB_NOT_FOUND', 'Không tìm thấy việc.');
     if (String(job.technician_id) !== String(technicianId))
-      throw new AppError(403, 'FORBIDDEN', 'This job is not assigned to you.');
+      throw new AppError(404, 'JOB_NOT_FOUND', 'Không tìm thấy việc.');
     return job;
   }
 
@@ -256,9 +257,9 @@ export function createTechnicianJobsService({
   // Vật tư phải thuộc lần sửa của việc này và lần sửa đang diễn ra (thợ phụ: chỉ dòng do mình ghi).
   async function ownUsageInProgress(repo, job, usageId, technicianId) {
     if (job.visit.visit_status !== 'IN_PROGRESS')
-      throw new AppError(409, 'INVALID_VISIT_STATE', 'Materials can only be edited while the job is in progress.');
+      throw new AppError(409, 'INVALID_VISIT_STATE', 'Chỉ sửa được vật tư khi việc đang thực hiện.');
     const usage = await repo.findMaterialUsage(usageId, job.visit_id);
-    if (!usage) throw new AppError(404, 'MATERIAL_USAGE_NOT_FOUND', 'Recorded material usage not found.');
+    if (!usage) throw new AppError(404, 'MATERIAL_USAGE_NOT_FOUND', 'Không tìm thấy vật tư đã ghi.');
     assertOwnRecord(job, usage, technicianId);
     return usage;
   }
@@ -270,16 +271,16 @@ export function createTechnicianJobsService({
     const categories = item ? await repo.serviceCategoryMap([String(item.service_id)]) : new Map();
     const category = item ? categories.get(String(item.service_id)) : null;
     if (!category || !(job.support_category_ids ?? []).map(String).includes(category))
-      throw new AppError(403, 'OUTSIDE_SUPPORT_SCOPE', 'This step belongs to a service outside your part of the job.');
+      throw new AppError(403, 'OUTSIDE_SUPPORT_SCOPE', 'Bước này thuộc dịch vụ ngoài phần việc của bạn.');
   }
 
   // Khóa việc của thợ rồi lấy dòng tiến độ thuộc lượt đến đang làm; dùng khi sửa / xóa tiến độ.
   async function lockOwnProgress(repo, technicianId, rawId, progressId) {
     const job = await lockOwnActiveJob(repo, technicianId, rawId);
     if (job.visit.visit_status !== 'IN_PROGRESS')
-      throw new AppError(409, 'INVALID_VISIT_STATE', 'Progress notes can only be edited while the job is in progress.');
+      throw new AppError(409, 'INVALID_VISIT_STATE', 'Chỉ sửa được ghi chú tiến độ khi việc đang thực hiện.');
     const row = await repo.findProgress(progressId, job.visit_id);
-    if (!row) throw new AppError(404, 'PROGRESS_NOT_FOUND', 'Progress note not found for this job.');
+    if (!row) throw new AppError(404, 'PROGRESS_NOT_FOUND', 'Không tìm thấy ghi chú tiến độ của việc này.');
     assertOwnRecord(job, row, technicianId);
     return { job, row };
   }
@@ -287,7 +288,7 @@ export function createTechnicianJobsService({
   return {
     // GET /technician/jobs — việc của thợ theo trạng thái phân công (mặc định ACTIVE), có phân trang.
     async listJobs(technicianId, query) {
-      const f = parseOrThrow(jobListQuerySchema, query, 'Invalid parameters.');
+      const f = parseOrThrow(jobListQuerySchema, query, 'Tham số không hợp lệ.');
       const result = await repository().listJobs({ technicianId, ...f });
       const total = Number(result.total);
       return {
@@ -310,11 +311,11 @@ export function createTechnicianJobsService({
         // Bắt buộc check-in qua /arrive trước (kiểm tra bán kính GPS, ghi mức trễ, phát voucher bồi thường):
         // trước đây /start bắt đầu việc thẳng, thợ ở xa / đến muộn vẫn làm được mà không bị ghi trễ.
         if (!job.arrived_at)
-          throw new AppError(409, 'CHECK_IN_REQUIRED', 'Check in at the customer location before starting the job.');
+          throw new AppError(409, 'CHECK_IN_REQUIRED', 'Bạn hãy check-in tại nhà khách hàng trước khi bắt đầu việc.');
         // Thợ phụ không tự bắt đầu lượt đến: phải chờ thợ chính check-in; sau đó chỉ ghi giờ bắt đầu phần việc của mình.
         if (isSupport(job)) {
           if (job.visit.visit_status !== 'IN_PROGRESS')
-            throw new AppError(409, 'LEAD_NOT_STARTED', 'Wait for the lead technician to check in before starting your part.');
+            throw new AppError(409, 'LEAD_NOT_STARTED', 'Bạn hãy chờ thợ chính check-in rồi mới bắt đầu phần việc của mình.');
           if (!job.started_at) await repo.updateAssignment(job.assignment_id, { started_at: new Date() });
         } else {
           await startVisit(repo, job, technicianId);
@@ -329,13 +330,13 @@ export function createTechnicianJobsService({
 
     // Từ chối đơn đang mở (trước khi nhận): đơn không hiện lại cho thợ này.
     async declineOpenRequest(technicianId, rawRequestId, input) {
-      const { id: requestId } = parseOrThrow(assignmentIdSchema, { id: rawRequestId }, 'Invalid request ID.');
-      const data = parseOrThrow(reasonSchema, input, 'Invalid data.');
+      const { id: requestId } = parseOrThrow(assignmentIdSchema, { id: rawRequestId }, 'Mã đơn không hợp lệ.');
+      const data = parseOrThrow(reasonSchema, input, 'Dữ liệu không hợp lệ.');
       const repo = repository();
       const request = await repo.findRequestStatus(requestId);
-      if (!request) throw new AppError(404, 'REQUEST_NOT_FOUND', 'Request not found.');
+      if (!request) throw new AppError(404, 'REQUEST_NOT_FOUND', 'Không tìm thấy đơn.');
       if (request.request_status !== 'RECEIVED')
-        throw new AppError(409, 'REQUEST_NOT_AVAILABLE', 'The request is no longer awaiting acceptance.');
+        throw new AppError(409, 'REQUEST_NOT_AVAILABLE', 'Đơn không còn chờ nhận.');
       await repo.insertDecline({ requestId, technicianId, reason: sanitizeOrNull(data.reason) });
       log.operation('CREATE', 'open_request_decline', { serviceRequestId: requestId });
       return { request_id: Number(requestId), declined: true };
@@ -350,7 +351,7 @@ export function createTechnicianJobsService({
         // Thợ phụ được xuất phát cả khi thợ chính đã bắt đầu lượt đến.
         const canDepart = job.visit.visit_status === 'SCHEDULED' || (isSupport(job) && job.visit.visit_status === 'IN_PROGRESS');
         if (!canDepart)
-          throw new AppError(409, 'INVALID_VISIT_STATE', 'The visit is not waiting for departure.');
+          throw new AppError(409, 'INVALID_VISIT_STATE', 'Lượt sửa không ở trạng thái chờ xuất phát.');
         assertQuotationSettled(job);
         if (!job.travel_started_at) {
           await repo.updateAssignment(job.assignment_id, { travel_started_at: new Date() });
@@ -369,13 +370,13 @@ export function createTechnicianJobsService({
     // Đến nơi: lưu tọa độ check-in, ghi mức trễ giờ vào đơn, rồi bắt đầu công việc như /start.
     // Lưu ý: phải gọi /travel trước; chỉ check-in được 1 lần; ngoài bán kính check-in thì 409 TOO_FAR_FROM_CUSTOMER.
     async arrive(technicianId, rawId, input) {
-      const data = parseOrThrow(arriveSchema, input, 'Invalid check-in coordinates.');
+      const data = parseOrThrow(arriveSchema, input, 'Tọa độ check-in không hợp lệ.');
       const result = await transaction(async (client) => {
         const repo = repository(client);
         const job = await lockOwnActiveJob(repo, technicianId, rawId);
         if (!job.travel_started_at)
-          throw new AppError(409, 'TRAVEL_NOT_STARTED', 'Tap "On the way" before checking in.');
-        if (job.arrived_at) throw new AppError(409, 'ALREADY_ARRIVED', 'Already checked in at the customer location.');
+          throw new AppError(409, 'TRAVEL_NOT_STARTED', 'Bạn hãy bấm "Đang đến" trước khi check-in.');
+        if (job.arrived_at) throw new AppError(409, 'ALREADY_ARRIVED', 'Bạn đã check-in tại nhà khách hàng rồi.');
         const distanceM = checkInDistance(job.visit.request, data);
         const now = new Date();
         await repo.updateAssignment(job.assignment_id, {
@@ -439,12 +440,12 @@ export function createTechnicianJobsService({
     // Trả việc sau khi đã nhận: kết thúc phân công (ghi mức + lý do vào end_reason), mở lại đơn cho thợ khác.
     // Đơn về RECEIVED, báo giá đang chờ bị từ chối, thợ được ghi "đã từ chối" để không bị gán lại đơn này.
     async releaseJob(technicianId, rawId, input) {
-      const { reason } = parseOrThrow(releaseSchema, input, 'Invalid job release data.');
+      const { reason } = parseOrThrow(releaseSchema, input, 'Dữ liệu trả việc không hợp lệ.');
       const result = await transaction(async (client) => {
         const repo = repository(client);
         const job = await lockOwnActiveJob(repo, technicianId, rawId);
         if (job.visit.visit_status === 'WORK_COMPLETED')
-          throw new AppError(409, 'INVALID_VISIT_STATE', 'The job is already completed and cannot be released.');
+          throw new AppError(409, 'INVALID_VISIT_STATE', 'Việc đã hoàn thành nên không thể trả việc.');
         const now = new Date();
         const cleanReason = sanitizeOrNull(reason);
         // Thợ phụ trả việc: chỉ rời đội; đơn, lượt đến, báo giá giữ nguyên; hệ thống tìm thợ phụ khác cho phần của họ.
@@ -520,25 +521,25 @@ export function createTechnicianJobsService({
 
     // Thợ bật / tắt nhận việc: tắt thì không được tự gán, không nhận thông báo việc mới, không tự nhận đơn.
     async updateAvailability(technicianId, input) {
-      const { is_accepting_jobs: value } = parseOrThrow(availabilitySchema, input, 'Invalid data.');
+      const { is_accepting_jobs: value } = parseOrThrow(availabilitySchema, input, 'Dữ liệu không hợp lệ.');
       if (!await repository().updateAvailability(technicianId, value))
-        throw new AppError(404, 'PROFILE_NOT_FOUND', 'Technician profile not found.');
+        throw new AppError(404, 'PROFILE_NOT_FOUND', 'Không tìm thấy hồ sơ thợ.');
       log.operation('UPDATE', 'user_information', { action: value ? 'accepting_jobs_on' : 'accepting_jobs_off' });
       return { is_accepting_jobs: value };
     },
 
     // PATCH /technician/profile — sửa khu vực làm việc của thợ.
     async updateWorkArea(technicianId, input) {
-      const { work_area: workArea } = parseOrThrow(workAreaSchema, input, 'Invalid data.');
+      const { work_area: workArea } = parseOrThrow(workAreaSchema, input, 'Dữ liệu không hợp lệ.');
       const value = sanitizeOrNull(workArea);
       if (!await repository().updateWorkArea(technicianId, value))
-        throw new AppError(404, 'PROFILE_NOT_FOUND', 'Technician profile not found.');
+        throw new AppError(404, 'PROFILE_NOT_FOUND', 'Không tìm thấy hồ sơ thợ.');
       return { work_area: value };
     },
 
     // Đánh giá khách dành cho chính thợ: số sao trung bình, % hài lòng (5 sao / tổng), danh sách nhận xét.
     async listMyReviews(technicianId, query) {
-      const f = parseOrThrow(reviewListQuerySchema, query, 'Invalid parameters.');
+      const f = parseOrThrow(reviewListQuerySchema, query, 'Tham số không hợp lệ.');
       const repo = repository();
       const [stats, { rows, count }] = await Promise.all([repo.reviewStats(technicianId), repo.listReviews(technicianId, f)]);
       const total = Number(stats?.count || 0);
@@ -572,10 +573,10 @@ export function createTechnicianJobsService({
         const repo = repository(client);
         const job = await lockOwnActiveJob(repo, technicianId, rawId, { lead: true });
         const pending = (job.visit.request.quotations || []).find((q) => q.quotation_status === 'SENT');
-        if (!pending) throw new AppError(409, 'NO_PENDING_QUOTATION', 'You can only send a reminder while the quotation is awaiting customer approval.');
+        if (!pending) throw new AppError(409, 'NO_PENDING_QUOTATION', 'Chỉ nhắc được khi báo giá đang chờ khách hàng duyệt.');
         const last = await repo.lastQuoteReminderAt(job.visit.request_id);
         if (last && Date.now() - new Date(last).getTime() < REMIND_INTERVAL_MS) {
-          throw new AppError(429, 'REMIND_TOO_SOON', 'You just sent a reminder. Please wait 10 minutes before sending another.');
+          throw new AppError(429, 'REMIND_TOO_SOON', 'Bạn vừa gửi nhắc. Vui lòng chờ 10 phút rồi gửi lại.');
         }
         await notifier(client).requestCustomer(job.visit.request_id, {
           type: 'QUOTE_REMINDER', icon: '⏰', title: `Nhắc duyệt báo giá · ${job.visit.request.request_code}`,
@@ -587,12 +588,12 @@ export function createTechnicianJobsService({
 
     // Cập nhật tiến độ % trong lúc sửa, hoặc chỉ ghi chú (không gửi % thì giữ % gần nhất và báo khách ghi chú).
     async addProgress(technicianId, rawId, input) {
-      const data = parseOrThrow(progressSchema, input, 'Invalid progress data.');
+      const data = parseOrThrow(progressSchema, input, 'Dữ liệu tiến độ không hợp lệ.');
       const result = await transaction(async (client) => {
         const repo = repository(client);
         const job = await lockOwnActiveJob(repo, technicianId, rawId);
         if (job.visit.visit_status !== 'IN_PROGRESS')
-          throw new AppError(409, 'INVALID_VISIT_STATE', 'Check in before updating progress.');
+          throw new AppError(409, 'INVALID_VISIT_STATE', 'Bạn hãy check-in trước khi cập nhật tiến độ.');
         const percent = data.progress_percent ?? await repo.lastProgressPercent(job.visit_id);
         await repo.insertProgress({
           visitId: job.visit_id, assignmentId: job.assignment_id, recordedBy: technicianId,
@@ -613,8 +614,8 @@ export function createTechnicianJobsService({
 
     // Sửa ghi chú của một dòng tiến độ (PATCH /technician/jobs/:id/progress/:progressId).
     async updateProgress(technicianId, rawId, rawProgressId, input) {
-      const { progressId } = parseOrThrow(progressParamsSchema, { id: rawId, progressId: rawProgressId }, 'Invalid ID.');
-      const data = parseOrThrow(updateProgressSchema, input, 'Invalid progress note.');
+      const { progressId } = parseOrThrow(progressParamsSchema, { id: rawId, progressId: rawProgressId }, 'Mã không hợp lệ.');
+      const data = parseOrThrow(updateProgressSchema, input, 'Ghi chú tiến độ không hợp lệ.');
       const result = await transaction(async (client) => {
         const repo = repository(client);
         const { job, row } = await lockOwnProgress(repo, technicianId, rawId, progressId);
@@ -627,7 +628,7 @@ export function createTechnicianJobsService({
 
     // Xóa một dòng tiến độ (DELETE /technician/jobs/:id/progress/:progressId).
     async removeProgress(technicianId, rawId, rawProgressId) {
-      const { progressId } = parseOrThrow(progressParamsSchema, { id: rawId, progressId: rawProgressId }, 'Invalid ID.');
+      const { progressId } = parseOrThrow(progressParamsSchema, { id: rawId, progressId: rawProgressId }, 'Mã không hợp lệ.');
       const result = await transaction(async (client) => {
         const repo = repository(client);
         const { job, row } = await lockOwnProgress(repo, technicianId, rawId, progressId);
@@ -646,15 +647,15 @@ export function createTechnicianJobsService({
     // Thợ tick 1 bước: DONE (đủ chỉ số đo + ảnh nếu bước yêu cầu), SKIPPED (bước không bắt buộc), PENDING (mở lại).
     // Mỗi lần đổi trạng thái ghi 1 dòng tiến độ với % tự tính, để màn theo dõi của khách cập nhật như cũ.
     async updateProcedureStep(technicianId, rawId, rawStepId, input) {
-      const { stepId } = parseOrThrow(procedureStepParamsSchema, { id: rawId, stepId: rawStepId }, 'Invalid ID.');
-      const data = parseOrThrow(procedureStepUpdateSchema, input, 'Invalid procedure step data.');
+      const { stepId } = parseOrThrow(procedureStepParamsSchema, { id: rawId, stepId: rawStepId }, 'Mã không hợp lệ.');
+      const data = parseOrThrow(procedureStepUpdateSchema, input, 'Dữ liệu bước thực hiện không hợp lệ.');
       const result = await transaction(async (client) => {
         const repo = repository(client);
         const job = await lockOwnActiveJob(repo, technicianId, rawId);
         if (job.visit.visit_status !== 'IN_PROGRESS')
-          throw new AppError(409, 'INVALID_VISIT_STATE', 'Check in before updating procedure steps.');
+          throw new AppError(409, 'INVALID_VISIT_STATE', 'Bạn hãy check-in trước khi cập nhật các bước thực hiện.');
         const step = await repo.findProcedureStep(stepId, job.visit.request_id);
-        if (!step) throw new AppError(404, 'PROCEDURE_STEP_NOT_FOUND', 'Procedure step not found for this job.');
+        if (!step) throw new AppError(404, 'PROCEDURE_STEP_NOT_FOUND', 'Không tìm thấy bước thực hiện của việc này.');
         await assertStepInSupportScope(repo, job, step);
         validateProcedureStep(step, data);
 
@@ -662,15 +663,15 @@ export function createTechnicianJobsService({
         if (photoIds.length) {
           const own = await repo.findVisitPhotos(photoIds, job.visit_id, technicianId);
           if (own.length !== photoIds.length) {
-            throw new AppError(400, 'INVALID_PHOTO', 'Photos must be uploaded by you for this job (POST /uploads with job_id).',
-              [{ field: 'photo_ids', message: 'One or more photos do not belong to this job.' }]);
+            throw new AppError(400, 'INVALID_PHOTO', 'Ảnh phải do bạn tải lên cho việc này (POST /uploads kèm job_id).',
+              [{ field: 'photo_ids', message: 'Có ảnh không thuộc việc này.' }]);
           }
           await repo.linkPhotosToStep(photoIds, stepId);
         }
 
         if (data.status === 'DONE' && step.require_photo && await repo.countStepPhotos(stepId) === 0) {
-          throw new AppError(400, 'PHOTO_REQUIRED', 'Attach at least one photo before marking this step done.',
-            [{ field: 'photo_ids', message: 'This step requires a photo.' }]);
+          throw new AppError(400, 'PHOTO_REQUIRED', 'Bạn hãy đính kèm ít nhất một ảnh trước khi đánh dấu xong bước này.',
+            [{ field: 'photo_ids', message: 'Bước này bắt buộc có ảnh.' }]);
         }
 
         // Giữ thời điểm xong cũ khi chỉ sửa checklist / ghi chú của bước đã xong.
@@ -708,8 +709,8 @@ export function createTechnicianJobsService({
 
     // Sửa số lượng (và ghi chú nếu gửi) của vật tư đã ghi trong lần sửa hiện tại.
     async updateMaterialUsage(technicianId, rawId, rawUsageId, input) {
-      const { usageId } = parseOrThrow(materialUsageParamsSchema, { id: rawId, usageId: rawUsageId }, 'Invalid ID.');
-      const data = parseOrThrow(materialQuantitySchema, input, 'Invalid material data.');
+      const { usageId } = parseOrThrow(materialUsageParamsSchema, { id: rawId, usageId: rawUsageId }, 'Mã không hợp lệ.');
+      const data = parseOrThrow(materialQuantitySchema, input, 'Dữ liệu vật tư không hợp lệ.');
       const result = await transaction(async (client) => {
         const repo = repository(client);
         const job = await lockOwnActiveJob(repo, technicianId, rawId);
@@ -725,7 +726,7 @@ export function createTechnicianJobsService({
 
     // Xóa một dòng vật tư đã ghi trong lần sửa hiện tại.
     async removeMaterialUsage(technicianId, rawId, rawUsageId) {
-      const { usageId } = parseOrThrow(materialUsageParamsSchema, { id: rawId, usageId: rawUsageId }, 'Invalid ID.');
+      const { usageId } = parseOrThrow(materialUsageParamsSchema, { id: rawId, usageId: rawUsageId }, 'Mã không hợp lệ.');
       const result = await transaction(async (client) => {
         const repo = repository(client);
         const job = await lockOwnActiveJob(repo, technicianId, rawId);
@@ -740,12 +741,12 @@ export function createTechnicianJobsService({
     // Ghi chẩn đoán; nếu cần báo giá phát sinh thì chuyển đơn sang chờ báo giá.
     // needs_quotation = false khi đơn đang chờ báo giá -> đơn về READY_FOR_REPAIR (làm theo dịch vụ gốc).
     async submitDiagnosis(technicianId, rawId, input) {
-      const data = parseOrThrow(diagnosisSchema, input, 'Invalid diagnosis data.');
+      const data = parseOrThrow(diagnosisSchema, input, 'Dữ liệu chẩn đoán không hợp lệ.');
       const result = await transaction(async (client) => {
         const repo = repository(client);
         const job = await lockOwnActiveJob(repo, technicianId, rawId, { lead: true });
         if (job.visit.visit_status !== 'IN_PROGRESS')
-          throw new AppError(409, 'INVALID_VISIT_STATE', 'Check in before recording a diagnosis.');
+          throw new AppError(409, 'INVALID_VISIT_STATE', 'Bạn hãy check-in trước khi ghi chẩn đoán.');
         const entry = {
           symptoms: sanitizeOrNull(data.symptoms),
           findings: sanitizeOrNull(data.findings),
@@ -777,15 +778,15 @@ export function createTechnicianJobsService({
     // Sửa bản chẩn đoán đã ghi (PATCH /technician/jobs/:id/diagnosis/:diagnosisId), chỉ khi đang sửa.
     // Chỉ sửa được bản do chính thợ ghi trong lượt đến này; không đổi trạng thái đơn.
     async updateDiagnosis(technicianId, rawId, rawDiagnosisId, input) {
-      const { diagnosisId } = parseOrThrow(diagnosisParamsSchema, { id: rawId, diagnosisId: rawDiagnosisId }, 'Invalid ID.');
-      const data = parseOrThrow(updateDiagnosisSchema, input, 'Invalid diagnosis data.');
+      const { diagnosisId } = parseOrThrow(diagnosisParamsSchema, { id: rawId, diagnosisId: rawDiagnosisId }, 'Mã không hợp lệ.');
+      const data = parseOrThrow(updateDiagnosisSchema, input, 'Dữ liệu chẩn đoán không hợp lệ.');
       const result = await transaction(async (client) => {
         const repo = repository(client);
         const job = await lockOwnActiveJob(repo, technicianId, rawId, { lead: true });
         if (job.visit.visit_status !== 'IN_PROGRESS')
-          throw new AppError(409, 'INVALID_VISIT_STATE', 'Diagnoses can only be edited while the job is in progress.');
+          throw new AppError(409, 'INVALID_VISIT_STATE', 'Chỉ sửa được chẩn đoán khi việc đang thực hiện.');
         const row = await repo.findDiagnosis(diagnosisId, job.visit_id, technicianId);
-        if (!row) throw new AppError(404, 'DIAGNOSIS_NOT_FOUND', 'Diagnosis not found for this job.');
+        if (!row) throw new AppError(404, 'DIAGNOSIS_NOT_FOUND', 'Không tìm thấy chẩn đoán của việc này.');
         const fields = {};
         if ('symptoms' in data) fields.symptoms = sanitizeOrNull(data.symptoms);
         if ('findings' in data) fields.findings = sanitizeOrNull(data.findings);
@@ -802,7 +803,7 @@ export function createTechnicianJobsService({
     //  - Sau khi check-in (visit IN_PROGRESS): báo giá phát sinh, đơn chuyển chờ khách duyệt.
     // Lưu ý: có báo giá REVISION_REQUESTED thì sửa và gửi lại chính báo giá đó thay vì tạo báo giá mới.
     async submitQuotation(technicianId, rawId, input) {
-      const data = parseOrThrow(submitQuotationSchema, input, 'Invalid quotation data.');
+      const data = parseOrThrow(submitQuotationSchema, input, 'Dữ liệu báo giá không hợp lệ.');
       const result = await transaction(async (client) => {
         const repo = repository(client);
         const job = await lockOwnActiveJob(repo, technicianId, rawId, { lead: true });
@@ -811,18 +812,18 @@ export function createTechnicianJobsService({
         const quotes = job.visit.request.quotations || [];
         const isPreVisit = visitStatus === 'SCHEDULED' && reqStatus === 'ASSIGNED';
         if (!isPreVisit && visitStatus !== 'IN_PROGRESS')
-          throw new AppError(409, 'INVALID_VISIT_STATE', 'The visit is not in a state that allows sending a quotation.');
+          throw new AppError(409, 'INVALID_VISIT_STATE', 'Lượt sửa không ở trạng thái được gửi báo giá.');
         if (quotes.some((q) => q.quotation_status === 'SENT'))
-          throw new AppError(409, 'QUOTATION_PENDING', 'A quotation is already awaiting customer approval.');
+          throw new AppError(409, 'QUOTATION_PENDING', 'Đã có báo giá đang chờ khách hàng duyệt.');
         if (isPreVisit && quotes.some((q) => q.quotation_status === 'APPROVED'))
-          throw new AppError(409, 'QUOTATION_ALREADY_APPROVED', 'The customer has approved the quotation. Please head to the customer location.');
+          throw new AppError(409, 'QUOTATION_ALREADY_APPROVED', 'Khách hàng đã duyệt báo giá. Bạn hãy đến nhà khách hàng.');
         // Khách không có app (đơn hotline) không duyệt được báo giá từ xa: đến nơi kiểm tra rồi báo giá tại chỗ.
         if (isPreVisit && !(await repo.customerHasAppAccount(job.visit.request_id)))
           throw new AppError(409, 'PRE_VISIT_QUOTE_NEEDS_APP',
-            'This customer does not use the app. Go to the customer location and send the quotation on site.');
+            'Khách hàng này không dùng ứng dụng. Bạn hãy đến nhà khách hàng và gửi báo giá tại chỗ.');
         // Ghi chẩn đoán kèm báo giá trong cùng transaction (mobile gửi để bỏ một request tuần tự).
         if (data.diagnosis && visitStatus !== 'IN_PROGRESS')
-          throw new AppError(409, 'INVALID_VISIT_STATE', 'Check in before recording a diagnosis.');
+          throw new AppError(409, 'INVALID_VISIT_STATE', 'Bạn hãy check-in trước khi ghi chẩn đoán.');
         if (data.diagnosis) {
           const entry = {
             symptoms: sanitizeOrNull(data.diagnosis.symptoms),
@@ -852,8 +853,8 @@ export function createTechnicianJobsService({
               || (it.item_type === 'SERVICE' && bookedNames.has(normalizeName(it.description_snapshot))));
           if (duplicated.length) {
             throw new AppError(400, 'QUOTATION_DUPLICATES_BOOKED_SERVICE',
-              'A supplemental quotation must only contain additional work; booked services are already charged.',
-              duplicated.map(({ index }) => ({ field: `items.${index}`, message: 'This service is already in the booked order.' })));
+              'Báo giá phát sinh chỉ được gồm phần việc thêm; các dịch vụ đã đặt đã được tính tiền.',
+              duplicated.map(({ index }) => ({ field: `items.${index}`, message: 'Dịch vụ này đã có trong đơn đã đặt.' })));
           }
           // Báo giá phát sinh y hệt một báo giá phát sinh khách đã duyệt của đơn: chặn, nếu không khách bị tính 2 lần
           // (mỗi báo giá APPROVED đều được cộng vào hóa đơn). Cần làm lại đúng phần đó thì ghi rõ khác biệt trong tên dòng.
@@ -862,7 +863,7 @@ export function createTechnicianJobsService({
             && quotationItemsKey(q.items) === key);
           if (same) {
             throw new AppError(409, 'QUOTATION_DUPLICATE',
-              'This supplemental quotation is identical to one the customer already approved.',
+              'Báo giá phát sinh này trùng với báo giá khách hàng đã duyệt.',
               [{ field: 'items', message: same.quotation_code }]);
           }
         }
@@ -930,21 +931,21 @@ export function createTechnicianJobsService({
     // Theo app (reconcileMissingPartReceipts tự gắn lại từ ảnh đã tải): không ràng buộc loại ảnh,
     // một ảnh dùng được cho nhiều dòng; chỉ cần ảnh do chính thợ tải cho lượt đến này.
     async attachReceipt(technicianId, rawId, rawItemId, input) {
-      const { itemId } = parseOrThrow(quotationItemParamsSchema, { id: rawId, itemId: rawItemId }, 'Invalid ID.');
-      const { attachment_id: attachmentId } = parseOrThrow(receiptSchema, input, 'Invalid receipt data.');
+      const { itemId } = parseOrThrow(quotationItemParamsSchema, { id: rawId, itemId: rawItemId }, 'Mã không hợp lệ.');
+      const { attachment_id: attachmentId } = parseOrThrow(receiptSchema, input, 'Dữ liệu hóa đơn mua hàng không hợp lệ.');
       const result = await transaction(async (client) => {
         const repo = repository(client);
         const job = await lockOwnActiveJob(repo, technicianId, rawId, { lead: true });
         if (job.visit.visit_status !== 'IN_PROGRESS')
-          throw new AppError(409, 'INVALID_VISIT_STATE', 'Check in before attaching receipts.');
+          throw new AppError(409, 'INVALID_VISIT_STATE', 'Bạn hãy check-in trước khi đính kèm hóa đơn mua hàng.');
         const item = await repo.findQuotationItem(itemId, job.visit.request_id);
-        if (!item) throw new AppError(404, 'QUOTATION_ITEM_NOT_FOUND', 'Quotation line not found.');
-        if (!item.is_external_purchase) throw new AppError(409, 'NOT_EXTERNAL_PURCHASE', 'This line is not an externally bought part.');
+        if (!item) throw new AppError(404, 'QUOTATION_ITEM_NOT_FOUND', 'Không tìm thấy dòng báo giá.');
+        if (!item.is_external_purchase) throw new AppError(409, 'NOT_EXTERNAL_PURCHASE', 'Dòng này không phải linh kiện mua ngoài.');
         if (item.quotation.quotation_status !== 'APPROVED')
-          throw new AppError(409, 'QUOTATION_NOT_APPROVED', 'Buy the part only after the customer approves the quotation.');
+          throw new AppError(409, 'QUOTATION_NOT_APPROVED', 'Chỉ mua linh kiện sau khi khách hàng duyệt báo giá.');
         if ((await repo.findVisitPhotos([attachmentId], job.visit_id, technicianId)).length !== 1) {
-          throw new AppError(400, 'INVALID_PHOTO', 'The receipt must be uploaded by you for this job (POST /uploads with job_id).',
-            [{ field: 'attachment_id', message: 'The image does not belong to this job.' }]);
+          throw new AppError(400, 'INVALID_PHOTO', 'Hóa đơn mua hàng phải do bạn tải lên cho việc này (POST /uploads kèm job_id).',
+            [{ field: 'attachment_id', message: 'Ảnh không thuộc việc này.' }]);
         }
         await repo.setQuotationItemReceipt(itemId, attachmentId);
         return { job: toTechnicianJob(await repo.findJob(job.assignment_id)) };
@@ -955,16 +956,16 @@ export function createTechnicianJobsService({
 
     // Ghi nhận vật tư linh kiện sử dụng thực tế (bảng hrmss.material_usage); chỉ khi lượt đến đang IN_PROGRESS.
     async recordMaterialUsage(technicianId, rawId, input) {
-      const data = parseOrThrow(materialUsageSchema, input, 'Invalid material data.');
+      const data = parseOrThrow(materialUsageSchema, input, 'Dữ liệu vật tư không hợp lệ.');
       const result = await transaction(async (client) => {
         const repo = repository(client);
         const job = await lockOwnActiveJob(repo, technicianId, rawId);
         if (job.visit.visit_status !== 'IN_PROGRESS')
-          throw new AppError(409, 'INVALID_VISIT_STATE', 'Check in before recording materials.');
+          throw new AppError(409, 'INVALID_VISIT_STATE', 'Bạn hãy check-in trước khi ghi vật tư.');
 
         const mat = await repo.findMaterialById(data.material_id);
         if (!mat) {
-          throw new AppError(404, 'MATERIAL_NOT_FOUND', 'Material not found in the catalog.');
+          throw new AppError(404, 'MATERIAL_NOT_FOUND', 'Không tìm thấy vật tư trong danh mục.');
         }
 
         await repo.insertMaterialUsage({
@@ -1055,45 +1056,47 @@ export function createTechnicianJobsService({
     // Thợ nhận việc mới (RECEIVED -> ASSIGNED, tạo technician_assignment ACTIVE).
     // Chặn khi: đủ số việc tối đa, đang tắt nhận việc, sai chuyên môn, từng từ chối / trả đơn này, trùng giờ.
     async acceptOpenRequest(technicianId, rawRequestId) {
-      const { id: requestId } = parseOrThrow(assignmentIdSchema, { id: rawRequestId }, 'Invalid request ID.');
+      const { id: requestId } = parseOrThrow(assignmentIdSchema, { id: rawRequestId }, 'Mã đơn không hợp lệ.');
       const result = await transaction(async (client) => {
         const repo = repository(client);
         // Khóa đơn rồi mới khóa theo thợ: cùng thứ tự với văn phòng giao / hệ thống tự gán (tránh deadlock).
-        if (typeof repo.lockOpenRequest === 'function') await repo.lockOpenRequest(requestId);
+        if (typeof repo.lockOpenRequest === 'function' && (await repo.lockOpenRequest(requestId)) === null) {
+          throw new AppError(404, 'REQUEST_NOT_FOUND', 'Không tìm thấy đơn sửa chữa.');
+        }
         // Đã giữ đủ việc thì không nhận thêm (khóa theo thợ để đếm đúng khi bấm nhận 2 đơn cùng lúc).
         if (typeof repo.lockTechnicianForAccept === 'function') await repo.lockTechnicianForAccept(technicianId);
         if (repo.countActiveJobs && await repo.countActiveJobs(technicianId) >= TECH_POLICY.maxActiveJobs) {
-          throw new AppError(409, 'TOO_MANY_ACTIVE_JOBS', `You already hold the maximum of ${TECH_POLICY.maxActiveJobs} jobs. Complete or release a job before accepting more.`);
+          throw new AppError(409, 'TOO_MANY_ACTIVE_JOBS', `Bạn đang giữ tối đa ${TECH_POLICY.maxActiveJobs} việc. Hãy hoàn thành hoặc trả bớt việc trước khi nhận thêm.`);
         }
         if ((await repo.findWorkArea?.(technicianId))?.is_accepting_jobs === false) {
-          throw new AppError(409, 'NOT_ACCEPTING_JOBS', 'Turn on job availability before accepting requests.');
+          throw new AppError(409, 'NOT_ACCEPTING_JOBS', 'Bạn hãy bật nhận việc trước khi nhận đơn.');
         }
         // Không cho nhận đơn ngoài chuyên môn bằng cách gọi thẳng API (danh sách đã ẩn đơn này).
         const filter = await specialtyFilter(repo, technicianId);
         if (filter && !(await filter([await repo.findRequestServiceIds(requestId)]))[0]) {
-          throw new AppError(403, 'SPECIALTY_MISMATCH', 'This request is outside your specialties.');
+          throw new AppError(409, 'SPECIALTY_MISMATCH', 'Đơn này nằm ngoài chuyên môn của bạn.');
         }
         // Danh sách đã ẩn các đơn này, nhưng gọi thẳng API thì phải chặn ở đây: thợ vừa trả việc không tự nhận lại
         // (khách đã nhận voucher xin lỗi), và không nhận 2 việc trùng khung giờ (giống luật khi văn phòng giao).
         const blockers = await repo.acceptBlockers?.(technicianId, requestId);
         if (blockers?.declined) {
-          throw new AppError(409, 'REQUEST_DECLINED', 'You declined or released this request and cannot accept it again.');
+          throw new AppError(409, 'REQUEST_DECLINED', 'Bạn đã từ chối hoặc trả đơn này nên không thể nhận lại.');
         }
         if (blockers?.timeConflict) {
-          throw new AppError(409, 'TIME_CONFLICT', 'This request overlaps the time slot of another job you hold.');
+          throw new AppError(409, 'TIME_CONFLICT', 'Đơn này trùng giờ với một việc khác bạn đang giữ.');
         }
         if (blockers?.noShift) {
-          throw new AppError(409, 'NO_SHIFT', 'You have no available shift at the start time of this request.');
+          throw new AppError(409, 'NO_SHIFT', 'Bạn không có ca làm việc vào giờ bắt đầu của đơn này.');
         }
         if (blockers?.noLocation) {
-          throw new AppError(409, 'NO_LOCATION', 'Turn on location so the system can check your distance to the customer, then try again.');
+          throw new AppError(409, 'NO_LOCATION', 'Bạn hãy bật vị trí để hệ thống kiểm tra khoảng cách đến khách hàng, rồi thử lại.');
         }
         if (blockers?.tooFar) {
-          throw new AppError(409, 'TOO_FAR', 'You are more than 20 km from the customer location.');
+          throw new AppError(409, 'TOO_FAR', 'Bạn đang cách nhà khách hàng hơn 20 km.');
         }
         const assignmentId = await repo.acceptOpenRequest({ technicianId, requestId });
         if (!assignmentId) {
-          throw new AppError(409, 'REQUEST_NOT_AVAILABLE', 'The request is no longer awaiting acceptance or has already been accepted by a technician.');
+          throw new AppError(409, 'REQUEST_NOT_AVAILABLE', 'Đơn không còn chờ nhận hoặc đã có thợ nhận.');
         }
         const accepted = await repo.findJob(assignmentId);
         await notifier(client).requestCustomer(requestId, techAssignedNotice(accepted?.visit?.request?.request_code));
@@ -1105,7 +1108,7 @@ export function createTechnicianJobsService({
 
     // Cập nhật vị trí GPS trực tiếp của kỹ thuật viên (bảng hrmss.user_location_state).
     async updateLocation(technicianId, input) {
-      const data = parseOrThrow(locationUpdateSchema, input, 'Invalid GPS coordinates.');
+      const data = parseOrThrow(locationUpdateSchema, input, 'Tọa độ GPS không hợp lệ.');
       const result = await transaction(async (client) => {
         const repo = repository(client);
         const location = await repo.upsertTechnicianLocation({
@@ -1133,28 +1136,28 @@ export function createTechnicianJobsService({
     // Bảo hành bắt đầu từ biên bản nghiệm thu PASSED, không phải ở đây.
     // Lưu ý: chặn nếu còn bước bắt buộc chưa xong, linh kiện mua ngoài thiếu biên lai, hoặc đơn ngoài bảo hành chưa có báo giá duyệt.
     async completeJob(technicianId, rawId, input) {
-      const data = parseOrThrow(completeVisitSchema, input, 'Invalid completion data.');
+      const data = parseOrThrow(completeVisitSchema, input, 'Dữ liệu hoàn thành không hợp lệ.');
       const result = await transaction(async (client) => {
         const repo = repository(client);
         const job = await lockOwnActiveJob(repo, technicianId, rawId, { lead: true });
         if (job.visit.visit_status !== 'IN_PROGRESS')
-          throw new AppError(409, 'INVALID_VISIT_STATE', 'The visit has not started or is already completed.');
+          throw new AppError(409, 'INVALID_VISIT_STATE', 'Lượt sửa chưa bắt đầu hoặc đã hoàn thành.');
         const reqStatus = job.visit.request.request_status;
         if (reqStatus === 'DIAGNOSED_PENDING_QUOTATION')
-          throw new AppError(409, 'QUOTATION_PENDING', 'The additional quotation has not been approved by the customer.');
+          throw new AppError(409, 'QUOTATION_PENDING', 'Khách hàng chưa duyệt báo giá phát sinh.');
         const unfinished = unfinishedRequiredSteps(job);
         if (unfinished.length) {
-          throw new AppError(409, 'PROCEDURE_INCOMPLETE', 'Complete all required procedure steps before submitting the report.', unfinished);
+          throw new AppError(409, 'PROCEDURE_INCOMPLETE', 'Bạn hãy hoàn thành mọi bước bắt buộc trước khi nộp biên bản.', unfinished);
         }
         const noReceipt = externalPartsWithoutReceipt(job);
         if (noReceipt.length) {
-          throw new AppError(409, 'RECEIPT_REQUIRED', 'Attach the purchase receipt for every externally bought part before submitting the report.', noReceipt);
+          throw new AppError(409, 'RECEIPT_REQUIRED', 'Bạn hãy đính kèm hóa đơn mua hàng cho mọi linh kiện mua ngoài trước khi nộp biên bản.', noReceipt);
         }
         // Đơn bảo hành thợ đã chuyển "ngoài bảo hành": phải có báo giá khách DUYỆT rồi mới nộp biên bản
         // (nếu không, hoá đơn tính theo đơn bảo hành 0đ -> sửa có phí thành miễn phí).
         if (job.visit.request.out_of_warranty_at
           && !(job.visit.request.quotations || []).some((q) => q.quotation_status === 'APPROVED')) {
-          throw new AppError(409, 'QUOTATION_REQUIRED', 'An out-of-warranty repair needs a customer-approved quotation before the report can be submitted.');
+          throw new AppError(409, 'QUOTATION_REQUIRED', 'Sửa chữa ngoài bảo hành cần có báo giá khách hàng đã duyệt trước khi nộp biên bản.');
         }
         await repo.updateVisit(job.visit_id, {
           visit_status: 'WORK_COMPLETED', work_performed: sanitizeOrNull(data.work_performed),
@@ -1202,26 +1205,26 @@ export function createTechnicianJobsService({
     // đơn -> READY_FOR_REPAIR như khách duyệt trên app. Khách có app thì phải duyệt trên app (409 CUSTOMER_HAS_APP).
     // Lưu ý: chỉ ghi nhận ĐỒNG Ý; khách từ chối thì văn phòng hủy đơn như hiện nay.
     async approveQuotationOnSite(technicianId, rawId, input) {
-      const data = parseOrThrow(onSiteApprovalSchema, input, 'Invalid on-site approval.');
+      const data = parseOrThrow(onSiteApprovalSchema, input, 'Dữ liệu duyệt báo giá tại chỗ không hợp lệ.');
       const result = await transaction(async (client) => {
         const repo = repository(client);
         const job = await lockOwnActiveJob(repo, technicianId, rawId, { lead: true });
         const request = job.visit.request;
         if (job.visit.visit_status !== 'IN_PROGRESS' || request.request_status !== 'DIAGNOSED_PENDING_QUOTATION')
-          throw new AppError(409, 'INVALID_VISIT_STATE', 'Check in and send the quotation on site before recording the customer approval.');
+          throw new AppError(409, 'INVALID_VISIT_STATE', 'Bạn hãy check-in và gửi báo giá tại chỗ trước khi ghi nhận khách hàng đồng ý.');
         if (await repo.customerHasAppAccount(request.request_id))
-          throw new AppError(409, 'CUSTOMER_HAS_APP', 'This customer uses the app and must approve the quotation there.');
+          throw new AppError(409, 'CUSTOMER_HAS_APP', 'Khách hàng này dùng ứng dụng nên phải duyệt báo giá trên ứng dụng.');
         const quotation = (request.quotations || [])
           .filter((q) => q.quotation_status === 'SENT')
           .sort((a, b) => Number(b.quotation_id) - Number(a.quotation_id))[0];
-        if (!quotation) throw new AppError(404, 'QUOTATION_NOT_FOUND', 'No quotation is pending approval for this request.');
+        if (!quotation) throw new AppError(409, 'NO_PENDING_QUOTATION', 'Đơn này không có báo giá nào đang chờ duyệt.');
 
         // Ảnh phải do chính thợ tải cho lượt đến này.
         const photoIds = [...new Set(data.photo_ids)];
         const owned = await repo.findVisitPhotos(photoIds, job.visit_id, technicianId);
         if (owned.length !== photoIds.length)
-          throw new AppError(400, 'INVALID_PHOTO', 'Photos must be uploaded by you for this job.',
-            [{ field: 'photo_ids', message: 'Upload the signed quotation photo via POST /uploads with job_id first.' }]);
+          throw new AppError(400, 'INVALID_PHOTO', 'Ảnh phải do bạn tải lên cho việc này.',
+            [{ field: 'photo_ids', message: 'Bạn hãy tải ảnh báo giá có chữ ký qua POST /uploads kèm job_id trước.' }]);
         await repo.markDocumentPhotos(photoIds);
 
         await repo.recordOnSiteApproval(quotation.quotation_id, request.request_id, technicianId);
@@ -1239,13 +1242,13 @@ export function createTechnicianJobsService({
     // Thợ phụ báo xong phần việc của mình (POST /technician/jobs/:id/finish-part): kết thúc phân công của họ,
     // báo thợ chính. Đơn và lượt đến giữ nguyên; thợ chính vẫn là người nộp biên bản hoàn thành.
     async finishSupportPart(technicianId, rawId, input) {
-      const data = parseOrThrow(finishPartSchema, input, 'Invalid completion note.');
+      const data = parseOrThrow(finishPartSchema, input, 'Ghi chú hoàn thành không hợp lệ.');
       const result = await transaction(async (client) => {
         const repo = repository(client);
         const job = await lockOwnActiveJob(repo, technicianId, rawId);
-        if (!isSupport(job)) throw new AppError(409, 'NOT_SUPPORT_TECHNICIAN', 'Only support technicians finish a part; the lead submits the completion report.');
+        if (!isSupport(job)) throw new AppError(409, 'NOT_SUPPORT_TECHNICIAN', 'Chỉ thợ phụ mới báo xong phần việc; thợ chính nộp biên bản hoàn thành.');
         if (job.visit.visit_status !== 'IN_PROGRESS')
-          throw new AppError(409, 'INVALID_VISIT_STATE', 'Check in before finishing your part of the job.');
+          throw new AppError(409, 'INVALID_VISIT_STATE', 'Bạn hãy check-in trước khi báo xong phần việc của mình.');
         await repo.updateAssignment(job.assignment_id, {
           assignment_status: 'ENDED', completed_at: new Date(), completion_note: sanitizeOrNull(data.note) ?? null,
         });
@@ -1261,17 +1264,17 @@ export function createTechnicianJobsService({
     // App WF4 (rejectWarrantyAsOutOfWarranty): đơn bảo hành hỏng do ngoại lực/người dùng -> chuyển sửa có phí.
     // Đơn chuyển OUT_OF_WARRANTY; thợ gửi báo giá như đơn thường (submitQuotation) -> khách duyệt -> tính tiền.
     async markOutOfWarranty(technicianId, rawId, input) {
-      const data = parseOrThrow(outOfWarrantySchema, input, 'Invalid out-of-warranty reason.');
+      const data = parseOrThrow(outOfWarrantySchema, input, 'Lý do ngoài bảo hành không hợp lệ.');
       const result = await transaction(async (client) => {
         const repo = repository(client);
         const job = await lockOwnActiveJob(repo, technicianId, rawId, { lead: true });
         const req = job.visit.request;
         if (req.request_type !== 'WARRANTY')
-          throw new AppError(409, 'NOT_WARRANTY_REQUEST', 'Only warranty requests can be marked out of warranty.');
+          throw new AppError(409, 'NOT_WARRANTY_REQUEST', 'Chỉ đơn bảo hành mới được chuyển sang ngoài bảo hành.');
         if (req.out_of_warranty_at)
-          throw new AppError(409, 'ALREADY_OUT_OF_WARRANTY', 'This request is already marked out of warranty.');
+          throw new AppError(409, 'ALREADY_OUT_OF_WARRANTY', 'Đơn này đã được chuyển sang ngoài bảo hành.');
         if (job.visit.visit_status !== 'IN_PROGRESS' || req.request_status !== 'IN_PROGRESS')
-          throw new AppError(409, 'INVALID_VISIT_STATE', 'Check in and inspect the device before marking it out of warranty.');
+          throw new AppError(409, 'INVALID_VISIT_STATE', 'Bạn hãy check-in và kiểm tra thiết bị trước khi chuyển sang ngoài bảo hành.');
         const reason = sanitizeOrNull(data.reason);
         await repo.updateRequest(job.visit.request_id, { out_of_warranty_at: new Date(), out_of_warranty_reason: reason });
         await repo.changeRequestStatus({
@@ -1291,12 +1294,12 @@ export function createTechnicianJobsService({
     // App WF2 (requestFollowUp): chưa sửa xong (chờ linh kiện...) -> ghi lý do hẹn tái khám, báo khách; đơn giữ nguyên.
     // Văn phòng xếp lượt tái khám sau qua POST /office/requests/:id/follow-up-visit (module follow-up-visits).
     async requestFollowUp(technicianId, rawId, input) {
-      const data = parseOrThrow(followUpSchema, input, 'Invalid follow-up reason.');
+      const data = parseOrThrow(followUpSchema, input, 'Lý do hẹn sửa tiếp không hợp lệ.');
       const result = await transaction(async (client) => {
         const repo = repository(client);
         const job = await lockOwnActiveJob(repo, technicianId, rawId, { lead: true });
         if (job.visit.visit_status !== 'IN_PROGRESS')
-          throw new AppError(409, 'INVALID_VISIT_STATE', 'Check in before requesting a follow-up visit.');
+          throw new AppError(409, 'INVALID_VISIT_STATE', 'Bạn hãy check-in trước khi hẹn lượt sửa tiếp.');
         const reason = sanitizeOrNull(data.reason);
         await repo.updateVisit(job.visit_id, { follow_up_reason: reason, remaining_work: sanitizeOrNull(data.remaining_work) });
         await notifier(client).requestCustomer(job.visit.request_id, {
@@ -1312,23 +1315,23 @@ export function createTechnicianJobsService({
     // POST /technician/jobs/:id/extension — đang sửa mà không kịp giờ: đề nghị gia hạn, chờ văn phòng duyệt.
     // Mỗi lượt đến chỉ có 1 đề nghị PENDING; gửi lại sau khi đã quyết thì xóa kết quả duyệt cũ.
     async requestExtension(technicianId, rawId, input) {
-      const data = parseOrThrow(extensionRequestSchema, input, 'Invalid extension request.');
+      const data = parseOrThrow(extensionRequestSchema, input, 'Yêu cầu gia hạn không hợp lệ.');
       const result = await transaction(async (client) => {
         const repo = repository(client);
         const job = await lockOwnActiveJob(repo, technicianId, rawId, { lead: true });
         const { visit } = job;
         if (visit.visit_status !== 'IN_PROGRESS')
-          throw new AppError(409, 'INVALID_VISIT_STATE', 'Extensions can only be requested while the job is in progress.');
+          throw new AppError(409, 'INVALID_VISIT_STATE', 'Chỉ xin gia hạn được khi việc đang thực hiện.');
         if (visit.extension_status === 'PENDING')
-          throw new AppError(409, 'EXTENSION_ALREADY_PENDING', 'An extension request is already awaiting a decision.');
+          throw new AppError(409, 'EXTENSION_ALREADY_PENDING', 'Đã có yêu cầu gia hạn đang chờ duyệt.');
         const reason = sanitizeOrNull(data.reason);
-        if (!reason) throw new AppError(400, 'VALIDATION_ERROR', 'Invalid extension request.', [{ field: 'reason', message: 'Reason must not be empty.' }]);
+        if (!reason) throw new AppError(400, 'VALIDATION_ERROR', 'Yêu cầu gia hạn không hợp lệ.', [{ field: 'reason', message: 'Lý do không được để trống.' }]);
         const now = new Date();
         const proposedEnd = data.proposed_end ? new Date(data.proposed_end) : null;
         const notBefore = [now, visit.scheduled_start, visit.scheduled_end].filter(Boolean).map((d) => new Date(d).getTime());
         if (proposedEnd && proposedEnd.getTime() <= Math.max(...notBefore)) {
-          throw new AppError(400, 'VALIDATION_ERROR', 'Invalid extension request.',
-            [{ field: 'proposed_end', message: 'Proposed end must be later than now and the current scheduled end.' }]);
+          throw new AppError(400, 'VALIDATION_ERROR', 'Yêu cầu gia hạn không hợp lệ.',
+            [{ field: 'proposed_end', message: 'Giờ kết thúc đề xuất phải sau thời điểm hiện tại và sau giờ kết thúc đang hẹn.' }]);
         }
         await repo.updateVisit(job.visit_id, {
           extension_status: 'PENDING', extension_requested_by: technicianId, extension_requested_at: now,
