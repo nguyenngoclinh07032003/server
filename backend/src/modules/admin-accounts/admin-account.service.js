@@ -36,18 +36,18 @@ export function createAdminAccountService({
       // cùng SĐT (chưa có tài khoản) nếu có, không thì tạo mới. Không có trường nhân sự.
       async createCustomerAccount(actorId, input) {
         const id = userIdSchema.safeParse(actorId);
-        if (!id.success) throw new AppError(401, 'UNAUTHENTICATED', 'Vui lòng đăng nhập.');
-        const { username, email, password, full_name, phone, address = null } = parseOrThrow(customerAccountSchema, input, 'Dữ liệu không hợp lệ.', '');
+        if (!id.success) throw new AppError(401, 'UNAUTHENTICATED', 'Please log in.');
+        const { username, email, password, full_name, phone, address = null } = parseOrThrow(customerAccountSchema, input, 'Invalid data.', '');
         const passwordHash = await hashPassword(password);
         const created = await onUniqueViolation(() => transaction(async (client) => {
           const users = repository(client);
           const actor = await users.findAccountByIdForShare(id.data);
           if (!actor || actor.account_status !== 'ACTIVE')
-            throw new AppError(401, 'UNAUTHENTICATED', 'Tài khoản không khả dụng.');
+            throw new AppError(401, 'UNAUTHENTICATED', 'Account is not available.');
           assertPermission(await accountScope.actorOf(actor), PERMISSIONS.CUSTOMER_CREATE);
           const phones = phoneVariants(phone);
           const userId = await users.insertAccount({ username, email, passwordHash, roleCode: 'CUSTOMER' });
-          if (!userId) throw new AppError(503, 'ROLE_NOT_CONFIGURED', 'Vai trò khách hàng chưa được cấu hình.');
+          if (!userId) throw new AppError(503, 'ROLE_NOT_CONFIGURED', 'The customer role is not configured.');
           await users.insertProfile({ userId, full_name, phone: phones[0], address });
           await users.markEmailVerified(userId);
           const customer = await users.linkOrCreateCustomer({ userId, name: full_name, phones, email });
@@ -56,7 +56,7 @@ export function createAdminAccountService({
             profile: toPublicProfile(await users.findProfileByUserId(userId)),
             customer: { customer_id: Number(customer.customer_id), linked_existing: customer.linked },
           };
-        }), () => new AppError(409, 'ACCOUNT_ALREADY_EXISTS', 'Tên đăng nhập hoặc email đã được sử dụng.'));
+        }), () => new AppError(409, 'ACCOUNT_ALREADY_EXISTS', 'Username or email is already in use.'));
         log.auth('ACCOUNT_CREATED', created.account?.user_id ?? '-', `CUSTOMER by ${id.data}`,
           { meta: { actor: id.data, role: 'CUSTOMER', customerId: created.customer.customer_id, linkedExisting: created.customer.linked_existing } });
         return created;
@@ -64,10 +64,10 @@ export function createAdminAccountService({
       // Lấy danh sách tài khoản có tìm kiếm, lọc theo vai trò/trạng thái và phân trang.
       // customersOnly (chỉ có customer.read): luôn lọc role CUSTOMER; xin role khác -> 403.
       async listAccounts(query = {}, { customersOnly = false } = {}) {
-        const filters = parseOrThrow(accountListSchema, query, 'Dữ liệu không hợp lệ.', 'query');
+        const filters = parseOrThrow(accountListSchema, query, 'Invalid data.', 'query');
         if (customersOnly) {
           if (filters.role && filters.role !== 'CUSTOMER')
-            throw new AppError(403, 'FORBIDDEN', 'Bạn không có quyền truy cập chức năng này.');
+            throw new AppError(403, 'FORBIDDEN', 'You do not have permission to access this feature.');
           filters.role = 'CUSTOMER';
         }
         const users = repository();
@@ -83,12 +83,12 @@ export function createAdminAccountService({
       // customersOnly: tài khoản không phải CUSTOMER trả 404 như không tồn tại (không lộ nhân viên/ADMIN).
       async getAccountDetail(targetUserId, { customersOnly = false } = {}) {
         const parsed = userIdSchema.safeParse(targetUserId);
-        if (!parsed.success) throw new AppError(400, 'VALIDATION_ERROR', 'ID tài khoản không hợp lệ.');
+        if (!parsed.success) throw new AppError(400, 'VALIDATION_ERROR', 'Invalid account ID.');
         const users = repository();
         const permissions = permissionRepository();
         const accountRow = await users.findAccountById(parsed.data);
         if (!accountRow || (customersOnly && accountRow.role_code !== 'CUSTOMER'))
-          throw new AppError(404, 'ACCOUNT_NOT_FOUND', 'Không tìm thấy tài khoản.');
+          throw new AppError(404, 'ACCOUNT_NOT_FOUND', 'Account not found.');
         const [profileRow, permissionRows] = await Promise.all([
           users.findProfileByUserId(parsed.data),
           permissions.findPermissionsByUserId(parsed.data),
@@ -112,15 +112,15 @@ export function createAdminAccountService({
       // người thao tác (roles/account-scope.js, ADMIN không giới hạn). Không tự khóa chính mình.
       async updateAccountStatus(actorId, targetUserId, input, sessionService) {
         const actorParsed = userIdSchema.safeParse(actorId);
-        if (!actorParsed.success) throw new AppError(401, 'UNAUTHENTICATED', 'Vui lòng đăng nhập.');
+        if (!actorParsed.success) throw new AppError(401, 'UNAUTHENTICATED', 'Please log in.');
         const targetParsed = userIdSchema.safeParse(targetUserId);
-        if (!targetParsed.success) throw new AppError(400, 'VALIDATION_ERROR', 'ID tài khoản không hợp lệ.');
+        if (!targetParsed.success) throw new AppError(400, 'VALIDATION_ERROR', 'Invalid account ID.');
         const bodyParsed = accountStatusUpdateSchema.safeParse(input);
-        if (!bodyParsed.success) throw new AppError(400, 'VALIDATION_ERROR', 'Trạng thái không hợp lệ.');
+        if (!bodyParsed.success) throw new AppError(400, 'VALIDATION_ERROR', 'Invalid status.');
 
         const newStatus = bodyParsed.data.status;
         if (newStatus !== 'ACTIVE' && actorParsed.data === targetParsed.data)
-          throw new AppError(409, 'CANNOT_LOCK_SELF', 'Bạn không thể khóa hoặc ngừng hoạt động tài khoản của chính mình.');
+          throw new AppError(409, 'CANNOT_LOCK_SELF', 'You cannot lock or deactivate your own account.');
 
         const result = await transaction(async (client) => {
           const users = repository(client);
@@ -128,16 +128,16 @@ export function createAdminAccountService({
           await users.lockAdminRole();
           const actor = await users.findAccountByIdForShare(actorParsed.data);
           if (!actor || actor.account_status !== 'ACTIVE')
-            throw new AppError(401, 'UNAUTHENTICATED', 'Tài khoản không khả dụng.');
+            throw new AppError(401, 'UNAUTHENTICATED', 'Account is not available.');
           // user.update: khóa / vô hiệu hóa. Mở khóa (ACTIVE) cần thêm user.manage.
           const scope = await accountScope.actorOf(actor);
           assertPermission(scope, PERMISSIONS.USER_UPDATE);
           if (newStatus === 'ACTIVE') assertPermission(scope, PERMISSIONS.USER_MANAGE);
 
           const target = await users.findAccountByIdForShare(targetParsed.data);
-          if (!target) throw new AppError(404, 'ACCOUNT_NOT_FOUND', 'Không tìm thấy tài khoản.');
+          if (!target) throw new AppError(404, 'ACCOUNT_NOT_FOUND', 'Account not found.');
           await accountScope.assertCanManage(scope, [target.role_code],
-            'Bạn chỉ có thể đổi trạng thái tài khoản có vai trò thấp hơn vai trò của mình.');
+            'You can only change the status of accounts with roles lower than your own.');
 
           // Bảo vệ ADMIN cuối (AIAS Level 1, không tự sửa): không khóa/ngừng ADMIN ACTIVE cuối cùng.
           if (target.role_code === 'ADMIN' && target.account_status === 'ACTIVE' && newStatus !== 'ACTIVE') {
@@ -146,7 +146,7 @@ export function createAdminAccountService({
               throw new AppError(
                 409,
                 'LAST_ADMIN_PROTECTED',
-                'Không thể khóa hoặc ngừng hoạt động tài khoản ADMIN đang hoạt động cuối cùng.',
+                'The last active ADMIN cannot be locked or deactivated.',
               );
             }
           }
@@ -170,13 +170,13 @@ export function createAdminAccountService({
       // Xóa cứng tài khoản cùng hồ sơ (CASCADE); dữ liệu nghiệp vụ còn tham chiếu (RESTRICT) thì trả 409.
       async deleteAccount(actorId, targetUserId, sessionService) {
         const actorParsed = userIdSchema.safeParse(actorId);
-        if (!actorParsed.success) throw new AppError(401, 'UNAUTHENTICATED', 'Vui lòng đăng nhập.');
+        if (!actorParsed.success) throw new AppError(401, 'UNAUTHENTICATED', 'Please log in.');
         const targetParsed = userIdSchema.safeParse(targetUserId);
-        if (!targetParsed.success) throw new AppError(400, 'VALIDATION_ERROR', 'ID tài khoản không hợp lệ.');
+        if (!targetParsed.success) throw new AppError(400, 'VALIDATION_ERROR', 'Invalid account ID.');
         // Không cho tự xóa. Chỉ ADMIN mới xóa được ADMIN (account-scope), và người xóa là một ADMIN ACTIVE khác
         // còn ở lại, nên hệ thống luôn giữ ít nhất một ADMIN.
         if (actorParsed.data === targetParsed.data)
-          throw new AppError(409, 'CANNOT_DELETE_SELF', 'Bạn không thể xóa tài khoản của chính mình.');
+          throw new AppError(409, 'CANNOT_DELETE_SELF', 'You cannot delete your own account.');
 
         try {
           await transaction(async (client) => {
@@ -185,16 +185,16 @@ export function createAdminAccountService({
             await users.lockAdminRole();
             const actor = await users.findAccountByIdForShare(actorParsed.data);
             if (!actor || actor.account_status !== 'ACTIVE')
-              throw new AppError(401, 'UNAUTHENTICATED', 'Tài khoản không khả dụng.');
+              throw new AppError(401, 'UNAUTHENTICATED', 'Account is not available.');
             const scope = await accountScope.actorOf(actor);
             assertPermission(scope, PERMISSIONS.ACCOUNT_DELETE);
             // Người không phải ADMIN chỉ xóa được tài khoản thuộc role thấp hơn mình (không bao giờ xóa ADMIN).
             const target = await users.findAccountByIdForShare(targetParsed.data);
-            if (!target) throw new AppError(404, 'ACCOUNT_NOT_FOUND', 'Không tìm thấy tài khoản.');
+            if (!target) throw new AppError(404, 'ACCOUNT_NOT_FOUND', 'Account not found.');
             await accountScope.assertCanManage(scope, [target.role_code],
-              'Bạn chỉ có thể xóa tài khoản có vai trò thấp hơn vai trò của mình.');
+              'You can only delete accounts with roles lower than your own.');
             const deleted = await users.deleteAccount(targetParsed.data);
-            if (!deleted) throw new AppError(404, 'ACCOUNT_NOT_FOUND', 'Không tìm thấy tài khoản.');
+            if (!deleted) throw new AppError(404, 'ACCOUNT_NOT_FOUND', 'Account not found.');
             // Thu hồi phiên trước khi commit để Redis lỗi thì rollback, giống cập nhật trạng thái.
             await sessionService.logoutAll(targetParsed.data);
           });
@@ -203,7 +203,7 @@ export function createAdminAccountService({
             throw new AppError(
               409,
               'ACCOUNT_IN_USE',
-              'Tài khoản đang được dữ liệu khác tham chiếu. Hãy khóa tài khoản thay vì xóa.',
+              'The account is referenced by other data. Lock the account instead of deleting it.',
             );
           throw error;
         }

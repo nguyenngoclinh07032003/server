@@ -17,9 +17,9 @@ const log = logger.child('WorkShifts');
  */
 export function createWorkShiftsService({ transaction = withTransaction, repository = createAttendanceRepository } = {}) {
   const base = createBaseService({ transaction, repository });
-  const parseId = (raw) => base.parseIds({ id: raw }, 'Mã ca không hợp lệ.').id;
+  const parseId = (raw) => base.parseIds({ id: raw }, 'Invalid shift ID.').id;
   // Ca không có -> 404 SHIFT_NOT_FOUND.
-  const found = (shift) => base.orNotFound(shift, 'SHIFT_NOT_FOUND', 'Không tìm thấy ca.');
+  const found = (shift) => base.orNotFound(shift, 'SHIFT_NOT_FOUND', 'Shift not found.');
 
   return {
     // Toàn bộ danh mục ca (kể cả ca đã tắt).
@@ -34,7 +34,7 @@ export function createWorkShiftsService({ transaction = withTransaction, reposit
 
     // Tạo ca; không gửi sortOrder thì xếp cuối. Trùng mã -> 409 SHIFT_CODE_EXISTS.
     async create(actorId, input) {
-      const data = parseOrThrow(shiftCreateSchema, input ?? {}, 'Dữ liệu ca không hợp lệ.');
+      const data = parseOrThrow(shiftCreateSchema, input ?? {}, 'Invalid shift.');
       const shift = await base.onUnique(() => base.inTransaction(async (repo) => {
         const id = await repo.insertShift({
           shift_code: data.code, shift_name: data.name, start_time: data.startTime, end_time: data.endTime,
@@ -42,7 +42,7 @@ export function createWorkShiftsService({ transaction = withTransaction, reposit
           created_by: actorId, updated_by: actorId,
         });
         return repo.findShift(id);
-      }), () => new AppError(409, 'SHIFT_CODE_EXISTS', 'Mã ca đã tồn tại.', [{ field: 'code', message: 'Mã ca đã tồn tại.' }]));
+      }), () => new AppError(409, 'SHIFT_CODE_EXISTS', 'Shift code already exists.', [{ field: 'code', message: 'Shift code already exists.' }]));
       log.operation('CREATE', 'work_shift', { shiftId: Number(shift.shift_id), code: shift.shift_code });
       return toShift(shift);
     },
@@ -50,18 +50,18 @@ export function createWorkShiftsService({ transaction = withTransaction, reposit
     // Sửa ca một phần; ghép giờ mới với giờ cũ rồi kiểm tra giờ bắt đầu khác giờ kết thúc.
     async update(actorId, rawId, input) {
       const shiftId = parseId(rawId);
-      const data = parseOrThrow(shiftUpdateSchema, input ?? {}, 'Dữ liệu ca không hợp lệ.');
+      const data = parseOrThrow(shiftUpdateSchema, input ?? {}, 'Invalid shift.');
       const shift = await base.onUnique(() => base.inTransaction(async (repo) => {
         const current = found(await repo.findShift(shiftId));
         const start = data.startTime ?? current.start_hhmm;
         const end = data.endTime ?? current.end_hhmm;
-        if (start === end) throw new AppError(400, 'VALIDATION_ERROR', 'Dữ liệu ca không hợp lệ.', [{ field: 'endTime', message: 'Giờ kết thúc phải khác giờ bắt đầu.' }]);
+        if (start === end) throw new AppError(400, 'VALIDATION_ERROR', 'Invalid shift.', [{ field: 'endTime', message: 'endTime must differ from startTime.' }]);
         await repo.updateShift(shiftId, {
           shift_code: data.code, shift_name: data.name, start_time: data.startTime, end_time: data.endTime,
           sort_order: data.sortOrder, is_active: data.isActive, updated_by: actorId,
         });
         return repo.findShift(shiftId);
-      }), () => new AppError(409, 'SHIFT_CODE_EXISTS', 'Mã ca đã tồn tại.', [{ field: 'code', message: 'Mã ca đã tồn tại.' }]));
+      }), () => new AppError(409, 'SHIFT_CODE_EXISTS', 'Shift code already exists.', [{ field: 'code', message: 'Shift code already exists.' }]));
       log.operation('UPDATE', 'work_shift', { shiftId: Number(shiftId) });
       return toShift(shift);
     },
@@ -73,12 +73,12 @@ export function createWorkShiftsService({ transaction = withTransaction, reposit
         await base.inTransaction(async (repo) => {
           const current = found(await repo.findShift(shiftId));
           if (Number(current.attendance_count) > 0)
-            throw new AppError(422, 'SHIFT_IN_USE', 'Ca này đã có dữ liệu chấm công. Vui lòng ngừng hoạt động ca thay vì xóa.');
+            throw new AppError(422, 'SHIFT_IN_USE', 'This shift already has attendance records. Deactivate it instead.');
           await repo.deleteShift(shiftId);
         });
       } catch (error) {
         // Có lượt chấm vừa ghi song song: khóa ngoại RESTRICT chặn.
-        if (isForeignKeyViolation(error)) throw new AppError(422, 'SHIFT_IN_USE', 'Ca này đã có dữ liệu chấm công. Vui lòng ngừng hoạt động ca thay vì xóa.');
+        if (isForeignKeyViolation(error)) throw new AppError(422, 'SHIFT_IN_USE', 'This shift already has attendance records. Deactivate it instead.');
         throw error;
       }
       log.operation('DELETE', 'work_shift', { shiftId: Number(shiftId) });

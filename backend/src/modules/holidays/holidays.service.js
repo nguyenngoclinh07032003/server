@@ -34,7 +34,7 @@ export function createWorkingDays(repository = createHolidaysRepository) {
         if (!at || allowOverride) return;
         const blocked = await ops.nonWorking(vnDate(new Date(at)));
         if (!blocked) return;
-        throw new AppError(400, 'NON_WORKING_DAY', 'Không thể đặt lịch hẹn vào Chủ nhật hoặc ngày lễ.',
+        throw new AppError(400, 'NON_WORKING_DAY', 'Appointments cannot be scheduled on Sundays or public holidays.',
           [{ field, message: blocked.reason === 'SUNDAY' ? 'SUNDAY' : `HOLIDAY:${blocked.holidayName}` }]);
       },
 
@@ -45,7 +45,7 @@ export function createWorkingDays(repository = createHolidaysRepository) {
         const reason = bookingWindowViolation(at, now);
         if (!reason) return;
         throw new AppError(400, 'OUTSIDE_BOOKING_WINDOW',
-          'Giờ hẹn phải trong khoảng 08:00-20:00 (giờ Việt Nam), cách hiện tại ít nhất 45 phút và trong vòng 7 ngày.',
+          'Appointments must start 08:00-20:00 (Vietnam time), at least 45 minutes from now and within 7 days.',
           [{ field, message: reason }]);
       },
 
@@ -91,17 +91,17 @@ export function createHolidaysService({ transaction = withTransaction, repositor
     // POST /attendance/holidays — thêm ngày lễ; ngày đã có -> 409.
     // Lưu ý: không đụng tới đơn / lịch đã đặt sẵn vào ngày đó (văn phòng tự xử lý).
     async create(actorId, input) {
-      const data = parseOrThrow(createHolidaySchema, input ?? {}, 'Dữ liệu ngày lễ không hợp lệ.');
+      const data = parseOrThrow(createHolidaySchema, input ?? {}, 'Invalid holiday.');
       const inserted = await base.inTransaction((repo) => repo.insert({ day: data.date, name: sanitizeRichText(data.name), createdBy: actorId }));
-      if (!inserted) throw new AppError(409, 'HOLIDAY_EXISTS', 'Ngày này đã là ngày lễ.');
+      if (!inserted) throw new AppError(409, 'HOLIDAY_EXISTS', 'This date is already a public holiday.');
       log.operation('CREATE', 'public_holiday', { holidayDate: data.date });
       return { date: data.date, name: sanitizeRichText(data.name) };
     },
 
     // DELETE /attendance/holidays/:date
     async remove(rawDate) {
-      const { date } = parseOrThrow(holidayDateParams, { date: String(rawDate ?? '') }, 'Ngày không hợp lệ.', 'params');
-      base.orNotFound(await base.inTransaction((repo) => repo.remove(date)), 'HOLIDAY_NOT_FOUND', 'Không tìm thấy ngày lễ.');
+      const { date } = parseOrThrow(holidayDateParams, { date: String(rawDate ?? '') }, 'Invalid date.', 'params');
+      base.orNotFound(await base.inTransaction((repo) => repo.remove(date)), 'HOLIDAY_NOT_FOUND', 'Public holiday not found.');
       log.operation('DELETE', 'public_holiday', { holidayDate: date });
       return null;
     },

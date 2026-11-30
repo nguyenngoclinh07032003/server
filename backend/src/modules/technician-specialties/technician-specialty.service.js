@@ -12,11 +12,11 @@ const log = logger.child('TechnicianSpecialty');
 
 // Tài khoản phải tồn tại và có role TECHNICIAN; requireActive dùng khi gán chuyên môn.
 function ensureTechnician(account, { requireActive = false } = {}) {
-  if (!account) throw new AppError(404, 'ACCOUNT_NOT_FOUND', 'Không tìm thấy tài khoản.');
+  if (!account) throw new AppError(404, 'ACCOUNT_NOT_FOUND', 'Account not found.');
   if (account.role_code !== 'TECHNICIAN')
-    throw new AppError(400, 'NOT_TECHNICIAN', 'Tài khoản không phải là thợ.');
+    throw new AppError(400, 'NOT_TECHNICIAN', 'The account is not a technician.');
   if (requireActive && account.account_status !== 'ACTIVE')
-    throw new AppError(409, 'TECHNICIAN_INACTIVE', 'Tài khoản thợ đã ngừng hoạt động.');
+    throw new AppError(409, 'TECHNICIAN_INACTIVE', 'The technician account is inactive.');
 }
 
 // Đưa chuyên môn của thợ về đúng danh sách `requested` (ID chuỗi, đã bỏ trùng), trong transaction của nơi gọi.
@@ -30,9 +30,9 @@ export async function syncSpecialties(specialties, technicianId, requested, main
   if (toAdd.length > 0) {
     const categories = await specialties.findCategoriesForAssignment(toAdd);
     if (categories.length !== toAdd.length)
-      throw new AppError(404, 'CATEGORY_NOT_FOUND', 'Không tìm thấy danh mục dịch vụ.');
+      throw new AppError(404, 'CATEGORY_NOT_FOUND', 'Service category not found.');
     if (categories.some((category) => !category.is_active))
-      throw new AppError(409, 'CATEGORY_INACTIVE', 'Không thể gán chuyên môn thuộc danh mục đã ngừng hoạt động.');
+      throw new AppError(409, 'CATEGORY_INACTIVE', 'Cannot assign a specialty from an inactive category.');
   }
 
   await specialties.removeSpecialties(technicianId, toRemove);
@@ -46,7 +46,7 @@ export function createTechnicianSpecialtyService({
 } = {}) {
   const base = createBaseService({ transaction, repository });
   // Kiểm tra và trả về ID thợ từ params (400 nếu sai).
-  const parseTechnicianId = (userId) => base.parseIds({ user_id: userId }, 'ID tài khoản không hợp lệ.').user_id;
+  const parseTechnicianId = (userId) => base.parseIds({ user_id: userId }, 'Invalid account ID.').user_id;
 
   return {
       // Chuyên môn hiện tại của một thợ (thợ đã khóa vẫn xem được).
@@ -61,11 +61,11 @@ export function createTechnicianSpecialtyService({
       // Thợ làm được dịch vụ: lấy category_id của dịch vụ rồi tìm thợ được nối với danh mục đó trong technician_specialty.
       // Dịch vụ hoặc danh mục đang tắt coi như không tồn tại (giống API dịch vụ công khai).
       async listTechniciansForService(serviceId) {
-        const { id } = base.parseIds({ id: serviceId }, 'ID dịch vụ không hợp lệ.');
+        const { id } = base.parseIds({ id: serviceId }, 'Invalid service ID.');
         const specialties = base.repository();
         const found = await specialties.findServiceWithCategory(id);
         const service = base.orNotFound(found?.is_active && found.category.is_active ? found : null,
-          'SERVICE_NOT_FOUND', 'Không tìm thấy dịch vụ.');
+          'SERVICE_NOT_FOUND', 'Service not found.');
         const rows = await specialties.listTechniciansByCategory(service.category_id);
         return toServiceTechnicians(service, rows);
       },
@@ -74,9 +74,9 @@ export function createTechnicianSpecialtyService({
       // Chỉ danh mục mới gán phải đang bật; liên kết cũ thuộc danh mục đã tắt được giữ nếu vẫn có trong danh sách.
       // Liên kết giữ nguyên không bị ghi lại nên maintained_by/created_at cũ được bảo toàn.
       async replaceSpecialties(actorId, userId, input) {
-        const maintainedBy = parseOrThrow(userIdSchema, actorId, 'Vui lòng đăng nhập.', 'actor');
+        const maintainedBy = parseOrThrow(userIdSchema, actorId, 'Please log in.', 'actor');
         const technicianId = parseTechnicianId(userId);
-        const { category_ids } = parseOrThrow(replaceSpecialtiesSchema, input, 'Dữ liệu chuyên môn không hợp lệ.', 'body');
+        const { category_ids } = parseOrThrow(replaceSpecialtiesSchema, input, 'Invalid specialty data.', 'body');
         const requested = [...new Set(category_ids)];
 
         const result = await base.inTransaction(async (specialties) => {

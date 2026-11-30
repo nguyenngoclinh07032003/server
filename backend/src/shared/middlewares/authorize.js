@@ -5,9 +5,9 @@ import { logger } from '../utils/logger.js';
 const log = logger.child('Authorize');
 
 // Hàm tạo lỗi 401: chưa đăng nhập. Viết thành hàm để mỗi lần dùng là một lỗi mới.
-const unauthenticated = () => new AppError(401, 'UNAUTHENTICATED', 'Vui lòng đăng nhập.');
+const unauthenticated = () => new AppError(401, 'UNAUTHENTICATED', 'Please log in.');
 // Hàm tạo lỗi 403: đã đăng nhập nhưng không có quyền dùng chức năng này.
-const forbidden = () => new AppError(403, 'FORBIDDEN', 'Bạn không có quyền truy cập chức năng này.');
+const forbidden = () => new AppError(403, 'FORBIDDEN', 'You do not have permission to access this feature.');
 
 /**
  * Chặn theo mã quyền (permission_code). Dùng SAU authenticate().

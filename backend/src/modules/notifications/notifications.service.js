@@ -15,7 +15,7 @@ const listSchema = z.object({
   ...pageFields({ maxLimit: 50 }),
 }).strict();
 // Khuôn mã thông báo trên URL: chuỗi số dương (tối đa 19 chữ số, không bắt đầu bằng 0).
-const idSchema = z.object({ id: z.string().regex(ID_PATTERN, 'ID không hợp lệ.') });
+const idSchema = z.object({ id: z.string().regex(ID_PATTERN, 'Invalid ID.') });
 
 // Parse Zod (input thiếu thì coi là {}); lỗi trả 400 với vị trí 'query'.
 const parseOrThrow = (schema, input, message) => sharedParse(schema, input ?? {}, message, 'query');
@@ -38,7 +38,7 @@ export function createNotificationsService({ repository = createNotificationsRep
   return {
     // Danh sách thông báo có phân trang + tổng số chưa đọc (không phụ thuộc bộ lọc unread_only).
     async list(userId, query) {
-      const f = parseOrThrow(listSchema, query, 'Tham số không hợp lệ.');
+      const f = parseOrThrow(listSchema, query, 'Invalid parameters.');
       const repo = repository();
       const [{ rows, count }, unread] = await Promise.all([
         repo.list({ recipientId: userId, unreadOnly: f.unread_only, page: f.page, limit: f.limit }),
@@ -53,9 +53,9 @@ export function createNotificationsService({ repository = createNotificationsRep
 
     // Đánh dấu 1 thông báo đã đọc; 404 nếu không phải thông báo của người này. Trả lại số chưa đọc mới.
     async markRead(userId, rawId) {
-      const { id } = parseOrThrow(idSchema, { id: String(rawId ?? '') }, 'ID thông báo không hợp lệ.');
+      const { id } = parseOrThrow(idSchema, { id: String(rawId ?? '') }, 'Invalid notification ID.');
       const repo = repository();
-      if (!await repo.markRead(id, userId)) throw new AppError(404, 'NOTIFICATION_NOT_FOUND', 'Không tìm thấy thông báo.');
+      if (!await repo.markRead(id, userId)) throw new AppError(404, 'NOTIFICATION_NOT_FOUND', 'Notification not found.');
       return { notification_id: toId(id), is_read: true, unread_count: Number(await repo.countUnread(userId)) };
     },
 
@@ -69,10 +69,10 @@ export function createNotificationsService({ repository = createNotificationsRep
 
     // Xóa một thông báo của người nhận; 404 nếu ID sai hoặc không thuộc người này.
     async deleteOne(userId, rawId) {
-      const { id } = parseOrThrow(idSchema, { id: String(rawId ?? '') }, 'ID thông báo không hợp lệ.');
+      const { id } = parseOrThrow(idSchema, { id: String(rawId ?? '') }, 'Invalid notification ID.');
       const repo = repository();
       const deleted = await repo.deleteOne(id, userId);
-      if (!deleted) throw new AppError(404, 'NOTIFICATION_NOT_FOUND', 'Không tìm thấy thông báo.');
+      if (!deleted) throw new AppError(404, 'NOTIFICATION_NOT_FOUND', 'Notification not found.');
       const unreadCount = Number(await repo.countUnread(userId));
       log.operation('DELETE', 'notification', { notificationId: id });
       return { notification_id: toId(id), deleted: true, unread_count: unreadCount };

@@ -5,7 +5,7 @@ import { bodyId, idParam, isoDateTime, ymdDate } from '../../shared/utils/valida
 const id = idParam;
 // Ngày theo giờ Việt Nam (+07:00).
 const day = ymdDate;
-const reason = z.string().trim().min(3, 'Lý do phải có ít nhất 3 ký tự.').max(500, 'Lý do tối đa 500 ký tự.');
+const reason = z.string().trim().min(3, 'Reason must be at least 3 characters.').max(500, 'Reason must be at most 500 characters.');
 
 // Một ca tối đa 24 giờ.
 export const MAX_SHIFT_HOURS = 24;
@@ -15,7 +15,7 @@ export const MAX_RANGE_DAYS = 31;
 const status = z.enum(['AVAILABLE', 'UNAVAILABLE', 'CANCELLED']);
 // Ràng buộc DB: ca không AVAILABLE phải có lý do.
 const needsReason = (d) => !d.shift_status || d.shift_status === 'AVAILABLE' || Boolean(d.status_reason);
-const reasonIssue = { message: 'Cần nhập lý do khi ca không ở trạng thái sẵn sàng (AVAILABLE).', path: ['status_reason'] };
+const reasonIssue = { message: 'A reason is required when the shift is not AVAILABLE.', path: ['status_reason'] };
 
 // POST /office/shifts — không tạo thẳng ca CANCELLED.
 export const createShiftSchema = z.object({
@@ -33,7 +33,7 @@ export const updateShiftSchema = z.object({
   shift_status: status.optional(),
   status_reason: reason.optional().nullable(),
 }).strict()
-  .refine((d) => Object.keys(d).length > 0, { message: 'Vui lòng cung cấp ít nhất một trường cần cập nhật.' })
+  .refine((d) => Object.keys(d).length > 0, { message: 'Provide at least one field to update.' })
   .refine(needsReason, reasonIssue);
 
 // GET /office/shifts — from/to bắt buộc, to >= from, tối đa MAX_RANGE_DAYS ngày (tính cả hai đầu).
@@ -44,8 +44,8 @@ export const shiftListQuerySchema = z.object({
   include_cancelled: z.enum(['true', 'false']).default('false'),
 }).strict().superRefine((d, ctx) => {
   const days = (Date.parse(d.to) - Date.parse(d.from)) / 86_400_000;
-  if (days < 0) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['to'], message: 'Ngày kết thúc phải bằng hoặc sau ngày bắt đầu.' });
-  else if (days >= MAX_RANGE_DAYS) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['to'], message: `Khoảng thời gian tối đa ${MAX_RANGE_DAYS} ngày.` });
+  if (days < 0) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['to'], message: '"to" must be on or after "from".' });
+  else if (days >= MAX_RANGE_DAYS) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['to'], message: `The range must be at most ${MAX_RANGE_DAYS} days.` });
 });
 
 // Lịch theo ngày (SUC-038); bỏ trống date = hôm nay (giờ VN).

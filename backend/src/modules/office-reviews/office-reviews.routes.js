@@ -18,18 +18,18 @@ export function createOfficeReviewsRoutes(service, sessionService) {
 
   // Hàng chờ văn phòng (lọc theo ?status=, phân trang).
   router.get('/', canManage, asyncHandler(async (req, res) =>
-    success(res, { code: 'OFFICE_QUEUE_RETRIEVED', message: 'Đã lấy danh sách việc chờ xử lý.', data: await service.listQueue(req.query) })));
+    success(res, { code: 'OFFICE_QUEUE_RETRIEVED', message: 'Office queue retrieved.', data: await service.listQueue(req.query) })));
   // Đặt trước mọi GET /:id (router office-requests mount sau) để 'extensions' không bị hiểu là request_id.
   router.get('/extensions', canManage, asyncHandler(async (req, res) =>
-    success(res, { code: 'EXTENSIONS_RETRIEVED', message: 'Đã lấy danh sách yêu cầu gia hạn.', data: await service.listExtensions(req.query) })));
+    success(res, { code: 'EXTENSIONS_RETRIEVED', message: 'Extension requests retrieved.', data: await service.listExtensions(req.query) })));
   // Duyệt / từ chối đề nghị gia hạn lượt đến.
   router.post('/:id/extension-decision', canManage, asyncHandler(async (req, res) =>
-    success(res, { code: 'EXTENSION_DECIDED', message: 'Đã ghi nhận quyết định gia hạn.', data: await service.decideExtension(me(req), req.params.id, req.body) })));
+    success(res, { code: 'EXTENSION_DECIDED', message: 'Extension decision recorded.', data: await service.decideExtension(me(req), req.params.id, req.body) })));
   // Nghiệm thu đạt -> đơn COMPLETED.
   router.post('/:id/acceptance', canManage, asyncHandler(async (req, res) =>
-    success(res, { code: 'ACCEPTANCE_APPROVED', message: 'Đã nghiệm thu đơn.', data: await service.decideAcceptance(me(req), req.params.id, req.body) })));
+    success(res, { code: 'ACCEPTANCE_APPROVED', message: 'Request accepted.', data: await service.decideAcceptance(me(req), req.params.id, req.body) })));
   // Thẩm định yêu cầu bảo hành (duyệt / từ chối).
   router.post('/:id/warranty-decision', canManage, asyncHandler(async (req, res) =>
-    success(res, { code: 'WARRANTY_DECIDED', message: 'Đã ghi nhận quyết định bảo hành.', data: await service.decideWarranty(me(req), req.params.id, req.body) })));
+    success(res, { code: 'WARRANTY_DECIDED', message: 'Warranty decision recorded.', data: await service.decideWarranty(me(req), req.params.id, req.body) })));
   return router;
 }

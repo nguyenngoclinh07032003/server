@@ -11,6 +11,6 @@ export function createActivityLogRoutes(service, sessionService) {
   router.use(authenticate(sessionService));
   // Danh sách nhật ký, mới nhất trước (lọc theo type/action/entity/actor_id).
   router.get('/', requirePermission(PERMISSIONS.ACCOUNT_READ), asyncHandler(async (req, res) =>
-    success(res, { code: 'ACTIVITY_LOGS_RETRIEVED', message: 'Đã lấy nhật ký hoạt động.', data: await service.list(req.query) })));
+    success(res, { code: 'ACTIVITY_LOGS_RETRIEVED', message: 'Activity logs retrieved.', data: await service.list(req.query) })));
   return router;
 }

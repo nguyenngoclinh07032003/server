@@ -63,7 +63,7 @@ test('isoDateTime / ymdDate: nhận ISO có hoặc không múi giờ; ngày ph�
   assert.equal(ymdDate.safeParse('2026-02-28').success, true);
   const bad = ymdDate.safeParse('2026-02-30');
   assert.equal(bad.success, false);
-  assert.equal(bad.error.issues[0].message, 'Ngày phải có định dạng YYYY-MM-DD.');
+  assert.equal(bad.error.issues[0].message, 'Date must be in YYYY-MM-DD format.');
 });
 
 test('isoOrNull: rỗng -> null, Date / chuỗi -> ISO', () => {
@@ -132,7 +132,7 @@ test('parseQuery / onUniqueViolation: đọc query với message + trường m�
   const schema = z.object({ page: z.coerce.number().int().min(1) }).strict();
   assert.deepEqual(parseQuery(schema, { page: '2' }), { page: 2 });
   assert.throws(() => parseQuery(schema, undefined), { status: 400 }, 'query rỗng -> {} rồi mới kiểm');
-  assert.throws(() => parseQuery(schema, { x: 1 }), { status: 400, code: 'VALIDATION_ERROR', message: 'Tham số không hợp lệ.' });
+  assert.throws(() => parseQuery(schema, { x: 1 }), { status: 400, code: 'VALIDATION_ERROR', message: 'Invalid parameters.' });
   assert.throws(() => parseQuery(schema, { x: 1 }, 'Invalid report period.'), { message: 'Invalid report period.' });
   assert.throws(() => parseQuery(z.object({ page: z.string() }), null), (e) => e.details[0].field === 'page');
 

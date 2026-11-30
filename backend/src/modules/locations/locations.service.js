@@ -32,7 +32,7 @@ const publicWard = ({ code, name, division_type }) => ({ code, name, division_ty
 
 // Khuôn query của GET /locations/hanoi/wards.
 const listQuerySchema = z.object({
-  q: z.string().trim().max(100, 'Từ khóa tìm kiếm tối đa 100 ký tự.').optional(),
+  q: z.string().trim().max(100, 'Search text must be at most 100 characters.').optional(),
   type: z.enum(['phường', 'xã']).optional(),
 });
 
@@ -58,13 +58,13 @@ export function normalizeServiceAddress({ address_text: text, ward_code: wardCod
   if (wardCode == null) {
     if (!mentionsHanoi(street)) {
       throw new AppError(400, 'ADDRESS_OUTSIDE_SERVICE_AREA',
-        'HRMSS hiện chỉ phục vụ Hà Nội. Vui lòng chọn phường/xã thuộc Hà Nội.');
+        'HRMSS currently serves Hà Nội only. Please choose a ward/commune of Hà Nội (ward_code).');
     }
     return { address_text: street, ward_code: null };
   }
   const ward = BY_CODE.get(Number(wardCode));
   if (!ward) {
-    throw new AppError(400, 'WARD_NOT_IN_SERVICE_AREA', 'Phường/xã đã chọn không thuộc Hà Nội.');
+    throw new AppError(400, 'WARD_NOT_IN_SERVICE_AREA', 'ward_code is not a ward/commune of Hà Nội.');
   }
   const folded = fold(street);
   const parts = [street];
@@ -80,7 +80,7 @@ export function createLocationsService() {
     listHanoiWards(query = {}) {
       const parsed = listQuerySchema.safeParse(query);
       if (!parsed.success) {
-        throw new AppError(400, 'VALIDATION_ERROR', parsed.error.issues[0]?.message || 'Tham số truy vấn không hợp lệ.');
+        throw new AppError(400, 'VALIDATION_ERROR', parsed.error.issues[0]?.message || 'Invalid query.');
       }
       const { q, type } = parsed.data;
       const key = fold(q);

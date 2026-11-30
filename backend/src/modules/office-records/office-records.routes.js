@@ -16,18 +16,18 @@ export function createOfficeRecordsRoutes(service, sessionService) {
 
   // Biên bản nghiệm thu: xem danh sách, tạo mới, sửa.
   router.get('/:id/acceptance-records', canManage, asyncHandler(async (req, res) =>
-    success(res, { code: 'ACCEPTANCE_RECORDS_RETRIEVED', message: 'Đã lấy danh sách biên bản nghiệm thu.', data: await service.listAcceptances(req.params.id) })));
+    success(res, { code: 'ACCEPTANCE_RECORDS_RETRIEVED', message: 'Acceptance records retrieved.', data: await service.listAcceptances(req.params.id) })));
   router.post('/:id/acceptance-records', canManage, asyncHandler(async (req, res) =>
-    success(res, { status: 201, code: 'ACCEPTANCE_RECORD_CREATED', message: 'Đã tạo biên bản nghiệm thu.', data: await service.createAcceptance(me(req), req.params.id, req.body) })));
+    success(res, { status: 201, code: 'ACCEPTANCE_RECORD_CREATED', message: 'Acceptance record created.', data: await service.createAcceptance(me(req), req.params.id, req.body) })));
   router.patch('/:id/acceptance-records/:recordId', canManage, asyncHandler(async (req, res) =>
-    success(res, { code: 'ACCEPTANCE_RECORD_UPDATED', message: 'Đã cập nhật biên bản nghiệm thu.', data: await service.updateAcceptance(req.params.id, req.params.recordId, req.body) })));
+    success(res, { code: 'ACCEPTANCE_RECORD_UPDATED', message: 'Acceptance record updated.', data: await service.updateAcceptance(req.params.id, req.params.recordId, req.body) })));
 
   // Hóa đơn chứng từ: xem danh sách, tạo mới, sửa / đổi trạng thái.
   router.get('/:id/invoices', canManage, asyncHandler(async (req, res) =>
-    success(res, { code: 'INVOICES_RETRIEVED', message: 'Đã lấy danh sách hóa đơn.', data: await service.listInvoices(req.params.id) })));
+    success(res, { code: 'INVOICES_RETRIEVED', message: 'Invoices retrieved.', data: await service.listInvoices(req.params.id) })));
   router.post('/:id/invoices', canManage, asyncHandler(async (req, res) =>
-    success(res, { status: 201, code: 'INVOICE_CREATED', message: 'Đã tạo hóa đơn.', data: await service.createInvoice(me(req), req.params.id, req.body) })));
+    success(res, { status: 201, code: 'INVOICE_CREATED', message: 'Invoice created.', data: await service.createInvoice(me(req), req.params.id, req.body) })));
   router.patch('/:id/invoices/:invoiceId', canManage, asyncHandler(async (req, res) =>
-    success(res, { code: 'INVOICE_UPDATED', message: 'Đã cập nhật hóa đơn.', data: await service.updateInvoice(req.params.id, req.params.invoiceId, req.body) })));
+    success(res, { code: 'INVOICE_UPDATED', message: 'Invoice updated.', data: await service.updateInvoice(req.params.id, req.params.invoiceId, req.body) })));
   return router;
 }

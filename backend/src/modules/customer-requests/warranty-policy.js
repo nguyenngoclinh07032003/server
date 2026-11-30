@@ -276,17 +276,17 @@ export function warrantySlotsForDate(dateYmd, endYmd, now = new Date()) {
 export function evaluateWarrantyEligibility(original, { openWarranty = null, now = new Date() } = {}) {
   const base = { request_id: Number(original.request_id) };
   if (original.request_type === 'WARRANTY') {
-    return { ...base, eligible: false, reason_code: 'NOT_WARRANTABLE', message: 'Đây là đơn bảo hành; vui lòng yêu cầu bảo hành trên đơn gốc.' };
+    return { ...base, eligible: false, reason_code: 'NOT_WARRANTABLE', message: 'This is a warranty request; request warranty on the original request.' };
   }
   if (!DONE_WARRANTY_STATUSES.includes(original.request_status)) {
-    return { ...base, eligible: false, reason_code: 'WARRANTY_NOT_STARTED', message: 'Bảo hành chỉ bắt đầu khi đơn đã hoàn thành.' };
+    return { ...base, eligible: false, reason_code: 'WARRANTY_NOT_STARTED', message: 'Warranty only starts once the request is completed.' };
   }
   if (openWarranty) {
     return {
       ...base,
       eligible: false,
       reason_code: 'WARRANTY_ALREADY_OPEN',
-      message: `Yêu cầu bảo hành ${openWarranty.request_code} đang được xử lý.`,
+      message: `Warranty request ${openWarranty.request_code} is already in progress.`,
       open_request_id: String(openWarranty.request_id),
       open_request_code: openWarranty.request_code,
     };
@@ -295,7 +295,7 @@ export function evaluateWarrantyEligibility(original, { openWarranty = null, now
   const completedAt = [...(original.status_history || [])].reverse().find((h) => DONE_WARRANTY_STATUSES.includes(h.new_status))?.changed_at;
   const p = warrantyPhases(original, now);
   if (!p.startYmd) {
-    return { ...base, eligible: false, reason_code: 'WARRANTY_NOT_STARTED', message: 'Bảo hành bắt đầu sau khi đơn được nghiệm thu đạt.' };
+    return { ...base, eligible: false, reason_code: 'WARRANTY_NOT_STARTED', message: 'Warranty starts once the acceptance record is passed.' };
   }
 
   const startYmd = p.startYmd;
@@ -305,7 +305,7 @@ export function evaluateWarrantyEligibility(original, { openWarranty = null, now
   const phases = { current_phase: p.phase, free_warranty_end_date: p.freeEnd, membership_support_end_date: p.supportEnd };
 
   if (vn.ymd < startYmd) {
-    return { ...base, eligible: false, reason_code: 'WARRANTY_NOT_STARTED', message: `Bảo hành bắt đầu từ ngày ${startYmd}.`,
+    return { ...base, eligible: false, reason_code: 'WARRANTY_NOT_STARTED', message: `Warranty starts on ${startYmd}.`,
       warranty_start_date: startYmd, ...phases };
   }
 
@@ -330,7 +330,7 @@ export function evaluateWarrantyEligibility(original, { openWarranty = null, now
       ...base,
       eligible: false,
       reason_code: 'WARRANTY_EXPIRED',
-      message: `Đơn này đã hết hạn bảo hành ${days} ngày.`,
+      message: `The ${days}-day warranty of this request has expired.`,
       warranty_days: days,
       completed_at: completedAt ? new Date(completedAt).toISOString() : startDate.toISOString(),
       warranty_end_date: endYmd,

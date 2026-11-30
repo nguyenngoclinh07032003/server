@@ -25,7 +25,7 @@ export function createUsersController(service) {
     // Chi tiết một người, che CCCD/ngân hàng theo role người xem; không có thì 404 dạng { message }.
     detail: asyncHandler(async (req, res) => {
       const user = await service.getUser(req.params.id, req.auth.account.role.role_code);
-      if (!user) return res.status(404).json({ message: 'Không tìm thấy người dùng.' });
+      if (!user) return res.status(404).json({ message: 'User not found.' });
       return res.status(200).json(user);
     }),
 

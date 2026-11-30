@@ -15,16 +15,16 @@ export function createOfficeShiftRoutes(service, sessionService) {
   const me = (req) => req.auth.account.user_id;
 
   router.get('/schedule', canRead, asyncHandler(async (req, res) =>
-    success(res, { code: 'SCHEDULE_RETRIEVED', message: 'Đã lấy lịch ca.', data: await service.officeSchedule(req.query) })));
+    success(res, { code: 'SCHEDULE_RETRIEVED', message: 'Schedule retrieved.', data: await service.officeSchedule(req.query) })));
   // Danh sách ca trong khoảng ngày.
   router.get('/', canRead, asyncHandler(async (req, res) =>
-    success(res, { code: 'SHIFTS_RETRIEVED', message: 'Đã lấy danh sách ca.', data: await service.listShifts(req.query) })));
+    success(res, { code: 'SHIFTS_RETRIEVED', message: 'Shifts retrieved.', data: await service.listShifts(req.query) })));
   // Tạo ca cho thợ.
   router.post('/', canManage, asyncHandler(async (req, res) =>
-    success(res, { status: 201, code: 'SHIFT_CREATED', message: 'Đã tạo ca.', data: await service.createShift(me(req), req.body) })));
+    success(res, { status: 201, code: 'SHIFT_CREATED', message: 'Shift created.', data: await service.createShift(me(req), req.body) })));
   // Sửa giờ / trạng thái ca (hủy ca cũng qua đây).
   router.patch('/:id', canManage, asyncHandler(async (req, res) =>
-    success(res, { code: 'SHIFT_UPDATED', message: 'Đã cập nhật ca.', data: await service.updateShift(me(req), req.params.id, req.body) })));
+    success(res, { code: 'SHIFT_UPDATED', message: 'Shift updated.', data: await service.updateShift(me(req), req.params.id, req.body) })));
   return router;
 }
 
@@ -33,6 +33,6 @@ export function createTechnicianScheduleRoutes(service, sessionService) {
   const router = Router();
   router.use(authenticate(sessionService));
   router.get('/', requirePermission(PERMISSIONS.REQUEST_READ_ASSIGNED), asyncHandler(async (req, res) =>
-    success(res, { code: 'SCHEDULE_RETRIEVED', message: 'Đã lấy lịch ca.', data: await service.technicianSchedule(req.auth.account.user_id, req.query) })));
+    success(res, { code: 'SCHEDULE_RETRIEVED', message: 'Schedule retrieved.', data: await service.technicianSchedule(req.auth.account.user_id, req.query) })));
   return router;
 }

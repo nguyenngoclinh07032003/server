@@ -16,12 +16,12 @@ export function createReceivablesRoutes(service, sessionService) {
 
   // Danh sách đơn còn nợ.
   router.get('/', asyncHandler(async (req, res) =>
-    success(res, { code: 'RECEIVABLES_RETRIEVED', message: 'Đã lấy danh sách công nợ.', data: await service.list(req.query) })));
+    success(res, { code: 'RECEIVABLES_RETRIEVED', message: 'Receivables retrieved.', data: await service.list(req.query) })));
   // Chi tiết công nợ một đơn kèm nhật ký nhắc nợ.
   router.get('/:id', asyncHandler(async (req, res) =>
-    success(res, { code: 'RECEIVABLE_RETRIEVED', message: 'Đã lấy chi tiết công nợ.', data: await service.get(req.params.id) })));
+    success(res, { code: 'RECEIVABLE_RETRIEVED', message: 'Receivable retrieved.', data: await service.get(req.params.id) })));
   // Ghi một lần nhắc nợ (cần request.manage).
   router.post('/:id/follow-ups', canManage, asyncHandler(async (req, res) =>
-    success(res, { status: 201, code: 'RECEIVABLE_FOLLOW_UP_RECORDED', message: 'Đã ghi nhận theo dõi công nợ.', data: await service.addFollowUp(me(req), req.params.id, req.body) })));
+    success(res, { status: 201, code: 'RECEIVABLE_FOLLOW_UP_RECORDED', message: 'Receivable follow-up recorded.', data: await service.addFollowUp(me(req), req.params.id, req.body) })));
   return router;
 }

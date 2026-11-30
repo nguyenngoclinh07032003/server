@@ -38,16 +38,16 @@ export function createReportsService({ repository = createReportsRepository, now
   // from/to (ngày Việt Nam, gồm cả hai đầu) -> mốc UTC [from, to) cho truy vấn.
   // Thiếu to = hôm nay (giờ VN); thiếu from = lùi DEFAULT_PERIOD_DAYS ngày tính cả ngày to.
   function resolvePeriod(query) {
-    const q = parseQuery(periodSchema, query, 'Kỳ báo cáo không hợp lệ.');
+    const q = parseQuery(periodSchema, query, 'Invalid report period.');
     const to = q.to ?? vnDay(now());
     const from = q.from ?? vnDay(vnMidnightUtc(to) - (DEFAULT_PERIOD_DAYS - 1) * DAY_MS);
     const days = Math.round((vnMidnightUtc(to) - vnMidnightUtc(from)) / DAY_MS) + 1;
     if (days < 1) {
-      throw new AppError(400, 'VALIDATION_ERROR', 'Kỳ báo cáo không hợp lệ.', [{ field: 'from', message: 'Ngày bắt đầu không được sau ngày kết thúc.' }]);
+      throw new AppError(400, 'VALIDATION_ERROR', 'Invalid report period.', [{ field: 'from', message: 'from must not be after to.' }]);
     }
     if (days > MAX_PERIOD_DAYS) {
-      throw new AppError(400, 'VALIDATION_ERROR', 'Kỳ báo cáo không hợp lệ.',
-        [{ field: 'to', message: `Kỳ báo cáo không được vượt quá ${MAX_PERIOD_DAYS} ngày.` }]);
+      throw new AppError(400, 'VALIDATION_ERROR', 'Invalid report period.',
+        [{ field: 'to', message: `The period must not exceed ${MAX_PERIOD_DAYS} days.` }]);
     }
     return {
       label: { from, to, days },

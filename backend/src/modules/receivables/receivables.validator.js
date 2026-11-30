@@ -3,7 +3,7 @@ import { AWAITING_PAYMENT_STATUSES } from '../billing/billing.service.js';
 import { ymdDate, pageFields } from '../../shared/utils/validation.js';
 
 const day = ymdDate;
-const text = (max) => z.string().trim().max(max, `Tối đa ${max} ký tự.`);
+const text = (max) => z.string().trim().max(max, `Must be at most ${max} characters.`);
 
 // GET /office/receivables
 export const listReceivablesSchema = z.object({
@@ -15,7 +15,7 @@ export const listReceivablesSchema = z.object({
 
 // POST /office/receivables/:id/follow-ups — payment_due_date: sửa hạn trả cùng lúc ghi nhắc nợ.
 export const followUpSchema = z.object({
-  collection_outcome: text(500).min(1, 'Vui lòng nhập kết quả nhắc nợ.'),
+  collection_outcome: text(500).min(1, 'collection_outcome is required.'),
   payment_commitment: text(1000).optional().nullable(),
   promised_payment_date: day.optional().nullable(),
   notes: text(1000).optional().nullable(),

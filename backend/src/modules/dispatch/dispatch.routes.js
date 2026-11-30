@@ -17,18 +17,18 @@ export function createDispatchRoutes(service, sessionService) {
 
   // Xem thợ phù hợp cho đơn (đã xếp hạng).
   router.get('/:id/candidates', canDispatch, asyncHandler(async (req, res) =>
-    success(res, { code: 'CANDIDATES_RETRIEVED', message: 'Đã lấy danh sách thợ phù hợp.', data: await service.listCandidates(req.params.id) })));
+    success(res, { code: 'CANDIDATES_RETRIEVED', message: 'Technician candidates retrieved.', data: await service.listCandidates(req.params.id) })));
   // Gán thợ cho đơn chờ thợ, hoặc đổi thợ khi thợ cũ chưa xuất phát.
   router.post('/:id/assign', canDispatch, asyncHandler(async (req, res) =>
-    success(res, { code: 'TECHNICIAN_ASSIGNED', message: 'Đã gán thợ.', data: await service.assignTechnician(req.auth.account.user_id, req.params.id, req.body) })));
+    success(res, { code: 'TECHNICIAN_ASSIGNED', message: 'Technician assigned.', data: await service.assignTechnician(req.auth.account.user_id, req.params.id, req.body) })));
   // Gán cả đội (thợ chính + thợ phụ) cho đơn chờ thợ trong 1 lần.
   router.post('/:id/assign-team', canDispatch, asyncHandler(async (req, res) =>
-    success(res, { code: 'TEAM_ASSIGNED', message: 'Đã gán đội thợ.', data: await service.assignTeam(req.auth.account.user_id, req.params.id, req.body) })));
+    success(res, { code: 'TEAM_ASSIGNED', message: 'Technician team assigned.', data: await service.assignTeam(req.auth.account.user_id, req.params.id, req.body) })));
   // Thêm thợ phụ (phụ trách một số danh mục dịch vụ của đơn) khi đơn đã có thợ chính.
   router.post('/:id/support-technicians', canDispatch, asyncHandler(async (req, res) =>
-    success(res, { code: 'SUPPORT_TECHNICIAN_ADDED', message: 'Đã thêm thợ hỗ trợ.', data: await service.addSupportTechnician(req.auth.account.user_id, req.params.id, req.body) })));
+    success(res, { code: 'SUPPORT_TECHNICIAN_ADDED', message: 'Support technician added.', data: await service.addSupportTechnician(req.auth.account.user_id, req.params.id, req.body) })));
   // Gỡ thợ phụ khỏi đơn.
   router.delete('/:id/support-technicians/:technicianId', canDispatch, asyncHandler(async (req, res) =>
-    success(res, { code: 'SUPPORT_TECHNICIAN_REMOVED', message: 'Đã gỡ thợ hỗ trợ.', data: await service.removeSupportTechnician(req.auth.account.user_id, req.params) })));
+    success(res, { code: 'SUPPORT_TECHNICIAN_REMOVED', message: 'Support technician removed.', data: await service.removeSupportTechnician(req.auth.account.user_id, req.params) })));
   return router;
 }

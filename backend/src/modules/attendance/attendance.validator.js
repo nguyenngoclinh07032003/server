@@ -8,35 +8,35 @@ const idText = idParam;
 // ID trong body: nhận số hoặc chuỗi số, luôn chuyển về chuỗi.
 const id = z.union([z.number().int().positive().max(Number.MAX_SAFE_INTEGER), idText]).transform(String);
 const day = ymdDate;
-const clock = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Giờ phải theo định dạng HH:mm (24 giờ).');
+const clock = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Time must be in HH:mm format (24h).');
 const text = (min, max) => z.string().trim().min(min).max(max);
 const money = z.number().min(0).max(9_999_999_999.99)
-  .refine((v) => Math.round(v * 100) === v * 100, 'Tối đa 2 chữ số thập phân.');
+  .refine((v) => Math.round(v * 100) === v * 100, 'At most 2 decimal places.');
 
 // ------------------------------------------------------------------ ca
 // Tạo ca: mã tự viết hoa; giờ kết thúc nhỏ hơn giờ bắt đầu = ca qua đêm.
 export const shiftCreateSchema = z.object({
-  code: z.string().trim().toUpperCase().regex(/^[A-Z0-9]{1,5}$/, 'Mã ca phải gồm 1-5 chữ in hoa hoặc chữ số.'),
+  code: z.string().trim().toUpperCase().regex(/^[A-Z0-9]{1,5}$/, 'Code must be 1-5 uppercase letters or digits.'),
   name: text(1, 50),
   startTime: clock,
   endTime: clock,
   sortOrder: z.number().int().min(0).max(1_000_000).optional(),
   isActive: z.boolean().optional(),
-}).strict().refine((d) => d.startTime !== d.endTime, { path: ['endTime'], message: 'Giờ kết thúc phải khác giờ bắt đầu.' });
+}).strict().refine((d) => d.startTime !== d.endTime, { path: ['endTime'], message: 'endTime must differ from startTime.' });
 
 // Sửa ca một phần (giờ bắt đầu khác giờ kết thúc do service kiểm tra sau khi ghép với dữ liệu cũ).
 export const shiftUpdateSchema = z.object({
-  code: z.string().trim().toUpperCase().regex(/^[A-Z0-9]{1,5}$/, 'Mã ca phải gồm 1-5 chữ in hoa hoặc chữ số.').optional(),
+  code: z.string().trim().toUpperCase().regex(/^[A-Z0-9]{1,5}$/, 'Code must be 1-5 uppercase letters or digits.').optional(),
   name: text(1, 50).optional(),
   startTime: clock.optional(),
   endTime: clock.optional(),
   sortOrder: z.number().int().min(0).max(1_000_000).optional(),
   isActive: z.boolean().optional(),
-}).strict().refine((d) => Object.keys(d).length > 0, { message: 'Vui lòng cung cấp ít nhất một trường cần cập nhật.' });
+}).strict().refine((d) => Object.keys(d).length > 0, { message: 'Provide at least one field to update.' });
 
 // ---------------------------------------------------------------- chấm
 const exactlyOneShift = (d) => (d.shiftId === undefined) !== (d.technicianShiftId === undefined);
-const oneShiftIssue = { path: ['shiftId'], message: 'Vui lòng chọn đúng một trong hai: shiftId hoặc technicianShiftId.' };
+const oneShiftIssue = { path: ['shiftId'], message: 'Provide exactly one of shiftId or technicianShiftId.' };
 
 // Tự vào ca: chọn đúng một trong ca văn phòng (shiftId) hoặc ca thợ (technicianShiftId), kèm GPS.
 export const checkInSchema = z.object({
@@ -59,12 +59,12 @@ export const recordSchema = z.object({
   note: text(1, 500).optional(),
 }).strict().superRefine((d, ctx) => {
   const total = (d.shiftIds?.length ?? 0) + (d.technicianShiftIds?.length ?? 0);
-  if (total < 1) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['shiftIds'], message: 'Vui lòng chọn ít nhất một ca.' });
+  if (total < 1) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['shiftIds'], message: 'Provide at least one shift.' });
   if (total > ATTENDANCE_POLICY.maxShiftsPerDay)
-    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['shiftIds'], message: `Tối đa ${ATTENDANCE_POLICY.maxShiftsPerDay} ca mỗi ngày.` });
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['shiftIds'], message: `At most ${ATTENDANCE_POLICY.maxShiftsPerDay} shifts per day.` });
   for (const key of ['shiftIds', 'technicianShiftIds']) {
     if (d[key] && new Set(d[key]).size !== d[key].length)
-      ctx.addIssue({ code: z.ZodIssueCode.custom, path: [key], message: 'Các ca không được trùng nhau.' });
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: [key], message: 'Shifts must not repeat.' });
   }
 });
 
@@ -72,7 +72,7 @@ export const recordSchema = z.object({
 export const dayUpdateSchema = z.object({
   isDayOff: z.boolean().optional(),
   note: z.union([text(1, 500), z.null()]).optional(),
-}).strict().refine((d) => Object.keys(d).length > 0, { message: 'Vui lòng cung cấp ít nhất một trường cần cập nhật.' });
+}).strict().refine((d) => Object.keys(d).length > 0, { message: 'Provide at least one field to update.' });
 
 export const rejectSchema = z.object({ reason: text(1, 500) }).strict();
 
@@ -95,7 +95,7 @@ export const leaveCreateSchema = z.object({
   shiftCodes: z.array(z.enum(['S', 'C'])).min(1).max(2).optional(),
   reason: text(3, 500),
 }).strict().refine((d) => !d.shiftCodes || new Set(d.shiftCodes).size === d.shiftCodes.length,
-  { path: ['shiftCodes'], message: 'Mã ca không được trùng nhau.' });
+  { path: ['shiftCodes'], message: 'Shift codes must not repeat.' });
 
 // Hủy lần nghỉ (nhân viên đi làm lại như lịch): bắt buộc lý do.
 export const leaveCancelSchema = z.object({ reason: text(3, 500) }).strict();
@@ -105,18 +105,18 @@ export const leaveListQuerySchema = z.object({
   month: monthYear.month.optional(),
   year: monthYear.year.optional(),
   userId: idText.optional(),
-}).strict().refine((q) => (q.month === undefined) === (q.year === undefined), { path: ['month'], message: 'Vui lòng nhập cả tháng và năm.' });
+}).strict().refine((q) => (q.month === undefined) === (q.year === undefined), { path: ['month'], message: 'Provide both month and year.' });
 export const myLeaveQuerySchema = z.object({ month: monthYear.month.optional(), year: monthYear.year.optional() }).strict()
-  .refine((q) => (q.month === undefined) === (q.year === undefined), { path: ['month'], message: 'Vui lòng nhập cả tháng và năm.' });
+  .refine((q) => (q.month === undefined) === (q.year === undefined), { path: ['month'], message: 'Provide both month and year.' });
 
 // --------------------------------------------------------------- vi phạm
 // Khi có cả from và to: to >= from và không quá maxRangeDays ngày.
 const rangeRefine = (d, ctx) => {
   if (!d.from || !d.to) return;
   const days = (Date.parse(d.to) - Date.parse(d.from)) / 86_400_000;
-  if (days < 0) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['to'], message: 'Ngày kết thúc phải bằng hoặc sau ngày bắt đầu.' });
+  if (days < 0) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['to'], message: '"to" must be on or after "from".' });
   else if (days > ATTENDANCE_POLICY.maxRangeDays)
-    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['to'], message: `Khoảng thời gian tối đa ${ATTENDANCE_POLICY.maxRangeDays} ngày.` });
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['to'], message: `The range must be at most ${ATTENDANCE_POLICY.maxRangeDays} days.` });
 };
 export const myViolationsQuerySchema = z.object({ from: day.optional(), to: day.optional() }).strict().superRefine(rangeRefine);
 export const violationsQuerySchema = z.object({ from: day.optional(), to: day.optional(), userId: idText.optional() })
@@ -133,7 +133,7 @@ export const violationUpdateSchema = z.object({
   violationDate: day.optional(),
   fineAmount: money.optional(),
   description: z.union([text(1, 1000), z.null()]).optional(),
-}).strict().refine((d) => Object.keys(d).length > 0, { message: 'Vui lòng cung cấp ít nhất một trường cần cập nhật.' });
+}).strict().refine((d) => Object.keys(d).length > 0, { message: 'Provide at least one field to update.' });
 
 // --------------------------------------------------------------- kỳ công
 const periodFields = {
@@ -149,8 +149,8 @@ const periodFields = {
 const periodRange = (d, ctx) => {
   if (!d.periodStart || !d.periodEnd) return;
   const days = (Date.parse(d.periodEnd) - Date.parse(d.periodStart)) / 86_400_000;
-  if (days < 0) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['periodEnd'], message: 'Ngày kết thúc kỳ công phải bằng hoặc sau ngày bắt đầu.' });
-  else if (days > 62) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['periodEnd'], message: 'Kỳ công tối đa 62 ngày.' });
+  if (days < 0) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['periodEnd'], message: 'periodEnd must be on or after periodStart.' });
+  else if (days > 62) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['periodEnd'], message: 'A period must be at most 62 days.' });
 };
 
 export const periodCreateSchema = z.object({
@@ -163,6 +163,6 @@ export const periodCreateSchema = z.object({
 
 // Tháng / năm của kỳ không đổi được.
 export const periodUpdateSchema = z.object(periodFields).partial().strict()
-  .refine((d) => Object.keys(d).length > 0, { message: 'Vui lòng cung cấp ít nhất một trường cần cập nhật.' });
+  .refine((d) => Object.keys(d).length > 0, { message: 'Provide at least one field to update.' });
 
 export const periodListQuerySchema = z.object({ year: z.coerce.number().int().min(2000).max(2100).optional() }).strict();

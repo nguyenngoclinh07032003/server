@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { ID_PATTERN } from '../../shared/utils/validation.js';
 
 // positiveId: khuôn cho mã (id) gửi dạng chuỗi: bỏ khoảng trắng, phải là số dương tối đa 19 chữ số, không bắt đầu bằng 0.
-const positiveId = z.string().trim().regex(ID_PATTERN, 'Mã phải là số nguyên dương.');
+const positiveId = z.string().trim().regex(ID_PATTERN, 'ID must be a positive integer.');
 
 // Trường text đi kèm file trong multipart (luôn là chuỗi).
 // Khách: gắn ảnh vào đơn của mình (request_id). Thợ: gắn ảnh vào việc của mình (job_id = assignment_id).
@@ -11,12 +11,12 @@ export const uploadFieldsSchema = z.object({
   job_id: positiveId.optional(),
   // Chỉ dùng cho ảnh của thợ (gắn vào lần sửa): chk_attachment_evidence_owner trong DB.
   evidence_type: z.enum(['BEFORE_REPAIR', 'AFTER_REPAIR', 'PROBLEM_PHOTO', 'DOCUMENT'], {
-    message: 'Loại ảnh (evidence_type) phải là BEFORE_REPAIR, AFTER_REPAIR, PROBLEM_PHOTO hoặc DOCUMENT.',
+    message: 'evidence_type must be BEFORE_REPAIR, AFTER_REPAIR, PROBLEM_PHOTO or DOCUMENT.',
   }).optional(),
-  description: z.string().trim().max(500, 'Mô tả tối đa 500 ký tự.').optional(),
+  description: z.string().trim().max(500, 'Description must be at most 500 characters.').optional(),
 // .strict(): trường lạ bị từ chối; .refine(...): phải gửi ĐÚNG MỘT trong hai (request_id hoặc job_id), không được cả hai hay thiếu cả hai.
 }).strict().refine((d) => Boolean(d.request_id) !== Boolean(d.job_id), {
-  message: 'Vui lòng gửi đúng một trong hai: request_id (khách hàng) hoặc job_id (thợ).', path: ['request_id'],
+  message: 'Send exactly one of request_id (customer) or job_id (technician).', path: ['request_id'],
 });
 
 // Khuôn mã ảnh trên URL (/uploads/:id).
@@ -24,7 +24,7 @@ export const attachmentIdParamSchema = z.object({ id: positiveId });
 
 // Sửa ghi chú của ảnh (app: updateEvidenceNote). Chuỗi rỗng = xóa ghi chú.
 export const updateAttachmentSchema = z.object({
-  description: z.string().trim().max(500, 'Mô tả tối đa 500 ký tự.').nullable(),
+  description: z.string().trim().max(500, 'Description must be at most 500 characters.').nullable(),
 }).strict();
 
 // Nhận dạng ảnh theo byte đầu file (không tin đuôi file hay Content-Type do client gửi).

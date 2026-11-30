@@ -9,7 +9,7 @@ export const userIdSchema = z
   .refine(
     (value) =>
       /^\d{1,19}$/.test(value) && BigInt(value) <= 9223372036854775807n,
-    "ID vượt quá giới hạn cho phép.",
+    "ID exceeds the BIGINT limit.",
   )
   .transform((value) => BigInt(value).toString());
 // Chuẩn hóa username/email dùng khi tra cứu đăng nhập.

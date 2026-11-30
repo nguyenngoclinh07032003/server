@@ -18,93 +18,93 @@ export function createTechnicianJobsRoutes(service, sessionService) {
 
   // Danh mục vật tư để thợ chọn khi ghi vật tư / lập báo giá.
   router.get('/materials', asyncHandler(async (_req, res) =>
-    success(res, { code: 'MATERIALS_RETRIEVED', message: 'Đã lấy danh sách vật tư.', data: await service.listMaterials() })));
+    success(res, { code: 'MATERIALS_RETRIEVED', message: 'Materials retrieved.', data: await service.listMaterials() })));
   // Đơn đang mở cho thợ tự nhận.
   router.get('/open-requests', asyncHandler(async (req, res) =>
-    success(res, { code: 'OPEN_REQUESTS_RETRIEVED', message: 'Đã lấy danh sách việc đang mở.', data: await service.listOpenRequests(me(req)) })));
+    success(res, { code: 'OPEN_REQUESTS_RETRIEVED', message: 'Open jobs retrieved.', data: await service.listOpenRequests(me(req)) })));
   // Thợ nhận một đơn đang mở.
   router.post('/open-requests/:id/accept', canWrite, asyncHandler(async (req, res) =>
-    success(res, { status: 201, code: 'OPEN_REQUEST_ACCEPTED', message: 'Đã nhận việc.', data: await service.acceptOpenRequest(me(req), req.params.id) })));
+    success(res, { status: 201, code: 'OPEN_REQUEST_ACCEPTED', message: 'Job accepted.', data: await service.acceptOpenRequest(me(req), req.params.id) })));
   // Thợ bỏ qua một đơn đang mở.
   router.post('/open-requests/:id/decline', canWrite, asyncHandler(async (req, res) =>
-    success(res, { code: 'OPEN_REQUEST_DECLINED', message: 'Đã bỏ qua việc.', data: await service.declineOpenRequest(me(req), req.params.id, req.body) })));
+    success(res, { code: 'OPEN_REQUEST_DECLINED', message: 'Job skipped.', data: await service.declineOpenRequest(me(req), req.params.id, req.body) })));
   // Cập nhật vị trí GPS của thợ.
   router.put('/location', requirePermission(PERMISSIONS.LOCATION_UPDATE_OWN), asyncHandler(async (req, res) =>
-    success(res, { code: 'LOCATION_UPDATED', message: 'Đã cập nhật vị trí GPS.', data: await service.updateLocation(me(req), req.body) })));
+    success(res, { code: 'LOCATION_UPDATED', message: 'GPS location updated.', data: await service.updateLocation(me(req), req.body) })));
   // Đánh giá khách dành cho thợ.
   router.get('/reviews', asyncHandler(async (req, res) =>
-    success(res, { code: 'REVIEWS_RETRIEVED', message: 'Đã lấy đánh giá của khách hàng.', data: await service.listMyReviews(me(req), req.query) })));
+    success(res, { code: 'REVIEWS_RETRIEVED', message: 'Customer reviews retrieved.', data: await service.listMyReviews(me(req), req.query) })));
   // Đường dẫn cố định ở trên phải đứng trước '/:id'.
   // Danh sách việc của thợ (lọc theo trạng thái phân công).
   router.get('/', asyncHandler(async (req, res) =>
-    success(res, { code: 'JOBS_RETRIEVED', message: 'Đã lấy danh sách việc.', data: await service.listJobs(me(req), req.query) })));
+    success(res, { code: 'JOBS_RETRIEVED', message: 'Jobs retrieved.', data: await service.listJobs(me(req), req.query) })));
   // Chi tiết một việc (:id = assignment_id).
   router.get('/:id', asyncHandler(async (req, res) =>
-    success(res, { code: 'JOB_RETRIEVED', message: 'Đã lấy chi tiết việc.', data: await service.getJob(me(req), req.params.id) })));
+    success(res, { code: 'JOB_RETRIEVED', message: 'Job details retrieved.', data: await service.getJob(me(req), req.params.id) })));
   // Bắt đầu làm việc (phải check-in /arrive trước).
   router.patch('/:id/start', canWrite, asyncHandler(async (req, res) =>
-    success(res, { code: 'JOB_STARTED', message: 'Đã check-in và bắt đầu việc.', data: await service.startJob(me(req), req.params.id) })));
+    success(res, { code: 'JOB_STARTED', message: 'Checked in and job started.', data: await service.startJob(me(req), req.params.id) })));
   // Ghi chẩn đoán / sửa chẩn đoán.
   router.post('/:id/diagnosis', canWrite, asyncHandler(async (req, res) =>
-    success(res, { status: 201, code: 'DIAGNOSIS_RECORDED', message: 'Đã ghi nhận chẩn đoán.', data: await service.submitDiagnosis(me(req), req.params.id, req.body) })));
+    success(res, { status: 201, code: 'DIAGNOSIS_RECORDED', message: 'Diagnosis recorded.', data: await service.submitDiagnosis(me(req), req.params.id, req.body) })));
   router.patch('/:id/diagnosis/:diagnosisId', canWrite, asyncHandler(async (req, res) =>
-    success(res, { code: 'DIAGNOSIS_UPDATED', message: 'Đã cập nhật chẩn đoán.', data: await service.updateDiagnosis(me(req), req.params.id, req.params.diagnosisId, req.body) })));
+    success(res, { code: 'DIAGNOSIS_UPDATED', message: 'Diagnosis updated.', data: await service.updateDiagnosis(me(req), req.params.id, req.params.diagnosisId, req.body) })));
   // Gửi báo giá cho khách.
   router.post('/:id/quotation', canWrite, asyncHandler(async (req, res) =>
-    success(res, { status: 201, code: 'QUOTATION_SUBMITTED', message: 'Đã gửi báo giá cho khách hàng.', data: await service.submitQuotation(me(req), req.params.id, req.body) })));
+    success(res, { status: 201, code: 'QUOTATION_SUBMITTED', message: 'Quotation sent to the customer.', data: await service.submitQuotation(me(req), req.params.id, req.body) })));
   // Khách không có app đồng ý báo giá tại chỗ (ảnh báo giá có chữ ký khách).
   router.post('/:id/quotation/onsite-approval', canWrite, asyncHandler(async (req, res) =>
-    success(res, { code: 'QUOTATION_APPROVED_ON_SITE', message: 'Đã ghi nhận khách hàng duyệt báo giá tại chỗ.', data: await service.approveQuotationOnSite(me(req), req.params.id, req.body) })));
+    success(res, { code: 'QUOTATION_APPROVED_ON_SITE', message: 'Customer approval recorded on site.', data: await service.approveQuotationOnSite(me(req), req.params.id, req.body) })));
   // Ghi vật tư đã dùng.
   router.post('/:id/materials', canWrite, asyncHandler(async (req, res) =>
-    success(res, { status: 201, code: 'MATERIAL_USAGE_RECORDED', message: 'Đã ghi nhận vật tư sử dụng.', data: await service.recordMaterialUsage(me(req), req.params.id, req.body) })));
+    success(res, { status: 201, code: 'MATERIAL_USAGE_RECORDED', message: 'Material usage recorded.', data: await service.recordMaterialUsage(me(req), req.params.id, req.body) })));
   // Bắt đầu di chuyển tới nhà khách.
   router.patch('/:id/travel', canWrite, asyncHandler(async (req, res) =>
-    success(res, { code: 'TRAVEL_STARTED', message: 'Đã bắt đầu di chuyển đến nhà khách hàng.', data: await service.startTravel(me(req), req.params.id) })));
+    success(res, { code: 'TRAVEL_STARTED', message: 'Travel to the customer started.', data: await service.startTravel(me(req), req.params.id) })));
   // Check-in tại nhà khách (kèm tọa độ GPS).
   router.patch('/:id/arrive', canWrite, asyncHandler(async (req, res) =>
-    success(res, { code: 'ARRIVED', message: 'Đã check-in tại nhà khách hàng.', data: await service.arrive(me(req), req.params.id, req.body) })));
+    success(res, { code: 'ARRIVED', message: 'Checked in at the customer location.', data: await service.arrive(me(req), req.params.id, req.body) })));
   // Nhắc khách duyệt báo giá.
   router.post('/:id/remind-quote', canWrite, asyncHandler(async (req, res) =>
-    success(res, { code: 'QUOTE_REMINDER_SENT', message: 'Đã gửi nhắc nhở cho khách hàng.', data: await service.remindQuotation(me(req), req.params.id) })));
+    success(res, { code: 'QUOTE_REMINDER_SENT', message: 'Reminder sent to the customer.', data: await service.remindQuotation(me(req), req.params.id) })));
   // Thợ trả việc.
   router.post('/:id/release', canWrite, asyncHandler(async (req, res) =>
-    success(res, { code: 'JOB_RELEASED', message: 'Đã trả việc.', data: await service.releaseJob(me(req), req.params.id, req.body) })));
+    success(res, { code: 'JOB_RELEASED', message: 'Job released.', data: await service.releaseJob(me(req), req.params.id, req.body) })));
   // Tiến độ sửa chữa: thêm / sửa ghi chú / xóa.
   router.post('/:id/progress', canWrite, asyncHandler(async (req, res) =>
-    success(res, { status: 201, code: 'PROGRESS_RECORDED', message: 'Đã cập nhật tiến độ.', data: await service.addProgress(me(req), req.params.id, req.body) })));
+    success(res, { status: 201, code: 'PROGRESS_RECORDED', message: 'Progress updated.', data: await service.addProgress(me(req), req.params.id, req.body) })));
   router.patch('/:id/progress/:progressId', canWrite, asyncHandler(async (req, res) =>
-    success(res, { code: 'PROGRESS_UPDATED', message: 'Đã cập nhật ghi chú tiến độ.', data: await service.updateProgress(me(req), req.params.id, req.params.progressId, req.body) })));
+    success(res, { code: 'PROGRESS_UPDATED', message: 'Progress note updated.', data: await service.updateProgress(me(req), req.params.id, req.params.progressId, req.body) })));
   router.delete('/:id/progress/:progressId', canWrite, asyncHandler(async (req, res) =>
-    success(res, { code: 'PROGRESS_REMOVED', message: 'Đã xóa ghi chú tiến độ.', data: await service.removeProgress(me(req), req.params.id, req.params.progressId) })));
+    success(res, { code: 'PROGRESS_REMOVED', message: 'Progress note removed.', data: await service.removeProgress(me(req), req.params.id, req.params.progressId) })));
   // Sửa / xóa một dòng vật tư đã ghi.
   router.patch('/:id/materials/:usageId', canWrite, asyncHandler(async (req, res) =>
-    success(res, { code: 'MATERIAL_USAGE_UPDATED', message: 'Đã cập nhật vật tư sử dụng.', data: await service.updateMaterialUsage(me(req), req.params.id, req.params.usageId, req.body) })));
+    success(res, { code: 'MATERIAL_USAGE_UPDATED', message: 'Material usage updated.', data: await service.updateMaterialUsage(me(req), req.params.id, req.params.usageId, req.body) })));
   router.delete('/:id/materials/:usageId', canWrite, asyncHandler(async (req, res) =>
-    success(res, { code: 'MATERIAL_USAGE_REMOVED', message: 'Đã xóa vật tư sử dụng.', data: await service.removeMaterialUsage(me(req), req.params.id, req.params.usageId) })));
+    success(res, { code: 'MATERIAL_USAGE_REMOVED', message: 'Material usage removed.', data: await service.removeMaterialUsage(me(req), req.params.id, req.params.usageId) })));
   // Ảnh biên lai cho linh kiện mua ngoài (dòng báo giá đã được khách duyệt).
   router.patch('/:id/quotation-items/:itemId/receipt', canWrite, asyncHandler(async (req, res) =>
-    success(res, { code: 'RECEIPT_ATTACHED', message: 'Đã đính kèm hóa đơn mua hàng.', data: await service.attachReceipt(me(req), req.params.id, req.params.itemId, req.body) })));
+    success(res, { code: 'RECEIPT_ATTACHED', message: 'Receipt attached.', data: await service.attachReceipt(me(req), req.params.id, req.params.itemId, req.body) })));
   // Các bước thực hiện: xem quy trình, cập nhật một bước.
   router.get('/:id/procedure', asyncHandler(async (req, res) =>
-    success(res, { code: 'PROCEDURE_RETRIEVED', message: 'Đã lấy quy trình của việc.', data: await service.getProcedure(me(req), req.params.id) })));
+    success(res, { code: 'PROCEDURE_RETRIEVED', message: 'Job procedure retrieved.', data: await service.getProcedure(me(req), req.params.id) })));
   router.patch('/:id/procedure/:stepId', canWrite, asyncHandler(async (req, res) =>
-    success(res, { code: 'PROCEDURE_STEP_UPDATED', message: 'Đã cập nhật bước quy trình.', data: await service.updateProcedureStep(me(req), req.params.id, req.params.stepId, req.body) })));
+    success(res, { code: 'PROCEDURE_STEP_UPDATED', message: 'Procedure step updated.', data: await service.updateProcedureStep(me(req), req.params.id, req.params.stepId, req.body) })));
   // Nộp biên bản hoàn thành, chờ văn phòng nghiệm thu.
   router.patch('/:id/complete', canWrite, asyncHandler(async (req, res) =>
-    success(res, { code: 'JOB_COMPLETED', message: 'Đã gửi báo cáo; đang chờ văn phòng nghiệm thu.', data: await service.completeJob(me(req), req.params.id, req.body) })));
+    success(res, { code: 'JOB_COMPLETED', message: 'Report submitted; awaiting office acceptance.', data: await service.completeJob(me(req), req.params.id, req.body) })));
   // Thợ phụ báo xong phần việc của mình (thợ chính vẫn nộp biên bản hoàn thành).
   router.post('/:id/finish-part', canWrite, asyncHandler(async (req, res) =>
-    success(res, { code: 'SUPPORT_PART_FINISHED', message: 'Đã hoàn thành phần việc của bạn.', data: await service.finishSupportPart(me(req), req.params.id, req.body) })));
+    success(res, { code: 'SUPPORT_PART_FINISHED', message: 'Your part of the job is finished.', data: await service.finishSupportPart(me(req), req.params.id, req.body) })));
   // Đơn bảo hành: thợ kết luận ngoài bảo hành, chuyển sang sửa có tính phí.
   router.post('/:id/out-of-warranty', canWrite, asyncHandler(async (req, res) =>
-    success(res, { code: 'OUT_OF_WARRANTY', message: 'Đã chuyển sang sửa chữa có tính phí.', data: await service.markOutOfWarranty(me(req), req.params.id, req.body) })));
+    success(res, { code: 'OUT_OF_WARRANTY', message: 'Switched to a paid repair.', data: await service.markOutOfWarranty(me(req), req.params.id, req.body) })));
   // Đề nghị văn phòng gia hạn giờ kết thúc lượt đến.
   router.post('/:id/extension', canWrite, asyncHandler(async (req, res) =>
-    success(res, { status: 201, code: 'EXTENSION_REQUESTED', message: 'Đã gửi yêu cầu gia hạn đến văn phòng.', data: await service.requestExtension(me(req), req.params.id, req.body) })));
+    success(res, { status: 201, code: 'EXTENSION_REQUESTED', message: 'Extension request sent to the office.', data: await service.requestExtension(me(req), req.params.id, req.body) })));
   // Ghi cần tái khám (văn phòng xếp lượt sau).
   router.post('/:id/follow-up', canWrite, asyncHandler(async (req, res) =>
-    success(res, { code: 'FOLLOW_UP_REQUESTED', message: 'Đã ghi nhận lượt sửa tiếp theo.', data: await service.requestFollowUp(me(req), req.params.id, req.body) })));
+    success(res, { code: 'FOLLOW_UP_REQUESTED', message: 'Follow-up visit recorded.', data: await service.requestFollowUp(me(req), req.params.id, req.body) })));
   return router;
 }
 
@@ -117,12 +117,12 @@ export function createTechnicianProfileRoutes(service, sessionService) {
   const me = (req) => req.auth.account.user_id;
   // Xem khu vực làm việc + trạng thái nhận việc.
   router.get('/', asyncHandler(async (req, res) =>
-    success(res, { code: 'TECHNICIAN_PROFILE_RETRIEVED', message: 'Đã lấy hồ sơ thợ.', data: await service.getWorkArea(me(req)) })));
+    success(res, { code: 'TECHNICIAN_PROFILE_RETRIEVED', message: 'Technician profile retrieved.', data: await service.getWorkArea(me(req)) })));
   // Bật / tắt nhận việc.
   router.patch('/availability', requirePermission(PERMISSIONS.VISIT_UPDATE_ASSIGNED), asyncHandler(async (req, res) =>
-    success(res, { code: 'AVAILABILITY_UPDATED', message: 'Đã cập nhật trạng thái nhận việc.', data: await service.updateAvailability(me(req), req.body) })));
+    success(res, { code: 'AVAILABILITY_UPDATED', message: 'Job availability updated.', data: await service.updateAvailability(me(req), req.body) })));
   // Sửa khu vực làm việc.
   router.patch('/', requirePermission(PERMISSIONS.VISIT_UPDATE_ASSIGNED), asyncHandler(async (req, res) =>
-    success(res, { code: 'TECHNICIAN_PROFILE_UPDATED', message: 'Đã cập nhật khu vực làm việc.', data: await service.updateWorkArea(me(req), req.body) })));
+    success(res, { code: 'TECHNICIAN_PROFILE_UPDATED', message: 'Work area updated.', data: await service.updateWorkArea(me(req), req.body) })));
   return router;
 }

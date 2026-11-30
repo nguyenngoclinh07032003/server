@@ -38,7 +38,7 @@ const MAX_IMAGES_PER_SERVICE = 10;
 // Kiểm tra ID dịch vụ trên URL, sai -> 400.
 function parseServiceId(serviceId) {
   const parsed = serviceIdParamSchema.safeParse({ id: serviceId });
-  if (!parsed.success) throw new AppError(400, 'VALIDATION_ERROR', 'ID dịch vụ không hợp lệ.');
+  if (!parsed.success) throw new AppError(400, 'VALIDATION_ERROR', 'Invalid service ID.');
   return parsed.data.id;
 }
 
@@ -50,25 +50,25 @@ export function createServiceCatalogService({
 } = {}) {
   const base = createBaseService({ transaction, repository });
   // Dịch vụ / ảnh không có -> 404.
-  const serviceFound = (row) => base.orNotFound(row, 'SERVICE_NOT_FOUND', 'Không tìm thấy dịch vụ.');
-  const imageFound = (row) => base.orNotFound(row, 'IMAGE_NOT_FOUND', 'Không tìm thấy ảnh.');
+  const serviceFound = (row) => base.orNotFound(row, 'SERVICE_NOT_FOUND', 'Service not found.');
+  const imageFound = (row) => base.orNotFound(row, 'IMAGE_NOT_FOUND', 'Image not found.');
   // Khóa danh mục; requireActive dùng khi tạo, chuyển danh mục hoặc bật lại dịch vụ.
   async function lockCategory(services, categoryId, { requireActive }) {
-    const category = base.orNotFound(await services.findCategoryById(categoryId, { forUpdate: true }), 'CATEGORY_NOT_FOUND', 'Không tìm thấy danh mục dịch vụ.');
+    const category = base.orNotFound(await services.findCategoryById(categoryId, { forUpdate: true }), 'CATEGORY_NOT_FOUND', 'Service category not found.');
     if (requireActive && !category.is_active)
-      throw new AppError(409, 'CATEGORY_INACTIVE', 'Danh mục dịch vụ đã ngừng hoạt động.');
+      throw new AppError(409, 'CATEGORY_INACTIVE', 'The service category is inactive.');
     return category;
   }
 
   // Tên dịch vụ không được trùng trong cùng danh mục (409 SERVICE_NAME_CONFLICT).
   async function ensureUniqueName(services, categoryId, serviceName, excludeServiceId) {
     if (await services.existsServiceName(categoryId, serviceName, excludeServiceId))
-      throw new AppError(409, 'SERVICE_NAME_CONFLICT', 'Danh mục này đã có dịch vụ trùng tên.');
+      throw new AppError(409, 'SERVICE_NAME_CONFLICT', 'A service with this name already exists in this category.');
   }
 
   // Ràng buộc UNIQUE (category_id, service_name) ở DB là lớp chặn cuối khi kiểm tra ở service bị vượt qua.
   const withNameConflict = (work) => base.onUnique(work,
-    () => new AppError(409, 'SERVICE_NAME_CONFLICT', 'Danh mục này đã có dịch vụ trùng tên.'));
+    () => new AppError(409, 'SERVICE_NAME_CONFLICT', 'A service with this name already exists in this category.'));
 
   // Khóa dòng dịch vụ (cần transaction); không có -> 404.
   async function lockService(services, id) {
@@ -97,7 +97,7 @@ export function createServiceCatalogService({
   // Kiểm tra file đúng là ảnh theo byte đầu file (không tin đuôi file/Content-Type), trước khi ghi DB hay đĩa.
   function assertImageFiles(files) {
     if (files.some((file) => !detectImageMime(file.buffer))) {
-      throw new AppError(415, 'UNSUPPORTED_FILE_TYPE', 'Chỉ chấp nhận ảnh JPEG, PNG hoặc WebP.');
+      throw new AppError(415, 'UNSUPPORTED_FILE_TYPE', 'Only JPEG, PNG or WebP images are accepted.');
     }
   }
 
@@ -125,7 +125,7 @@ export function createServiceCatalogService({
   async function insertImagesInTransaction(services, serviceId, saved, uploadedBy) {
     const existing = await services.listImages(serviceId);
     if (existing.length + saved.length > MAX_IMAGES_PER_SERVICE) {
-      throw new AppError(409, 'IMAGE_LIMIT', `Mỗi dịch vụ có tối đa ${MAX_IMAGES_PER_SERVICE} ảnh (hiện có ${existing.length}).`);
+      throw new AppError(409, 'IMAGE_LIMIT', `Each service can have at most ${MAX_IMAGES_PER_SERVICE} images (currently ${existing.length}).`);
     }
     const nextOrder = existing.reduce((max, image) => Math.max(max, image.sort_order + 1), 0);
     const hasPrimary = existing.some((image) => image.is_primary);
@@ -199,7 +199,7 @@ export function createServiceCatalogService({
 
       // Danh sách quản trị (kể cả dịch vụ đã ẩn), có phân trang.
       async listServices(query = {}) {
-        const filters = parseOrThrow(serviceListQuerySchema, query, 'Dữ liệu không hợp lệ.', 'query');
+        const filters = parseOrThrow(serviceListQuerySchema, query, 'Invalid data.', 'query');
         const result = await repository().listServices(filters);
         const total = Number(result.total);
         return {
@@ -217,7 +217,7 @@ export function createServiceCatalogService({
 
       // files: ảnh gửi kèm (multipart), được thêm vào gallery trong cùng transaction tạo dịch vụ.
       async createService(input, { files = [], account } = {}) {
-        const data = parseOrThrow(createServiceSchema, input, 'Dữ liệu dịch vụ không hợp lệ.', 'body');
+        const data = parseOrThrow(createServiceSchema, input, 'Invalid service data.', 'body');
         const result = await saveWithImages(files, account, (services) => createInTransaction(services, data));
         log.operation('CREATE', 'service', {
           serviceId: result.service?.service_id, categoryId: result.service?.category_id, images: files.length,
@@ -230,7 +230,7 @@ export function createServiceCatalogService({
       async updateService(serviceId, input, { files = [], account } = {}) {
         const id = parseServiceId(serviceId);
         const imagesOnly = files.length > 0 && Object.keys(input ?? {}).length === 0;
-        const data = imagesOnly ? null : parseOrThrow(updateServiceSchema, input, 'Dữ liệu dịch vụ không hợp lệ.', 'body');
+        const data = imagesOnly ? null : parseOrThrow(updateServiceSchema, input, 'Invalid service data.', 'body');
         const result = await saveWithImages(files, account, async (services) => {
           if (data) await updateInTransaction(services, id, data);
           else await lockService(services, id);
@@ -243,7 +243,7 @@ export function createServiceCatalogService({
       // Bật / tắt dịch vụ; bật lại thì danh mục phải đang bật (409 CATEGORY_INACTIVE).
       async updateServiceStatus(serviceId, input) {
         const id = parseServiceId(serviceId);
-        const { is_active } = parseOrThrow(serviceStatusSchema, input, 'Trạng thái không hợp lệ.', 'body');
+        const { is_active } = parseOrThrow(serviceStatusSchema, input, 'Invalid status.', 'body');
         const result = await base.inTransaction(async (services) => {
           const current = await lockService(services, id);
           if (is_active && !current.is_active)
@@ -259,7 +259,7 @@ export function createServiceCatalogService({
       async addServiceImages(serviceId, files, account) {
         const id = parseServiceId(serviceId);
         if (!files?.length) {
-          throw new AppError(400, 'VALIDATION_ERROR', 'Chưa chọn ảnh.', [{ field: 'files', message: 'Gửi ảnh trong trường "files".' }]);
+          throw new AppError(400, 'VALIDATION_ERROR', 'No image selected.', [{ field: 'files', message: 'Send images in the "files" field.' }]);
         }
         serviceFound(await repository().findServiceById(id));
         assertImageFiles(files);
@@ -281,8 +281,8 @@ export function createServiceCatalogService({
 
       // Đặt ảnh đại diện (bỏ đại diện cũ trước) và/hoặc đổi thứ tự; trả lại cả gallery.
       async updateServiceImage(serviceId, imageId, input) {
-        const ids = parseOrThrow(serviceImageParamSchema, { id: serviceId, imageId }, 'ID không hợp lệ.', 'id');
-        const data = parseOrThrow(updateServiceImageSchema, input, 'Dữ liệu ảnh không hợp lệ.', 'body');
+        const ids = parseOrThrow(serviceImageParamSchema, { id: serviceId, imageId }, 'Invalid ID.', 'id');
+        const data = parseOrThrow(updateServiceImageSchema, input, 'Invalid image data.', 'body');
         const images = await base.inTransaction(async (services) => {
           await lockService(services, ids.id);
           imageFound(await services.findImage(ids.id, ids.imageId));
@@ -296,7 +296,7 @@ export function createServiceCatalogService({
 
       // Xóa dòng DB trong transaction rồi mới xóa file; xóa ảnh đại diện thì ảnh kế tiếp làm đại diện.
       async deleteServiceImage(serviceId, imageId) {
-        const ids = parseOrThrow(serviceImageParamSchema, { id: serviceId, imageId }, 'ID không hợp lệ.', 'id');
+        const ids = parseOrThrow(serviceImageParamSchema, { id: serviceId, imageId }, 'Invalid ID.', 'id');
         const { removed, images } = await base.inTransaction(async (services) => {
           await lockService(services, ids.id);
           const image = imageFound(await services.findImage(ids.id, ids.imageId));
@@ -336,7 +336,7 @@ export function createServiceCatalogService({
       // Tất cả hoặc không: một dòng lỗi thì không ghi dòng nào và báo lỗi kèm số dòng.
       async importServices(file, account) {
         if (!file?.buffer?.length) {
-          throw new AppError(400, 'VALIDATION_ERROR', 'Chưa chọn file.', [{ field: 'file', message: 'Gửi file .xlsx trong trường "file".' }]);
+          throw new AppError(400, 'VALIDATION_ERROR', 'No file selected.', [{ field: 'file', message: 'Send the .xlsx file in the "file" field.' }]);
         }
         const rows = await readServiceWorkbook(file.buffer);
 
@@ -352,18 +352,18 @@ export function createServiceCatalogService({
           }).filter(([, value]) => value !== undefined));
           const parsedId = rawId === undefined ? { success: true } : serviceIdParamSchema.safeParse({ id: String(rawId) });
           const parsed = schema.safeParse(input);
-          if (!parsedId.success) errors.push({ field: `row ${rowNumber}.service_id`, message: 'ID dịch vụ không hợp lệ.' });
+          if (!parsedId.success) errors.push({ field: `row ${rowNumber}.service_id`, message: 'Invalid service ID.' });
           if (!parsed.success) {
             for (const issue of parsed.error.issues) {
               errors.push({ field: `row ${rowNumber}.${issue.path.join('.') || 'row'}`, message: issue.message });
             }
           }
           if (images.some((buffer) => !detectImageMime(buffer))) {
-            errors.push({ field: `row ${rowNumber}.new_images`, message: 'Chỉ chấp nhận ảnh JPEG, PNG hoặc WebP.' });
+            errors.push({ field: `row ${rowNumber}.new_images`, message: 'Only JPEG, PNG or WebP images are accepted.' });
           }
           return { rowNumber, id: parsedId.data?.id, data: parsed.data, images };
         });
-        if (errors.length > 0) throw new AppError(400, 'VALIDATION_ERROR', 'File Excel có dữ liệu không hợp lệ.', errors.slice(0, 100));
+        if (errors.length > 0) throw new AppError(400, 'VALIDATION_ERROR', 'The Excel file contains invalid data.', errors.slice(0, 100));
 
         // Dịch vụ mới chưa có ID nên ảnh được lưu sau khi tạo; ảnh đã ghi được xóa nếu transaction lỗi.
         const saved = [];
@@ -387,7 +387,7 @@ export function createServiceCatalogService({
                 }
               } catch (error) {
                 if (error instanceof AppError) {
-                  throw new AppError(error.status, error.code, `Dòng ${plan.rowNumber}: ${error.message}`, error.details);
+                  throw new AppError(error.status, error.code, `Row ${plan.rowNumber}: ${error.message}`, error.details);
                 }
                 throw error;
               }

@@ -38,9 +38,9 @@ export function createAuthService({
           const users = repository(client);
           const account = await users.findAccountByIdForShare(userId);
           if (!account || account.account_status !== 'ACTIVE')
-            throw new AppError(401, 'UNAUTHENTICATED', 'Vui lòng đăng nhập.');
+            throw new AppError(401, 'UNAUTHENTICATED', 'Incorrect password.');
           const profile = await users.updateProfile(userId, data);
-          if (!profile) throw new AppError(404, 'PROFILE_NOT_FOUND', 'Không tìm thấy hồ sơ.');
+          if (!profile) throw new AppError(404, 'PROFILE_NOT_FOUND', 'Profile not found.');
           return toPublicProfile(profile);
         });
         log.operation('UPDATE', 'user_information', { action: 'profile', userId });
@@ -55,11 +55,11 @@ export function createAuthService({
           const users = repository(client);
           const account = await users.findCredentialsByUserId(userId);
           if (!account || account.account_status !== 'ACTIVE') {
-            throw new AppError(401, 'UNAUTHENTICATED', 'Vui lòng đăng nhập.');
+            throw new AppError(401, 'UNAUTHENTICATED', 'Incorrect password.');
           }
           // Gõ sai mật khẩu hiện tại là lỗi nhập liệu (400): 401 sẽ khiến app/web tưởng phiên hết hạn và đăng xuất.
           if (!(await verifyPassword(data.current_password, account.password_hash))) {
-            throw new AppError(400, 'INVALID_CURRENT_PASSWORD', 'Mật khẩu hiện tại không đúng.');
+            throw new AppError(400, 'INVALID_CURRENT_PASSWORD', 'The current password is incorrect.');
           }
           await users.updatePassword(userId, passwordHash);
           await sessionService.logoutAll(userId);
@@ -74,17 +74,17 @@ export function createAuthService({
           const users = repository(client);
           const account = await users.findCredentialsByUserId(userId);
           if (!account || account.account_status !== 'ACTIVE') {
-            throw new AppError(401, 'UNAUTHENTICATED', 'Vui lòng đăng nhập.');
+            throw new AppError(401, 'UNAUTHENTICATED', 'Incorrect password.');
           }
           // Sai mật khẩu xác nhận: 400 để app không hiểu nhầm là phiên hết hạn.
           if (!(await verifyPassword(data.password, account.password_hash))) {
-            throw new AppError(400, 'INVALID_PASSWORD', 'Mật khẩu không đúng.');
+            throw new AppError(400, 'INVALID_PASSWORD', 'The password is incorrect.');
           }
           if (account.role_code !== 'CUSTOMER') {
-            throw new AppError(403, 'FORBIDDEN', 'Chỉ tài khoản khách hàng mới tự xóa được. Nhân viên vui lòng liên hệ quản trị viên.');
+            throw new AppError(403, 'FORBIDDEN', 'Only customer accounts can delete themselves. Staff should contact an administrator.');
           }
           if (await users.countOpenCustomerRequests(userId) > 0) {
-            throw new AppError(409, 'HAS_OPEN_REQUESTS', 'Bạn vẫn còn yêu cầu đang xử lý. Hãy hoàn tất hoặc hủy các yêu cầu đó trước khi xóa tài khoản.');
+            throw new AppError(409, 'HAS_OPEN_REQUESTS', 'You still have requests in progress. Complete or cancel them before deleting your account.');
           }
           await users.updateAccountStatus(userId, 'INACTIVE');
           await sessionService.logoutAll(userId);
@@ -94,7 +94,7 @@ export function createAuthService({
       },
       // Kiểm tra dữ liệu, băm mật khẩu rồi tạo account/profile trong cùng transaction.
       async signup(input) {
-        const { username, email, password, full_name, phone = null, address = null } = parseOrThrow(signupSchema, input, 'Dữ liệu không hợp lệ.', '');
+        const { username, email, password, full_name, phone = null, address = null } = parseOrThrow(signupSchema, input, 'Invalid data.', '');
         const passwordHash = await hashPassword(password);
         try {
           const result = await transaction(async (client) => {
@@ -107,7 +107,7 @@ export function createAuthService({
               roleCode: 'CUSTOMER',
             });
             if (!userId)
-              throw new AppError(503, 'ROLE_NOT_CONFIGURED', 'Vai trò khách hàng chưa được cấu hình.');
+              throw new AppError(503, 'ROLE_NOT_CONFIGURED', 'The customer role is not configured.');
             await users.insertProfile({
               userId,
               full_name,
@@ -123,7 +123,7 @@ export function createAuthService({
           return result;
         } catch (error) {
           if (isUniqueViolation(error))
-            throw new AppError(409, 'ACCOUNT_ALREADY_EXISTS', 'Tên đăng nhập hoặc email đã được sử dụng.');
+            throw new AppError(409, 'ACCOUNT_ALREADY_EXISTS', 'Username or email is already in use.');
           throw error;
         }
       },
@@ -152,7 +152,7 @@ export function createAuthService({
           ? await users.getEmailVerificationStatus(userId)
           : null;
         if (!status || !status.email) {
-          throw new AppError(404, 'EMAIL_NOT_FOUND', 'Không tìm thấy địa chỉ email của tài khoản.');
+          throw new AppError(404, 'EMAIL_NOT_FOUND', 'Account email address not found.');
         }
         if (status.email_verified) {
           return {
@@ -186,7 +186,7 @@ export function createAuthService({
           // Chỉ xóa đúng mã vừa lưu: một lần gửi lại song song có thể đã ghi mã mới hơn.
           if (emailOtpStore.get(key) === entry) emailOtpStore.delete(key);
           log.auth('EMAIL_VERIFICATION_SEND_FAILED', userId, delivery?.reason || 'NOT_CONFIRMED', { level: 'warn' });
-          throw new AppError(503, 'EMAIL_DELIVERY_FAILED', 'Không gửi được email xác thực. Vui lòng thử lại sau.');
+          throw new AppError(503, 'EMAIL_DELIVERY_FAILED', 'The verification email could not be sent. Please try again later.');
         }
         log.auth('EMAIL_VERIFICATION_SENT', userId);
         return {
@@ -204,15 +204,15 @@ export function createAuthService({
         const entry = emailOtpStore.get(key);
         if (!entry || Date.now() > entry.expiresAt) {
           emailOtpStore.delete(key);
-          throw new AppError(400, 'OTP_EXPIRED', 'Mã xác thực đã hết hạn hoặc chưa được gửi. Vui lòng yêu cầu mã mới.');
+          throw new AppError(400, 'OTP_EXPIRED', 'The OTP code has expired or was not sent. Please request a new code.');
         }
         entry.attempts += 1;
         if (entry.attempts > 5) {
           emailOtpStore.delete(key);
-          throw new AppError(429, 'OTP_TOO_MANY_ATTEMPTS', 'Bạn đã nhập sai mã xác thực quá 5 lần. Vui lòng yêu cầu mã mới.');
+          throw new AppError(429, 'OTP_TOO_MANY_ATTEMPTS', 'Too many incorrect OTP attempts (more than 5). Please request a new code.');
         }
         if (entry.hash !== hashOtp(key, otp)) {
-          throw new AppError(400, 'OTP_INVALID', 'Mã xác thực không đúng.');
+          throw new AppError(400, 'OTP_INVALID', 'The OTP code is incorrect.');
         }
         emailOtpStore.delete(key);
         const result = await transaction(async (client) => {
@@ -233,5 +233,5 @@ export function createAuthService({
 
 // Parse input bằng Zod; sai thì ném 400 VALIDATION_ERROR kèm danh sách field lỗi.
 function parseInput(schema, input) {
-  return parseOrThrow(schema, input, 'Dữ liệu không hợp lệ.', '');
+  return parseOrThrow(schema, input, 'Invalid input.', '');
 }

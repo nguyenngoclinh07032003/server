@@ -75,7 +75,7 @@ export function createRealtimeGateway(httpServer, {
   // Middleware handshake: xác thực token, lưu account/token vào socket.data và xác định quyền phòng office.
   io.use(async (socket, next) => {
     const token = tokenOf(socket);
-    if (!token) return next(handshakeError('UNAUTHENTICATED', 'Vui lòng đăng nhập.'));
+    if (!token) return next(handshakeError('UNAUTHENTICATED', 'Please log in.'));
     try {
       socket.data.account = await sessionService.authenticate(token);
       socket.data.token = token;
@@ -85,7 +85,7 @@ export function createRealtimeGateway(httpServer, {
     } catch (error) {
       const code = error.status === 503 ? 'SERVICE_UNAVAILABLE' : (error.code ?? 'UNAUTHENTICATED');
       log.warn('Socket handshake rejected', { code });
-      return next(handshakeError(code, code === 'SERVICE_UNAVAILABLE' ? 'Dịch vụ tạm thời không khả dụng.' : 'Vui lòng đăng nhập.'));
+      return next(handshakeError(code, code === 'SERVICE_UNAVAILABLE' ? 'Service temporarily unavailable.' : 'Please log in.'));
     }
   });
 
@@ -123,14 +123,14 @@ export function createRealtimeGateway(httpServer, {
     socket.on('request:subscribe', async (payload, ack) => {
       const reply = typeof ack === 'function' ? ack : () => {};
       const requestId = String(payload?.request_id ?? '');
-      if (!ID_PATTERN.test(requestId)) return reply({ ok: false, code: 'VALIDATION_ERROR', message: 'ID yêu cầu không hợp lệ.' });
+      if (!ID_PATTERN.test(requestId)) return reply({ ok: false, code: 'VALIDATION_ERROR', message: 'Invalid request ID.' });
       try {
         if (!socket.data.office && !await repository().canAccessRequest(userId, requestId)) {
-          return reply({ ok: false, code: 'FORBIDDEN', message: 'Bạn không có quyền truy cập yêu cầu này.' });
+          return reply({ ok: false, code: 'FORBIDDEN', message: 'You do not have access to this request.' });
         }
       } catch (error) {
         log.error('Socket subscribe failed', error);
-        return reply({ ok: false, code: 'SERVICE_UNAVAILABLE', message: 'Dịch vụ tạm thời không khả dụng.' });
+        return reply({ ok: false, code: 'SERVICE_UNAVAILABLE', message: 'Service temporarily unavailable.' });
       }
       socket.join(requestRoom(requestId));
       socket.data.requests.add(requestId);

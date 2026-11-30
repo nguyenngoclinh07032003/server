@@ -10,14 +10,14 @@ const log = logger.child('Materials');
 // ?q= tìm theo tên, không phân biệt hoa thường và dấu (vd. "gas", "ong dong").
 // querySchema: chỉ cho phép tham số q (tối đa 100 ký tự), .strict() chặn tham số lạ.
 const querySchema = z.object({ q: z.string().trim().max(100).optional() }).strict();
-const idParamSchema = z.object({ id: z.string().regex(ID_PATTERN, 'ID vật tư phải là số nguyên dương hợp lệ.') });
+const idParamSchema = z.object({ id: z.string().regex(ID_PATTERN, 'Material ID must be a valid positive integer.') });
 // Số ngày bảo hành của vật tư HRMSS: 1..3650; null = vật tư tiêu hao, không bảo hành.
 // Dòng báo giá chụp số ngày này lúc thợ báo giá (material_warranty), đổi sau không ảnh hưởng đơn đã báo giá.
 const warrantySchema = z.object({
   warranty_days: z.union([
     z.null(),
-    z.coerce.number().int('Số ngày bảo hành phải là số nguyên.')
-      .min(1, 'Số ngày bảo hành phải từ 1 đến 3650.').max(3650, 'Số ngày bảo hành phải từ 1 đến 3650.'),
+    z.coerce.number().int('Warranty days must be a whole number.')
+      .min(1, 'Warranty days must be between 1 and 3650.').max(3650, 'Warranty days must be between 1 and 3650.'),
   ]),
 }).strict();
 
@@ -56,11 +56,11 @@ export function createMaterialsService({ repository = createMaterialsRepository 
 
     // PATCH /office/materials/:id/warranty — đặt số ngày bảo hành của một vật tư HRMSS.
     async setWarrantyDays(staffId, rawId, input) {
-      const { id } = parseOrThrow(idParamSchema, { id: String(rawId ?? '') }, 'ID vật tư không hợp lệ.', 'params');
-      const { warranty_days: days } = parseOrThrow(warrantySchema, input ?? {}, 'Số ngày bảo hành không hợp lệ.', 'body');
+      const { id } = parseOrThrow(idParamSchema, { id: String(rawId ?? '') }, 'Invalid material ID.', 'params');
+      const { warranty_days: days } = parseOrThrow(warrantySchema, input ?? {}, 'Invalid warranty days.', 'body');
       const repo = repository();
       const found = await repo.findById(id);
-      if (!found) throw new AppError(404, 'MATERIAL_NOT_FOUND', 'Không tìm thấy vật tư.');
+      if (!found) throw new AppError(404, 'MATERIAL_NOT_FOUND', 'Material not found.');
       await repo.updateWarrantyDays(id, days);
       log.operation('UPDATE', 'material', { action: 'warranty_days', materialId: toId(id), warrantyDays: days, userId: toId(staffId) });
       return { material: toMaterial({ ...found, warranty_days: days }) };

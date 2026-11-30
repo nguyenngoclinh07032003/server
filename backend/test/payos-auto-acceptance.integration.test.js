@@ -74,8 +74,8 @@ test('Tích hợp PostgreSQL: nghiệm thu tự động payOS, đơn hỗn hợp
     assert.equal(await settle(a.id), 'COMPLETED');
     const reqA = await one(`SELECT request_status, warranty_start_date, warranty_end_date, membership_support_days, membership_support_end_date FROM hrmss.service_request WHERE request_id = $1`, [a.id]);
     assert.equal(reqA.request_status, 'COMPLETED');
-    assert.deepEqual([ymd(reqA.warranty_start_date), ymd(reqA.warranty_end_date)], [plusDays(todayVn(), 1), plusDays(todayVn(), 4)]);
-    assert.deepEqual([reqA.membership_support_days, ymd(reqA.membership_support_end_date)], [90, plusDays(todayVn(), 91)]);
+    assert.deepEqual([ymd(reqA.warranty_start_date), ymd(reqA.warranty_end_date)], [todayVn(), plusDays(todayVn(), 3)]);
+    assert.deepEqual([reqA.membership_support_days, ymd(reqA.membership_support_end_date)], [90, plusDays(todayVn(), 90)]);
     const records = await all(`SELECT acceptance_outcome, customer_confirmation_method, recorded_by::text,
         abs(extract(epoch FROM acceptance_date - (now() AT TIME ZONE 'UTC'))) < 300 AS utc_now FROM hrmss.acceptance_record
       WHERE request_id = $1`, [a.id]);

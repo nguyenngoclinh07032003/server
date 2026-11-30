@@ -20,8 +20,8 @@ const SKIPPED_AUTH_ACTIONS = new Set(['REFRESH']);
 
 const listSchema = z.object({
   type: z.enum(['OPERATION', 'AUTH']).optional(),
-  action: z.string().trim().toUpperCase().regex(/^[A-Z_]{1,40}$/, 'Hành động không hợp lệ.').optional(),
-  entity: z.string().trim().regex(/^[a-z_]{1,60}$/, 'Đối tượng không hợp lệ.').optional(),
+  action: z.string().trim().toUpperCase().regex(/^[A-Z_]{1,40}$/, 'Invalid action.').optional(),
+  entity: z.string().trim().regex(/^[a-z_]{1,60}$/, 'Invalid entity.').optional(),
   actor_id: idParam.optional(),
   ...pageFields({ defaultLimit: 50 }),
 }).strict();

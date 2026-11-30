@@ -23,9 +23,9 @@ export const officeListQuerySchema = z.object({
   request_type: z.enum(['STANDARD', 'WARRANTY']).optional(),
   source: z.enum(['APP', 'HOTLINE', 'REWORK']).optional(),
   // Lịch sử dịch vụ của một khách (SUC-104): customer_id lấy từ chi tiết đơn / danh sách khách.
-  customer_id: z.string().regex(ID_PATTERN, 'ID khách hàng phải là số nguyên dương hợp lệ.').optional(),
+  customer_id: z.string().regex(ID_PATTERN, 'customer_id must be a valid positive integer.').optional(),
   // Cùng mục đích nhưng theo mã tài khoản của khách (trang Khách hàng chỉ có user_id, không có customer_id).
-  customer_user_id: z.string().regex(ID_PATTERN, 'ID tài khoản khách hàng phải là số nguyên dương hợp lệ.').optional(),
+  customer_user_id: z.string().regex(ID_PATTERN, 'customer_user_id must be a valid positive integer.').optional(),
   // Sắp xếp danh sách (SUC-025); mặc định mới tạo trước.
   sort: z.enum(['created_at', 'updated_at', 'preferred_time', 'request_code']).default('created_at'),
   order: z.enum(['asc', 'desc']).default('desc'),
@@ -34,15 +34,15 @@ export const officeListQuerySchema = z.object({
 
 // Body hủy đơn: lý do 5–500 ký tự.
 export const officeCancelSchema = z.object({
-  reason: z.string().trim().min(5, 'Lý do hủy phải có ít nhất 5 ký tự.').max(500, 'Lý do hủy tối đa 500 ký tự.'),
+  reason: z.string().trim().min(5, 'Cancellation reason must be at least 5 characters.').max(500, 'Cancellation reason must be at most 500 characters.'),
 }).strict();
 
 // Đơn khắc phục: văn phòng đã gọi xác nhận với khách, chốt giờ hẹn và nội dung lỗi.
 export const reworkSchema = z.object({
   preferred_time: isoDateTime,
   preferred_time_end: isoDateTime.optional().nullable(),
-  note: z.string().trim().min(5, 'Vui lòng mô tả sự cố ít nhất 5 ký tự.').max(1000, 'Ghi chú tối đa 1000 ký tự.'),
+  note: z.string().trim().min(5, 'Describe the issue in at least 5 characters.').max(1000, 'Note must be at most 1000 characters.'),
   ...scheduleOverrideFields,
 }).strict().refine((d) => !d.preferred_time_end || (new Date(d.preferred_time_end) > new Date(d.preferred_time)
   && new Date(d.preferred_time_end) - new Date(d.preferred_time) <= 12 * 3600 * 1000),
-{ message: 'Giờ kết thúc phải sau giờ bắt đầu (khung giờ tối đa 12 tiếng).', path: ['preferred_time_end'] });
+{ message: 'End time must be after start time (window of at most 12 hours).', path: ['preferred_time_end'] });

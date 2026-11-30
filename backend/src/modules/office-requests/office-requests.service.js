@@ -56,15 +56,15 @@ export function createOfficeRequestsService({
 } = {}) {
   const base = createBaseService({ transaction, repository });
   // Kiểm tra id đơn trên URL, trả về chuỗi id; sai thì ném 400.
-  const parseId = (raw) => base.parseIds({ id: raw }, 'ID đơn không hợp lệ.').id;
+  const parseId = (raw) => base.parseIds({ id: raw }, 'Invalid request ID.').id;
   // Đơn không có -> 404.
-  const requestFound = (row) => base.orNotFound(row, 'REQUEST_NOT_FOUND', 'Không tìm thấy đơn.');
+  const requestFound = (row) => base.orNotFound(row, 'REQUEST_NOT_FOUND', 'Request not found.');
   // Khách đã có (customer_id) hoặc theo SĐT; chưa có thì tạo hồ sơ khách không tài khoản.
   // Trả { customer, created } — created = true khi vừa tạo hồ sơ mới.
   async function resolveCustomer(repo, data) {
     if (data.customer_id) {
       const found = await repo.findCustomerById(data.customer_id);
-      if (!found) throw new AppError(404, 'CUSTOMER_NOT_FOUND', 'Không tìm thấy khách hàng.');
+      if (!found) throw new AppError(404, 'CUSTOMER_NOT_FOUND', 'Customer not found.');
       return { customer: found, created: false };
     }
     const phones = phoneVariants(data.customer.phone);
@@ -132,7 +132,7 @@ export function createOfficeRequestsService({
     // POST /office/requests — văn phòng đặt hộ khách gọi hotline; cùng luật đặt đơn của app (giá, voucher, tự gán thợ).
     // Lưu ý: khách không có tài khoản app (user_id null) thì thông báo trong app bị bỏ qua lặng lẽ.
     async createForCustomer(staffId, input) {
-      const data = parseOrThrow(officeCreateRequestSchema, input, 'Dữ liệu đặt lịch không hợp lệ.', 'body');
+      const data = parseOrThrow(officeCreateRequestSchema, input, 'Invalid booking data.', 'body');
       const result = await base.inTransaction(async (repo, client) => {
         const { customer, created } = await resolveCustomer(repo, data);
         const booked = await booking.book(client, {
@@ -156,11 +156,11 @@ export function createOfficeRequestsService({
     // Chỉ hủy được khi trạng thái nằm trong STAFF_CANCELLABLE_STATUSES; voucher đã dùng được trả lại ví khách.
     async cancelRequest(staffId, rawId, input) {
       const requestId = parseId(rawId);
-      const { reason } = parseOrThrow(officeCancelSchema, input, 'Lý do hủy không hợp lệ.', 'body');
+      const { reason } = parseOrThrow(officeCancelSchema, input, 'Invalid cancellation reason.', 'body');
       const result = await base.inTransaction(async (repo, client) => {
         const request = requestFound(await repo.findRequest(requestId, { forUpdate: true }));
         if (!STAFF_CANCELLABLE_STATUSES.includes(request.request_status)) {
-          throw new AppError(409, 'CANNOT_CANCEL', 'Chỉ hủy được đơn chưa bắt đầu sửa.');
+          throw new AppError(409, 'CANNOT_CANCEL', 'Only requests that have not started repair can be cancelled.');
         }
         const clean = sanitizeRichText(reason);
         const { voucher_returned } = await lifecycle(client).cancelByStaff(request, { by: staffId, reason: clean });
@@ -177,14 +177,14 @@ export function createOfficeRequestsService({
     // Mã KP- sinh ngẫu nhiên từ thời gian + số ngẫu nhiên, không kiểm tra trùng trước khi chèn.
     async createRework(staffId, rawId, input) {
       const originalId = parseId(rawId);
-      const data = parseOrThrow(reworkSchema, input, 'Dữ liệu làm lại không hợp lệ.', 'body');
+      const data = parseOrThrow(reworkSchema, input, 'Invalid rework data.', 'body');
       const result = await base.inTransaction(async (repo, client) => {
         const customerRepo = customerRepository(client);
         const original = requestFound(await repo.findRequest(originalId, { forUpdate: true }));
         if (original.request_type !== 'STANDARD') {
-          throw new AppError(409, 'NOT_REWORKABLE', 'Vui lòng tạo đơn làm lại từ đơn gốc.');
+          throw new AppError(409, 'NOT_REWORKABLE', 'Create the rework on the original (standard) request.');
         }
-        if (original.request_status !== 'COMPLETED') throw new AppError(409, 'NOT_COMPLETED', 'Đơn chưa hoàn thành.');
+        if (original.request_status !== 'COMPLETED') throw new AppError(409, 'NOT_COMPLETED', 'The request is not completed yet.');
         const completedAt = await repo.completedAt(originalId);
         // Bảo hành 2 giai đoạn (tài liệu 26/11/2026, nút [Tạo Rework] của web): ngoài 3 ngày sau khi xong, văn phòng vẫn tạo
         // được khi đơn gốc còn giai đoạn 1 (bảo hành dịch vụ) hoặc giai đoạn 2 (hỗ trợ thành viên). Loại đơn theo giai đoạn:
@@ -195,12 +195,12 @@ export function createOfficeRequestsService({
           && Date.now() - new Date(completedAt).getTime() <= REWORK_WINDOW_DAYS * 86_400_000;
         if (!inReworkWindow && phase !== 'FREE_WARRANTY' && phase !== 'MEMBERSHIP_SUPPORT') {
           throw new AppError(409, 'REWORK_WINDOW_EXPIRED',
-            `Chỉ tạo được đơn làm lại trong ${REWORK_WINDOW_DAYS} ngày sau khi hoàn thành hoặc khi đơn còn bảo hành / hỗ trợ thành viên.`);
+            `Rework is only available within ${REWORK_WINDOW_DAYS} days after completion or while the warranty / membership support is active.`);
         }
         const memberInspection = !inReworkWindow && phase === 'MEMBERSHIP_SUPPORT';
         const open = await customerRepo.findOpenWarrantyOf(originalId);
         if (open) {
-          throw new AppError(409, 'WARRANTY_ALREADY_OPEN', `Đơn này đã có đơn ${open.request_code} đang được xử lý.`,
+          throw new AppError(409, 'WARRANTY_ALREADY_OPEN', `Request ${open.request_code} for this order is already in progress.`,
             [{ field: 'request_id', message: String(open.request_id) }]);
         }
 

@@ -5,14 +5,14 @@ import { parseOrThrow as sharedParse, pageFields, ID_PATTERN } from '../../share
 import { pageMeta } from '../../shared/utils/response.js';
 
 // paramsSchema: kiểm tra id dịch vụ phải là số nguyên dương (1..19 chữ số).
-const paramsSchema = z.object({ id: z.string().regex(ID_PATTERN, 'Mã dịch vụ không hợp lệ.') });
+const paramsSchema = z.object({ id: z.string().regex(ID_PATTERN, 'Invalid ID.') });
 // querySchema: kiểm tra phân trang page (1..1000, mặc định 1) và limit (1..20, mặc định 10).
 const querySchema = z.object({
   ...pageFields({ maxPage: 1000, maxLimit: 20, defaultLimit: 10 }),
 }).strict();
 
 // Parse Zod cho params/query; lỗi trả 400.
-const parse = (schema, input) => sharedParse(schema, input ?? {}, 'Tham số không hợp lệ.', 'query');
+const parse = (schema, input) => sharedParse(schema, input ?? {}, 'Invalid parameters.', 'query');
 
 // Che tên khách: giữ họ, các chữ sau chỉ còn chữ cái đầu ("Nguyễn Văn An" -> "Nguyễn V. A."). Không trả SĐT, email, mã đơn.
 export function maskCustomerName(name) {
@@ -34,7 +34,7 @@ export function createServiceReviewsService({ repository = createServiceReviewsR
       const { id } = parse(paramsSchema, params);
       const f = parse(querySchema, query);
       const repo = repository();
-      if (!(await repo.findActiveService(id))) throw new AppError(404, 'SERVICE_NOT_FOUND', 'Không tìm thấy dịch vụ.');
+      if (!(await repo.findActiveService(id))) throw new AppError(404, 'SERVICE_NOT_FOUND', 'Service not found.');
       const [stats, rows] = await Promise.all([repo.stats(id), repo.list(id, f)]);
       const total = Number(stats?.count || 0);
       const five = Number(stats?.five_star || 0);

@@ -17,14 +17,14 @@ import { pageMeta } from '../../shared/utils/response.js';
 const log = logger.child('OfficeReviews');
 
 const idSchema = z.object({ id: z.coerce.number().int().positive() });
-const note = z.string().trim().max(1000, 'Ghi chú tối đa 1000 ký tự.');
+const note = z.string().trim().max(1000, 'Note must be at most 1000 characters.');
 // Nghiệm thu: chỉ có "đạt" (app: officeApproveCompletion). Khắc phục sau khi xong: POST /office/requests/:id/rework.
 const acceptanceSchema = z.object({ decision: z.literal('APPROVED'), note: note.optional().nullable() }).strict();
 const warrantySchema = z.object({
   decision: z.enum(['APPROVED', 'REJECTED']),
   note: note.optional().nullable(),
 }).strict().refine((d) => d.decision === 'APPROVED' || (d.note && d.note.length >= 5),
-  { message: 'Từ chối bảo hành cần ghi lý do (ít nhất 5 ký tự).', path: ['note'] });
+  { message: 'Rejecting a warranty requires a reason (at least 5 characters).', path: ['note'] });
 // Hàng chờ văn phòng: chờ nghiệm thu (đã trả đủ), chờ thẩm định bảo hành; lọc thêm được đơn đang chờ khách trả tiền.
 const QUEUE_DEFAULT = ['READY_FOR_ACCEPTANCE', 'PENDING_REVIEW', 'WARRANTY_PENDING'];
 const queueSchema = z.object({
@@ -44,9 +44,9 @@ const extensionDecisionSchema = z.object({
   note: note.optional().nullable(),
 }).strict()
   .refine((d) => d.decision === 'APPROVED' || (d.note && d.note.length >= 5),
-    { message: 'Từ chối gia hạn cần ghi lý do (ít nhất 5 ký tự).', path: ['note'] })
+    { message: 'Rejecting an extension requires a reason (at least 5 characters).', path: ['note'] })
   .refine((d) => d.decision === 'APPROVED' || d.scheduled_end === undefined,
-    { message: 'Chỉ được nhập giờ kết thúc mới khi duyệt gia hạn.', path: ['scheduled_end'] });
+    { message: 'scheduled_end is only allowed when approving.', path: ['scheduled_end'] });
 
 // Parse body theo schema (input trống coi như {}); sai thì ném 400.
 const parse = (schema, input, message) => sharedParse(schema, input ?? {}, message, 'body');
@@ -63,14 +63,14 @@ export function createOfficeReviewsService({
   const base = createBaseService({ transaction, repository });
   // Kiểm tra id, khóa dòng đơn (FOR UPDATE); không có thì 404. Phải gọi trong transaction.
   async function lockRequest(repo, rawId) {
-    const { id } = parse(idSchema, { id: rawId }, 'ID đơn không hợp lệ.');
-    return base.orNotFound(await repo.findRequest(id, { forUpdate: true }), 'REQUEST_NOT_FOUND', 'Không tìm thấy đơn.');
+    const { id } = parse(idSchema, { id: rawId }, 'Invalid request ID.');
+    return base.orNotFound(await repo.findRequest(id, { forUpdate: true }), 'REQUEST_NOT_FOUND', 'Request not found.');
   }
 
   return {
     // GET /office/requests?status= — hàng chờ văn phòng (mặc định: chờ nghiệm thu + chờ thẩm định bảo hành).
     async listQueue(query) {
-      const q = parse(queueSchema, query, 'Tham số không hợp lệ.');
+      const q = parse(queueSchema, query, 'Invalid parameters.');
       const statuses = q.status ? [q.status] : QUEUE_DEFAULT;
       const { rows, count } = await repository().listQueue(statuses, { limit: q.limit, offset: (q.page - 1) * q.limit });
       return {
@@ -88,16 +88,16 @@ export function createOfficeReviewsService({
     // chỉ khi khách đã thanh toán đủ; ghi repair_result_review, đơn COMPLETED, cộng điểm, báo khách và thợ.
     // Lưu ý: nhận cả đơn còn ở trạng thái chờ thanh toán, miễn số tiền còn lại (billing.outstanding) = 0.
     async decideAcceptance(staffId, rawId, input) {
-      const data = parse(acceptanceSchema, input, 'Quyết định nghiệm thu không hợp lệ.');
+      const data = parse(acceptanceSchema, input, 'Invalid acceptance decision.');
       const { result, acceptance } = await base.inTransaction(async (repo, client) => {
         const request = await lockRequest(repo, rawId);
         if (!['READY_FOR_ACCEPTANCE', ...AWAITING_PAYMENT_STATUSES].includes(request.request_status)) {
-          throw new AppError(409, 'NOT_PENDING_REVIEW', 'Đơn không ở trạng thái chờ nghiệm thu.');
+          throw new AppError(409, 'NOT_PENDING_REVIEW', 'The request is not awaiting acceptance.');
         }
         const ops = billing(client);
         const { remaining } = await ops.outstanding(request.request_id);
         if (remaining > 0) {
-          throw new AppError(409, 'PAYMENT_REQUIRED', 'Khách hàng chưa thanh toán đủ, vui lòng nghiệm thu sau khi thanh toán.',
+          throw new AppError(409, 'PAYMENT_REQUIRED', 'The customer has not paid in full yet; accept the request after payment.',
             [{ field: 'remaining_amount', message: String(remaining) }]);
         }
         // Chưa lập biên bản PASSED (văn phòng bấm "Nghiệm thu đạt" trước): lập biên bản và bắt đầu bảo hành như
@@ -142,11 +142,11 @@ export function createOfficeReviewsService({
     // Duyệt -> RECEIVED (mở cho thợ nhận như đơn thường) rồi thử tự gán thợ. Từ chối -> CANCELLED_BY_STAFF kèm lý do.
     // Lưu ý: đơn gốc đã hết bảo hành vẫn duyệt được; kết quả có warning APPROVED_OUT_OF_WARRANTY.
     async decideWarranty(staffId, rawId, input) {
-      const data = parse(warrantySchema, input, 'Quyết định bảo hành không hợp lệ.');
+      const data = parse(warrantySchema, input, 'Invalid warranty decision.');
       const result = await base.inTransaction(async (repo, client) => {
         const request = await lockRequest(repo, rawId);
         if (request.request_status !== 'WARRANTY_PENDING') {
-          throw new AppError(409, 'NOT_WARRANTY_PENDING', 'Đơn không ở trạng thái chờ duyệt bảo hành.');
+          throw new AppError(409, 'NOT_WARRANTY_PENDING', 'The request is not awaiting warranty review.');
         }
         const reason = sanitizeOrNull(data.note);
         // Đơn gốc đã hết hạn bảo hành mà văn phòng vẫn duyệt: duyệt ngoại lệ, ghi vào nhật ký thao tác.
@@ -186,7 +186,7 @@ export function createOfficeReviewsService({
 
     // GET /office/requests/extensions?status= — đề nghị gia hạn của thợ (mặc định đang chờ duyệt), mới nhất trước.
     async listExtensions(query) {
-      const q = sharedParse(extensionListSchema, query ?? {}, 'Tham số không hợp lệ.', 'query');
+      const q = sharedParse(extensionListSchema, query ?? {}, 'Invalid parameters.', 'query');
       const statuses = q.status === 'ALL' ? null : [q.status];
       const { rows, count } = await repository().listExtensions(statuses, { limit: q.limit, offset: (q.page - 1) * q.limit });
       return {
@@ -212,11 +212,11 @@ export function createOfficeReviewsService({
     // POST /office/requests/:id/extension-decision — duyệt / từ chối đề nghị gia hạn đang chờ của đơn.
     // Duyệt: dời giờ kết thúc lượt đến (theo scheduled_end gửi lên hoặc proposed_end của thợ), ghi schedule_change_history.
     async decideExtension(staffId, rawId, input) {
-      const data = parse(extensionDecisionSchema, input, 'Quyết định gia hạn không hợp lệ.');
+      const data = parse(extensionDecisionSchema, input, 'Invalid extension decision.');
       const result = await base.inTransaction(async (repo, client) => {
         const request = await lockRequest(repo, rawId);
         const visit = await repo.pendingExtensionVisit(request.request_id);
-        if (!visit) throw new AppError(409, 'NO_PENDING_EXTENSION', 'Đơn không có yêu cầu gia hạn nào đang chờ duyệt.');
+        if (!visit) throw new AppError(409, 'NO_PENDING_EXTENSION', 'The request has no extension awaiting a decision.');
         const now = new Date();
         const notes = sanitizeOrNull(data.note);
         const assignment = await repo.activeAssignmentOfVisit(visit.visit_id);
@@ -225,13 +225,13 @@ export function createOfficeReviewsService({
         if (data.decision === 'APPROVED') {
           newEnd = data.scheduled_end ? new Date(data.scheduled_end) : visit.proposed_end ? new Date(visit.proposed_end) : null;
           if (!newEnd) {
-            throw new AppError(400, 'VALIDATION_ERROR', 'Quyết định gia hạn không hợp lệ.',
-              [{ field: 'scheduled_end', message: 'Thợ chưa đề xuất giờ kết thúc, vui lòng nhập giờ kết thúc mới.' }]);
+            throw new AppError(400, 'VALIDATION_ERROR', 'Invalid extension decision.',
+              [{ field: 'scheduled_end', message: 'The technician did not propose an end time; provide scheduled_end.' }]);
           }
           const notBefore = [now, visit.scheduled_start, visit.scheduled_end].filter(Boolean).map((d) => new Date(d).getTime());
           if (newEnd.getTime() <= Math.max(...notBefore)) {
-            throw new AppError(400, 'VALIDATION_ERROR', 'Quyết định gia hạn không hợp lệ.',
-              [{ field: 'scheduled_end', message: 'Giờ kết thúc mới phải sau thời điểm hiện tại và sau giờ kết thúc đang hẹn.' }]);
+            throw new AppError(400, 'VALIDATION_ERROR', 'Invalid extension decision.',
+              [{ field: 'scheduled_end', message: 'The new end must be later than now and the current scheduled end.' }]);
           }
           // Ràng buộc DB: mỗi cặp giờ (cũ / mới) phải đủ cả hai đầu hoặc trống cả hai.
           const hasOld = visit.scheduled_start && visit.scheduled_end;

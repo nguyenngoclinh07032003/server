@@ -16,7 +16,7 @@ export function createPublicMaterialsRoutes(service = createMaterialsService()) 
   // Bảng giá vật tư, cho cache công khai 5 phút.
   router.get('/', asyncHandler(async (req, res) => {
     res.set('Cache-Control', 'public, max-age=300');
-    success(res, { code: 'MATERIALS_RETRIEVED', message: 'Đã lấy danh sách vật tư.', data: await service.listPublic(req.query) });
+    success(res, { code: 'MATERIALS_RETRIEVED', message: 'Materials retrieved.', data: await service.listPublic(req.query) });
   }));
   return router;
 }
@@ -32,9 +32,9 @@ export function createOfficeMaterialsRoutes(service, sessionService) {
   const canView = requireAnyPermission(PERMISSIONS.SERVICE_READ, PERMISSIONS.SERVICE_MANAGE, ...OFFICE_WORK_PERMISSIONS);
   const canManage = requireAnyPermission(PERMISSIONS.SERVICE_MANAGE);
   router.get('/', canView, asyncHandler(async (req, res) =>
-    success(res, { code: 'MATERIALS_RETRIEVED', message: 'Đã lấy danh sách vật tư.', data: await service.listForOffice(req.query) })));
+    success(res, { code: 'MATERIALS_RETRIEVED', message: 'Materials retrieved.', data: await service.listForOffice(req.query) })));
   router.patch('/:id/warranty', canManage, asyncHandler(async (req, res) =>
-    success(res, { code: 'MATERIAL_WARRANTY_DAYS_UPDATED', message: 'Đã cập nhật số ngày bảo hành vật tư.',
+    success(res, { code: 'MATERIAL_WARRANTY_DAYS_UPDATED', message: 'Material warranty days updated.',
       data: await service.setWarrantyDays(req.auth.account.user_id, req.params.id, req.body) })));
   return router;
 }

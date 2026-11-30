@@ -65,8 +65,8 @@ export function createReceivablesService({
 
   // Kiểm tra ID rồi lấy đơn; không có -> 404 REQUEST_NOT_FOUND.
   async function findOrThrow(repo, rawId, opts) {
-    const { id } = base.parseIds({ id: rawId }, 'ID đơn không hợp lệ.');
-    return base.orNotFound(await repo.findRequest(id, opts), 'REQUEST_NOT_FOUND', 'Không tìm thấy đơn.');
+    const { id } = base.parseIds({ id: rawId }, 'Invalid request ID.');
+    return base.orNotFound(await repo.findRequest(id, opts), 'REQUEST_NOT_FOUND', 'Request not found.');
   }
 
   return {
@@ -112,12 +112,12 @@ export function createReceivablesService({
 
     // POST /office/receivables/:id/follow-ups — ghi một lần nhắc nợ; kèm payment_due_date thì đổi hạn trả.
     async addFollowUp(staffId, rawId, input) {
-      const data = parseOrThrow(followUpSchema, input ?? {}, 'Ghi chú nhắc nợ không hợp lệ.', 'body');
+      const data = parseOrThrow(followUpSchema, input ?? {}, 'Invalid follow-up.', 'body');
       const result = await base.inTransaction(async (repo, client) => {
         const request = await findOrThrow(repo, rawId, { forUpdate: true });
         const { remaining } = AWAITING_PAYMENT_STATUSES.includes(request.request_status)
           ? await billing(client).outstanding(request.request_id) : { remaining: 0 };
-        if (remaining <= 0) throw new AppError(409, 'NOT_RECEIVABLE', 'Đơn không còn công nợ.');
+        if (remaining <= 0) throw new AppError(409, 'NOT_RECEIVABLE', 'The request has no outstanding balance.');
         if (data.payment_due_date) await repo.updateRequest(request.request_id, { payment_due_date: data.payment_due_date });
         const created = await repo.insertFollowUp({
           request_id: request.request_id, recorded_by: staffId, follow_up_at: new Date(),

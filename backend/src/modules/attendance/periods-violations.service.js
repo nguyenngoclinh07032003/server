@@ -32,19 +32,19 @@ export function createPeriodsViolationsService({
 } = {}) {
   const base = createBaseService({ transaction, repository });
   // Kiểm tra ID trên URL, sai -> 400.
-  const parseId = (raw, what) => base.parseIds({ id: raw }, `Mã ${what} không hợp lệ.`).id;
+  const parseId = (raw, what) => base.parseIds({ id: raw }, `Invalid ${what} ID.`).id;
   // Không thấy -> 404.
-  const periodFound = (row) => base.orNotFound(row, 'PERIOD_NOT_FOUND', 'Không tìm thấy kỳ công.');
-  const violationFound = (row) => base.orNotFound(row, 'VIOLATION_NOT_FOUND', 'Không tìm thấy vi phạm.');
+  const periodFound = (row) => base.orNotFound(row, 'PERIOD_NOT_FOUND', 'Attendance period not found.');
+  const violationFound = (row) => base.orNotFound(row, 'VIOLATION_NOT_FOUND', 'Violation not found.');
   // Chỉ được quản lý vi phạm của người thuộc role dưới mình (theo account-scope).
   const assertScope = (actor, roleCode) =>
-    accountScope.assertCanManage(actor, [roleCode], 'Bạn chỉ có thể quản lý vi phạm của nhân viên có vai trò thấp hơn bạn.');
+    accountScope.assertCanManage(actor, [roleCode], 'You can only manage violations of staff below your role.');
 
   // Kỳ công không được chồng ngày với kỳ khác (trừ kỳ đang sửa) -> 409 PERIOD_OVERLAP.
   async function assertNoOverlap(repo, start, end, exceptId = null) {
     const clash = await repo.overlappingPeriod(start, end, exceptId);
-    if (clash) throw new AppError(409, 'PERIOD_OVERLAP', `Khoảng ngày bị trùng với kỳ công ${clash.pay_month}/${clash.pay_year}.`,
-      [{ field: 'periodStart', message: `Trùng với kỳ công ${clash.pay_month}/${clash.pay_year}.` }]);
+    if (clash) throw new AppError(409, 'PERIOD_OVERLAP', `The dates overlap period ${clash.pay_month}/${clash.pay_year}.`,
+      [{ field: 'periodStart', message: `Overlaps period ${clash.pay_month}/${clash.pay_year}.` }]);
   }
 
   return {
@@ -57,12 +57,12 @@ export function createPeriodsViolationsService({
 
     // Một kỳ công; không có -> 404.
     async getPeriod(rawId) {
-      return toPeriod(periodFound(await repository().findPeriod(parseId(rawId, 'kỳ công'))));
+      return toPeriod(periodFound(await repository().findPeriod(parseId(rawId, 'period'))));
     },
 
     // Tạo kỳ công; khóa bảng kỳ công để kiểm tra chồng ngày tuần tự. Trùng tháng / năm -> 409 PERIOD_EXISTS.
     async createPeriod(actorId, input) {
-      const d = parseOrThrow(periodCreateSchema, input ?? {}, 'Kỳ công không hợp lệ.');
+      const d = parseOrThrow(periodCreateSchema, input ?? {}, 'Invalid attendance period.');
       const period = await base.onUnique(() => base.inTransaction(async (repo) => {
         await repo.lockPeriods();
         await assertNoOverlap(repo, d.periodStart, d.periodEnd);
@@ -72,23 +72,23 @@ export function createPeriodsViolationsService({
           count_sunday_in_bonus: d.countSundayInBonus, note: sanitizeOrNull(d.note), created_by: actorId, updated_by: actorId,
         });
         return repo.findPeriod(id);
-      }), () => new AppError(409, 'PERIOD_EXISTS', `Kỳ công ${d.payMonth}/${d.payYear} đã tồn tại.`));
+      }), () => new AppError(409, 'PERIOD_EXISTS', `A period for ${d.payMonth}/${d.payYear} already exists.`));
       log.operation('CREATE', 'attendance_period', { periodId: Number(period.period_id), month: d.payMonth, year: d.payYear });
       return toPeriod(period);
     },
 
     // Sửa kỳ công (không đổi tháng / năm); ghép ngày mới với ngày cũ rồi kiểm tra 0–62 ngày và chồng kỳ.
     async updatePeriod(actorId, rawId, input) {
-      const periodId = parseId(rawId, 'kỳ công');
-      const d = parseOrThrow(periodUpdateSchema, input ?? {}, 'Kỳ công không hợp lệ.');
+      const periodId = parseId(rawId, 'period');
+      const d = parseOrThrow(periodUpdateSchema, input ?? {}, 'Invalid attendance period.');
       const period = await base.inTransaction(async (repo) => {
         await repo.lockPeriods();
         const current = periodFound(await repo.findPeriod(periodId));
         const start = d.periodStart ?? current.period_start;
         const end = d.periodEnd ?? current.period_end;
         const days = (Date.parse(end) - Date.parse(start)) / 86_400_000;
-        if (days < 0 || days > 62) throw new AppError(400, 'VALIDATION_ERROR', 'Kỳ công không hợp lệ.',
-          [{ field: 'periodEnd', message: 'Ngày kết thúc kỳ công phải cách ngày bắt đầu từ 0 đến 62 ngày.' }]);
+        if (days < 0 || days > 62) throw new AppError(400, 'VALIDATION_ERROR', 'Invalid attendance period.',
+          [{ field: 'periodEnd', message: 'periodEnd must be 0-62 days after periodStart.' }]);
         await assertNoOverlap(repo, start, end, periodId);
         await repo.updatePeriod(periodId, {
           period_start: d.periodStart, period_end: d.periodEnd, min_shifts_for_bonus: d.minShiftsForBonus,
@@ -103,7 +103,7 @@ export function createPeriodsViolationsService({
 
     // Xóa cứng một kỳ công.
     async deletePeriod(rawId) {
-      const periodId = parseId(rawId, 'kỳ công');
+      const periodId = parseId(rawId, 'period');
       await base.inTransaction(async (repo) => {
         periodFound(await repo.findPeriod(periodId));
         await repo.deletePeriod(periodId);
@@ -127,12 +127,12 @@ export function createPeriodsViolationsService({
 
     // Ghi vi phạm cho nhân sự chấm công thuộc role dưới mình, rồi báo cho người đó.
     async createViolation(actor, input) {
-      const d = parseOrThrow(violationCreateSchema, input ?? {}, 'Dữ liệu vi phạm không hợp lệ.');
+      const d = parseOrThrow(violationCreateSchema, input ?? {}, 'Invalid violation.');
       const id = await base.inTransaction(async (repo, client) => {
         const user = await repo.findStaff(d.userId);
-        if (!user) throw new AppError(404, 'ACCOUNT_NOT_FOUND', 'Không tìm thấy người dùng.');
+        if (!user) throw new AppError(404, 'ACCOUNT_NOT_FOUND', 'User not found.');
         if (!CLOCKING_ROLES.includes(user.role_code))
-          throw new AppError(422, 'VIOLATION_NOT_APPLICABLE', `Vi phạm chỉ áp dụng cho nhân viên có chấm công, không áp dụng cho vai trò ${user.role_code}.`);
+          throw new AppError(422, 'VIOLATION_NOT_APPLICABLE', `Violations apply to staff who clock in, not ${user.role_code}.`);
         await assertScope(actor, user.role_code);
         const violationId = await repo.insertViolation({
           user_id: d.userId, violation_date: d.violationDate, fine_amount: d.fineAmount,
@@ -147,8 +147,8 @@ export function createPeriodsViolationsService({
 
     // Sửa vi phạm (ngày / tiền phạt / mô tả) trong phạm vi role được quản lý.
     async updateViolation(actor, rawId, input) {
-      const violationId = parseId(rawId, 'vi phạm');
-      const d = parseOrThrow(violationUpdateSchema, input ?? {}, 'Dữ liệu vi phạm không hợp lệ.');
+      const violationId = parseId(rawId, 'violation');
+      const d = parseOrThrow(violationUpdateSchema, input ?? {}, 'Invalid violation.');
       await base.inTransaction(async (repo) => {
         const current = violationFound(await repo.findViolation(violationId));
         await assertScope(actor, current.role_code);
@@ -163,7 +163,7 @@ export function createPeriodsViolationsService({
 
     // Xóa cứng vi phạm trong phạm vi role được quản lý.
     async deleteViolation(actor, rawId) {
-      const violationId = parseId(rawId, 'vi phạm');
+      const violationId = parseId(rawId, 'violation');
       await base.inTransaction(async (repo) => {
         const current = violationFound(await repo.findViolation(violationId));
         await assertScope(actor, current.role_code);

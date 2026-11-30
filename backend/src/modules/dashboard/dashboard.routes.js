@@ -9,6 +9,6 @@ export function createDashboardRoutes(service, sessionService) {
   router.use(authenticate(sessionService));
   // Các khối dashboard theo quyền của người đang đăng nhập.
   router.get('/', asyncHandler(async (req, res) =>
-    success(res, { code: 'DASHBOARD_RETRIEVED', message: 'Đã lấy dữ liệu tổng quan.', data: await service.forViewer(req.auth.permissions) })));
+    success(res, { code: 'DASHBOARD_RETRIEVED', message: 'Dashboard retrieved.', data: await service.forViewer(req.auth.permissions) })));
   return router;
 }

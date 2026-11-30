@@ -13,6 +13,6 @@ export function createOfficeWarrantiesRoutes(service, sessionService) {
   router.use(authenticate(sessionService));
   const canWork = requireAnyPermission(...OFFICE_WORK_PERMISSIONS);
   router.get('/', canWork, asyncHandler(async (req, res) =>
-    success(res, { code: 'WARRANTIES_RETRIEVED', message: 'Đã lấy danh sách thẻ bảo hành.', data: await service.list(req.query) })));
+    success(res, { code: 'WARRANTIES_RETRIEVED', message: 'Warranty cards retrieved.', data: await service.list(req.query) })));
   return router;
 }
