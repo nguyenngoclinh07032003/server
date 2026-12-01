@@ -40,7 +40,7 @@ test('Tích hợp PostgreSQL: nghiệm thu tự động payOS, đơn hỗn hợp
     // ---------- Dữ liệu mẫu ----------
     const user = async (role, name) => (await one(`INSERT INTO hrmss.user_account (role_id, username, email, password_hash)
       SELECT role_id, $1::text, $1::text || '@example.com', 'x' FROM hrmss.role WHERE role_code = $2 RETURNING user_id::text`,
-    [`${tag}_${name}`, role])).user_id;
+      [`${tag}_${name}`, role])).user_id;
     const manager = await user('MANAGER', 'manager');
     const custUser = await user('CUSTOMER', 'cust');
     const tech = await user('TECHNICIAN', 'tech');
@@ -50,20 +50,20 @@ test('Tích hợp PostgreSQL: nghiệm thu tự động payOS, đơn hỗn hợp
       const { request_id: id } = await one(`INSERT INTO hrmss.service_request (request_code, customer_id, created_by,
           service_address_snapshot, contact_name_snapshot, contact_phone_snapshot, request_status, warranty_days)
         VALUES ($1, $2, $3, '1 Phố Test, Hà Nội', 'Khách test', '0900000000', $4, 90) RETURNING request_id::text`,
-      [`${tag.toUpperCase()}-${suffix}`, customerId, custUser, status]);
+        [`${tag.toUpperCase()}-${suffix}`, customerId, custUser, status]);
       const { visit_id: visitId } = await one(`INSERT INTO hrmss.repair_visit (request_id, visit_number, visit_status)
         VALUES ($1, 1, 'WORK_COMPLETED') RETURNING visit_id::text`, [id]);
       await db.query(`INSERT INTO hrmss.technician_assignment (visit_id, technician_id, assigned_by, assignment_status,
           assignment_source, assigned_at, ended_at)
         VALUES ($1, $2, $3, 'ENDED', 'MANAGER', (now() AT TIME ZONE 'UTC') - INTERVAL '3 hours', now() AT TIME ZONE 'UTC')`,
-      [visitId, tech, manager]);
+        [visitId, tech, manager]);
       return { id, visitId };
     };
     const payment = async (requestId, amount, method, { status = 'CONFIRMED', reference = null, receivedBy = null } = {}) =>
       (await one(`INSERT INTO hrmss.payment (request_id, amount, payment_method, payment_channel, payment_status,
           transaction_reference, received_by)
         VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING payment_id::text`,
-      [requestId, amount, method, method === 'CASH' ? 'DIRECT' : 'ONLINE', status, reference, receivedBy])).payment_id;
+        [requestId, amount, method, method === 'CASH' ? 'DIRECT' : 'ONLINE', status, reference, receivedBy])).payment_id;
     const settle = (requestId) => withTransaction(async (t) => createBillingOps(createBillingRepository(t), {
       formulas: fakeFormulas, notify: noopNotifier,
     }).settleAfterWork(requestId, tech));
@@ -79,8 +79,10 @@ test('Tích hợp PostgreSQL: nghiệm thu tự động payOS, đơn hỗn hợp
     const records = await all(`SELECT acceptance_outcome, customer_confirmation_method, recorded_by::text,
         abs(extract(epoch FROM acceptance_date - (now() AT TIME ZONE 'UTC'))) < 300 AS utc_now FROM hrmss.acceptance_record
       WHERE request_id = $1`, [a.id]);
-    assert.deepEqual(records, [{ acceptance_outcome: 'PASSED', customer_confirmation_method: 'PAYOS_AUTO', recorded_by: system.user_id,
-      utc_now: true }], 'ngày nghiệm thu lưu theo giờ UTC hiện tại');
+    assert.deepEqual(records, [{
+      acceptance_outcome: 'PASSED', customer_confirmation_method: 'PAYOS_AUTO', recorded_by: system.user_id,
+      utc_now: true
+    }], 'ngày nghiệm thu lưu theo giờ UTC hiện tại');
     const reviews = await all(`SELECT review_outcome, reviewed_by::text FROM hrmss.repair_result_review WHERE visit_id = $1`, [a.visitId]);
     assert.deepEqual(reviews, [{ review_outcome: 'APPROVED', reviewed_by: system.user_id }]);
     const history = await all(`SELECT previous_status, new_status, changed_by::text FROM hrmss.request_status_history
@@ -91,9 +93,17 @@ test('Tích hợp PostgreSQL: nghiệm thu tự động payOS, đơn hỗn hợp
     assert.deepEqual(points.map((p) => Number(p.points_delta)), [30], 'cộng điểm đúng 1 lần');
 
     // Ràng buộc PHẦN 30: chỉ 4 cách xác nhận hợp lệ.
-    await assert.rejects(db.query(`INSERT INTO hrmss.acceptance_record (request_id, recorded_by, acceptance_outcome, customer_confirmation_method)
-      VALUES ($1, $2, 'PASSED', 'BOGUS')`, [a.id, manager]), /chk_acceptance_confirmation_method/);
-
+    await assert.rejects(
+      db.query(
+        `INSERT INTO hrmss.acceptance_record
+      (request_id, recorded_by, acceptance_outcome, customer_confirmation_method)
+     VALUES ($1, $2, 'PASSED', 'BOGUS')`,
+        [a.id, manager],
+      ),
+      (error) =>
+        error?.name === 'SequelizeDatabaseError'
+        && /chk_acceptance_confirmation_method/.test(error?.original?.constraint ?? error?.message ?? ''),
+    );
     // ---------- B: trả hỗn hợp (tiền mặt thợ thu + payOS) -> chờ văn phòng nghiệm thu tay ----------
     const b = await request('B');
     const cash = await payment(b.id, 100000, 'CASH', { receivedBy: tech });
@@ -105,10 +115,14 @@ test('Tích hợp PostgreSQL: nghiệm thu tự động payOS, đơn hỗn hợp
     await db.query(`INSERT INTO hrmss.collection_handover_item (handover_id, payment_id) VALUES ($1, $2)`, [handoverId, cash]);
 
     const summaries = await createBillingOps(createBillingRepository(), { formulas: fakeFormulas }).paymentSummaries([a.id, b.id]);
-    assert.deepEqual(summaries.get(a.id), { channel: 'PAYOS', paid_amount: 300000, remaining_amount: 0, paid_in_full: true,
-      cash_handover_status: null, cash_held_by_technician: 0, handover_ids: [], auto_accepted: true });
-    assert.deepEqual(summaries.get(b.id), { channel: 'MIXED', paid_amount: 300000, remaining_amount: 0, paid_in_full: true,
-      cash_handover_status: 'SUBMITTED', cash_held_by_technician: 100000, handover_ids: [Number(handoverId)], auto_accepted: false });
+    assert.deepEqual(summaries.get(a.id), {
+      channel: 'PAYOS', paid_amount: 300000, remaining_amount: 0, paid_in_full: true,
+      cash_handover_status: null, cash_held_by_technician: 0, handover_ids: [], auto_accepted: true
+    });
+    assert.deepEqual(summaries.get(b.id), {
+      channel: 'MIXED', paid_amount: 300000, remaining_amount: 0, paid_in_full: true,
+      cash_handover_status: 'SUBMITTED', cash_held_by_technician: 100000, handover_ids: [Number(handoverId)], auto_accepted: false
+    });
 
     // ---------- C: link payOS còn chờ tiền (tra soát / quét định kỳ) ----------
     const c = await request('C');
@@ -116,7 +130,7 @@ test('Tích hợp PostgreSQL: nghiệm thu tự động payOS, đơn hỗn hợp
     await db.query(`INSERT INTO hrmss.online_payment_transaction (request_id, payment_id, provider, provider_transaction_reference,
         requested_amount, provider_payload, created_at)
       VALUES ($1, $2, 'PAYOS', $4, 300000, $3::jsonb, (now() AT TIME ZONE 'UTC') - INTERVAL '10 minutes')`,
-    [c.id, pending, JSON.stringify({ paymentLinkId: `pl-${tag}`, description: `HR${pending}` }), `${tag}-${pending}`]);
+      [c.id, pending, JSON.stringify({ paymentLinkId: `pl-${tag}`, description: `HR${pending}` }), `${tag}-${pending}`]);
     const repo = createBillingRepository();
     const links = await repo.payosLinksOfRequest(c.id);
     assert.deepEqual(links.map((l) => [String(l.payment_id), l.payment_status, l.provider_payload.paymentLinkId]),
