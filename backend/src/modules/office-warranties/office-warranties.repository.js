@@ -34,6 +34,8 @@ export function createOfficeWarrantiesRepository(context) {
                COUNT(*) OVER () AS total_count
         FROM hrmss.service_request r
         WHERE r.request_type = 'STANDARD'
+          -- Chỉ đơn có dịch vụ bảo hành (đặc tả 01/12/2026): đơn vệ sinh / bơm ga không vào sổ, kể cả đơn cũ đã lỡ ghi ngày.
+          AND r.warranty_days > 0
           AND (r.warranty_end_date IS NOT NULL OR r.membership_support_end_date IS NOT NULL)
           AND (${PHASE_WHERE[phase] ?? PHASE_WHERE.ALL})
           AND (CAST(:like AS text) IS NULL OR r.request_code ILIKE :like

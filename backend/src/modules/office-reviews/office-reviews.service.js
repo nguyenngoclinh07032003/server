@@ -154,7 +154,9 @@ export function createOfficeReviewsService({
         // giai đoạn 2 thì như trước (hết bảo hành dịch vụ).
         const original = data.decision === 'APPROVED' && request.original_request_id
           ? await repo.findRequest(request.original_request_id) : null;
-        const outOfWarranty = warrantyInfo(original)?.current_phase === 'EXPIRED';
+        // Không có thẻ (đơn gốc không có dịch vụ bảo hành) cũng là ngoài bảo hành.
+        const originalCard = warrantyInfo(original);
+        const outOfWarranty = Boolean(original) && (!originalCard || originalCard.current_phase === 'EXPIRED');
         if (data.decision === 'APPROVED') {
           await repo.changeStatus({ requestId: request.request_id, from: 'WARRANTY_PENDING', to: 'RECEIVED', changedBy: staffId,
             reason: 'Văn phòng duyệt hồ sơ bảo hành' + (reason ? `: ${reason}` : '') });

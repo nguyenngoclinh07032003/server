@@ -34,12 +34,12 @@ test('Nghiệm thu PASSED: mọi dịch vụ có GĐ1 (3 ngày); chỉ dịch v�
     membership_tier_code: 'silver', membership_support_days: 60, membership_support_end_date: '2027-01-24',
   });
 
-  // Vệ sinh / bơm ga (dịch vụ không bảo hành): VẪN có GĐ1 (3 ngày tái khám), KHÔNG có GĐ2.
+  // Vệ sinh / bơm ga (dịch vụ không bảo hành, đặc tả 01/12/2026): KHÔNG ghi ngày bảo hành nào (khắc phục 72 giờ = đơn KP- của văn phòng).
   const cleaning = warrantyFieldsOnAcceptance(original({ warranty_days: null }),
     { outcome: 'PASSED', acceptedAt: at('2026-11-25'), lifetimePoints: 1200 });
-  assert.deepEqual(cleaning.service, { warranty_start_date: '2026-11-25', warranty_end_date: '2026-11-28' });
+  assert.equal(cleaning.service, null);
   assert.equal(cleaning.support, null);
-  assert.deepEqual(cleaning.fields, { warranty_start_date: '2026-11-25', warranty_end_date: '2026-11-28' });
+  assert.equal(cleaning.fields, null);
 
   // Bảo hành dịch vụ ngắn hơn 3 ngày (vd 2 ngày): hạn cuối vẫn tối thiểu là 3 ngày (max(3, 2)).
   const shortService = warrantyFieldsOnAcceptance(original({ warranty_days: 2 }), { outcome: 'PASSED', acceptedAt: at('2026-11-25') });
@@ -60,8 +60,8 @@ test('Thẻ 2 giai đoạn: PENDING -> FREE_WARRANTY (3 ngày) -> MEMBERSHIP_SUP
   const free = card('2026-11-26');
   assert.deepEqual([free.current_phase, free.allowed_action, free.phase_1.warranty_days, free.phase_1.remaining_days, free.phase_1.is_active, free.phase_2.is_active],
     ['FREE_WARRANTY', 'CLAIM_FREE_REWORK', 3, 3, true, false]);
-  assert.deepEqual([free.status, free.expires_at, free.warranty_code], ['EXPIRING_SOON', '2026-11-29', 'BH-REQ-1'],
-    'trường cũ = giai đoạn 1 (3 ngày tái khám)');
+  assert.deepEqual([free.status, free.expires_at, free.warranty_code], ['VALID', '2027-02-24', 'BH-REQ-1'],
+    'trường chính = bảo hành dịch vụ (đặc tả 01/12/2026)');
 
   const support = card('2026-11-30');
   assert.deepEqual([support.current_phase, support.allowed_action, support.phase_1.is_active, support.phase_2.is_active],
@@ -74,27 +74,26 @@ test('Thẻ 2 giai đoạn: PENDING -> FREE_WARRANTY (3 ngày) -> MEMBERSHIP_SUP
   const expired = card('2027-02-25');
   assert.deepEqual([expired.current_phase, expired.allowed_action, expired.phase_2.remaining_days], ['EXPIRED', 'BOOK_NEW_REQUEST', 0]);
 
-  // Dịch vụ không bảo hành (vệ sinh): có GĐ1 (3 ngày tái khám), KHÔNG có GĐ2; hết 3 ngày thì EXPIRED.
+  // Dịch vụ không bảo hành (vệ sinh): không có thẻ, không gửi yêu cầu bảo hành từ app.
   const cleaningActive = warrantyInfo(
     original({ warranty_days: null, warranty_start_date: '2026-11-26', warranty_end_date: '2026-11-29' }),
     at('2026-11-27'),
   );
-  assert.deepEqual([cleaningActive.current_phase, cleaningActive.allowed_action, cleaningActive.phase_1.warranty_days, cleaningActive.phase_2],
-    ['FREE_WARRANTY', 'CLAIM_FREE_REWORK', 3, null]);
+  // Đặc tả 01/12/2026: dịch vụ không bảo hành -> không có thẻ (khắc phục 72 giờ là đơn KP- của văn phòng).
+  assert.equal(cleaningActive, null);
   const cleaningExpired = warrantyInfo(
     original({ warranty_days: null, warranty_start_date: '2026-11-26', warranty_end_date: '2026-11-29' }),
     at('2026-11-30'),
   );
-  assert.deepEqual([cleaningExpired.current_phase, cleaningExpired.allowed_action, cleaningExpired.phase_2],
-    ['EXPIRED', 'BOOK_NEW_REQUEST', null]);
+  assert.equal(cleaningExpired, null, 'dịch vụ không bảo hành -> không có thẻ (đặc tả 01/12/2026)');
   assert.equal(evaluateWarrantyEligibility(
     original({ warranty_days: null, warranty_start_date: '2026-11-26', warranty_end_date: '2026-11-29' }),
     { now: at('2026-11-27') },
-  ).warranty_kind, 'REWORK_FREE');
+  ).reason_code, 'NO_WARRANTY', 'không có bảo hành dịch vụ: khách gọi hotline, văn phòng tạo đơn KP- trong 72 giờ');
   assert.equal(evaluateWarrantyEligibility(
     original({ warranty_days: null, warranty_start_date: '2026-11-26', warranty_end_date: '2026-11-29' }),
     { now: at('2026-11-30') },
-  ).reason_code, 'WARRANTY_EXPIRED');
+  ).reason_code, 'NO_WARRANTY');
 });
 
 test('Giai đoạn 2 chỉ bảo hành dịch vụ có đặt warranty_days; danh mục đổi làm không còn dịch vụ nào thì giữ cả đơn', () => {
@@ -175,9 +174,9 @@ test('Biên bản PASSED (văn phòng): mọi dịch vụ mở 3 ngày GĐ1; ch�
 
   // Dịch vụ không bảo hành (vệ sinh): mở GĐ1 3 ngày, GĐ2 null.
   const cleaning = await acceptance(null);
-  assert.deepEqual(cleaning.out.warranty_started, { warranty_start_date: '2026-11-22', warranty_end_date: '2026-11-25' });
+  assert.equal(cleaning.out.warranty_started, null);
   assert.equal(cleaning.out.membership_support_started, null);
-  assert.equal(cleaning.state.updates.length, 1);
+  assert.equal(cleaning.state.updates.length, 0);
 });
 
 test('Duyệt bảo hành trong giai đoạn 2 không phải duyệt ngoại lệ; hết cả giai đoạn 2 thì có cảnh báo', async () => {

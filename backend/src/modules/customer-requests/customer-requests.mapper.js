@@ -7,6 +7,16 @@ import { tierNameOf } from '../../shared/constants/loyalty.js';
 import { warrantyInfo } from './warranty-policy.js';
 import { isoOrNull } from '../../shared/utils/format.js';
 
+// warranty_start_date / warranty_end_date trả cho app: đơn thường lấy đúng ngày của thẻ bảo hành dịch vụ (null khi không có
+// dịch vụ bảo hành hoặc chưa nghiệm thu); đơn bảo hành / khắc phục (không có thẻ) giữ nguyên giá trị cột.
+function serviceWarrantyDates(row) {
+  if (row.request_type !== 'STANDARD') {
+    return { warranty_start_date: row.warranty_start_date ?? null, warranty_end_date: row.warranty_end_date ?? null };
+  }
+  const card = warrantyInfo(row);
+  return { warranty_start_date: card?.starts_at ?? null, warranty_end_date: card?.expires_at ?? null };
+}
+
 // Bảng đổi mã trạng thái đơn (tiếng Anh trong DB) sang chữ tiếng Việt để app hiện cho khách.
 // Được dùng lại ở technician-jobs.mapper và office-requests.service.
 export const STATUS_DISPLAY_MAP = {
@@ -87,8 +97,9 @@ export function toCustomerRequestSummary(row) {
     // Tên hạng lúc đặt (app hiện "Bảo hành 90 ngày · Hạng Vàng").
     customer_tier_name: tierNameOf(row.customer_tier_code),
     warranty_days: row.warranty_days != null ? Number(row.warranty_days) : null,
-    warranty_start_date: row.warranty_start_date ?? null,
-    warranty_end_date: row.warranty_end_date ?? null,
+    // Ngày bảo hành DỊCH VỤ (cùng thẻ warranty): đơn thường không có dịch vụ bảo hành -> null (kể cả đơn cũ đã lỡ ghi
+    // ngày giai đoạn 1), để app không hiểu nhầm là có bảo hành (đặc tả 01/12/2026). Đơn bảo hành / khắc phục giữ nguyên cột.
+    ...serviceWarrantyDates(row),
     request_type: row.request_type ?? 'STANDARD',
     // APP: khách đặt; HOTLINE: văn phòng đặt hộ; REWORK: đơn khắc phục văn phòng tạo.
     request_source: row.request_source ?? 'APP',

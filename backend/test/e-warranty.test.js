@@ -43,16 +43,19 @@ test('Thẻ bảo hành: NO_WARRANTY / NONE / VALID / EXPIRING_SOON (<= 7 ngày)
   assert.equal(warrantyInfo(req({ request_type: 'WARRANTY' }), now), null, 'đơn bảo hành không có thẻ riêng');
   // Dịch vụ nào cũng có GĐ1 (tái khám 3 ngày) -> trước nghiệm thu là NONE kèm warranty_days = 3.
   const noServiceWarranty = warrantyInfo(req({ warranty_days: null, warranty_start_date: null, warranty_end_date: null }), now);
-  assert.deepEqual([noServiceWarranty.status, noServiceWarranty.warranty_days, noServiceWarranty.phase_2], ['NONE', 3, null]);
+  // Đặc tả 01/12/2026: dịch vụ không bảo hành -> không có thẻ bảo hành (warranty = null).
+  assert.equal(noServiceWarranty, null);
   const pending = warrantyInfo(req({ warranty_start_date: null, warranty_end_date: null }), now);
-  assert.deepEqual([pending.status, pending.warranty_code, pending.warranty_days], ['NONE', 'BH-REQ-1', 3]);
+  assert.deepEqual([pending.status, pending.warranty_code, pending.warranty_days], ['NONE', 'BH-REQ-1', 30],
+    'trường chính = số ngày bảo hành dịch vụ (đặc tả 01/12/2026)');
 
   const valid = warrantyInfo(req(), now);
   assert.deepEqual([valid.status, valid.remaining_days, valid.starts_at, valid.expires_at, valid.warranty_code],
     ['VALID', 9, '2026-11-01', '2026-12-01', 'BH-REQ-1']);
-  assert.equal(warrantyInfo(req({ warranty_end_date: '2026-11-29' }), now).status, 'EXPIRING_SOON', 'còn 7 ngày');
-  assert.equal(warrantyInfo(req({ warranty_end_date: '2026-11-22' }), now).remaining_days, 0, 'hôm nay là ngày cuối: vẫn còn hạn');
-  const expired = warrantyInfo(req({ warranty_end_date: '2026-11-17' }), now);
+  // Hạn bảo hành dịch vụ = ngày bắt đầu + warranty_days (30), không theo hạn GĐ1 3 ngày.
+  assert.equal(warrantyInfo(req({ warranty_start_date: '2026-10-30' }), now).status, 'EXPIRING_SOON', 'còn 7 ngày');
+  assert.equal(warrantyInfo(req({ warranty_start_date: '2026-10-23' }), now).remaining_days, 0, 'hôm nay là ngày cuối: vẫn còn hạn');
+  const expired = warrantyInfo(req({ warranty_start_date: '2026-10-18' }), now);
   assert.deepEqual([expired.status, expired.remaining_days], ['OUT_OF_WARRANTY', -5]);
 });
 
@@ -138,9 +141,9 @@ test('Sửa biên bản FAILED -> PASSED cũng bắt đầu GĐ1 (3 ngày); đơ
   const noWarranty = recordsRepo({ ...finished, warranty_days: null });
   const service2 = createOfficeRecordsService({ transaction: (w) => w({}), repository: () => noWarranty });
   const res2 = await service2.createAcceptance(3, 5, passed);
-  assert.deepEqual(res2.warranty_started, { warranty_start_date: '2026-11-22', warranty_end_date: '2026-11-25' });
+  assert.equal(res2.warranty_started, null);
   assert.equal(res2.membership_support_started, null);
-  assert.equal(noWarranty.state.updates.length, 1);
+  assert.equal(noWarranty.state.updates.length, 0);
 });
 
 test('Duyệt bảo hành khi đơn gốc đã hết hạn: vẫn duyệt được, trả warning APPROVED_OUT_OF_WARRANTY', async () => {
