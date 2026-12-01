@@ -116,11 +116,11 @@ test('Tích hợp PostgreSQL: nghiệm thu tự động payOS, đơn hỗn hợp
 
     const summaries = await createBillingOps(createBillingRepository(), { formulas: fakeFormulas }).paymentSummaries([a.id, b.id]);
     assert.deepEqual(summaries.get(a.id), {
-      channel: 'PAYOS', paid_amount: 300000, remaining_amount: 0, paid_in_full: true,
+      channel: 'PAYOS', amount_due: 300000, paid_amount: 300000, remaining_amount: 0, paid_in_full: true,
       cash_handover_status: null, cash_held_by_technician: 0, handover_ids: [], auto_accepted: true
     });
     assert.deepEqual(summaries.get(b.id), {
-      channel: 'MIXED', paid_amount: 300000, remaining_amount: 0, paid_in_full: true,
+      channel: 'MIXED', amount_due: 300000, paid_amount: 300000, remaining_amount: 0, paid_in_full: true,
       cash_handover_status: 'SUBMITTED', cash_held_by_technician: 100000, handover_ids: [Number(handoverId)], auto_accepted: false
     });
 
