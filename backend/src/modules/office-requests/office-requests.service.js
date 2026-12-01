@@ -103,11 +103,14 @@ export function createOfficeRequestsService({
       return {
         items: rows.map((r) => {
           const t = technicians.get(String(r.request_id));
+          const payment = payments.get(String(r.request_id)) ?? null;
           return {
             ...toListItem(r),
+            // Tổng tiền hóa đơn hiện tại; estimated_total chỉ là tạm tính lúc đặt đơn.
+            amount_due: payment?.amount_due ?? null,
             technician: t ? { technician_id: toId(t.technician_id), full_name: t.full_name, employee_code: t.employee_code,
               assignment_status: t.assignment_status } : null,
-            payment_summary: payments.get(String(r.request_id)) ?? null,
+            payment_summary: payment,
           };
         }),
         pagination: pageMeta(q, count),

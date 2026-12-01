@@ -407,7 +407,7 @@ export function createBillingOps(repo, {
     },
 
     // Tóm tắt thanh toán cho web văn phòng (nhãn danh sách đơn, hộp thoại nghiệm thu). Map request_id (chuỗi) ->
-    //   channel: PAYOS | CASH | BANK_MANUAL | MIXED | null (chưa có khoản nào); paid_amount, remaining_amount, paid_in_full;
+    //   channel: PAYOS | CASH | BANK_MANUAL | MIXED | null (chưa có khoản nào); amount_due, paid_amount, remaining_amount, paid_in_full;
     //   cash_handover_status (tiền mặt THỢ thu): NOT_SUBMITTED | SUBMITTED | CONFIRMED | REJECTED | null (không có);
     //   cash_held_by_technician (số tiền mặt thợ thu chưa được duyệt nộp), handover_ids; auto_accepted (đã tự nghiệm thu payOS).
     async paymentSummaries(requestIds) {
@@ -430,6 +430,7 @@ export function createBillingOps(repo, {
         const owe = owedBy.get(id) ?? { amount_due: 0, paid: 0, remaining: 0 };
         out.set(id, {
           channel: kinds.size === 0 ? null : kinds.size > 1 ? 'MIXED' : [...kinds][0],
+          amount_due: owe.amount_due,
           paid_amount: owe.paid,
           remaining_amount: owe.remaining,
           paid_in_full: owe.amount_due > 0 && owe.remaining <= 0,

@@ -25,7 +25,7 @@ const future = (hours) => new Date(Date.now() + hours * 3600e3).toISOString();
 function fixture() {
   const state = {
     requests: [
-      { request_id: 1, request_code: 'REQ-1', customer_id: 1, request_type: 'STANDARD', request_status: 'RECEIVED' },
+      { request_id: 1, request_code: 'REQ-1', customer_id: 1, request_type: 'STANDARD', request_status: 'RECEIVED', estimated_total: '300000.00' },
       { request_id: 2, request_code: 'REQ-2', customer_id: 1, request_type: 'STANDARD', request_status: 'READY_FOR_REPAIR' },
       { request_id: 3, request_code: 'REQ-3', customer_id: 1, request_type: 'STANDARD', request_status: 'COMPLETED' },
       { request_id: 4, request_code: 'BH-4', customer_id: 1, request_type: 'WARRANTY', request_status: 'COMPLETED', original_request_id: 3 },
@@ -73,6 +73,7 @@ function fixture() {
     transaction: (work) => work({}),
     repository: () => officeRepo,
     customerRepository: () => customerRepo,
+    paymentSummaries: async () => new Map([['1', { amount_due: 550000, paid_amount: 0, remaining_amount: 550000 }]]),
     booking: { async book(client, args) {
       state.booked.push(args);
       return { request: { request_id: 77, request_code: 'REQ-77' }, pricing_pending: false, dispatch: { auto_assigned: true, opened_to_market: false } };
@@ -121,6 +122,10 @@ test('Văn phòng: danh sách mọi đơn lọc theo nhóm trạng thái / tìm 
     assert.deepEqual(state.technicianLookups[0], ['1', '2']);
     assert.deepEqual(list.body.data.items[0].technician, { technician_id: 40, full_name: 'Thợ A', employee_code: 'TECH01', assignment_status: 'ACTIVE' });
     assert.equal(list.body.data.items[1].technician, null);
+    assert.equal(list.body.data.items[0].estimated_total, 300000);
+    assert.equal(list.body.data.items[0].amount_due, 550000);
+    assert.equal(list.body.data.items[0].payment_summary.amount_due, 550000);
+    assert.equal(list.body.data.items[1].amount_due, null);
     assert.deepEqual(state.listCalls[0], { statuses: ['PENDING_PAYMENT', 'PARTIALLY_PAID_RECEIVABLE', 'PENDING_REVIEW'],
       search: 'REQ-1', requestType: undefined, source: undefined, customerId: undefined, customerUserId: undefined,
       sort: 'created_at', order: 'desc', limit: 10, offset: 10 });

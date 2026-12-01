@@ -873,9 +873,9 @@ test('Tóm tắt thanh toán cho web văn phòng: kênh trả, tình trạng n�
   pay(4, 9, 300000, 'CASH', { received_by: 3 });
   const ops = createBillingOps(repo, { formulas: fakeFormulas });
   const s = await ops.paymentSummaries([5, 8, 9, 6]);
-  assert.deepEqual(s.get('5'), { channel: 'PAYOS', paid_amount: 300000, remaining_amount: 0, paid_in_full: true,
+  assert.deepEqual(s.get('5'), { channel: 'PAYOS', amount_due: 300000, paid_amount: 300000, remaining_amount: 0, paid_in_full: true,
     cash_handover_status: null, cash_held_by_technician: 0, handover_ids: [], auto_accepted: true });
-  assert.deepEqual(s.get('8'), { channel: 'MIXED', paid_amount: 300000, remaining_amount: 0, paid_in_full: true,
+  assert.deepEqual(s.get('8'), { channel: 'MIXED', amount_due: 300000, paid_amount: 300000, remaining_amount: 0, paid_in_full: true,
     cash_handover_status: 'SUBMITTED', cash_held_by_technician: 100000, handover_ids: [77], auto_accepted: false });
   assert.equal(s.get('9').channel, 'CASH');
   assert.equal(s.get('9').cash_handover_status, null, 'văn phòng tự thu tiền mặt: không cần thợ nộp');

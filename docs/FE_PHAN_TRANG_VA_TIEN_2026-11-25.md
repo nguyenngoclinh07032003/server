@@ -30,3 +30,7 @@ Web đã kiểm: chặn nút Next bằng `page >= totalPages`, ẩn cụm phân 
 
 - Các API trên **không đổi** kiểu. API mới trả tiền dạng **số**.
 - FE: hiển thị qua `formatVnd(amount)`, cộng trừ qua `Number(x)`. Web đã làm đúng ở mọi chỗ.
+
+### Danh sách đơn hàng văn phòng
+
+`GET /api/v1/office/requests/all` trả `items[].amount_due` (số tiền phải trả của toàn đơn theo hóa đơn hiện tại, gồm báo giá đã duyệt và các khoản điều chỉnh). Cột **Tổng tiền** của bảng Service Request dùng trường này. `items[].estimated_total` chỉ là tiền tạm tính lúc đặt đơn, nên có thể khác `amount_due`. Khi không tính được hóa đơn, `amount_due` là `null`; đừng hiển thị `estimated_total` dưới nhãn Tổng tiền.
