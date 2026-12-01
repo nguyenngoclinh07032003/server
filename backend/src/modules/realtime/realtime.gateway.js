@@ -22,6 +22,24 @@ const log = logger.child('Realtime');
 // Cùng luật với CORS HTTP: không có Origin (app native, server) hoặc Origin thuộc CORS_ORIGIN.
 const originAllowed = (origin) => !origin || isAllowedOrigin(origin);
 
+/**
+ * Bắt tay socket (cả websocket lẫn polling): Origin hợp lệ theo originAllowed, HOẶC cùng host với chính server.
+ * App Android (React Native) luôn tự gắn Origin = địa chỉ của chính server (wss://server… -> https://server…) và
+ * không bỏ được; địa chỉ API không nằm trong CORS_ORIGIN nên trước 01/12/2026 mọi kết nối realtime từ APK bị 400.
+ * Cùng host là cùng nguồn: trang web ở nơi khác không giả được Origin này. Không thêm địa chỉ cứng nào.
+ */
+export function socketRequestAllowed(req) {
+  const origin = req?.headers?.origin;
+  if (originAllowed(origin)) return true;
+  const host = String(req?.headers?.host ?? '').toLowerCase();
+  if (!host) return false;
+  try {
+    return new URL(origin).host === host;
+  } catch {
+    return false;
+  }
+}
+
 // Access token: handshake.auth.token (socket.io-client) hoặc header Authorization: Bearer.
 function tokenOf(socket) {
   const fromAuth = socket.handshake.auth?.token;
@@ -69,7 +87,7 @@ export function createRealtimeGateway(httpServer, {
     serveClient: false,
     cors: { origin: (origin, callback) => callback(null, originAllowed(origin)) },
     // CORS chỉ có tác dụng với trình duyệt qua polling; kiểm tra Origin ở đây cho cả websocket.
-    allowRequest: (req, callback) => callback(null, originAllowed(req.headers.origin)),
+    allowRequest: (req, callback) => callback(null, socketRequestAllowed(req)),
   });
 
   // Middleware handshake: xác thực token, lưu account/token vào socket.data và xác định quyền phòng office.

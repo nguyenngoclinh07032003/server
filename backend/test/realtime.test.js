@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { io as connect } from 'socket.io-client';
-import { createRealtimeGateway, REALTIME_PATH } from '../src/modules/realtime/realtime.gateway.js';
+import { createRealtimeGateway, REALTIME_PATH, socketRequestAllowed } from '../src/modules/realtime/realtime.gateway.js';
 import { createRealtimeHub } from '../src/shared/realtime/realtime-hub.js';
 import { createNotifier } from '../src/modules/notifications/notifications.notifier.js';
 import { createTechnicianJobsService } from '../src/modules/technician-jobs/technician-jobs.service.js';
@@ -51,7 +51,7 @@ async function start({ reauthMs = 60000 } = {}) {
     return socket;
   };
   const stop = () => { clients.forEach((c) => c.close()); gateway.close(); server.close(); };
-  return { client, hub, sessions, access, stop };
+  return { client, hub, sessions, access, stop, url };
 }
 
 const connected = (socket) => new Promise((resolve, reject) => {
@@ -71,6 +71,21 @@ test('Realtime: không có token / token sai / Origin lạ bị từ chối khi 
     await assert.rejects(connected(client('ff'.repeat(32))), (e) => e.data?.code === 'UNAUTHENTICATED');
     await assert.rejects(connected(client(CUSTOMER, { transports: ['polling'], extraHeaders: { origin: 'http://evil.example' } })));
   } finally { stop(); }
+});
+
+test('Realtime: app Android tự gửi Origin = địa chỉ chính server -> bắt tay được (cùng nguồn); Origin lạ qua websocket vẫn bị chặn', async () => {
+  const { client, stop, url } = await start();
+  try {
+    // React Native (Android) gắn Origin = địa chỉ của chính server; trước 01/12/2026 bị 400 nên APK không có realtime.
+    await connected(client(CUSTOMER, { extraHeaders: { origin: url } }));
+    await assert.rejects(connected(client(CUSTOMER, { extraHeaders: { origin: 'http://evil.example' } })));
+  } finally { stop(); }
+  assert.equal(socketRequestAllowed({ headers: { host: 'server.hrmss.cyou', origin: 'https://server.hrmss.cyou' } }), true);
+  assert.equal(socketRequestAllowed({ headers: { host: 'server.hrmss.cyou' } }), true, 'không có Origin (app native cũ, server)');
+  assert.equal(socketRequestAllowed({ headers: { host: 'server.hrmss.cyou', origin: 'https://evil.example' } }), false);
+  assert.equal(socketRequestAllowed({ headers: { host: 'server.hrmss.cyou', origin: 'https://server.hrmss.cyou.evil.example' } }), false);
+  assert.equal(socketRequestAllowed({ headers: { origin: 'https://server.hrmss.cyou' } }), false, 'thiếu Host thì không đoán');
+  assert.equal(socketRequestAllowed({ headers: { host: 'server.hrmss.cyou', origin: 'không-phải-url' } }), false);
 });
 
 test('Realtime: phòng riêng của tài khoản và phòng đơn chỉ cho chủ đơn', async () => {
