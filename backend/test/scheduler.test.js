@@ -124,3 +124,64 @@ test('Scheduler: đơn chưa có thợ đang chờ -> báo văn phòng; lỗi �
   assert.equal(result.cancelOverdueUnassigned, 'error');
   assert.equal(result.alertUnassigned, 1, 'đơn 1 lỗi, đơn 2 vẫn được báo');
 });
+
+test('startScheduler: chỉ chạy runOnce khi giành được khóa Redis, chạy xong giữ khóa gần hết chu kỳ; khóa bận / Redis lỗi thì bỏ qua lượt', async () => {
+  const { startScheduler } = await import('../src/modules/scheduler/scheduler.service.js');
+  const { createSchedulerLock } = await import('../src/modules/scheduler/scheduler-lock.repository.js');
+  const { SCHEDULER_POLICY } = await import('../src/modules/scheduler/scheduler.policy.js');
+  // Redis giả: SET NX PX + EVAL so sánh token rồi DEL (nhả khóa) hoặc PEXPIRE (giữ khóa).
+  const store = new Map();
+  const holds = [];
+  const client = {
+    async set(key, value, { NX, PX }) {
+      assert.equal(NX, true); assert.ok(PX > 0);
+      if (store.has(key)) return null;
+      store.set(key, value); return 'OK';
+    },
+    async eval(script, { keys: [key], arguments: [token, ms] }) {
+      if (store.get(key) !== token) return 0;
+      if (script.includes('PEXPIRE')) { holds.push(Number(ms)); return 1; }
+      store.delete(key); return 1;
+    },
+  };
+  const lockA = createSchedulerLock({ client, connect: async () => {} });
+  const lockB = createSchedulerLock({ client, connect: async () => {} });
+  let runs = 0;
+  let release;
+  const service = { runOnce: () => { runs += 1; return new Promise((resolve) => { release = resolve; }); } };
+  const a = startScheduler({ service, lock: lockA, intervalMs: 3600e3 });
+  const b = startScheduler({ service, lock: lockB, intervalMs: 3600e3 });
+  try {
+    const first = a.tick();
+    await new Promise((r) => setImmediate(r));
+    assert.equal(runs, 1);
+    // Bản B thấy khóa đang bị A giữ -> bỏ qua lượt.
+    assert.equal(await b.tick(), false);
+    assert.equal(runs, 1);
+    release();
+    assert.equal(await first, true);
+    // A chạy xong vẫn giữ khóa thêm (chu kỳ - holdMarginMs): B tới nhịp của nó trong chu kỳ này vẫn bỏ qua.
+    assert.deepEqual(holds, [3600e3 - SCHEDULER_POLICY.holdMarginMs]);
+    assert.equal(store.size, 1);
+    assert.equal(await b.tick(), false);
+    assert.equal(runs, 1);
+    store.clear(); // khóa hết hạn -> chu kỳ sau bản nào tới trước thì chạy
+    // Lượt lỗi: nhả khóa ngay để bản khác thử lại sớm.
+    const failing = startScheduler({ service: { runOnce: async () => { throw new Error('boom'); } },
+      lock: lockB, intervalMs: 3600e3 });
+    assert.equal(await failing.tick(), false); // lỗi được bắt, không thành unhandled rejection
+    failing.stop();
+    assert.equal(store.size, 0, 'lượt lỗi nhả khóa');
+    // Khóa của bản khác (token khác) không bị nhả nhầm.
+    store.set('hrmss:scheduler:lock', 'other-token');
+    assert.equal(await lockA.release('mine'), false);
+    assert.equal(store.get('hrmss:scheduler:lock'), 'other-token');
+    store.clear();
+    // Redis lỗi -> không chạy lượt nào (không có khóa thì không chạy).
+    const broken = startScheduler({ service, intervalMs: 3600e3,
+      lock: { acquire: async () => { throw new Error('redis down'); }, release: async () => assert.fail('no token') } });
+    assert.equal(await broken.tick(), false);
+    broken.stop();
+    assert.equal(runs, 1);
+  } finally { a.stop(); b.stop(); }
+});

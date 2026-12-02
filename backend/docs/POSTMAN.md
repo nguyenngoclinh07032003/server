@@ -6,6 +6,7 @@
 4. Run collection từ trên xuống, 1 iteration. Token/cookie được lưu tự động trong biến collection; cookie jar bị tắt để kiểm tra từng phiên riêng.
 
 44 request gồm: signup, login/profile, ADMIN tạo 4 role nội bộ, refresh, hai thiết bị, logout/logout-all; lỗi 400/401/403/409 quan trọng và refresh reuse.
+Refresh reuse (folder refresh, bước 05–06): server có ân hạn `REFRESH_REUSE_GRACE_SECONDS` (mặc định 30 giây), nên khi Runner chạy liền mạch bước 05 nhận **200** (cặp token mới, không thu hồi) và bước 06 nhận 200; quá ân hạn hoặc server chạy với `REFRESH_REUSE_GRACE_SECONDS=0` thì bước 05 nhận **401** (thu hồi cả nhóm) và bước 06 nhận 401 — cả hai đều PASS. Muốn demo phát hiện replay: chạy server với `REFRESH_REUSE_GRACE_SECONDS=0` (chỉ môi trường demo/test). Biến collection `refresh_reuse_grace_seconds` (mặc định 30) phải khớp cấu hình server.
 Khóa tài khoản, hết hạn token, 429 và Redis lỗi kiểm tra bằng `npm run test:full`, không cần sửa DB/Redis thủ công để demo.
 
 Collection tạo 1 CUSTOMER theo các biến signup_* bạn nhập và 4 tài khoản nội bộ có tên `demo_<run_id>_*`; chạy thủ công sẽ giữ chúng trong DB vì chưa có API xóa. Dùng DB demo hoặc dọn đúng các tài khoản này sau buổi test. Logout-all ADMIN sẽ đăng xuất các phiên ADMIN đang dùng khác.

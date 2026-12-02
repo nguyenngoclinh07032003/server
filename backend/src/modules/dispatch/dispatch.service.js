@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { logger } from '../../shared/utils/logger.js';
 import { AppError } from '../../shared/utils/app-error.js';
 import { parseOrThrow, idParam, ID_PATTERN } from '../../shared/utils/validation.js';
-import { toId } from '../../shared/utils/format.js';
+import { toId, toIsoTimestamp } from '../../shared/utils/format.js';
 import { sanitizeRichText } from '../../shared/utils/security.js';
 import { withTransaction } from '../../db/transaction.js';
 import { TECH_POLICY } from '../technician-jobs/technician-jobs.policy.js';
@@ -18,7 +18,13 @@ const log = logger.child('Dispatch');
 
 const idSchema = z.object({ id: idParam });
 const idValue = z.union([z.number().int().positive(), z.string().regex(ID_PATTERN)]).transform(String);
-const assignSchema = z.object({ technician_id: idValue }).strict();
+// reason: lý do gán / đổi thợ của văn phòng (tùy chọn), chỉ nội bộ văn phòng: lưu vào technician_assignment.office_note
+// của phân công mới (xem qua GET /office/requests/:id/assignments). KHÔNG ghi vào timeline (khách xem được),
+// job.notes của thợ hay end_reason của phân công cũ — các chỗ đó giữ câu mặc định.
+const assignSchema = z.object({
+  technician_id: idValue,
+  reason: z.string().trim().max(500, 'Reason must be at most 500 characters.').optional().nullable(),
+}).strict();
 // Thêm thợ phụ: category_ids bỏ trống = mọi danh mục thợ phủ được mà đội chưa có ai phụ trách.
 const supportSchema = z.object({
   technician_id: idValue,
@@ -230,9 +236,11 @@ export function createDispatchOps({ repo, notify, hub = realtimeHub, context, se
     },
 
     // Văn phòng gán đơn cho 1 thợ (đã kiểm tra eligibility). Trả assignment_id, null nếu đơn vừa có người nhận.
-    async assign(request, technicianId, { staffId, from = 'RECEIVED', note = 'Văn phòng phân công', reason = 'Văn phòng phân công thợ' }) {
+    // officeNote: lý do nội bộ của văn phòng (chỉ văn phòng xem), không lẫn vào note (thợ xem) / reason (timeline khách xem).
+    async assign(request, technicianId, { staffId, from = 'RECEIVED', note = 'Văn phòng phân công', reason = 'Văn phòng phân công thợ', officeNote = null }) {
       const assignmentId = await repo.createAssignment({
         requestId: request.request_id, technicianId, assignedBy: staffId, source: 'MANAGER', changedBy: staffId, note, reason, from,
+        ...(officeNote ? { officeNote } : {}),
       });
       if (assignmentId) await notifyAssigned(request, technicianId);
       return assignmentId;
@@ -347,11 +355,43 @@ export function createDispatchService({
       };
     },
 
+    // GET /office/requests/:id/assignments — lịch sử phân công của đơn (thợ chính + thợ phụ, mọi lượt đến, cả phân công
+    // đã hủy / kết thúc), cũ trước. Chỉ văn phòng điều phối: có office_note là lý do nội bộ, không trả cho khách / thợ.
+    async listAssignments(rawRequestId) {
+      const requestId = parseId(rawRequestId);
+      const repo = repository();
+      const request = await repo.findRequest(requestId);
+      if (!request) throw new AppError(404, 'REQUEST_NOT_FOUND', 'Request not found.');
+      const rows = await repo.listAssignments(requestId);
+      return {
+        items: rows.map((r) => ({
+          assignment_id: toId(r.assignment_id),
+          visit_id: toId(r.visit_id),
+          visit_number: r.visit_number ?? null,
+          technician_id: toId(r.technician_id),
+          technician_name: r.technician_name ?? null,
+          employee_code: r.employee_code ?? null,
+          assignment_role: r.assignment_role,
+          assignment_status: r.assignment_status,
+          assignment_source: r.assignment_source ?? null,
+          assigned_by_id: toId(r.assigned_by_id),
+          assigned_by_name: r.assigned_by_name ?? null,
+          assigned_at: toIsoTimestamp(r.assigned_at),
+          ended_at: toIsoTimestamp(r.ended_at),
+          end_reason: r.end_reason ?? null,
+          office_note: r.office_note ?? null,
+        })),
+      };
+    },
+
     // Gán thợ CHÍNH: RECEIVED -> gán; ASSIGNED mà thợ chính cũ chưa xuất phát -> đổi thợ chính (thợ phụ giữ nguyên).
     // Văn phòng được bỏ qua việc thợ từng từ chối đơn, và được chọn thợ chỉ phủ một phần danh mục (rồi thêm thợ phụ).
     async assignTechnician(staffId, rawRequestId, input) {
       const requestId = parseId(rawRequestId);
-      const { technician_id: technicianId } = parseOrThrow(assignSchema, input, 'Invalid assignment data.', 'body');
+      const data = parseOrThrow(assignSchema, input, 'Invalid assignment data.', 'body');
+      const technicianId = data.technician_id;
+      // Bỏ thẻ / script khỏi lý do; rỗng sau khi lọc thì không lưu office_note.
+      const reason = data.reason ? sanitizeRichText(data.reason) || null : null;
       const result = await transaction(async (client) => {
         const repo = repository(client);
         const dispatch = opsFor(client);
@@ -382,6 +422,7 @@ export function createDispatchService({
         }
 
         if (previous) {
+          // end_reason cố định: thợ cũ có thể xem lại, lý do tự do của văn phòng chỉ nằm ở office_note.
           await repo.endAssignment(previous.assignment_id, 'Văn phòng đổi thợ');
           hub.leaveRequest(previous.technician_id, request.request_id, client);
           await notifier(client).users([previous.technician_id], {
@@ -389,7 +430,9 @@ export function createDispatchService({
             body: 'Văn phòng đã đổi thợ cho đơn này. Bạn không cần đến nữa.',
           }, request.request_id);
         }
-        const assignmentId = await dispatch.assign(request, technicianId, { staffId, from: previous ? 'ASSIGNED' : 'RECEIVED' });
+        const assignmentId = await dispatch.assign(request, technicianId, {
+          staffId, from: previous ? 'ASSIGNED' : 'RECEIVED', officeNote: reason,
+        });
         if (!assignmentId) throw new AppError(409, 'REQUEST_NOT_AVAILABLE', 'The request was just taken by another technician.');
         // Thợ chính mới có thể phủ ít danh mục hơn: tự bù thợ phụ cho phần còn hở.
         const supports = await dispatch.refillMissing(request);

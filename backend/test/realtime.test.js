@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { io as connect } from 'socket.io-client';
-import { createRealtimeGateway, REALTIME_PATH, socketRequestAllowed } from '../src/modules/realtime/realtime.gateway.js';
+import { createRealtimeGateway, REALTIME_PATH, REAUTH_MAX_FAILURES, socketRequestAllowed } from '../src/modules/realtime/realtime.gateway.js';
 import { createRealtimeHub } from '../src/shared/realtime/realtime-hub.js';
 import { createNotifier } from '../src/modules/notifications/notifications.notifier.js';
 import { createTechnicianJobsService } from '../src/modules/technician-jobs/technician-jobs.service.js';
@@ -21,24 +21,28 @@ function fakeSessions() {
     [STAFF]: { user_id: '70', permissions: ['request.manage'] },
   };
   const revoked = new Set();
+  // unavailable = true: giả lập Redis lỗi (sessionService ném 503 SESSION_UNAVAILABLE).
+  const state = { unavailable: false };
   return {
     revoked,
     accounts,
+    state,
     async authenticate(token) {
+      if (state.unavailable) throw Object.assign(new Error('x'), { status: 503, code: 'SESSION_UNAVAILABLE' });
       if (accounts[token] && !revoked.has(token)) return accounts[token];
       throw Object.assign(new Error('x'), { status: 401, code: 'UNAUTHENTICATED' });
     },
   };
 }
 
-async function start({ reauthMs = 60000 } = {}) {
+async function start({ reauthMs = 60000, ...options } = {}) {
   const sessions = fakeSessions();
   // Khách 57 sở hữu đơn 9; khách 58 không có đơn nào.
   const access = { owners: new Map([['9', '57']]) };
   const hub = createRealtimeHub();
   const server = createServer();
   const gateway = createRealtimeGateway(server, {
-    sessionService: sessions, hub, reauthMs,
+    sessionService: sessions, hub, reauthMs, ...options,
     repository: () => ({ async canAccessRequest(userId, requestId) { return access.owners.get(String(requestId)) === String(userId); } }),
   });
   server.listen(0, '127.0.0.1');
@@ -134,6 +138,56 @@ test('Realtime: xác thực lại định kỳ - phiên bị thu hồi thì ng�
     sessions.revoked.add(CUSTOMER);
     assert.deepEqual(await expired, { code: 'UNAUTHENTICATED' });
     assert.equal(await gone, 'io server disconnect');
+  } finally { stop(); }
+});
+
+test('Realtime: xác thực lại gặp 503 (Redis lỗi) thì giữ kết nối và thử lại; hết lỗi mà phiên bị thu hồi mới ngắt', async () => {
+  // Trần lỗi liên tiếp đặt rất cao: test này chỉ xét việc giữ kết nối khi lỗi tạm thời (trần có test riêng).
+  const { client, hub, sessions, stop } = await start({ reauthMs: 50, maxReauthFailures: 1000 });
+  try {
+    const owner = client(CUSTOMER);
+    await connected(owner);
+    await owner.emitWithAck('request:subscribe', { request_id: 9 });
+    let expired = false;
+    owner.on('session:expired', () => { expired = true; });
+
+    sessions.state.unavailable = true;
+    await new Promise((r) => setTimeout(r, 180));
+    assert.equal(expired, false);
+    assert.equal(owner.connected, true);
+    const kept = nextEvent(owner, 'request:updated');
+    hub.toRequest('9', 'request:updated', { request_id: 9 });
+    assert.deepEqual(await kept, { request_id: 9 });
+
+    sessions.state.unavailable = false;
+    const gone = nextEvent(owner, 'disconnect');
+    sessions.revoked.add(CUSTOMER);
+    assert.equal(await gone, 'io server disconnect');
+    assert.equal(expired, true);
+  } finally { stop(); }
+});
+
+test('Realtime: xác thực lại lỗi tạm thời 5 lần LIÊN TIẾP thì ngắt (không gửi session:expired); thành công xen giữa thì đếm lại', async () => {
+  assert.equal(REAUTH_MAX_FAILURES, 5);
+  const { client, sessions, stop } = await start({ reauthMs: 30 });
+  // Kịch bản theo lượt xác thực lại (lượt 0 là bắt tay): lỗi 503 ở lượt 1–4, thành công lượt 5, rồi lỗi mãi từ lượt 6.
+  let calls = 0;
+  const authenticate = sessions.authenticate;
+  sessions.authenticate = async (token) => {
+    const n = calls++;
+    if ((n >= 1 && n <= 4) || n >= 6) throw Object.assign(new Error('x'), { status: 503, code: 'SESSION_UNAVAILABLE' });
+    return authenticate(token);
+  };
+  try {
+    const owner = client(CUSTOMER);
+    let expired = false;
+    owner.on('session:expired', () => { expired = true; });
+    await connected(owner);
+    const gone = nextEvent(owner, 'disconnect', 2000);
+    assert.equal(await gone, 'io server disconnect');
+    // Bắt tay + 4 lỗi + 1 thành công (đếm về 0) + đúng 5 lỗi liên tiếp nữa = 11 lượt; 4 lỗi đầu chưa đủ để ngắt.
+    assert.equal(calls, 11);
+    assert.equal(expired, false);
   } finally { stop(); }
 });
 

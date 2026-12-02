@@ -51,7 +51,8 @@ test('HTTP tổng luồng với đủ role, PostgreSQL và Redis thật', { skip
     // nếu không app dùng kết nối riêng và không thấy thay đổi quyền chưa commit.
     const accessControl = createAccessControl({ client, connect: async () => {}, namespace,
       repository: () => createRoleRepository(db) });
-    const sessionService = createSessionService({ sessions, users, permissions, accessControl });
+    // Tắt ân hạn refresh để bài "dùng lại refresh cũ" kiểm tra thu hồi ngay (ân hạn có test riêng ở refresh-session).
+    const sessionService = createSessionService({ sessions, users, permissions, accessControl, refreshReuseGraceSeconds: 0 });
     const password = 'Test-' + randomBytes(12).toString('hex');
     const passwordHash = await hashPassword(password);
     const prefix = 'flow_' + randomBytes(5).toString('hex');
@@ -248,9 +249,32 @@ test('HTTP tổng luồng với đủ role, PostgreSQL và Redis thật', { skip
       assert.equal((await request('/auth/refresh', { body: {} })).status, 401);
     });
     await t.test('rate limit Redis thật: tối đa 20/IP/15 phút và HTTP trả 429', async () => {
+      // Chỉ lần login sai được đếm: 20 lần sai/IP thì chặn; (tài khoản + IP) 10 lần; tổng theo tài khoản 100 lần/giờ.
       const fixture = digest('separate-rate-fixture');
-      for (let i = 0; i < 20; i++) assert.equal(await sessions.allowLogin(fixture), true);
-      assert.equal(await sessions.allowLogin(fixture), false);
+      const otherId = digest('other-identifier');
+      // allowLogin kiểm tra + giữ chỗ nguyên tử (mỗi lượt được phép = 1 lần sai cho tới khi releaseLoginAttempt).
+      for (let i = 0; i < 20; i++) assert.equal(await sessions.allowLogin(fixture, digest('id-' + i)), true);
+      assert.equal(await sessions.allowLogin(fixture, otherId), false);
+      // 10 lần sai từ 1 IP chỉ chặn đúng cặp (tài khoản, IP) đó; IP khác vẫn được thử tài khoản này.
+      const idFixture = digest('identifier-rate-fixture');
+      const attackerIp = digest('attacker-ip');
+      for (let i = 0; i < 10; i++) assert.equal(await sessions.allowLogin(attackerIp, idFixture), true);
+      assert.equal(await sessions.allowLogin(attackerIp, idFixture), false);
+      // Chủ tài khoản đăng nhập đúng từ IP khác: được phép, rồi trả lại lượt (bộ đếm cặp của IP đó về 0).
+      const ownerIp = digest('owner-ip');
+      assert.equal(await sessions.allowLogin(ownerIp, idFixture), true);
+      await sessions.releaseLoginAttempt(ownerIp, idFixture);
+      assert.equal(await client.exists(namespace + 'hrmss:auth:login-pair:' + idFixture + ':' + ownerIp), 0);
+      // Gửi song song: script nguyên tử nên chỉ đúng 10 lượt được giữ chỗ cho 1 cặp (tài khoản, IP).
+      const burstIp = digest('burst-ip');
+      const burstId = digest('burst-identifier');
+      const burst = await Promise.all(Array.from({ length: 30 }, () => sessions.allowLogin(burstIp, burstId)));
+      assert.equal(burst.filter(Boolean).length, 10);
+      // Trần tổng: 100 lần sai từ 10 IP (10 lần/IP) thì chặn tài khoản từ mọi IP; khóa tổng sống 1 giờ.
+      for (let ip = 1; ip < 10; ip++) for (let i = 0; i < 10; i++) await sessions.allowLogin(digest('ip-' + ip), idFixture);
+      assert.equal(await sessions.allowLogin(digest('fresh-ip'), idFixture), false);
+      const ttl = await client.ttl(namespace + 'hrmss:auth:login-identifier:' + idFixture);
+      assert.ok(ttl > 900 && ttl <= 3600);
       await client.set(namespace + 'hrmss:auth:attempt:' + digest('127.0.0.1'), '20', { EX: 900 });
       const limited = await request('/auth/login', { body: { identifier: accounts.ADMIN.username, password } });
       assert.equal(limited.status, 429); assert.equal(limited.data.code, 'LOGIN_RATE_LIMIT');

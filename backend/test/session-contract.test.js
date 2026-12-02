@@ -4,6 +4,7 @@ import { once } from 'node:events';
 import { createHash } from 'node:crypto';
 import { createApp } from '../src/app.js';
 import { createSessionService } from '../src/modules/auth/session.service.js';
+import { LOGIN_LIMITS } from '../src/modules/auth/session.repository.js';
 import { toSessionResult } from '../src/modules/auth/session.mapper.js';
 import { toOwnProfile } from '../src/modules/users/user.mapper.js';
 import { hashPassword } from '../src/shared/utils/password.js';
@@ -23,7 +24,7 @@ test('login contract, shared Bearer across endpoints and live role enforcement',
       ava_storage_reference: 'avatars/fixture.png', created_at: timestamp, updated_at: timestamp,
       password_hash: 'DO_NOT_EXPOSE' } }) });
   const sessionService = createSessionService({
-    sessions: { allowLogin: async () => true, create: async state => stored.set(state.accessHash, state.userId),
+    sessions: { allowLogin: async () => true, releaseLoginAttempt: async () => {}, create: async state => stored.set(state.accessHash, state.userId),
       find: async hash => stored.get(hash) },
     users: { findCredentialsByIdentifier: async identifier => identifier === user.username ? user : null,
       findAccountById: async () => user, updateLastLogin: async id => lastLogins.push(id), findOwnProfileByUserId: async id => id === user.user_id ? profile : null },
@@ -158,4 +159,92 @@ test('own profile supports missing optional profile and reads current permission
   assert.deepEqual(await service.me('11'), { ...data, permissions: [] });
   await assert.rejects(service.me('999'), { status: 401 });
   await assert.rejects(service.profile('999'), { status: 401 });
+});
+
+test('login rate limit: checked before password verification, failures counted per IP, per identifier+IP and per identifier', async () => {
+  const password = 'FixturePassword123!';
+  const user = { user_id: '12', username: 'rate_fixture', role_code: 'CUSTOMER', account_status: 'ACTIVE',
+    password_hash: await hashPassword(password) };
+  // Bộ đếm giả mô phỏng đúng 3 giới hạn của LOGIN_LIMITS (bỏ qua thời hạn cửa sổ).
+  const counts = new Map();
+  const calls = [];
+  let verified = 0;
+  const keysOf = (ipHash, idHash) => ({ ip: 'ip:' + ipHash, pair: 'pair:' + idHash + ':' + ipHash, id: 'id:' + idHash });
+  // Mô phỏng script Lua: kiểm tra + giữ chỗ trong cùng 1 bước đồng bộ (nguyên tử như Redis), trả lại khi đúng mật khẩu.
+  const sessions = {
+    async allowLogin(ipHash, idHash) {
+      calls.push(['check', ipHash, idHash]);
+      const k = keysOf(ipHash, idHash);
+      const ok = (counts.get(k.ip) ?? 0) < LOGIN_LIMITS.ip && (counts.get(k.pair) ?? 0) < LOGIN_LIMITS.identifierIp
+        && (counts.get(k.id) ?? 0) < LOGIN_LIMITS.identifier;
+      if (ok) for (const key of Object.values(k)) counts.set(key, (counts.get(key) ?? 0) + 1);
+      return ok;
+    },
+    async releaseLoginAttempt(ipHash, idHash) {
+      calls.push(['release', ipHash, idHash]);
+      for (const key of Object.values(keysOf(ipHash, idHash))) counts.set(key, Math.max(0, (counts.get(key) ?? 0) - 1));
+    },
+    async create() {},
+  };
+  const service = createSessionService({ sessions, jwtSecret: 'rate-limit-secret-'.padEnd(40, 'x'), users: {
+    async findCredentialsByIdentifier(identifier) { verified += 1; return identifier === user.username ? user : null; },
+    async updateLastLogin() {},
+  } });
+  assert.deepEqual({ ...LOGIN_LIMITS }, { ip: 20, identifierIp: 10, identifier: 100, windowSeconds: 900, identifierWindowSeconds: 3600 });
+  // Login đúng không bị đếm.
+  for (let i = 0; i < 12; i++) await service.login({ identifier: user.username, password }, '10.0.0.1');
+  assert.equal(calls.filter(([kind]) => kind === 'release').length, 12);
+  assert.ok([...counts.values()].every((n) => n === 0));
+  // Identifier chuẩn hóa (trim + chữ thường) trước khi băm; không lưu identifier thô.
+  const idHash = calls[0][2];
+  assert.match(idHash, /^[0-9a-f]{64}$/);
+  assert.ok(!calls.flat().includes(user.username));
+  // Kẻ tấn công sai 10 lần từ 1 IP: chính IP đó bị chặn với tài khoản này (cả mật khẩu đúng), trước khi đọc tài khoản.
+  for (let i = 0; i < 10; i++) {
+    await assert.rejects(service.login({ identifier: ' RATE_FIXTURE ', password: 'WrongPassword123!' }, '10.6.6.6'),
+      { status: 401 });
+  }
+  const before = verified;
+  await assert.rejects(service.login({ identifier: user.username, password }, '10.6.6.6'),
+    { status: 429, code: 'LOGIN_RATE_LIMIT' });
+  assert.equal(verified, before);
+  // ...nhưng không khóa được chủ tài khoản: đăng nhập từ IP khác vẫn thành công.
+  await service.login({ identifier: user.username, password }, '10.0.0.1');
+  // Trần tổng theo tài khoản (nhiều IP): chạm 100 lần sai / giờ thì chặn từ mọi IP, kể cả IP mới.
+  counts.set('id:' + idHash, LOGIN_LIMITS.identifier - 1);
+  await assert.rejects(service.login({ identifier: user.username, password: 'WrongPassword123!' }, '10.7.7.7'), { status: 401 });
+  await assert.rejects(service.login({ identifier: user.username, password }, '10.8.8.8'),
+    { status: 429, code: 'LOGIN_RATE_LIMIT' });
+  // Tài khoản không tồn tại: cùng 401 khi sai, cùng 429 khi vượt giới hạn (không lộ tài khoản có thật), IP khác vẫn 401.
+  for (let i = 0; i < 10; i++) {
+    await assert.rejects(service.login({ identifier: 'ghost_user', password }, '10.1.0.1'), { status: 401 });
+  }
+  await assert.rejects(service.login({ identifier: 'ghost_user', password }, '10.1.0.1'),
+    { status: 429, code: 'LOGIN_RATE_LIMIT' });
+  await assert.rejects(service.login({ identifier: 'ghost_user', password }, '10.1.0.2'), { status: 401 });
+  // Giới hạn theo IP vẫn giữ: 20 lần sai từ 1 IP (nhiều tài khoản khác nhau) thì IP đó bị chặn với mọi tài khoản.
+  for (let i = 0; i < 20; i++) {
+    await assert.rejects(service.login({ identifier: 'spray_' + i, password }, '10.2.0.1'), { status: 401 });
+  }
+  await assert.rejects(service.login({ identifier: user.username, password }, '10.2.0.1'),
+    { status: 429, code: 'LOGIN_RATE_LIMIT' });
+  // Gửi song song (burst): lượt được giữ chỗ trước khi băm mật khẩu nên đúng 10 request được thử, phần còn lại 429.
+  const burst = await Promise.allSettled(Array.from({ length: 30 }, () =>
+    service.login({ identifier: 'burst_target', password: 'WrongPassword123!' }, '10.3.0.1')));
+  assert.equal(burst.filter((r) => r.reason?.status === 401).length, LOGIN_LIMITS.identifierIp);
+  assert.equal(burst.filter((r) => r.reason?.status === 429).length, 30 - LOGIN_LIMITS.identifierIp);
+});
+
+test('refresh passes the configured reuse grace window to the atomic rotation', async () => {
+  const user = { user_id: '13', username: 'grace_fixture', role_code: 'CUSTOMER', account_status: 'ACTIVE' };
+  const rotations = [];
+  const sessions = {
+    async findRefresh() { return { userId: '13', familyId: 'f'.repeat(64), generation: 'g' }; },
+    async rotate(args) { rotations.push(args); return 60_000; },
+  };
+  const users = { async findAccountById() { return user; } };
+  const token = 'a'.repeat(64);
+  await createSessionService({ sessions, users, refreshReuseGraceSeconds: 45 }).refresh(token);
+  await createSessionService({ sessions, users }).refresh(token);
+  assert.deepEqual(rotations.map((r) => r.graceSeconds), [45, env.REFRESH_REUSE_GRACE_SECONDS]);
 });

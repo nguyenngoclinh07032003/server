@@ -204,7 +204,8 @@ export function createDispatchRepository(context) {
     // requireOpen: đơn phải đã mở cho thợ tự nhận. Thợ phụ thêm bằng addSupport.
     // Trả assignment_id, hoặc null nếu đơn không còn hợp lệ (người khác vừa nhận).
     // Lưu ý: from = 'ASSIGNED' (đổi thợ) thì không đổi trạng thái đơn, không ghi lịch sử; đơn chưa có lượt đến thì tạo lượt 1.
-    async createAssignment({ requestId, technicianId, assignedBy, source, note, changedBy, reason, from = 'RECEIVED', requireOpen = false }) {
+    // officeNote: lý do nội bộ của văn phòng (cột office_note, chỉ văn phòng xem qua listAssignments); không có thì bỏ qua.
+    async createAssignment({ requestId, technicianId, assignedBy, source, note, changedBy, reason, officeNote = null, from = 'RECEIVED', requireOpen = false }) {
       const request = await Request.findOne({ ...options, where: { request_id: requestId }, lock: Transaction.LOCK.UPDATE });
       if (!request || request.request_status !== from) return null;
       if (requireOpen && !request.opened_to_technicians_at) return null;
@@ -224,6 +225,14 @@ export function createDispatchRepository(context) {
         visit_id: visit.visit_id, technician_id: technicianId, assigned_by: assignedBy, assigned_at: new Date(),
         assignment_source: source, assignment_status: 'ACTIVE', notes: note, assignment_role: 'LEAD',
       }, { ...options });
+      // Cột office_note không khai trong model Sequelize: các truy vấn đọc phân công khác không tự SELECT cột này
+      // (DB chưa chạy phần schema mới vẫn chạy được); chỉ ghi khi văn phòng có nhập lý do.
+      if (officeNote) {
+        await database.query(
+          'UPDATE hrmss.technician_assignment SET office_note = :officeNote WHERE assignment_id = :assignmentId',
+          { ...options, replacements: { officeNote, assignmentId: created.assignment_id } },
+        );
+      }
       if (from !== 'ASSIGNED') {
         await Request.update({ request_status: 'ASSIGNED' }, { ...options, where: { request_id: requestId } });
         await History.create(
@@ -232,6 +241,26 @@ export function createDispatchRepository(context) {
         );
       }
       return created.assignment_id;
+    },
+
+    // Lịch sử phân công của đơn (mọi lượt đến, mọi trạng thái) cho văn phòng, cũ trước (assigned_at rồi assignment_id).
+    // Gồm cả office_note (lý do nội bộ của văn phòng) — không dùng truy vấn này cho màn hình khách / thợ.
+    listAssignments(requestId) {
+      return database.query(`
+        SELECT a.assignment_id, a.visit_id, v.visit_number, a.technician_id,
+               COALESCE(ti.full_name, tu.username) AS technician_name, tu.employee_code,
+               a.assignment_role, a.assignment_status, a.assignment_source,
+               a.assigned_by AS assigned_by_id, COALESCE(bi.full_name, bu.username) AS assigned_by_name,
+               a.assigned_at, a.ended_at, a.end_reason, a.office_note
+        FROM hrmss.technician_assignment a
+        JOIN hrmss.repair_visit v ON v.visit_id = a.visit_id
+        LEFT JOIN hrmss.user_account tu ON tu.user_id = a.technician_id
+        LEFT JOIN hrmss.user_information ti ON ti.user_id = a.technician_id
+        LEFT JOIN hrmss.user_account bu ON bu.user_id = a.assigned_by
+        LEFT JOIN hrmss.user_information bi ON bi.user_id = a.assigned_by
+        WHERE v.request_id = :requestId
+        ORDER BY a.assigned_at ASC NULLS LAST, a.assignment_id ASC`,
+      { ...options, replacements: { requestId }, type: QueryTypes.SELECT });
     },
 
     // Đơn đang ASSIGNED về lại RECEIVED (thợ cũ không còn làm được, ví dụ khách đổi giờ trùng lịch thợ).

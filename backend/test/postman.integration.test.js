@@ -43,7 +43,9 @@ test('Postman cốt lõi chạy đúng thứ tự với PostgreSQL/Redis thật'
         await users.insertProfile({ userId: id, full_name: 'Postman fixture', phone: '0900000004' });
       }
       const sessions = createSessionRepository({ client, connect: async () => {}, namespace });
-      server = createApp({ sessionService: createSessionService({ sessions, users,
+      // Collection gửi lại refresh cũ ngay (bước 05 nhận 200 trong ân hạn hoặc 401): tắt ân hạn để luôn kiểm tra nhánh
+      // phát hiện replay (401 + thu hồi nhóm, bước 06 cũng 401).
+      server = createApp({ sessionService: createSessionService({ sessions, users, refreshReuseGraceSeconds: 0,
         permissions: createPermissionRepository(db) }) }).listen(0, '127.0.0.1');
       await once(server, 'listening');
       variables.set('base_url', `http://127.0.0.1:${server.address().port}/api/v1`);

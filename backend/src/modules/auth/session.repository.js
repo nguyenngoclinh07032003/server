@@ -12,10 +12,26 @@ const accessKey = hash => prefix + hash;
 const familyKey = id => prefix + 'family:' + id;
 // refreshKey: khóa lưu trạng thái của một refresh token (theo bản băm).
 const refreshKey = hash => prefix + 'refresh:' + hash;
+// refreshGraceKey: đánh dấu refresh token vừa bị xoay; còn khóa này (TTL = thời gian ân hạn) thì gửi lại không bị coi là đánh cắp.
+const refreshGraceKey = hash => prefix + 'refresh-grace:' + hash;
 // generationKey: khóa lưu "phiên bản thu hồi" của một user; đổi giá trị này là mọi phiên cũ mất hiệu lực.
 const generationKey = id => prefix + 'generation:' + id;
 // blacklistKey: khóa đánh dấu đã thu hồi; type = 'access' | 'refresh' | 'family', id = bản băm hoặc familyId.
 const blacklistKey = (type, id) => prefix + 'blacklist:' + type + ':' + id;
+// Bộ đếm login sai: theo IP (giữ tên khóa cũ 'attempt:'), theo cặp (identifier đã băm + IP đã băm)
+// và tổng theo identifier đã băm (mọi IP).
+const loginAttemptKey = ipHash => prefix + 'attempt:' + ipHash;
+const loginPairKey = (idHash, ipHash) => prefix + 'login-pair:' + idHash + ':' + ipHash;
+const loginIdentifierKey = idHash => prefix + 'login-identifier:' + idHash;
+// Giới hạn login sai (chỉ lần sai mới bị đếm):
+// - ip: 20 lần / IP / 15 phút (một nguồn thử nhiều tài khoản);
+// - identifierIp: 10 lần / (tài khoản + IP) / 15 phút — một nguồn chỉ tự chặn mình với tài khoản đó,
+//   không khóa được chủ tài khoản đang đăng nhập từ IP khác;
+// - identifier: 100 lần / tài khoản / 1 giờ trên mọi IP — trần chống dò mật khẩu phân tán, muốn chạm phải dùng
+//   ít nhất 10 IP (mỗi IP tối đa 10 lần / 15 phút), nên một nguồn đơn lẻ không khóa được người dùng.
+export const LOGIN_LIMITS = Object.freeze({
+  ip: 20, identifierIp: 10, identifier: 100, windowSeconds: 900, identifierWindowSeconds: 3600,
+});
 
 
 // BL (blacklist) ghi token/nhóm bị thu hồi; TTL là thời gian hiệu lực còn lại.
@@ -104,8 +120,12 @@ export function createSessionRepository({ client = redis, connect = connectRedis
     },
     
     // Đổi cặp token nguyên tử: đưa refresh cũ vào BL rồi lưu token mới với TTL còn lại.
-    // Hai lần refresh đồng thời: lần sau thấy token đã dùng sẽ thu hồi cả nhóm.
-    async rotate({ previousHash, refreshHash, accessHash, state, accessSeconds }) {
+    // Thời gian ân hạn (graceSeconds): refresh vừa xoay chưa quá graceSeconds mà được gửi lại (2 tab refresh cùng lúc,
+    // app mất response do mạng yếu) thì cấp thêm một cặp token cùng nhóm thay vì coi là bị đánh cắp.
+    // Token cấp trong ân hạn được ghi là token phụ hợp lệ (field 'alt:<hash>' của nhóm) để tab nào giữ cookie
+    // cuối cùng cũng refresh tiếp được. Quá ân hạn mà dùng lại thì thu hồi cả nhóm như trước.
+    // Trả về TTL (ms) còn lại của nhóm; 0 = nhóm hết hạn/bị thu hồi; -1 = dùng lại sau ân hạn (đã thu hồi nhóm).
+    async rotate({ previousHash, refreshHash, accessHash, state, accessSeconds, graceSeconds = 0 }) {
       return evaluate(`${blacklistLua}
         -- Nhóm hết hạn, có BL hoặc sai generation thì không được cấp token mới.
         local ttl = redis.call('PTTL', KEYS[1])
@@ -113,18 +133,38 @@ export function createSessionRepository({ client = redis, connect = connectRedis
           or (redis.call('GET', KEYS[2]) or '') ~= ARGV[1] then
           blacklist(KEYS[5], KEYS[6], 'revoked'); return 0
         end
-        -- Refresh cũ đã dùng: thu hồi nhóm, bao gồm cả access token vừa được cấp trước đó.
-        if redis.call('EXISTS', KEYS[6]) == 1 or redis.call('HGET', KEYS[1], 'current') ~= ARGV[2] then
+        local altPrevious = 'alt:' .. ARGV[2]
+        local isCurrent = redis.call('HGET', KEYS[1], 'current') == ARGV[2]
+        local isAlt = redis.call('HEXISTS', KEYS[1], altPrevious) == 1
+        if redis.call('EXISTS', KEYS[6]) == 1 or not (isCurrent or isAlt) then
+          -- Refresh vừa xoay trong ân hạn: cấp cặp mới cùng nhóm, không đổi current và không thu hồi.
+          if redis.call('EXISTS', KEYS[8]) == 1 then
+            redis.call('HSET', KEYS[1], 'alt:' .. ARGV[3], '1')
+            redis.call('SET', KEYS[3], ARGV[4], 'PX', ttl)
+            redis.call('SET', KEYS[4], ARGV[4], 'PX', math.min(ttl, tonumber(ARGV[5])*1000))
+            return ttl
+          end
+          -- Quá ân hạn: coi là bị đánh cắp, thu hồi nhóm (kể cả access token vừa được cấp trước đó).
           revokeFamily(KEYS[1], KEYS[7], 'refresh_reuse'); return -1
         end
         -- Giữ mốc hết hạn tuyệt đối của nhóm; không kéo dài thêm 7 ngày khi rotation.
         blacklist(KEYS[5], KEYS[6], 'rotated')
-        redis.call('HSET', KEYS[1], 'current', ARGV[3])
+        -- Đánh dấu thời điểm xoay: khóa ân hạn tự hết sau graceSeconds.
+        local graceMs = math.min(ttl, tonumber(ARGV[6]) * 1000)
+        if graceMs > 0 then redis.call('SET', KEYS[8], '1', 'PX', graceMs) end
+        if isCurrent then
+          redis.call('HSET', KEYS[1], 'current', ARGV[3])
+        else
+          redis.call('HDEL', KEYS[1], altPrevious)
+          redis.call('HSET', KEYS[1], 'alt:' .. ARGV[3], '1')
+        end
         redis.call('SET', KEYS[3], ARGV[4], 'PX', ttl)
         redis.call('SET', KEYS[4], ARGV[4], 'PX', math.min(ttl, tonumber(ARGV[5])*1000))
         return ttl`, [familyKey(state.familyId), generationKey(state.userId), refreshKey(refreshHash), accessKey(accessHash),
-        refreshKey(previousHash), blacklistKey('refresh', previousHash), blacklistKey('family', state.familyId)],
-      [state.generation, previousHash, refreshHash, JSON.stringify(state), accessSeconds]);
+        refreshKey(previousHash), blacklistKey('refresh', previousHash), blacklistKey('family', state.familyId),
+        refreshGraceKey(previousHash)],
+      [state.generation, previousHash, refreshHash, JSON.stringify(state), accessSeconds,
+        Math.max(0, Math.floor(Number(graceSeconds) || 0))]);
     },
 
     // Ghi BL nhóm và refresh token được chỉ định, rồi xóa nhóm phiên đang hoạt động.
@@ -186,9 +226,36 @@ export function createSessionRepository({ client = redis, connect = connectRedis
       return revokedFamilies.size;
     },
 
-    // Giới hạn 20 lần login/IP trong 15 phút.
-    allowLogin(hash) {
-      return allowAttempt(prefix + 'attempt:' + hash, 20, 900);
+    // Kiểm tra VÀ giữ chỗ 1 lượt thử trong cùng 1 script nguyên tử cho 3 giới hạn của LOGIN_LIMITS: theo IP,
+    // theo (tài khoản + IP) và tổng theo tài khoản. Còn lượt thì tăng cả 3 bộ đếm ngay (trước khi băm mật khẩu)
+    // để nhiều request gửi song song không cùng lọt qua bước kiểm tra (check-then-act); hết lượt thì không tăng.
+    // Mỗi bộ đếm có cửa sổ cố định riêng (15 phút cho IP và cặp tài khoản + IP, 1 giờ cho tổng theo tài khoản)
+    // tính từ lượt đầu, không gia hạn. Login đúng mật khẩu thì service gọi releaseLoginAttempt để trả lại lượt,
+    // nên chỉ lần sai mới còn bị tính (tài khoản không tồn tại cũng bị tính như thường, không lộ tài khoản có thật).
+    async allowLogin(ipHash, identifierHash) {
+      const idHash = identifierHash ?? '';
+      return Number(await evaluate(`
+        for i = 1, #KEYS do
+          if tonumber(redis.call('GET', KEYS[i]) or '0') >= tonumber(ARGV[i]) then return 0 end
+        end
+        for i = 1, #KEYS do
+          if redis.call('INCR', KEYS[i]) == 1 then redis.call('EXPIRE', KEYS[i], ARGV[#KEYS + i]) end
+        end
+        return 1`, [loginAttemptKey(ipHash), loginPairKey(idHash, ipHash), loginIdentifierKey(idHash)],
+      [LOGIN_LIMITS.ip, LOGIN_LIMITS.identifierIp, LOGIN_LIMITS.identifier,
+        LOGIN_LIMITS.windowSeconds, LOGIN_LIMITS.windowSeconds, LOGIN_LIMITS.identifierWindowSeconds])) === 1;
+    },
+
+    // Trả lại lượt đã giữ bởi allowLogin khi mật khẩu đúng (kể cả tài khoản bị khóa / ngừng hoạt động):
+    // giảm cả 3 bộ đếm, không xuống dưới 0, giữ nguyên thời hạn; bộ đếm về 0 thì xóa.
+    async releaseLoginAttempt(ipHash, identifierHash) {
+      const idHash = identifierHash ?? '';
+      await evaluate(`
+        for i = 1, #KEYS do
+          local current = tonumber(redis.call('GET', KEYS[i]) or '0')
+          if current <= 1 then redis.call('DEL', KEYS[i]) else redis.call('DECR', KEYS[i]) end
+        end
+        return 1`, [loginAttemptKey(ipHash), loginPairKey(idHash, ipHash), loginIdentifierKey(idHash)], []);
     },
 
     // Giới hạn 10 lần đăng ký/IP trong 1 giờ; mỗi lần đăng ký tốn scrypt (CPU/RAM).

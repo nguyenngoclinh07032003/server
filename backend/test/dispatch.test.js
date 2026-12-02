@@ -150,6 +150,7 @@ function officeRepo({ status = 'RECEIVED', active = null, rows = [row(54), row(5
     async countActiveJobs() { return 0; },
     async endAssignment(id, reason) { state.ended.push([id, reason]); },
     async createAssignment(a) { state.assignments.push(a); state.status = 'ASSIGNED'; return 88; },
+    async listAssignments(id) { state.listedFor = id; return state.history ?? []; },
   };
 }
 
@@ -194,6 +195,8 @@ test('Văn phòng: xem thợ phù hợp và gán thợ (MANAGER); thợ không �
     assert.deepEqual(ok.body.data, { request_id: 9, request_status: 'ASSIGNED', assignment_id: 88, technician_id: 55, assignment_source: 'MANAGER', reassigned: false });
     const a = repo.state.assignments[0];
     assert.deepEqual([a.technicianId, a.assignedBy, a.source, a.from], ['55', '30', 'MANAGER', 'RECEIVED']);
+    // Không gửi reason -> giữ lý do / ghi chú mặc định, không có office_note.
+    assert.deepEqual([a.reason, a.note, a.officeNote], ['Văn phòng phân công thợ', 'Văn phòng phân công', undefined]);
     assert.deepEqual(sent, [['users', '55', 'JOB_ASSIGNED'], ['customer', '9', 'TECH_ASSIGNED']]);
   } finally { server.close(); }
 });
@@ -203,11 +206,19 @@ test('Văn phòng: đổi thợ khi thợ cũ chưa xuất phát; đã xuất ph
   const repo = officeRepo({ status: 'ASSIGNED', active: { assignment_id: 5, technician_id: '56', travel_started_at: null, visit: { visit_status: 'SCHEDULED' } } });
   const { server, call } = await startOffice(repo, sent);
   try {
-    const ok = await call('/9/assign', { method: 'POST', body: { technician_id: 54 } });
+    // reason dài quá 500 ký tự / trường lạ -> 400, chưa đổi gì.
+    assert.equal((await call('/9/assign', { method: 'POST', body: { technician_id: 54, reason: 'x'.repeat(501) } })).status, 400);
+    assert.equal(repo.state.ended.length, 0);
+    const ok = await call('/9/assign', { method: 'POST', body: { technician_id: 54, reason: '  Thợ cũ báo ốm <script>alert(1)</script> ' } });
     assert.equal(ok.status, 200);
     assert.equal(ok.body.data.reassigned, true);
+    // Lý do (đã lọc thẻ) chỉ lưu vào office_note của phân công mới; end_reason của phân công cũ (thợ cũ xem),
+    // reason (timeline khách xem) và note (thợ mới xem) giữ câu mặc định, không chứa chữ văn phòng nhập.
     assert.deepEqual(repo.state.ended, [[5, 'Văn phòng đổi thợ']]);
-    assert.equal(repo.state.assignments[0].from, 'ASSIGNED');
+    const created = repo.state.assignments[0];
+    assert.equal(created.from, 'ASSIGNED');
+    assert.equal(created.officeNote, 'Thợ cũ báo ốm');
+    assert.deepEqual([created.reason, created.note], ['Văn phòng phân công thợ', 'Văn phòng phân công']);
     assert.deepEqual(sent[0], ['users', '56', 'JOB_REASSIGNED']);
   } finally { server.close(); }
 
@@ -223,6 +234,49 @@ test('Văn phòng: đổi thợ khi thợ cũ chưa xuất phát; đã xuất ph
       assert.deepEqual([r.status, r.body.code], [409, code]);
     } finally { s.close(); }
   }
+});
+
+test('Văn phòng: lịch sử phân công của đơn (kèm office_note) chỉ cho người điều phối; đơn không có -> 404', async () => {
+  const repo = officeRepo({ status: 'ASSIGNED' });
+  // Dòng thô như dispatch.repository.listAssignments trả (BIGINT dạng chuỗi, thời gian UTC không múi giờ), đã xếp cũ trước.
+  repo.state.history = [
+    {
+      assignment_id: '5', visit_id: '70', visit_number: 1, technician_id: '56', technician_name: 'Thợ 56', employee_code: 'T56',
+      assignment_role: 'LEAD', assignment_status: 'CANCELLED', assignment_source: 'SELF_ACCEPT', assigned_by_id: '56', assigned_by_name: 'Thợ 56',
+      assigned_at: '2026-12-01 02:00:00', ended_at: '2026-12-01 03:00:00', end_reason: 'Văn phòng đổi thợ', office_note: null,
+    },
+    {
+      assignment_id: '88', visit_id: '70', visit_number: 1, technician_id: '54', technician_name: 'Thợ 54', employee_code: 'T54',
+      assignment_role: 'LEAD', assignment_status: 'ACTIVE', assignment_source: 'MANAGER', assigned_by_id: '30', assigned_by_name: 'Quản lý',
+      assigned_at: '2026-12-01 03:00:00', ended_at: null, end_reason: null, office_note: 'Thợ cũ báo ốm',
+    },
+  ];
+  const { server, call } = await startOffice(repo);
+  try {
+    // Thợ và nhân viên văn phòng không có request.manage -> 403, không đọc repo.
+    assert.equal((await call('/9/assignments', { token: tokens.TECH })).status, 403);
+    assert.equal((await call('/9/assignments', { token: tokens.STAFF })).status, 403);
+    assert.equal(repo.state.listedFor, undefined);
+    assert.equal((await call('/abc/assignments')).status, 400);
+    const missing = await call('/999/assignments');
+    assert.deepEqual([missing.status, missing.body.code], [404, 'REQUEST_NOT_FOUND']);
+
+    const ok = await call('/9/assignments');
+    assert.deepEqual([ok.status, ok.body.code], [200, 'ASSIGNMENTS_RETRIEVED']);
+    assert.equal(repo.state.listedFor, '9');
+    assert.deepEqual(ok.body.data.items, [
+      {
+        assignment_id: 5, visit_id: 70, visit_number: 1, technician_id: 56, technician_name: 'Thợ 56', employee_code: 'T56',
+        assignment_role: 'LEAD', assignment_status: 'CANCELLED', assignment_source: 'SELF_ACCEPT', assigned_by_id: 56, assigned_by_name: 'Thợ 56',
+        assigned_at: '2026-12-01T02:00:00.000Z', ended_at: '2026-12-01T03:00:00.000Z', end_reason: 'Văn phòng đổi thợ', office_note: null,
+      },
+      {
+        assignment_id: 88, visit_id: 70, visit_number: 1, technician_id: 54, technician_name: 'Thợ 54', employee_code: 'T54',
+        assignment_role: 'LEAD', assignment_status: 'ACTIVE', assignment_source: 'MANAGER', assigned_by_id: 30, assigned_by_name: 'Quản lý',
+        assigned_at: '2026-12-01T03:00:00.000Z', ended_at: null, end_reason: null, office_note: 'Thợ cũ báo ốm',
+      },
+    ]);
+  } finally { server.close(); }
 });
 
 test('Thợ bật / tắt nhận việc; đang tắt thì không tự nhận đơn được', async () => {

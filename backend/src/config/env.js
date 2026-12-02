@@ -24,6 +24,9 @@ const schema = z.object({
   JWT_SECRET: z.string().default(''),
   REFRESH_COOKIE_SECURE: z.enum(['true', 'false']).optional(),
   REFRESH_COOKIE_SAME_SITE: z.enum(['lax', 'strict', 'none']).default('lax'),
+  // Ân hạn (giây) khi refresh token vừa xoay bị gửi lại (2 tab refresh cùng lúc, app mất response):
+  // trong ân hạn cấp cặp token mới cùng nhóm; quá ân hạn mới coi là đánh cắp và thu hồi cả nhóm. 0 = tắt.
+  REFRESH_REUSE_GRACE_SECONDS: z.coerce.number().int().min(0).max(300).default(30),
   DB_HOST: z.string().min(1).default('127.0.0.1'),
   DB_PORT: z.coerce.number().int().min(1).max(65535).default(5432),
   DB_USER: z.string().min(1).default('postgres'),

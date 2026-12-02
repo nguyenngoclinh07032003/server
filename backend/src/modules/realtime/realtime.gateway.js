@@ -12,6 +12,10 @@ import { ID_PATTERN } from '../../shared/utils/validation.js';
 export const REALTIME_PATH = '/api/socket.io';
 // REAUTH_MS: cứ 60 giây kiểm tra lại token và quyền của mỗi kết nối.
 const REAUTH_MS = 60 * 1000;
+// REAUTH_MAX_FAILURES: số lần xác thực lại LIÊN TIẾP lỗi tạm thời (503 Redis lỗi, lỗi khác không phải 401) tối đa
+// trước khi ngắt socket (~5 phút với REAUTH_MS). Không xác minh được phiên quá lâu thì không thể biết token đã bị thu hồi
+// hay chưa, nên ngắt để người đã bị thu hồi không nhận sự kiện mãi; client tự kết nối lại (bắt tay xác thực lại từ đầu).
+export const REAUTH_MAX_FAILURES = 5;
 // TOKEN_PATTERN: token chỉ gồm chữ, số, _ . - và dài tối đa 2048 ký tự (chặn chuỗi rác trước khi kiểm tra).
 const TOKEN_PATTERN = /^[A-Za-z0-9_.-]{1,2048}$/;
 // ID_PATTERN: mã đơn phải là số dương tối đa 19 chữ số, không bắt đầu bằng 0.
@@ -74,13 +78,15 @@ function handshakeError(code, message) {
  *  - Mỗi tài khoản tự vào phòng user:<id>; vào phòng request:<id> qua 'request:subscribe' sau khi kiểm tra quyền.
  *  - Người có request.manage / request.read_all tự vào phòng office (nhận request:status / request:updated của mọi đơn)
  *    và subscribe được đơn bất kỳ; mất quyền thì rời phòng ở lần xác thực lại kế tiếp.
- *  - Mỗi reauthMs xác thực lại token (hết hạn / logout / khóa -> ngắt) và kiểm tra lại quyền các phòng đơn đang nghe.
+ *  - Mỗi reauthMs xác thực lại token (hết hạn / logout / khóa -> session:expired + ngắt; lỗi tạm thời liên tiếp
+ *    maxReauthFailures lần -> chỉ ngắt) và kiểm tra lại quyền các phòng đơn đang nghe.
  */
 export function createRealtimeGateway(httpServer, {
   sessionService = createSessionService(),
   repository = createRealtimeRepository,
   hub = realtimeHub,
   reauthMs = REAUTH_MS,
+  maxReauthFailures = REAUTH_MAX_FAILURES,
 } = {}) {
   const io = new Server(httpServer, {
     path: REALTIME_PATH,
@@ -98,6 +104,8 @@ export function createRealtimeGateway(httpServer, {
       socket.data.account = await sessionService.authenticate(token);
       socket.data.token = token;
       socket.data.requests = new Set();
+      // Số lần xác thực lại lỗi tạm thời liên tiếp (về 0 khi xác thực lại thành công).
+      socket.data.reauthFailures = 0;
       socket.data.office = await canManageRequests(sessionService, socket.data.account);
       return next();
     } catch (error) {
@@ -120,9 +128,25 @@ export function createRealtimeGateway(httpServer, {
       try {
         const account = await sessionService.authenticate(socket.data.token);
         syncOfficeRoom(socket, await canManageRequests(sessionService, account));
+        socket.data.reauthFailures = 0;
       } catch (error) {
-        socket.emit('session:expired', { code: error.code ?? 'UNAUTHENTICATED' });
-        socket.disconnect(true);
+        // Chỉ 401 (token hết hạn / bị thu hồi / tài khoản bị khóa) mới là phiên hết hạn thật -> ngắt.
+        // 503 (Redis lỗi) hoặc lỗi tạm thời khác: giữ kết nối, bỏ qua lượt này và thử lại ở lần kế tiếp;
+        // lỗi liên tiếp maxReauthFailures lần thì ngắt (không phát session:expired).
+        if (error?.status === 401) {
+          socket.emit('session:expired', { code: error.code ?? 'UNAUTHENTICATED' });
+          socket.disconnect(true);
+          return;
+        }
+        socket.data.reauthFailures += 1;
+        const meta = { userId, code: error?.code ?? 'UNKNOWN', status: error?.status, failures: socket.data.reauthFailures };
+        // Lỗi kéo dài: ngắt KHÔNG gửi session:expired (client không đăng xuất), chỉ kết nối lại khi dịch vụ ổn.
+        if (socket.data.reauthFailures >= maxReauthFailures) {
+          log.warn('Socket disconnected after repeated re-auth failures', meta);
+          socket.disconnect(true);
+          return;
+        }
+        log.warn('Socket re-auth deferred', meta);
         return;
       }
       for (const requestId of socket.data.requests) {

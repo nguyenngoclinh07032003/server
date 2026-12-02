@@ -146,6 +146,10 @@ Sửa:
 
 - `DB_PASSWORD=` → dán chuỗi vừa tạo
 - `CORS_ORIGIN=` → `http://<VPS_IP>` (địa chỉ trình duyệt mở FE, không có cổng)
+- `JWT_SECRET=` → chuỗi ngẫu nhiên ≥ 32 ký tự (`openssl rand -base64 48`). **Bắt buộc**: thiếu thì `docker compose` dừng với lỗi `JWT_SECRET is required`; backend production cũng từ chối khởi động nếu thiếu hoặc ngắn hơn 32 ký tự.
+- `docker-compose.yml` mặc định `NODE_ENV=production` và `REFRESH_COOKIE_SECURE=true` (cookie refresh chỉ gửi qua HTTPS). Nếu tạm chạy qua HTTP thường bằng IP (chưa có domain/HTTPS), đặt rõ `NODE_ENV=development` và `REFRESH_COOKIE_SECURE=false` trong `.env`; có HTTPS thì xóa hai dòng này.
+- `REFRESH_REUSE_GRACE_SECONDS` (tùy chọn, mặc định 30): ân hạn khi refresh token vừa xoay bị gửi lại (2 tab / app mất response) trước khi coi là bị đánh cắp.
+- Chỉ chạy **một** container `backend` (không `--scale backend=N`): Socket.IO chưa dùng Redis adapter. Tác vụ định kỳ (scheduler) đã có khóa phân tán trên Redis nên nếu lỡ chạy nhiều bản thì mỗi lượt chỉ một bản chạy; muốn tắt hẳn ở một bản thì đặt `SCHEDULER_ENABLED=false`.
 
 Lưu: `Ctrl+O`, `Enter`, thoát: `Ctrl+X`. Rồi: `chmod 600 .env`
 
@@ -259,4 +263,4 @@ Trong `docker-compose.yml` của repo FE, cho container FE (ví dụ `hrmss-fron
 
 1. Trỏ bản ghi A của domain về IP VPS.
 2. Caddyfile: thay `:80` bằng `ten-mien.com`, reload Caddy (tự lấy chứng chỉ Let's Encrypt).
-3. `server/.env`: `NODE_ENV=production`, `REFRESH_COOKIE_SECURE=true`, `CORS_ORIGIN=https://ten-mien.com`, rồi `docker compose up -d backend`.
+3. `server/.env`: `CORS_ORIGIN=https://ten-mien.com`, xóa các dòng `NODE_ENV=development` / `REFRESH_COOKIE_SECURE=false` nếu đã đặt lúc chạy HTTP (mặc định compose là `production` + Secure), có `JWT_SECRET`, rồi `docker compose up -d backend`.

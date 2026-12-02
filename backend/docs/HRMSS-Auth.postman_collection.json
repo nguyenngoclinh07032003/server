@@ -40,6 +40,10 @@
     {
       "key": "run_id",
       "value": ""
+    },
+    {
+      "key": "refresh_reuse_grace_seconds",
+      "value": "30"
     }
   ],
   "item": [
@@ -1499,6 +1503,7 @@
                   "pm.test('HTTP 200', function () { pm.expect(pm.response.code).to.eql(200); });",
                   "pm.collectionVariables.set('cookie_before_rotation', pm.collectionVariables.get('cookie_ADMIN'));",
                   "pm.collectionVariables.set('access_before_rotation', pm.collectionVariables.get('token_ADMIN'));",
+                  "pm.collectionVariables.set('rotated_at', String(Date.now()));",
                   "const result = pm.response.json().data;",
                   "const claims = JSON.parse(atob(result.access_token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));",
                   "const cookie = pm.response.headers.get('Set-Cookie') || '';",
@@ -1592,7 +1597,7 @@
               "type": "noauth"
             },
             "url": "{{base_url}}/auth/refresh",
-            "description": "Kỳ vọng HTTP 401. Chạy theo thứ tự trong collection.",
+            "description": "Refresh token cũ (đã xoay ở bước 03) gửi lại. Server có ân hạn REFRESH_REUSE_GRACE_SECONDS (mặc định 30 giây): còn trong ân hạn → HTTP 200 (cặp token mới cùng nhóm, KHÔNG thu hồi); quá ân hạn hoặc server đặt REFRESH_REUSE_GRACE_SECONDS=0 → HTTP 401 và thu hồi cả nhóm. Muốn kiểm tra phát hiện replay khi chạy liền mạch: chạy server với REFRESH_REUSE_GRACE_SECONDS=0, hoặc đặt Delay của Runner để bước này chạy sau ân hạn. Biến collection refresh_reuse_grace_seconds (mặc định 30) phải khớp cấu hình server. Bước 06 kiểm tra theo kết quả bước này.",
             "body": {
               "mode": "raw",
               "raw": "{}",
@@ -1609,8 +1614,18 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('HTTP 401', function () { pm.expect(pm.response.code).to.eql(401); });",
-                  ""
+                  "// Ân hạn của server (giây): khớp REFRESH_REUSE_GRACE_SECONDS, mặc định 30.",
+                  "const graceSeconds = Number(pm.collectionVariables.get('refresh_reuse_grace_seconds') || 30);",
+                  "const elapsedMs = Date.now() - Number(pm.collectionVariables.get('rotated_at') || 0);",
+                  "pm.test('HTTP 200 trong ân hạn hoặc 401 (phát hiện dùng lại)', function () { pm.expect([200, 401].includes(pm.response.code)).to.eql(true); });",
+                  "if (pm.response.code === 200) {",
+                  "  pm.test('200 chỉ hợp lệ khi còn trong ân hạn (cho lệch 5 giây)', function () {",
+                  "    if (!(graceSeconds > 0 && elapsedMs < (graceSeconds + 5) * 1000)) throw new Error('Refresh cũ được chấp nhận ngoài ân hạn: ' + elapsedMs + ' ms');",
+                  "    if (!pm.response.json().data.access_token) throw new Error('Thiếu access token');",
+                  "  });",
+                  "}",
+                  "// Không lưu token / cookie mới của lượt ân hạn; bước 06 đọc kết quả này.",
+                  "pm.collectionVariables.set('refresh_reuse_outcome', pm.response.code === 200 ? 'grace' : 'revoked');"
                 ]
               }
             }
@@ -1641,7 +1656,7 @@
               "type": "noauth"
             },
             "url": "{{base_url}}/auth/me",
-            "description": "Kỳ vọng HTTP 401. Chạy theo thứ tự trong collection."
+            "description": "Kỳ vọng HTTP 401 nếu bước 05 nhận 401 (nhóm phiên bị thu hồi); HTTP 200 nếu bước 05 còn trong ân hạn (nhóm không bị thu hồi). Chạy theo thứ tự trong collection."
           },
           "event": [
             {
@@ -1649,7 +1664,8 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('HTTP 401', function () { pm.expect(pm.response.code).to.eql(401); });",
+                  "const expected = pm.collectionVariables.get('refresh_reuse_outcome') === 'grace' ? 200 : 401;",
+                  "pm.test('HTTP ' + expected + ' theo kết quả bước 05', function () { pm.expect(pm.response.code).to.eql(expected); });",
                   "",
                   "pm.test('Hồ sơ đầy đủ qua mapper và quyền hiện tại', function () {",
                   "  if (pm.response.code !== 200) return;",

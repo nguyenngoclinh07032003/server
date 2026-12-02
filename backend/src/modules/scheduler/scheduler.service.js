@@ -5,6 +5,7 @@ import { notifier as defaultNotifier } from '../notifications/notifications.noti
 import { createOfficeRequestsRepository } from '../office-requests/office-requests.repository.js';
 import { createRequestLifecycleOps } from '../office-requests/request-lifecycle.js';
 import { createSchedulerRepository } from './scheduler.repository.js';
+import { createSchedulerLock } from './scheduler-lock.repository.js';
 import { SCHEDULER_POLICY } from './scheduler.policy.js';
 import { createBillingService } from '../billing/billing.service.js';
 
@@ -198,13 +199,54 @@ export function createSchedulerService({
 
 // Chạy runOnce theo chu kỳ trong tiến trình API (server.js). Lượt trước chưa xong thì bỏ qua lượt này.
 // service: dịch vụ scheduler (mặc định tạo mới); intervalMs: chu kỳ (mặc định 60 giây).
-export function startScheduler({ service = createSchedulerService(), intervalMs = SCHEDULER_POLICY.intervalMs } = {}) {
+// lock: khóa phân tán (Redis) để nhiều bản backend không cùng chạy một lượt; lockTtlMs: thời hạn khóa.
+export function startScheduler({
+  service = createSchedulerService(),
+  intervalMs = SCHEDULER_POLICY.intervalMs,
+  lock = createSchedulerLock(),
+  lockTtlMs = SCHEDULER_POLICY.lockTtlMs,
+} = {}) {
   let running = false;
-  // Một nhịp chạy; cờ running chặn chạy chồng. Lượt đầu chạy sau 10 giây; timer unref để không giữ tiến trình sống.
+  // Thời gian giữ khóa sau một lượt chạy xong: gần hết chu kỳ, chừa holdMarginMs nhưng không quá 10% chu kỳ
+  // (chu kỳ ngắn vẫn giữ được khóa đủ lâu để bản khác không chạy thêm lượt trong cùng chu kỳ).
+  const holdMs = intervalMs - Math.min(SCHEDULER_POLICY.holdMarginMs, intervalMs / 10);
+  // Một nhịp chạy; cờ running chặn chạy chồng trong cùng tiến trình, khóa Redis chặn giữa các tiến trình.
+  // Không giành được khóa (bản khác đang chạy) hoặc Redis lỗi thì bỏ qua lượt này, lượt sau thử lại.
+  // Lượt đầu chạy sau 10 giây; timer unref để không giữ tiến trình sống. Trả true nếu đã chạy runOnce.
   const tick = async () => {
-    if (running) return;
+    if (running) return false;
     running = true;
-    try { await service.runOnce(); } finally { running = false; }
+    let token = null;
+    let completed = false;
+    try {
+      try {
+        token = await lock.acquire(lockTtlMs);
+      } catch (error) {
+        log.warn('Scheduler lock unavailable, skipping tick', error);
+        return false;
+      }
+      if (!token) {
+        log.debug('Scheduler lock held by another instance, skipping tick');
+        return false;
+      }
+      await service.runOnce();
+      completed = true;
+      return true;
+    } catch (error) {
+      // tick chạy trong setInterval: không để lỗi thành unhandled rejection (làm sập cả tiến trình API).
+      log.error('Scheduler tick failed', error);
+      return false;
+    } finally {
+      if (token) {
+        try {
+          // Chạy xong: giữ khóa tới gần hết chu kỳ (trừ holdMarginMs) để bản khác bỏ qua nhịp của nó trong chu kỳ này.
+          // Lượt lỗi: nhả ngay để bản khác thử lại sớm.
+          if (completed) await lock.hold(token, holdMs);
+          else await lock.release(token);
+        } catch (error) { log.warn('Scheduler lock hold/release failed', error); }
+      }
+      running = false;
+    }
   };
   const first = setTimeout(tick, 10_000);
   const timer = setInterval(tick, intervalMs);

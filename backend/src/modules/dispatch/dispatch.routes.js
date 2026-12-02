@@ -5,8 +5,8 @@ import { PERMISSIONS } from '../../shared/constants/permissions.js';
 import { asyncHandler } from '../../shared/utils/async-handler.js';
 import { success } from '../../shared/utils/response.js';
 
-// /office/requests/:id/candidates, /assign, /support-technicians — điều phối: xem thợ phù hợp, gán / đổi thợ chính,
-// thêm / gỡ thợ phụ.
+// /office/requests/:id/candidates, /assignments, /assign, /support-technicians — điều phối: xem thợ phù hợp,
+// lịch sử phân công, gán / đổi thợ chính, thêm / gỡ thợ phụ.
 // Chỉ request.manage (MANAGER mặc định). OFFICE_STAFF có request.read.all: làm việc văn phòng nhưng không điều phối.
 // Quyền gắn ở từng route, không ở router.use: router này dùng chung tiền tố /office/requests với các router
 // khác, gắn ở router.use sẽ chặn nhầm cả /office/requests/all của OFFICE_STAFF.
@@ -18,6 +18,9 @@ export function createDispatchRoutes(service, sessionService) {
   // Xem thợ phù hợp cho đơn (đã xếp hạng).
   router.get('/:id/candidates', canDispatch, asyncHandler(async (req, res) =>
     success(res, { code: 'CANDIDATES_RETRIEVED', message: 'Technician candidates retrieved.', data: await service.listCandidates(req.params.id) })));
+  // Lịch sử phân công của đơn (kèm lý do nội bộ office_note) — chỉ người điều phối.
+  router.get('/:id/assignments', canDispatch, asyncHandler(async (req, res) =>
+    success(res, { code: 'ASSIGNMENTS_RETRIEVED', message: 'Assignment history retrieved.', data: await service.listAssignments(req.params.id) })));
   // Gán thợ cho đơn chờ thợ, hoặc đổi thợ khi thợ cũ chưa xuất phát.
   router.post('/:id/assign', canDispatch, asyncHandler(async (req, res) =>
     success(res, { code: 'TECHNICIAN_ASSIGNED', message: 'Technician assigned.', data: await service.assignTechnician(req.auth.account.user_id, req.params.id, req.body) })));

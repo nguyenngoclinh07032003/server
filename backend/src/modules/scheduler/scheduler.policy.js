@@ -3,6 +3,12 @@
 export const SCHEDULER_POLICY = Object.freeze({
   // Chu kỳ quét.
   intervalMs: 60_000,
+  // Thời hạn khóa Redis của một lượt (nhiều bản backend chỉ một bản chạy); dài hơn hẳn một lượt bình thường,
+  // bản giữ khóa chết giữa chừng thì sau mốc này bản khác chạy tiếp.
+  lockTtlMs: 5 * 60_000,
+  // Chạy xong một lượt thì giữ khóa thêm (intervalMs - holdMarginMs) để mỗi chu kỳ chỉ một bản chạy;
+  // chừa 5 giây (tối đa 10% chu kỳ) để nhịp kế tiếp của chính bản đó (hoặc bản khác) giành lại được khóa đúng hạn.
+  holdMarginMs: 5_000,
   // Số mục xử lý tối đa mỗi loại trong một lượt (lượt sau xử lý tiếp).
   batchSize: 50,
   // Đơn chưa có thợ: báo văn phòng sau 30 phút kể từ lúc mở cho thợ tự nhận (hoặc lúc tạo),

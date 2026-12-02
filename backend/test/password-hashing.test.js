@@ -52,7 +52,7 @@ function loginService(user, { failUpdate = false, slowUpdateMs = 0 } = {}) {
       updates.push([String(userId), hash]); user.password_hash = hash;
     },
   };
-  const sessions = { async allowLogin() { return true; }, async create() {} };
+  const sessions = { async allowLogin() { return true; }, async releaseLoginAttempt() {}, async create() {} };
   const service = createSessionService({ sessions, users, jwtSecret: 'test-secret-'.padEnd(40, 'x') });
   return { service, updates };
 }

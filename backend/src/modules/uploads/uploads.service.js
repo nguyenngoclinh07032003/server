@@ -61,6 +61,9 @@ export function createUploadsService({
     }
   }
 
+  // Đơn đã đóng: mọi trạng thái CANCELLED* và COMPLETED; ảnh của khách trên đơn này chỉ còn xem.
+  const isClosedRequest = (status) => String(status).startsWith('CANCELLED') || status === 'COMPLETED';
+
   // Xác định đơn/lần sửa mà người dùng được phép gắn ảnh vào.
   async function resolveTarget(repo, account, data) {
     const role = account.role?.role_code;
@@ -72,8 +75,9 @@ export function createUploadsService({
       }
       const request = await repo.findCustomerRequest(data.request_id, account.user_id);
       if (!request) throw new AppError(404, 'REQUEST_NOT_FOUND', 'Request not found.');
-      if (String(request.request_status).startsWith('CANCELLED')) {
-        throw new AppError(409, 'REQUEST_CLOSED', 'The request has been cancelled. Images cannot be added.');
+      // Đơn đã đóng (hủy / hoàn thành) chỉ đọc: cùng luật với sửa/xóa ảnh; bảo hành thì tạo đơn mới (BH-/KP-).
+      if (isClosedRequest(request.request_status)) {
+        throw new AppError(409, 'REQUEST_CLOSED', 'The request is closed. Images cannot be added.');
       }
       return { owner: { request_id: request.request_id }, folder: `hrmss/requests/${request.request_id}` };
     }
@@ -121,7 +125,7 @@ export function createUploadsService({
     } else if (role === 'CUSTOMER') {
       const request = row.request_id ? await repo.findCustomerRequest(row.request_id, account.user_id) : null;
       if (!request) throw new AppError(404, 'ATTACHMENT_NOT_FOUND', 'Image not found.');
-      if (String(request.request_status).startsWith('CANCELLED') || request.request_status === 'COMPLETED') {
+      if (isClosedRequest(request.request_status)) {
         throw new AppError(409, 'REQUEST_CLOSED', 'The request is closed; images can no longer be edited.');
       }
     } else {

@@ -66,7 +66,8 @@ const accounts = {
 };
 
 function fakeRepo() {
-  const requests = { 1: { request_id: '1', request_status: 'RECEIVED', user: '10', visits: ['100'] }, 2: { request_id: '2', request_status: 'CANCELLED_BY_CUSTOMER', user: '10', visits: [] } };
+  const requests = { 1: { request_id: '1', request_status: 'RECEIVED', user: '10', visits: ['100'] }, 2: { request_id: '2', request_status: 'CANCELLED_BY_CUSTOMER', user: '10', visits: [] },
+    3: { request_id: '3', request_status: 'COMPLETED', user: '10', visits: [] } };
   const assignments = {
     500: { assignment_id: '500', visit_id: '100', technician_id: '30', assignment_status: 'ACTIVE' },
     501: { assignment_id: '501', visit_id: '101', technician_id: '30', assignment_status: 'ENDED' },
@@ -159,6 +160,10 @@ test('Uploads: chặn đơn của khách khác, đơn đã hủy, evidence_type 
   try {
     assert.equal((await upload(tokens.C2, { request_id: '1' })).body.code, 'REQUEST_NOT_FOUND');
     assert.equal((await upload(tokens.C1, { request_id: '2' })).body.code, 'REQUEST_CLOSED');
+    // Đơn đã hoàn thành cũng chỉ đọc (cùng luật với sửa/xóa ảnh).
+    const done = await upload(tokens.C1, { request_id: '3' });
+    assert.equal(done.status, 409);
+    assert.equal(done.body.code, 'REQUEST_CLOSED');
     const ev = await upload(tokens.C1, { request_id: '1', evidence_type: 'AFTER_REPAIR' });
     assert.equal(ev.status, 400);
     const txt = await upload(tokens.C1, { request_id: '1' }, TEXT, 'virus.jpg');

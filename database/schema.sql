@@ -2714,6 +2714,13 @@ CREATE INDEX IF NOT EXISTS ix_quotation_item_receipt ON hrmss.quotation_item (re
 COMMIT;
 -- deploy-indexes:end
 
+-- Lý do nội bộ khi văn phòng gán / đổi thợ (02/12/2026): POST /office/requests/:id/assign { reason } lưu vào
+-- technician_assignment.office_note của phân công mới; chỉ văn phòng điều phối xem qua GET /office/requests/:id/assignments.
+-- Không ghi vào request_status_history.reason (timeline khách xem) hay notes / end_reason (thợ xem). Chỉ thêm cột; chạy lại an toàn.
+BEGIN;
+ALTER TABLE hrmss.technician_assignment ADD COLUMN IF NOT EXISTS office_note TEXT NULL;
+COMMIT;
+
 -- ==============================================================================
 -- KIỂM TRA SAU KHI CHẠY (mong đợi 57 bảng)
 -- ==============================================================================

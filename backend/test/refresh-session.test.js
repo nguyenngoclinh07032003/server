@@ -17,12 +17,15 @@ test('real Redis session lifecycle (isolated namespace, simulated users)', { ski
   const repository = createSessionRepository({ client, connect: async () => {}, namespace });
   const user = { user_id: '123', username: 'session_test', role_code: 'CUSTOMER', account_status: 'ACTIVE',
     password_hash: await hashPassword('Example123!') };
-  const service = createSessionService({ sessions: repository,
-    permissions: { findPermissionsByUserId: async () => ['repair.read'] }, users: {
+  const fakeUsers = {
     findCredentialsByIdentifier: async () => user,
     findAccountById: async () => ({ ...user }),
     updateLastLogin: async () => {},
-  } });
+  };
+  const permissions = { findPermissionsByUserId: async () => ['repair.read'] };
+  // Mặc định tắt ân hạn để kiểm tra phát hiện replay ngay; graceService bật ân hạn 30 giây.
+  const service = createSessionService({ sessions: repository, permissions, users: fakeUsers, refreshReuseGraceSeconds: 0 });
+  const graceService = createSessionService({ sessions: repository, permissions, users: fakeUsers, refreshReuseGraceSeconds: 30 });
   const login = () => service.login({ identifier: user.username, password: 'Example123!' });
   const blocked = (type, value) => namespace + 'hrmss:auth:blacklist:' + type + ':' + value;
   try {
@@ -33,6 +36,26 @@ test('real Redis session lifecycle (isolated namespace, simulated users)', { ski
       assert.equal(outcomes.filter(value => value.status === 'rejected').length, 1);
       const winner = outcomes.find(value => value.status === 'fulfilled').value;
       await unauthorized(service.authenticate(winner.access_token));
+    });
+    await t.test('grace window: concurrent refresh keeps the family and both new tokens stay usable', async () => {
+      const first = await login();
+      const outcomes = await Promise.all([graceService.refresh(first.refreshToken), graceService.refresh(first.refreshToken)]);
+      for (const pair of outcomes) {
+        await graceService.authenticate(pair.access_token);
+        // Tab nào giữ cookie cuối cùng cũng refresh tiếp được.
+        const next = await graceService.refresh(pair.refreshToken);
+        await graceService.authenticate(next.access_token);
+      }
+      await graceService.authenticate(first.access_token);
+    });
+    await t.test('grace window expired: reuse revokes the family', async () => {
+      const first = await login();
+      const second = await graceService.refresh(first.refreshToken);
+      // Giả lập đã quá ân hạn: xóa khóa refresh-grace của token cũ.
+      assert.equal(await client.del(namespace + 'hrmss:auth:refresh-grace:' + digest(first.refreshToken)), 1);
+      await unauthorized(graceService.refresh(first.refreshToken));
+      await unauthorized(graceService.authenticate(second.access_token));
+      await unauthorized(graceService.refresh(second.refreshToken));
     });
     await t.test('missing generation fails closed and cannot resurrect an old family', async () => {
       const first = await login();

@@ -63,12 +63,18 @@ export function createSessionService({
   transaction = withTransaction,
   userRepository = createUserRepository,
   accessControl = defaultAccessControl,
+  // Thời gian ân hạn (giây) khi refresh token vừa xoay bị gửi lại (2 tab / app mất response); 0 = tắt.
+  refreshReuseGraceSeconds = env.REFRESH_REUSE_GRACE_SECONDS,
 } = {}) {
   let dummyHash;
   // Mã OTP chỉ có 10^6 giá trị nên băm bằng HMAC với khóa bí mật của server (kèm user_id),
   // người đọc được Redis cũng không tra ngược được mã.
   const resetCodeHash = (userId, code) =>
     createHmac('sha256', jwtSecret).update(`password-reset:${userId}:${code}`).digest('hex');
+  // Khóa đếm login sai theo tài khoản: HMAC của identifier đã chuẩn hóa (trim + chữ thường ở loginSchema),
+  // Redis không chứa email/SĐT/username thô.
+  const loginIdentifierHash = (identifier) =>
+    createHmac('sha256', jwtSecret).update(`login-identifier:${identifier}`).digest('hex');
   // Access token là JWT HS256 (sub, role, jti ngẫu nhiên); refresh token vẫn là 32 byte ngẫu nhiên.
   // Redis vẫn lưu hash của access token nên logout/BL thu hồi được ngay, không chờ JWT hết hạn.
   function tokens(user) {
@@ -99,8 +105,14 @@ export function createSessionService({
         const started = process.hrtime.bigint();
         const { identifier, password } = parseInput(loginSchema, input);
         log.step('check-rate-limit');
+        const ipHash = digest(ip);
+        const identifierHash = loginIdentifierHash(identifier);
+        // Kiểm tra + giữ chỗ nguyên tử TRƯỚC khi băm mật khẩu (chặn gửi song song vượt giới hạn); đúng mật khẩu thì
+        // trả lại lượt nên chỉ lần sai còn bị đếm (theo IP, theo tài khoản + IP và tổng theo tài khoản — xem
+        // LOGIN_LIMITS; một IP đơn lẻ không khóa được tài khoản của người khác).
+        // Cùng một lỗi 429 dù identifier có tồn tại hay không để không lộ tài khoản.
         await sessionOperation(async () => {
-          if (!(await sessions.allowLogin(digest(ip)))) {
+          if (!(await sessions.allowLogin(ipHash, identifierHash))) {
             log.auth('LOGIN_RATE_LIMITED', '-', undefined, { level: 'warn' });
             throw new AppError(429, 'LOGIN_RATE_LIMIT', 'Too many login attempts. Please try again later.');
           }
@@ -113,12 +125,17 @@ export function createSessionService({
         // Hash giả chỉ tạo (một lần) khi thật sự cần, không tốn thêm một lần băm ở lần đăng nhập đầu của tài khoản có thật.
         const valid = await verifyPassword(password, user?.password_hash
           ?? (await (dummyHash ??= hashPassword(randomBytes(24).toString('hex')))));
+        // allowLogin đã giữ chỗ 1 lượt (tính như 1 lần sai) trước khi băm; mật khẩu đúng thì trả lại lượt đó,
+        // kể cả tài khoản bị khóa / ngừng hoạt động (người gọi đã chứng minh là chủ tài khoản).
+        if (user && valid) await sessionOperation(() => sessions.releaseLoginAttempt(ipHash, identifierHash));
         if (!user || !valid || user.account_status !== 'ACTIVE') {
           log.auth('LOGIN_FAILED', user?.user_id ?? '-',
             !user ? 'unknown_user' : !valid ? 'invalid_password' : `account_${String(user.account_status).toLowerCase()}`,
             { level: 'warn' });
           // Không tồn tại / sai mật khẩu: gộp một lỗi để không lộ tài khoản nào có thật.
-          if (!user || !valid) throw new AppError(401, 'UNAUTHENTICATED', 'Incorrect username or password.');
+          if (!user || !valid) {
+            throw new AppError(401, 'UNAUTHENTICATED', 'Incorrect username or password.');
+          }
           // Mật khẩu đã đúng nên báo rõ trạng thái tài khoản (người gọi đã chứng minh là chủ tài khoản).
           if (user.account_status === 'LOCKED') {
             throw new AppError(403, 'ACCOUNT_LOCKED', 'This account is locked. Please contact an administrator.');
@@ -260,10 +277,12 @@ export function createSessionService({
             accessHash: digest(pair.accessToken),
             state,
             accessSeconds,
+            graceSeconds: refreshReuseGraceSeconds,
           }),
         );
         if (ttl <= 0) {
-          // Dùng lại refresh token đã xoay = dấu hiệu token bị đánh cắp: cả nhóm phiên bị thu hồi.
+          // Dùng lại refresh token đã xoay SAU thời gian ân hạn = dấu hiệu token bị đánh cắp: cả nhóm phiên bị thu hồi.
+          // Trong ân hạn, rotate() cấp cặp token mới cùng nhóm nên không vào nhánh này.
           log.auth(ttl < 0 ? 'REFRESH_REUSE' : 'REFRESH_REJECTED', state.userId,
             `session ${sessionRef(state.familyId)} ${ttl < 0 ? 'family_revoked' : 'expired_or_revoked'}`,
             { level: 'warn', meta: { sessionRef: sessionRef(state.familyId) } });
