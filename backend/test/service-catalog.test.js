@@ -436,11 +436,23 @@ test('Public services: Guest/Customer chỉ thấy dịch vụ đang bật thu�
       assert.deepEqual(body.data.items.map((s) => s.service_id), [1, 3]);
       // Thẻ danh sách không có mô tả; mô tả dịch vụ/danh mục lấy ở GET /services/:id.
       assert.deepEqual(body.data.items[0], {
+        primary_image_url: null,
         service_id: 1, category_id: 1, category_name: 'Điện lạnh', category_type_icon: 'may-lanh', category_icon: 'air-vent',
         category_color_icon: '#1e88e5', service_name: 'Vệ sinh điều hòa',
         base_price: '180000.00', warranty_days: null,
       });
     }
+    // Ảnh đại diện cho thẻ app: ưu tiên ảnh is_primary, chưa chọn thì ảnh đầu tiên theo sort_order; không ảnh -> null.
+    const key = (n) => `services/${String(n).repeat(8)}-0000-4000-8000-000000000000.webp`;
+    fake.images.set(901, { image_id: 901, service_id: '1', storage_key: key(1), is_primary: false, sort_order: 0 });
+    fake.images.set(902, { image_id: 902, service_id: '1', storage_key: key(2), is_primary: true, sort_order: 1 });
+    fake.images.set(903, { image_id: 903, service_id: '3', storage_key: key(3), is_primary: false, sort_order: 1 });
+    fake.images.set(904, { image_id: 904, service_id: '3', storage_key: key(4), is_primary: false, sort_order: 0 });
+    const withImages = await (await fetch(base + '/customer/services')).json();
+    assert.deepEqual(withImages.data.items.map((s) => [s.service_id, s.primary_image_url]), [
+      [1, `/api/v1/media/${key(2)}`],
+      [3, `/api/v1/media/${key(4)}`],
+    ]);
     // Tắt danh mục: dịch vụ bị ẩn khỏi API công khai nhưng is_active của dịch vụ giữ nguyên.
     fake.categories.get('1').is_active = false;
     const hidden = await (await fetch(base + '/services')).json();

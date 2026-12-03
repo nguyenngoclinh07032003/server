@@ -37,8 +37,10 @@ export function toServiceDetailExtras(images, stats) {
 }
 
 // Một thẻ dịch vụ trong danh sách công khai: mô tả dịch vụ/danh mục chỉ trả ở API chi tiết.
-export function toPublicServiceListItem(row) {
+// primaryImageKey: storage_key ảnh đại diện (ảnh is_primary, chưa chọn thì ảnh đầu tiên); không có ảnh -> null.
+export function toPublicServiceListItem(row, primaryImageKey = null) {
   return {
+    primary_image_url: primaryImageKey ? toMediaUrl(primaryImageKey) : null,
     service_id: toId(row.service_id),
     category_id: toId(row.category_id),
     category_name: row.category.category_name,

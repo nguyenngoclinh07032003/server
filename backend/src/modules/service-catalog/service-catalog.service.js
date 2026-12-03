@@ -177,8 +177,17 @@ export function createServiceCatalogService({
   return {
       // Guest/Customer xem trước khi đặt lịch; tắt danh mục là ẩn toàn bộ dịch vụ của nó.
       async listPublicServices() {
-        const rows = await repository().listPublicServices();
-        return { items: rows.map(toPublicServiceListItem) };
+        const services = repository();
+        const rows = await services.listPublicServices();
+        // Ảnh đại diện cho thẻ dịch vụ của app: 1 truy vấn cho cả danh sách (ảnh đã xếp theo sort_order).
+        // Ưu tiên ảnh is_primary; dịch vụ chưa chọn ảnh chính thì lấy ảnh đầu tiên.
+        const images = rows.length > 0 ? await services.listImages(rows.map((row) => row.service_id)) : [];
+        const primaryKeys = new Map();
+        for (const image of images) {
+          const key = String(image.service_id);
+          if (!primaryKeys.has(key) || image.is_primary) primaryKeys.set(key, image.storage_key);
+        }
+        return { items: rows.map((row) => toPublicServiceListItem(row, primaryKeys.get(String(row.service_id)) ?? null)) };
       },
 
       // Dịch vụ bị tắt hoặc thuộc danh mục bị tắt trả 404 như không tồn tại.
