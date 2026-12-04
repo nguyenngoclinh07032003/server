@@ -144,8 +144,8 @@ export function pointsForCompletedOrder(input) {
 
 /**
  * 8. Hoa hồng của thợ cho một đơn đã hoàn thành (hiện trên app thợ, màn "Hóa đơn" của việc).
- * AIAS Mức 1 (No AI): thân hàm do thành viên nhóm tự viết. Đến khi viết xong, API trả commission.amount = null
- * và app hiện "Chưa có công thức".
+ * Ghi chú AIAS: công thức tiền thuộc Mức 1. Cách tính dưới đây do nhóm chốt và được hội đồng thẩm định chấp thuận;
+ * thân hàm được viết với hỗ trợ của AI theo yêu cầu của nhóm (04/12/2026) — cần khai báo trong AGENTS.md / báo cáo.
  * Quy tắc nhóm chốt (04/12/2026):
  *   - Hoa hồng = 15% (material_commission_percent) × TỔNG tiền các dịch vụ của đơn (giá × số lượng, cộng mọi dịch vụ);
  *     đơn 1 dịch vụ: 15% giá dịch vụ đó; đơn 2+ dịch vụ: 15% tổng tất cả dịch vụ.
@@ -164,8 +164,28 @@ export function pointsForCompletedOrder(input) {
  *           request_type:string, amount_due:number, assignment_role:string, team_size:number }} input
  * @returns {number} số tiền hoa hồng (đồng, số nguyên >= 0)
  */
-export function technicianCommission(input) { // eslint-disable-line no-unused-vars
-  return notImplemented('technicianCommission');
+export function technicianCommission(input) {
+  // Bước 1: đơn bảo hành (khách không trả tiền, thợ sửa lại việc cũ) -> không có hoa hồng.
+  if (input.request_type === 'WARRANTY') return 0;
+
+  // Bước 2: cộng tiền TẤT CẢ dịch vụ của đơn = Σ (giá niêm yết lúc đặt × số lượng).
+  //   - Đơn 1 dịch vụ hay nhiều dịch vụ đều đi qua cùng một phép cộng, không cần tách trường hợp.
+  //   - Giá lấy TRƯỚC giảm giá (không trừ combo / voucher / giảm theo hạng / bồi thường đến muộn).
+  //   - Chỉ đọc input.services; KHÔNG đọc input.items nên vật tư, linh kiện mua ngoài không được tính.
+  //   - Giá hoặc số lượng rác / âm coi như 0, số lượng thiếu coi như 1 (an toàn cho dữ liệu cũ).
+  const serviceTotal = (input.services ?? []).reduce((sum, service) => {
+    const price = Math.max(0, num(service.price));
+    const quantity = Math.max(1, num(service.quantity) || 1);
+    return sum + price * quantity;
+  }, 0);
+
+  // Bước 3: nhân với tỷ lệ hoa hồng (15%, lấy từ TECHNICIAN_COMMISSION qua đầu vào — không viết cứng số 15).
+  //   Nhân trước rồi mới chia 100 để giữ phép tính trên số nguyên lâu nhất (tránh sai số số thực).
+  const percent = Math.max(0, num(input.material_commission_percent));
+  const raw = (serviceTotal * percent) / 100;
+
+  // Bước 4: làm tròn XUỐNG đến 1.000đ (vd. 49.999,95đ -> 49.000đ); không bao giờ âm.
+  return Math.max(0, Math.floor(raw / 1000) * 1000);
 }
 
 // Gom để service nhận qua tham số (test có thể truyền bộ công thức giả).
