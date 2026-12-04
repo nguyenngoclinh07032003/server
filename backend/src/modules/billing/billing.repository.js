@@ -28,6 +28,7 @@ export function createBillingRepository(context) {
     customer_voucher: CustomerVoucher, voucher: Voucher,
     technician_assignment: Assignment, repair_visit: Visit, request_status_history: History,
     user_account: UserAccount, acceptance_record: Acceptance, repair_result_review: ResultReview,
+    service_request_service: RequestService,
   } = models;
   const select = (sql, replacements) => Request.sequelize.query(sql, { ...options, replacements, type: QueryTypes.SELECT });
 
@@ -47,6 +48,17 @@ export function createBillingRepository(context) {
       if (!assignment) return null;
       const visit = await Visit.findOne({ ...options, where: { visit_id: assignment.visit_id }, attributes: ['request_id'], raw: true });
       return visit ? { ...assignment, request_id: visit.request_id } : null;
+    },
+
+    // Số thợ (chính + phụ) chưa bị hủy của một lượt đến — đầu vào chia hoa hồng cho đội.
+    async countVisitTechnicians(visitId) {
+      return Assignment.count({ ...options, where: { visit_id: visitId, assignment_status: { [Op.ne]: 'CANCELLED' } } });
+    },
+
+    // Các dịch vụ khách đặt trong đơn (giá chốt lúc đặt) — đầu vào hoa hồng thợ (tổng tiền dịch vụ, không tính vật tư).
+    async listRequestServices(requestId) {
+      return RequestService.findAll({ ...options, where: { request_id: requestId },
+        attributes: ['service_id', 'service_name_snapshot', 'selected_price'], order: [['request_service_id', 'ASC']], raw: true });
     },
 
     // Hồ sơ khách của tài khoản (null nếu chưa có).

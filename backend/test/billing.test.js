@@ -542,6 +542,36 @@ test('Hóa đơn của thợ: chỉ việc của mình (kể cả đã xong), bi
   } finally { server.close(); }
 });
 
+test('Hóa đơn của thợ: khối hoa hồng (15% vật tư kho) chỉ có khi đơn COMPLETED; chưa có công thức -> amount null', async () => {
+  // Chưa viết công thức (AIAS Mức 1): vẫn trả tỷ lệ, amount = null.
+  const repo = fakeRepo();
+  let s = await start(repo, { formulas: { ...fakeFormulas, technicianCommission: () => notImplemented('technicianCommission') } });
+  try {
+    const c = (await s.call('T1', 'GET', '/technician/jobs/500/bill')).body.data.commission;
+    assert.deepEqual(c, { labor_share_percent: 70, material_commission_percent: 15, amount: null, formula_ready: false });
+    repo.state.requests[0].request_status = 'PENDING_PAYMENT';
+    assert.equal((await s.call('T1', 'GET', '/technician/jobs/500/bill')).body.data.commission, null, 'chưa hoàn thành');
+  } finally { s.server.close(); }
+
+  // Công thức giả (không kiểm tra cách tính): nhận đủ đầu vào, số tiền được làm tròn và trả về app.
+  const seen = [];
+  const repo2 = fakeRepo();
+  repo2.listApprovedQuotations = async () => [{ quotation_status: 'APPROVED', items: [
+    { item_type: 'MATERIAL', unit_price: '200000', quantity: '1', is_external_purchase: false },
+    { item_type: 'LABOR', unit_price: '100000', quantity: '1', is_external_purchase: false },
+  ] }];
+  repo2.countVisitTechnicians = async () => 2;
+  s = await start(repo2, { formulas: { ...fakeFormulas, technicianCommission: (i) => { seen.push(i); return 30000.4; } } });
+  try {
+    const c = (await s.call('T1', 'GET', '/technician/jobs/500/bill')).body.data.commission;
+    assert.equal(c.amount, 30000);
+    assert.equal(c.formula_ready, true);
+    assert.equal(seen[0].material_commission_percent, 15);
+    assert.equal(seen[0].team_size, 2);
+    assert.deepEqual(seen[0].items[0], { item_type: 'MATERIAL', unit_price: 200000, quantity: 1, is_external_purchase: false });
+  } finally { s.server.close(); }
+});
+
 test('Đơn hủy: chỉ thu phí kiểm tra khi khách từ chối báo giá lúc thợ đã đến (SUPPLEMENTAL REJECTED)', async () => {
   const opsFor = (onSiteRejected) => createBillingOps({
     async listApprovedQuotations() { return []; },

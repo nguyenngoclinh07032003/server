@@ -13,6 +13,7 @@ import { createPayosClient } from './payos-client.js';
 import { bankNameOf } from './bank-names.js';
 import { addDaysYmd, vnYmd } from '../../shared/utils/vn-date.js';
 import { REWORK_FREE_DAYS } from '../customer-requests/warranty-policy.js';
+import { TECHNICIAN_COMMISSION } from '../../shared/constants/loyalty.js';
 import { startWarrantyOnAcceptance } from '../office-records/office-records.service.js';
 import { parseOrThrow as sharedParse } from '../../shared/utils/validation.js';
 
@@ -502,6 +503,42 @@ export function createBillingService({
     };
   }
 
+  // Hoa hồng của thợ (hiện trên app thợ khi đơn đã hoàn thành): đơn chưa COMPLETED -> null.
+  // Số tiền do formulas.technicianCommission tính (AIAS Mức 1, nhóm tự viết); chưa có công thức -> amount = null,
+  // vẫn trả tỷ lệ để app hiện "Hoa hồng 15% vật tư kho".
+  async function commissionOf(repo, request, bill, job) {
+    if (request.request_status !== 'COMPLETED') return null;
+    const out = {
+      labor_share_percent: TECHNICIAN_COMMISSION.labor_share_percent,
+      material_commission_percent: TECHNICIAN_COMMISSION.material_commission_percent,
+      amount: null,
+      formula_ready: false,
+    };
+    if (typeof formulas.technicianCommission !== 'function') return out; // bộ công thức giả của test cũ
+    try {
+      const quotations = await repo.listApprovedQuotations(request.request_id);
+      const teamSize = typeof repo.countVisitTechnicians === 'function' ? await repo.countVisitTechnicians(job.visit_id) : 1;
+      const services = typeof repo.listRequestServices === 'function' ? await repo.listRequestServices(request.request_id) : [];
+      const amount = formulas.technicianCommission({
+        services: services.map((s) => ({ service_id: Number(s.service_id), name: s.service_name_snapshot, price: money(s.selected_price) })),
+        items: quotations.flatMap((q) => (q.items ?? []).map((i) => ({
+          item_type: i.item_type, unit_price: money(i.unit_price), quantity: Number(i.quantity), is_external_purchase: Boolean(i.is_external_purchase),
+        }))),
+        labor_share_percent: out.labor_share_percent,
+        material_commission_percent: out.material_commission_percent,
+        request_type: effectiveRequestType(request),
+        amount_due: bill.amount_due,
+        assignment_role: job.assignment_role ?? 'LEAD',
+        team_size: Math.max(1, Number(teamSize) || 1),
+      });
+      if (!Number.isFinite(amount) || amount < 0) throw new Error('technicianCommission must return a number >= 0');
+      return { ...out, amount: Math.round(amount), formula_ready: true };
+    } catch (error) {
+      if (!isFormulaNotImplemented(error)) throw error;
+      return out;
+    }
+  }
+
   // Kiểm tra đơn đã tới lúc trả tiền (trạng thái cho phép, còn số phải trả); trả { bill, state, remaining } hoặc ném 409.
   async function payable(repo, request, ops) {
     if (!PAYABLE_STATUSES.has(request.request_status)) {
@@ -552,8 +589,14 @@ export function createBillingService({
         if (job.assignment_role === 'SUPPORT') throw new AppError(403, 'LEAD_ONLY', 'Only the lead technician of this request can do this.');
         const ops = createBillingOps(repo, { formulas, inspectionFee, notify: notifier });
         const request = await repo.findRequest(job.request_id);
-        const { payments, ...rest } = summary(request, await ops.bill(request), await ops.paymentState(request.request_id));
-        return { ...rest, assignment_id: Number(job.assignment_id), cash_to_collect: rest.payment_method === 'BANK_TRANSFER' ? 0 : rest.remaining_amount };
+        const bill = await ops.bill(request);
+        const { payments, ...rest } = summary(request, bill, await ops.paymentState(request.request_id));
+        return {
+          ...rest,
+          assignment_id: Number(job.assignment_id),
+          cash_to_collect: rest.payment_method === 'BANK_TRANSFER' ? 0 : rest.remaining_amount,
+          commission: await commissionOf(repo, request, bill, job),
+        };
       });
     },
 

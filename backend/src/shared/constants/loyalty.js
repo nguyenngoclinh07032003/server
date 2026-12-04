@@ -38,5 +38,6 @@ export const REVIEW_BONUS_POINTS = 20;
 
 // Tỷ lệ thu nhập thợ (%): 70% phí nhân công, 15% hoa hồng vật tư kho.
 // labor_share_percent = phần trăm tiền công thợ được hưởng; material_commission_percent = hoa hồng trên vật tư lấy từ kho.
-// Hiện chưa file backend nào import hằng này (app tự tính phần thu nhập thợ).
+// Dùng ở billing.service (khối commission của GET /technician/jobs/:id/bill); công thức tiền ở formulas.technicianCommission.
+// Nhóm chốt 04/12/2026: hoa hồng thợ = 15% tổng tiền các dịch vụ của đơn (không tính vật tư); labor_share_percent chưa dùng.
 export const TECHNICIAN_COMMISSION = Object.freeze({ labor_share_percent: 70, material_commission_percent: 15 });
