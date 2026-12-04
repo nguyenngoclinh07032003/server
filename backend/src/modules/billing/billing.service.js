@@ -520,7 +520,8 @@ export function createBillingService({
       const teamSize = typeof repo.countVisitTechnicians === 'function' ? await repo.countVisitTechnicians(job.visit_id) : 1;
       const services = typeof repo.listRequestServices === 'function' ? await repo.listRequestServices(request.request_id) : [];
       const amount = formulas.technicianCommission({
-        services: services.map((s) => ({ service_id: Number(s.service_id), name: s.service_name_snapshot, price: money(s.selected_price) })),
+        services: services.map((s) => ({ service_id: Number(s.service_id), name: s.service_name_snapshot, price: money(s.selected_price),
+          quantity: Math.max(1, Number(s.quantity) || 1) })),
         items: quotations.flatMap((q) => (q.items ?? []).map((i) => ({
           item_type: i.item_type, unit_price: money(i.unit_price), quantity: Number(i.quantity), is_external_purchase: Boolean(i.is_external_purchase),
         }))),

@@ -146,15 +146,21 @@ export function pointsForCompletedOrder(input) {
  * 8. Hoa hồng của thợ cho một đơn đã hoàn thành (hiện trên app thợ, màn "Hóa đơn" của việc).
  * AIAS Mức 1 (No AI): thân hàm do thành viên nhóm tự viết. Đến khi viết xong, API trả commission.amount = null
  * và app hiện "Chưa có công thức".
- * Quy tắc nhóm chốt (04/12/2026): hoa hồng = 15% (material_commission_percent) × TỔNG tiền các dịch vụ của đơn,
- *   KHÔNG tính vật tư / linh kiện. Đơn 1 dịch vụ: 15% giá dịch vụ đó; đơn 2+ dịch vụ: 15% tổng giá tất cả dịch vụ.
+ * Quy tắc nhóm chốt (04/12/2026):
+ *   - Hoa hồng = 15% (material_commission_percent) × TỔNG tiền các dịch vụ của đơn (giá × số lượng, cộng mọi dịch vụ);
+ *     đơn 1 dịch vụ: 15% giá dịch vụ đó; đơn 2+ dịch vụ: 15% tổng tất cả dịch vụ.
+ *   - Giá dịch vụ = giá lưu trong DB cho từng dịch vụ của đơn (service_request_service.selected_price = giá niêm yết
+ *     lúc đặt), lấy TRƯỚC khi giảm giá (không trừ giảm giá sản phẩm / combo / voucher / hạng / đến muộn).
+ *   - KHÔNG tính vật tư / linh kiện / các dòng khác của báo giá.
+ *   - Đơn bảo hành (request_type 'WARRANTY') -> 0đ.
+ *   - Làm tròn XUỐNG đến 1.000đ; kết quả >= 0.
  * Đầu vào (billing.service.getTechnicianBill gom sẵn):
- *   - services: [{ service_id, name, price }] — các dịch vụ khách đặt (service_request_service.selected_price)
+ *   - services: [{ service_id, name, price, quantity }] — dịch vụ của đơn (service_request_service: selected_price, quantity)
  *   - items: dòng các báo giá APPROVED [{ item_type: 'SERVICE'|'MATERIAL'|'LABOR'|'OTHER', unit_price, quantity, is_external_purchase }]
  *   - labor_share_percent (70) và material_commission_percent (15): lấy từ TECHNICIAN_COMMISSION (shared/constants/loyalty.js)
  *   - request_type ('STANDARD' | 'WARRANTY'), amount_due: số tiền khách phải trả của đơn
  *   - assignment_role ('LEAD' | 'SUPPORT') và team_size: số thợ của lượt đến (chia hoa hồng cho đội, nếu nhóm quyết định chia)
- * @param {{ items:Array, labor_share_percent:number, material_commission_percent:number,
+ * @param {{ services:Array, items:Array, labor_share_percent:number, material_commission_percent:number,
  *           request_type:string, amount_due:number, assignment_role:string, team_size:number }} input
  * @returns {number} số tiền hoa hồng (đồng, số nguyên >= 0)
  */

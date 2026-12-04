@@ -58,7 +58,7 @@ export function createBillingRepository(context) {
     // Các dịch vụ khách đặt trong đơn (giá chốt lúc đặt) — đầu vào hoa hồng thợ (tổng tiền dịch vụ, không tính vật tư).
     async listRequestServices(requestId) {
       return RequestService.findAll({ ...options, where: { request_id: requestId },
-        attributes: ['service_id', 'service_name_snapshot', 'selected_price'], order: [['request_service_id', 'ASC']], raw: true });
+        attributes: ['service_id', 'service_name_snapshot', 'selected_price', 'quantity'], order: [['request_service_id', 'ASC']], raw: true });
     },
 
     // Hồ sơ khách của tài khoản (null nếu chưa có).
