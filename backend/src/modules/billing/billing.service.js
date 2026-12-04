@@ -62,6 +62,8 @@ export function sameTransferContent(received, expected) {
 
 // Đơn ở các trạng thái này mới có số tiền chốt để trả (app cho trả khi đang sửa hoặc đã xong).
 // Như app (confirmPayment cho phép khi repairing / pending_review / done).
+// Đơn đã xong theo cách app thợ hiển thị "Hoàn thành" -> có khối hoa hồng trong hóa đơn của thợ.
+const COMMISSION_STATUSES = new Set(['COMPLETED', 'READY_FOR_ACCEPTANCE']);
 const PAYABLE_STATUSES = new Set(['READY_FOR_REPAIR', 'PENDING_REVIEW', 'READY_FOR_ACCEPTANCE', 'COMPLETED', 'PENDING_PAYMENT', 'PARTIALLY_PAID_RECEIVABLE']);
 
 // Sửa xong -> khách kiểm tra máy rồi thanh toán -> văn phòng nghiệm thu.
@@ -503,11 +505,12 @@ export function createBillingService({
     };
   }
 
-  // Hoa hồng của thợ (hiện trên app thợ khi đơn đã hoàn thành): đơn chưa COMPLETED -> null.
+  // Hoa hồng của thợ (hiện trên app thợ khi đơn đã hoàn thành): app coi COMPLETED và READY_FOR_ACCEPTANCE
+  // (khách đã trả đủ, chờ văn phòng nghiệm thu) là "Hoàn thành" (syncService.js) -> trả cho cả hai; trạng thái khác -> null.
   // Số tiền do formulas.technicianCommission tính (AIAS Mức 1, nhóm tự viết); chưa có công thức -> amount = null,
   // vẫn trả tỷ lệ để app hiện "Hoa hồng 15% vật tư kho".
   async function commissionOf(repo, request, bill, job) {
-    if (request.request_status !== 'COMPLETED') return null;
+    if (!COMMISSION_STATUSES.has(request.request_status)) return null;
     const out = {
       labor_share_percent: TECHNICIAN_COMMISSION.labor_share_percent,
       material_commission_percent: TECHNICIAN_COMMISSION.material_commission_percent,

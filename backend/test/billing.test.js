@@ -549,6 +549,8 @@ test('Hóa đơn của thợ: khối hoa hồng (15% vật tư kho) chỉ có kh
   try {
     const c = (await s.call('T1', 'GET', '/technician/jobs/500/bill')).body.data.commission;
     assert.deepEqual(c, { labor_share_percent: 70, material_commission_percent: 15, amount: null, formula_ready: false });
+    repo.state.requests[0].request_status = 'READY_FOR_ACCEPTANCE'; // đã trả đủ, chờ nghiệm thu: app hiện "Hoàn thành"
+    assert.equal((await s.call('T1', 'GET', '/technician/jobs/500/bill')).body.data.commission.material_commission_percent, 15);
     repo.state.requests[0].request_status = 'PENDING_PAYMENT';
     assert.equal((await s.call('T1', 'GET', '/technician/jobs/500/bill')).body.data.commission, null, 'chưa hoàn thành');
   } finally { s.server.close(); }
