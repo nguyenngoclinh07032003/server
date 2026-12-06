@@ -4,6 +4,7 @@ import { randomBytes } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import pg from 'pg';
 import { env } from '../src/config/env.js';
+import { countMissingAppFixtureSkips } from './isolated-test-skips.js';
 
 // Tạo DB test mới mỗi lần chạy; tuyệt đối không nạp baseline vào DB development.
 const root = fileURLToPath(new URL('../../', import.meta.url));
@@ -68,7 +69,7 @@ try {
     report[field] = matches.length ? Number(matches.at(-1)[1]) : null;
   }
   // Chỉ chấp nhận test bỏ qua vì không có repo appmobile (CI không checkout repo app); bỏ qua vì lý do khác vẫn là lỗi.
-  report.skippedNoApp = [...output.matchAll(/# SKIP không có thư mục appmobile/g)].length;
+  report.skippedNoApp = countMissingAppFixtureSkips(output);
   report.status = code === 0 && !interrupted && report.fail === 0 && report.skipped === report.skippedNoApp
     ? 'passed' : 'failed';
   if (report.status !== 'passed') process.exitCode = 1;

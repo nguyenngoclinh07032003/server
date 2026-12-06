@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { MISSING_APP_FIXTURE } from '../scripts/isolated-test-skips.js';
 import {
   orderGoods, comboDiscount, voucherDiscount, tierPartDiscount, lateDiscount, amountDue, pointsForCompletedOrder,
 } from '../src/shared/pricing/formulas.js';
@@ -30,7 +31,7 @@ const toDbVoucher = (v) => ({
   discount_percent: v.percent ?? null, max_discount_amount: v.max ?? null,
 });
 
-test('voucherDiscount khớp app với mọi voucher của app và nhiều mức tạm tính', { skip: !appData && 'không tìm thấy fixture appmobile/src/constants/data.js' }, async () => {
+test('voucherDiscount khớp app với mọi voucher của app và nhiều mức tạm tính', { skip: !appData && MISSING_APP_FIXTURE }, async () => {
   const app = await loadAppData();
   // App không còn danh sách voucher cứng: voucher lấy từ backend (bảng hrmss.voucher, database/schema.sql),
   // đã đổi sang dạng app dùng {discount, percent, max, min} như syncService.mapWalletVoucher.
@@ -58,7 +59,7 @@ test('voucherDiscount khớp app với mọi voucher của app và nhiều mức
   assert.equal(voucherDiscount({ min_order_amount: '150000.00', discount_amount: '20000.00' }, 200000), 20000);
 });
 
-test('comboDiscount khớp app (comboDiscountFor) với các giỏ 1..6 thiết bị', { skip: !appData && 'không tìm thấy fixture appmobile/src/constants/data.js' }, async () => {
+test('comboDiscount khớp app (comboDiscountFor) với các giỏ 1..6 thiết bị', { skip: !appData && MISSING_APP_FIXTURE }, async () => {
   const app = await loadAppData();
   // Bản app mới không có danh mục cứng (nạp từ GET /customer/services): nạp vài dịch vụ mẫu bằng chính hàm của app.
   if (!app.ALL_SERVICES.length && typeof app.syncCatalogFromBackend === 'function') {
