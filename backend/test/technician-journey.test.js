@@ -1,4 +1,4 @@
-import { noopNotifier } from '../src/modules/notifications/notifications.notifier.js';
+import { noopNotifier, recordingNotifier } from '../src/modules/notifications/notifications.notifier.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
@@ -6,6 +6,7 @@ import { createApp } from '../src/app.js';
 import { createTechnicianJobsService } from '../src/modules/technician-jobs/technician-jobs.service.js';
 import { assessLateness, assessRelease } from '../src/modules/technician-jobs/technician-jobs.policy.js';
 import { noopDispatch } from '../src/modules/dispatch/dispatch.service.js';
+import { createCustomerRequestsService } from '../src/modules/customer-requests/customer-requests.service.js';
 
 const MIN = 60 * 1000;
 const HOUR = 60 * MIN;
@@ -63,7 +64,14 @@ test('Chính sách: phân loại trả việc (không còn điểm uy tín / kh�
 // ---------------- HTTP với repo giả ----------------
 const TECH = 'b1'.repeat(32);
 const TECH2 = 'b2'.repeat(32);
-const accounts = { [TECH]: { user_id: '30', role: { role_code: 'TECHNICIAN' } }, [TECH2]: { user_id: '40', role: { role_code: 'TECHNICIAN' } } };
+const CUSTOMER = 'b3'.repeat(32);
+const OTHER_CUSTOMER = 'b4'.repeat(32);
+const accounts = {
+  [TECH]: { user_id: '30', role: { role_code: 'TECHNICIAN' } },
+  [TECH2]: { user_id: '40', role: { role_code: 'TECHNICIAN' } },
+  [CUSTOMER]: { user_id: '60', role: { role_code: 'CUSTOMER' } },
+  [OTHER_CUSTOMER]: { user_id: '61', role: { role_code: 'CUSTOMER' } },
+};
 
 // Khung giờ hẹn 2 tiếng đã kết thúc 30 phút trước, thợ nhận việc từ hôm qua -> trễ 30 phút (mức vừa, luật app mới).
 function fakeRepo({ scheduledStart = new Date(Date.now() - 150 * MIN), activeJobs = 3 } = {}) {
@@ -82,6 +90,7 @@ function fakeRepo({ scheduledStart = new Date(Date.now() - 150 * MIN), activeJob
   };
   const repo = {
     state,
+    async lockRequestOfAssignment(id) { return String(id) === state.job.assignment_id ? state.job.visit.request_id : null; },
     async findJob(id) { return String(id) === state.job.assignment_id ? structuredClone(state.job) : null; },
     async updateAssignment(_id, f) { Object.assign(state.job, f); },
     async updateVisit(_id, f) { Object.assign(state.job.visit, f); },
@@ -103,6 +112,10 @@ function fakeRepo({ scheduledStart = new Date(Date.now() - 150 * MIN), activeJob
       return t ? { ...t, code_prefix: prefix, label: `Mẫu ${prefix}`, valid_days: null } : null;
     },
     async customerIdOfRequest() { return '77'; },
+    async customerUserIdOfRequest(id) { return String(id) === '1' ? '60' : null; },
+    async findCustomerByUserId(id) { return String(id) === '60' ? { customer_id: '77' } : null; },
+    async findTrackingRequest() { return { ...state.job.visit.request, customer_id: '77' }; },
+    async findTracking() { return { assignment: state.job, arrivalAssignments: [{ ...state.job, visit_status: state.job.visit.visit_status }] }; },
     async hasIssuedVoucher(_r, voucherId) { return state.wallet.some((w) => w.voucher_id === voucherId); },
     async walletCodeExists(code) { return state.wallet.some((w) => w.voucher_code === code); },
     async insertWalletVoucher(f) { state.wallet.push(f); return f; },
@@ -111,18 +124,76 @@ function fakeRepo({ scheduledStart = new Date(Date.now() - 150 * MIN), activeJob
   return repo;
 }
 
-async function start(repo) {
-  const technicianJobsService = createTechnicianJobsService({ dispatch: noopDispatch, transaction: async (work) => work({}), repository: () => repo, notifier: noopNotifier, billing: () => ({ async onCompleted() { return { warranty_start_date: '2026-11-09', warranty_end_date: '2027-01-08', points_awarded: 0, points_pending_formula: false }; }, async recordCashByTechnician() { return { amount: 0 }; }, async settleAfterWork() { return 'PENDING_PAYMENT'; } }) });
+async function start(repo, notifier = noopNotifier) {
+  const technicianJobsService = createTechnicianJobsService({ dispatch: noopDispatch, transaction: async (work) => work({}), repository: () => repo, notifier, billing: () => ({ async onCompleted() { return { warranty_start_date: '2026-11-09', warranty_end_date: '2027-01-08', points_awarded: 0, points_pending_formula: false }; }, async recordCashByTechnician() { return { amount: 0 }; }, async settleAfterWork() { return 'PENDING_PAYMENT'; } }) });
+  const customerRequestsService = createCustomerRequestsService({ repository: () => repo });
   const sessionService = { async authenticate(t) { if (accounts[t]) return accounts[t]; throw Object.assign(new Error('x'), { status: 401, code: 'UNAUTHENTICATED' }); } };
-  const server = createApp({ sessionService, technicianJobsService }).listen(0, '127.0.0.1');
+  const server = createApp({ sessionService, technicianJobsService, customerRequestsService }).listen(0, '127.0.0.1');
   await once(server, 'listening');
-  const base = `http://127.0.0.1:${server.address().port}/api/v1/technician/jobs`;
+  const base = `http://127.0.0.1:${server.address().port}/api/v1`;
   const call = async (method, path, body, token = TECH) => {
-    const r = await fetch(base + path, { method, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+    const endpoint = path.startsWith('/customer/') ? path : '/technician/jobs' + path;
+    const r = await fetch(base + endpoint, { method, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
     return { status: r.status, body: await r.json() };
   };
   return { server, call };
 }
+
+test('The customer can confirm a pending arrival once while the GPS is unavailable', async (t) => {
+  const repo = fakeRepo();
+  const notifier = recordingNotifier();
+  const { server, call } = await start(repo, notifier);
+  t.after(() => server.close());
+  const report = '/500/arrival-confirmation';
+  const confirm = '/customer/requests/1/arrival-confirmation/500';
+  assert.equal((await call('POST', report)).body.code, 'TRAVEL_NOT_STARTED');
+  await call('PATCH', '/500/travel');
+  assert.equal((await call('POST', report, undefined, TECH2)).status, 404);
+  assert.equal((await call('PATCH', confirm, undefined, CUSTOMER)).body.code, 'ARRIVAL_CONFIRMATION_NOT_PENDING');
+
+  const pending = await call('POST', report);
+  assert.equal(pending.status, 200);
+  const requestedAt = pending.body.data.job.arrival_confirmation_requested_at;
+  assert.ok(requestedAt);
+  assert.equal(pending.body.data.job.arrived_at, null);
+  assert.equal(pending.body.data.job.visit.visit_status, 'SCHEDULED');
+  assert.equal((await call('PATCH', '/500/start')).body.code, 'CHECK_IN_REQUIRED');
+  assert.equal((await call('POST', report)).body.data.job.arrival_confirmation_requested_at, requestedAt);
+  assert.equal(notifier.sent.filter((notice) => notice.type === 'TECH_ARRIVAL_CONFIRMATION_REQUESTED').length, 1);
+  const tracking = await call('GET', '/customer/requests/1/tracking', undefined, CUSTOMER);
+  assert.deepEqual(tracking.body.data.arrival_confirmation_requests, [
+    { assignment_id: 500, technician_id: 30, requested_at: requestedAt },
+  ]);
+  assert.equal((await call('PATCH', confirm, undefined, OTHER_CUSTOMER)).status, 404);
+  assert.equal((await call('PATCH', confirm.replace('/requests/1/', '/requests/2/'), undefined, CUSTOMER)).status, 404);
+
+  const confirmed = await call('PATCH', confirm, undefined, CUSTOMER);
+  assert.equal(confirmed.status, 200);
+  const refreshed = (await call('GET', '/500')).body.data.job;
+  assert.equal(refreshed.arrived_at, confirmed.body.data.arrived_at);
+  assert.ok(refreshed.arrived_at);
+  assert.equal(refreshed.arrival_method, 'CUSTOMER_CONFIRMATION');
+  assert.equal(refreshed.check_in, null);
+  assert.equal(refreshed.visit.visit_status, 'IN_PROGRESS');
+  assert.equal(refreshed.request.request_status, 'IN_PROGRESS');
+  assert.equal((await call('PATCH', confirm, undefined, CUSTOMER)).body.data.arrived_at, refreshed.arrived_at);
+  assert.equal(repo.state.history.length, 1);
+  assert.equal(repo.state.wallet.length, 1);
+  assert.deepEqual((await call('GET', '/customer/requests/1/tracking', undefined, CUSTOMER)).body.data.arrival_confirmation_requests, []);
+});
+
+test('GPS can finish a pending arrival and invalidate the old confirmation action', async (t) => {
+  const repo = fakeRepo();
+  const { server, call } = await start(repo);
+  t.after(() => server.close());
+  await call('PATCH', '/500/travel');
+  assert.equal((await call('POST', '/500/arrival-confirmation')).status, 200);
+  const gps = await call('PATCH', '/500/arrive', { latitude: 21, longitude: 105 });
+  assert.equal(gps.status, 200);
+  assert.equal(gps.body.data.job.arrival_method, 'GPS');
+  assert.equal(gps.body.data.job.arrival_confirmation_requested_at, null);
+  assert.equal((await call('PATCH', '/customer/requests/1/arrival-confirmation/500', undefined, CUSTOMER)).body.code, 'ALREADY_ARRIVED');
+});
 
 test('Hành trình: xuất phát -> check-in trễ 30 phút (ghi mức trễ vào đơn, tự bắt đầu) -> tiến độ, vật tư', async () => {
   const repo = fakeRepo();

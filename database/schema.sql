@@ -2721,6 +2721,10 @@ BEGIN;
 ALTER TABLE hrmss.technician_assignment ADD COLUMN IF NOT EXISTS office_note TEXT NULL;
 COMMIT;
 
+-- Thời điểm thợ gửi yêu cầu xác nhận đến nơi. Giữ lại khi khách xác nhận, xóa khi check-in bằng GPS.
+ALTER TABLE hrmss.technician_assignment
+  ADD COLUMN IF NOT EXISTS arrival_confirmation_requested_at TIMESTAMP(6) WITHOUT TIME ZONE;
+
 -- ==============================================================================
 -- KIỂM TRA SAU KHI CHẠY (mong đợi 57 bảng)
 -- ==============================================================================

@@ -139,11 +139,11 @@ export function createRoutes(
   router.use("/customer/requests", createCustomerBillingRoutes(billingService, sessionService));
   router.use(
     "/customer/requests",
-    createCustomerRequestsRoutes(customerRequestsService, sessionService),
+    createCustomerRequestsRoutes(customerRequestsService, sessionService, technicianJobsService),
   );
   router.use(
     "/customer-requests",
-    createCustomerRequestsRoutes(customerRequestsService, sessionService),
+    createCustomerRequestsRoutes(customerRequestsService, sessionService, technicianJobsService),
   );
   router.use(
     "/customer/addresses",

@@ -338,6 +338,7 @@ export function getModels(database = sequelize) {
     // Hành trình từng thợ: xuất phát -> đến nơi (check-in GPS).
     travel_started_at: DataTypes.DATE,
     arrived_at: DataTypes.DATE,
+    arrival_confirmation_requested_at: DataTypes.DATE,
     check_in_latitude: DataTypes.DECIMAL(10, 7),
     check_in_longitude: DataTypes.DECIMAL(10, 7),
     check_in_accuracy: DataTypes.DECIMAL(10, 2),

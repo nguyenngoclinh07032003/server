@@ -1,6 +1,7 @@
 import { logger } from '../../shared/utils/logger.js';
 import { AppError } from '../../shared/utils/app-error.js';
 import { withTransaction } from '../../db/transaction.js';
+import { isArrivalConfirmationPending } from '../technician-jobs/arrival-confirmation.policy.js';
 import { sanitizeRichText, isSafeHttpUrl } from '../../shared/utils/security.js';
 import { isStorageKey, toMediaUrl } from '../../shared/utils/media-url.js';
 import { env } from '../../config/env.js';
@@ -904,6 +905,13 @@ export function createCustomerRequestsService({
         const base = {
           request_id: toId(request.request_id),
           request_status: request.request_status,
+          arrival_confirmation_requests: (t?.arrivalAssignments ?? [])
+            .filter((a) => isArrivalConfirmationPending(a, a.visit_status, request.request_status))
+            .map((a) => ({
+              assignment_id: toId(a.assignment_id),
+              technician_id: toId(a.technician_id),
+              requested_at: isoOrNull(a.arrival_confirmation_requested_at),
+            })),
           // Tọa độ nhà khách chụp lúc đặt (null = địa chỉ chưa có tọa độ), để app vẽ điểm đến / tính quãng đường.
           destination: toGeoPoint(request.service_latitude, request.service_longitude),
         };

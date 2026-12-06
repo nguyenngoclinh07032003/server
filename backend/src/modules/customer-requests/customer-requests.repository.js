@@ -632,7 +632,7 @@ export function createCustomerRequestsRepository(context) {
     // Phân công gần nhất của thợ CHÍNH (ưu tiên đang ACTIVE), kèm hồ sơ thợ, đánh giá, vị trí, tiến độ;
     // supports = thợ phụ đang làm cùng lượt đến (chỉ tên + sao + danh mục, không SĐT).
     async findTracking(requestId) {
-      const visits = await RepairVisit.findAll({ ...options, attributes: ['visit_id'], where: { request_id: requestId }, raw: true });
+      const visits = await RepairVisit.findAll({ ...options, attributes: ['visit_id', 'visit_status'], where: { request_id: requestId }, raw: true });
       if (!visits.length) return null;
       const visitIds = visits.map((v) => v.visit_id);
       const assignments = await Assignment.findAll({
@@ -680,7 +680,12 @@ export function createCustomerRequestsRepository(context) {
           raw: true,
         }),
       ]);
-      return { assignment, profile, location, progress, rating, supports };
+      const visitStatuses = new Map(visits.map((v) => [String(v.visit_id), v.visit_status]));
+      const arrivalAssignments = assignments.filter((a) => a.arrival_confirmation_requested_at).map((a) => ({
+        ...a,
+        visit_status: visitStatuses.get(String(a.visit_id)),
+      }));
+      return { assignment, profile, location, progress, rating, supports, arrivalAssignments };
     },
 
     // Thợ CHÍNH thực hiện đơn (phân công gần nhất, bỏ qua thợ phụ), dùng để gắn đánh giá cho đúng thợ.

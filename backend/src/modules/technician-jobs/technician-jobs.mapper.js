@@ -2,6 +2,7 @@ import { STATUS_DISPLAY_MAP, toProcedure, sortById } from '../customer-requests/
 import { toGeoPoint } from '../../shared/utils/geo.js';
 import { tierNameOf } from '../../shared/constants/loyalty.js';
 import { isoOrNull, toId } from '../../shared/utils/format.js';
+import { isArrivalConfirmationPending } from './arrival-confirmation.policy.js';
 
 
 // SĐT che giữa: 0912345678 -> 091****678. Chuỗi ngắn hơn 7 ký tự trả nguyên (không che).
@@ -52,6 +53,11 @@ export function toTechnicianJob(row) {
     // Hành trình: travel_started_at có giá trị và chưa arrived_at = app hiển thị "Đang đến".
     travel_started_at: isoOrNull(row.travel_started_at),
     arrived_at: isoOrNull(row.arrived_at),
+    arrival_confirmation_requested_at: isArrivalConfirmationPending(row, visit.visit_status, req.request_status)
+      ? isoOrNull(row.arrival_confirmation_requested_at) : null,
+    arrival_method: row.arrived_at
+      ? (row.arrival_confirmation_requested_at ? 'CUSTOMER_CONFIRMATION' : row.check_in_latitude != null ? 'GPS' : null)
+      : null,
     check_in: row.arrived_at && row.check_in_latitude != null
       ? { latitude: Number(row.check_in_latitude), longitude: Number(row.check_in_longitude), accuracy: row.check_in_accuracy == null ? null : Number(row.check_in_accuracy) }
       : null,

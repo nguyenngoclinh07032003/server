@@ -5,6 +5,7 @@ import { withTransaction } from '../../db/transaction.js';
 import { sanitizeOrNull } from '../../shared/utils/security.js';
 import { createTechnicianJobsRepository } from './technician-jobs.repository.js';
 import { toTechnicianJob, maskPhone, areaOnlyAddress } from './technician-jobs.mapper.js';
+import { isArrivalConfirmationAvailable } from './arrival-confirmation.policy.js';
 import { toProcedure } from '../customer-requests/customer-requests.mapper.js';
 import {
   assignmentIdSchema,
@@ -45,7 +46,7 @@ import { env } from '../../config/env.js';
 import { realtimeHub } from '../../shared/realtime/realtime-hub.js';
 import { defaultDispatch, techAssignedNotice } from '../dispatch/dispatch.service.js';
 import { LOCATION_FRESH_MS, MAX_DISTANCE_M } from '../dispatch/dispatch.policy.js';
-import { toId } from '../../shared/utils/format.js';
+import { isoOrNull, toId } from '../../shared/utils/format.js';
 import { notifier as defaultNotifier } from '../notifications/notifications.notifier.js';
 import { workNotices } from '../notifications/work-notices.js';
 import { createBillingOps } from '../billing/billing.service.js';
@@ -188,7 +189,7 @@ export function createTechnicianJobsService({
   }
 
   // visit SCHEDULED -> IN_PROGRESS, ghi started_at, đơn ASSIGNED/READY_FOR_REPAIR -> IN_PROGRESS.
-  async function startVisit(repo, job, technicianId) {
+  async function startVisit(repo, job, changedBy, reason = 'Thợ check-in tại địa chỉ khách hàng') {
     if (job.visit.visit_status !== 'SCHEDULED')
       throw new AppError(409, 'INVALID_VISIT_STATE', 'The visit is not waiting to start.');
     assertQuotationSettled(job);
@@ -198,9 +199,20 @@ export function createTechnicianJobsService({
     if (reqStatus === 'ASSIGNED' || reqStatus === 'READY_FOR_REPAIR') {
       await repo.changeRequestStatus({
         requestId: job.visit.request_id, from: reqStatus, to: 'IN_PROGRESS',
-        changedBy: technicianId, reason: 'Thợ check-in tại địa chỉ khách hàng',
+        changedBy, reason,
       });
     }
+  }
+
+  function assertTravelStarted(job) {
+    if (!job.travel_started_at)
+      throw new AppError(409, 'TRAVEL_NOT_STARTED', 'Tap "On the way" before checking in.');
+  }
+
+  function assertArrivalConfirmationAvailable(job) {
+    if (!isArrivalConfirmationAvailable(job.visit.visit_status, job.visit.request.request_status))
+      throw new AppError(409, 'INVALID_VISIT_STATE', 'This visit is no longer accepting arrival confirmations.');
+    assertQuotationSettled(job);
   }
 
   // Thợ phải ở trong bán kính checkInRadiusM quanh nhà khách (trừ sai số GPS, tối đa checkInAccuracyCapM).
@@ -216,6 +228,73 @@ export function createTechnicianJobsService({
         [{ field: 'latitude', message: `Distance to the customer address: ${distanceM} m.` }]);
     }
     return distanceM;
+  }
+
+  // Dùng chung chuyển trạng thái, tính mức trễ và gửi thông báo sau khi xác minh thợ đã tới.
+  async function recordArrival(repo, client, job, { technicianId, data, distanceM = null, customerUserId }) {
+    const now = new Date();
+    await repo.updateAssignment(job.assignment_id, {
+      arrived_at: now,
+      arrival_confirmation_requested_at: data ? null : job.arrival_confirmation_requested_at,
+      check_in_latitude: data?.latitude ?? null,
+      check_in_longitude: data?.longitude ?? null,
+      check_in_accuracy: data?.location_accuracy ?? null,
+    });
+    if (data) {
+      await repo.upsertTechnicianLocation({
+        technicianId, latitude: data.latitude, longitude: data.longitude,
+        accuracy: data.location_accuracy, sharingEnabled: true,
+      });
+    }
+
+    // Thợ phụ: chỉ ghi check-in; không tính trễ / bồi thường / báo khách (đó là theo thợ chính).
+    // Lượt đến chỉ bắt đầu (đơn sang IN_PROGRESS) khi THỢ CHÍNH check-in; thợ phụ đến trước thì chờ thợ chính.
+    if (isSupport(job)) {
+      if (job.visit.visit_status === 'IN_PROGRESS' && !job.started_at) await repo.updateAssignment(job.assignment_id, { started_at: now });
+      return {
+        job: toTechnicianJob(await repo.findJob(job.assignment_id)),
+        lateness: { minutes_late: 0, tier: 'ok', compensation_voucher_issued: false },
+        check_in_distance_m: distanceM,
+      };
+    }
+    const late = assessLateness({
+      scheduledStart: job.visit.scheduled_start || job.visit.request.preferred_time,
+      scheduledEnd: job.visit.scheduled_end || job.visit.request.preferred_time_end,
+      acceptedAt: job.assigned_at,
+    }, now);
+    if (late.tier !== 'ok') {
+      // Chỉ ghi mức trễ; % bồi thường tiền cho khách do nhóm tự viết (AIAS Mức 1).
+      await repo.updateRequest(job.visit.request_id, { late_minutes: late.minutesLate, late_tier: late.tier });
+    }
+    // Trễ vừa / nặng: phát voucher bồi thường vào ví khách và chụp mức bồi thường của mẫu vào đơn.
+    const compensation = await issueRequestVoucher(repo, job.visit.request_id, LATE_VOUCHER_PREFIX[late.tier], now);
+    if (compensation) {
+      await repo.updateRequest(job.visit.request_id, {
+        late_compensation_percent: compensation.template.discount_percent ?? 0,
+        late_compensation_max: compensation.template.max_discount_amount ?? null,
+      });
+      await notifier(client).requestCustomer(job.visit.request_id, {
+        type: 'LATE_COMPENSATION', icon: '🎁', title: `Voucher bồi thường · ${job.visit.request.request_code}`,
+        body: `Thợ đến muộn ${late.minutesLate} phút. Mã ${compensation.code} (${compensation.template.label}) đã vào ví voucher của bạn.`,
+      });
+    }
+    if (job.visit.visit_status === 'SCHEDULED') {
+      await startVisit(repo, job, customerUserId ?? technicianId,
+        customerUserId == null ? undefined : 'Khách xác nhận thợ đã đến nơi');
+    }
+    await notifier(client).requestCustomer(job.visit.request_id, {
+      type: 'TECH_ARRIVED', icon: late.tier === 'ok' ? '🔍' : '⏰',
+      title: late.tier === 'ok' ? `Thợ đã đến · ${job.visit.request.request_code}` : `Thợ đến muộn ${late.minutesLate} phút · ${job.visit.request.request_code}`,
+      body: customerUserId == null
+        ? 'Thợ đã check-in tại địa chỉ của bạn và bắt đầu kiểm tra thiết bị.'
+        : 'Bạn đã xác nhận thợ đến nơi. Thợ có thể bắt đầu kiểm tra thiết bị.',
+    });
+    return {
+      job: toTechnicianJob(await repo.findJob(job.assignment_id)),
+      lateness: { minutes_late: late.minutesLate, tier: late.tier, compensation_voucher_issued: Boolean(compensation) },
+      // Khoảng cách tới nhà khách lúc check-in; null = không kiểm tra (đơn chưa có tọa độ / tắt kiểm tra).
+      check_in_distance_m: distanceM,
+    };
   }
 
   // Lúc báo xong việc, thợ đang ở nhà khách: ghi lại vị trí (tọa độ check-in, thiếu thì tọa độ nhà khách)
@@ -374,67 +453,71 @@ export function createTechnicianJobsService({
       const result = await transaction(async (client) => {
         const repo = repository(client);
         const job = await lockOwnActiveJob(repo, technicianId, rawId);
-        if (!job.travel_started_at)
-          throw new AppError(409, 'TRAVEL_NOT_STARTED', 'Tap "On the way" before checking in.');
+        assertTravelStarted(job);
         if (job.arrived_at) throw new AppError(409, 'ALREADY_ARRIVED', 'Already checked in at the customer location.');
         const distanceM = checkInDistance(job.visit.request, data);
-        const now = new Date();
-        await repo.updateAssignment(job.assignment_id, {
-          arrived_at: now,
-          check_in_latitude: data.latitude,
-          check_in_longitude: data.longitude,
-          check_in_accuracy: data.location_accuracy,
-        });
-        await repo.upsertTechnicianLocation({
-          technicianId, latitude: data.latitude, longitude: data.longitude, accuracy: data.location_accuracy, sharingEnabled: true,
-        });
-
-        // Thợ phụ: chỉ ghi check-in; không tính trễ / bồi thường / báo khách (đó là theo thợ chính).
-        // Lượt đến chỉ bắt đầu (đơn sang IN_PROGRESS) khi THỢ CHÍNH check-in; thợ phụ đến trước thì chờ thợ chính.
-        if (isSupport(job)) {
-          if (job.visit.visit_status === 'IN_PROGRESS' && !job.started_at) await repo.updateAssignment(job.assignment_id, { started_at: now });
-          return {
-            job: toTechnicianJob(await repo.findJob(job.assignment_id)),
-            lateness: { minutes_late: 0, tier: 'ok', compensation_voucher_issued: false },
-            check_in_distance_m: distanceM,
-          };
-        }
-        const late = assessLateness({
-          scheduledStart: job.visit.scheduled_start || job.visit.request.preferred_time,
-          scheduledEnd: job.visit.scheduled_end || job.visit.request.preferred_time_end,
-          acceptedAt: job.assigned_at,
-        }, now);
-        if (late.tier !== 'ok') {
-          // Chỉ ghi mức trễ; % bồi thường tiền cho khách do nhóm tự viết (AIAS Mức 1).
-          await repo.updateRequest(job.visit.request_id, { late_minutes: late.minutesLate, late_tier: late.tier });
-        }
-        // Trễ vừa / nặng: phát voucher bồi thường vào ví khách và chụp mức bồi thường của mẫu vào đơn.
-        const compensation = await issueRequestVoucher(repo, job.visit.request_id, LATE_VOUCHER_PREFIX[late.tier], now);
-        if (compensation) {
-          await repo.updateRequest(job.visit.request_id, {
-            late_compensation_percent: compensation.template.discount_percent ?? 0,
-            late_compensation_max: compensation.template.max_discount_amount ?? null,
-          });
-          await notifier(client).requestCustomer(job.visit.request_id, {
-            type: 'LATE_COMPENSATION', icon: '🎁', title: `Voucher bồi thường · ${job.visit.request.request_code}`,
-            body: `Thợ đến muộn ${late.minutesLate} phút. Mã ${compensation.code} (${compensation.template.label}) đã vào ví voucher của bạn.`,
-          });
-        }
-        if (job.visit.visit_status === 'SCHEDULED') await startVisit(repo, { ...job, started_at: job.started_at }, technicianId);
-        await notifier(client).requestCustomer(job.visit.request_id, {
-          type: 'TECH_ARRIVED', icon: late.tier === 'ok' ? '🔍' : '⏰',
-          title: late.tier === 'ok' ? `Thợ đã đến · ${job.visit.request.request_code}` : `Thợ đến muộn ${late.minutesLate} phút · ${job.visit.request.request_code}`,
-          body: 'Thợ đã check-in tại địa chỉ của bạn và bắt đầu kiểm tra thiết bị.',
-        });
-        return {
-          job: toTechnicianJob(await repo.findJob(job.assignment_id)),
-          lateness: { minutes_late: late.minutesLate, tier: late.tier, compensation_voucher_issued: Boolean(compensation) },
-          // Khoảng cách tới nhà khách lúc check-in; null = không kiểm tra (đơn chưa có tọa độ / tắt kiểm tra).
-          check_in_distance_m: distanceM,
-        };
+        return recordArrival(repo, client, job, { technicianId, data, distanceM });
       });
       log.operation('UPDATE', 'repair_visit', { action: 'arrive', assignmentId: Number(rawId) });
       return result;
+    },
+
+    async requestArrivalConfirmation(technicianId, rawId) {
+      return transaction(async (client) => {
+        const repo = repository(client);
+        const job = await lockOwnActiveJob(repo, technicianId, rawId);
+        assertTravelStarted(job);
+        if (job.arrived_at) throw new AppError(409, 'ALREADY_ARRIVED', 'Already checked in at the customer location.');
+        assertArrivalConfirmationAvailable(job);
+        if (job.arrival_confirmation_requested_at) return { job: toTechnicianJob(job) };
+
+        const requestId = job.visit.request_id;
+        const customerUserId = await repo.customerUserIdOfRequest(requestId);
+        if (customerUserId == null)
+          throw new AppError(409, 'CUSTOMER_ACCOUNT_REQUIRED', 'The customer needs an app account to confirm arrival.');
+        const requestedAt = new Date();
+        await repo.updateAssignment(job.assignment_id, { arrival_confirmation_requested_at: requestedAt });
+        await notifier(client).users([customerUserId], {
+          type: 'TECH_ARRIVAL_CONFIRMATION_REQUESTED', icon: '📍',
+          title: `Xác nhận thợ đã đến · ${job.visit.request.request_code}`,
+          body: 'Thợ báo đã đến địa chỉ của bạn. Chỉ xác nhận khi thợ đã có mặt.',
+        }, requestId);
+        return { job: toTechnicianJob({ ...job, arrival_confirmation_requested_at: requestedAt }) };
+      });
+    },
+
+    async confirmArrival(customerUserId, rawRequestId, rawAssignmentId) {
+      const { id: requestId } = parseOrThrow(assignmentIdSchema, { id: rawRequestId }, 'Invalid request ID.');
+      const { id: assignmentId } = parseOrThrow(assignmentIdSchema, { id: rawAssignmentId }, 'Invalid assignment ID.');
+      return transaction(async (client) => {
+        const repo = repository(client);
+        const notFound = () => new AppError(404, 'REQUEST_NOT_FOUND', 'Repair request or assignment not found.');
+        const owner = await repo.customerUserIdOfRequest(requestId);
+        if (owner == null || String(owner) !== String(customerUserId)) throw notFound();
+        const lockedRequestId = await repo.lockRequestOfAssignment(assignmentId);
+        if (String(lockedRequestId) !== requestId) throw notFound();
+        const job = await repo.findJob(assignmentId, { forUpdate: true });
+        if (!job || String(job.visit.request_id) !== requestId) throw notFound();
+
+        if (job.arrived_at && job.arrival_confirmation_requested_at) {
+          return { assignment_id: toId(job.assignment_id), arrived_at: isoOrNull(job.arrived_at) };
+        }
+        if (job.assignment_status !== 'ACTIVE')
+          throw new AppError(409, 'JOB_NOT_ACTIVE', 'The job has ended or been cancelled.');
+        if (job.arrived_at) throw new AppError(409, 'ALREADY_ARRIVED', 'Already checked in at the customer location.');
+        if (!job.arrival_confirmation_requested_at)
+          throw new AppError(409, 'ARRIVAL_CONFIRMATION_NOT_PENDING', 'This assignment has no pending arrival confirmation.');
+        assertTravelStarted(job);
+        assertArrivalConfirmationAvailable(job);
+
+        const arrival = await recordArrival(repo, client, job, { technicianId: job.technician_id, customerUserId });
+        await notifier(client).users([job.technician_id], {
+          type: 'TECH_ARRIVAL_CONFIRMED', icon: '📍',
+          title: `Khách đã xác nhận bạn đến nơi · ${job.visit.request.request_code}`,
+          body: 'Mở công việc để xem trạng thái mới.',
+        }, requestId);
+        return { assignment_id: toId(job.assignment_id), arrived_at: arrival.job.arrived_at };
+      });
     },
 
     // Trả việc sau khi đã nhận: kết thúc phân công (ghi mức + lý do vào end_reason), mở lại đơn cho thợ khác.

@@ -1,6 +1,7 @@
 import { Op, QueryTypes, Transaction } from 'sequelize';
 import { ormContext } from '../../db/orm-context.js';
 import { createDispatchRepository } from '../dispatch/dispatch.repository.js';
+import { createNotificationsRepository } from '../notifications/notifications.repository.js';
 import { evaluateCandidate, INELIGIBLE } from '../dispatch/dispatch.policy.js';
 import { createMaterialWarrantyRepository } from '../material-warranties/material-warranties.repository.js';
 import { materialWarrantyDays } from '../material-warranties/material-warranties.policy.js';
@@ -363,6 +364,10 @@ export function createTechnicianJobsRepository(context) {
         { ...options, replacements: { assignmentId } },
       );
       return rows[0]?.request_id ?? null;
+    },
+
+    customerUserIdOfRequest(requestId) {
+      return createNotificationsRepository(context).customerUserIdOfRequest(requestId);
     },
 
     // Lấy đầy đủ 1 việc (phân công + lượt đến + đơn + báo giá, chẩn đoán, vật tư, tiến độ). null = không có.

@@ -64,6 +64,8 @@ export function createTechnicianJobsRoutes(service, sessionService) {
   // Check-in tại nhà khách (kèm tọa độ GPS).
   router.patch('/:id/arrive', canWrite, asyncHandler(async (req, res) =>
     success(res, { code: 'ARRIVED', message: 'Checked in at the customer location.', data: await service.arrive(me(req), req.params.id, req.body) })));
+  router.post('/:id/arrival-confirmation', canWrite, asyncHandler(async (req, res) =>
+    success(res, { code: 'ARRIVAL_CONFIRMATION_REQUESTED', message: 'Waiting for customer confirmation.', data: await service.requestArrivalConfirmation(me(req), req.params.id) })));
   // Nhắc khách duyệt báo giá.
   router.post('/:id/remind-quote', canWrite, asyncHandler(async (req, res) =>
     success(res, { code: 'QUOTE_REMINDER_SENT', message: 'Reminder sent to the customer.', data: await service.remindQuotation(me(req), req.params.id) })));

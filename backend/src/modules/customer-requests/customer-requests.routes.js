@@ -7,7 +7,7 @@ import { asyncHandler } from '../../shared/utils/async-handler.js';
 import { success } from '../../shared/utils/response.js';
 
 // Router /customer/requests cho app Khách: mọi route cần đăng nhập; đọc cần quyền xem đơn của mình, ghi cần quyền tạo đơn.
-export function createCustomerRequestsRoutes(service, sessionService) {
+export function createCustomerRequestsRoutes(service, sessionService, technicianJobsService) {
   const router = Router();
   const controller = createCustomerRequestsController(service);
 
@@ -27,6 +27,12 @@ export function createCustomerRequestsRoutes(service, sessionService) {
   // Thông tin thợ được giao và theo dõi lượt đến của đơn.
   router.get('/:id/tracking', canRead, asyncHandler(async (req, res) =>
     success(res, { code: 'TRACKING_RETRIEVED', message: 'Technician and tracking information retrieved.', data: await service.getTracking(req.auth.account.user_id, req.params.id) })));
+  router.patch('/:id/arrival-confirmation/:assignmentId', canWrite, asyncHandler(async (req, res) =>
+    success(res, {
+      code: 'ARRIVAL_CONFIRMED',
+      message: 'Technician arrival confirmed.',
+      data: await technicianJobsService.confirmArrival(req.auth.account.user_id, req.params.id, req.params.assignmentId),
+    })));
   router.patch('/:id/cancel', canWrite, controller.cancel);
   router.post('/:id/quotation-decision', canWrite, controller.decideQuotation);
   router.post('/:id/review', canWrite, controller.submitReview);
