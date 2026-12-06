@@ -11,13 +11,16 @@ import {
   orderGoods, comboDiscount, voucherDiscount, tierPartDiscount, lateDiscount, amountDue, pointsForCompletedOrder,
 } from '../src/shared/pricing/formulas.js';
 
-const APP_DATA = new URL('../../appmobile/src/constants/data.js', import.meta.url);
-const hasApp = fs.existsSync(APP_DATA);
+const appData = [
+  new URL('../../../appmobile/src/constants/data.js', import.meta.url), // Checkout mobile cùng cấp với server.
+  new URL('../../appmobile/src/constants/data.js', import.meta.url),
+  new URL('../appmobile/src/constants/data.js', import.meta.url),
+].find((file) => fs.existsSync(file));
 
 async function loadAppData() {
   // data.js là ES module nhưng appmobile không khai "type": "module" -> chép sang .mjs tạm để Node nạp.
   const tmp = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'hrmss-app-')), 'data.mjs');
-  fs.copyFileSync(APP_DATA, tmp);
+  fs.copyFileSync(appData, tmp);
   return import(pathToFileURL(tmp).href);
 }
 
@@ -27,7 +30,7 @@ const toDbVoucher = (v) => ({
   discount_percent: v.percent ?? null, max_discount_amount: v.max ?? null,
 });
 
-test('voucherDiscount khớp app với mọi voucher của app và nhiều mức tạm tính', { skip: !hasApp && 'không có thư mục appmobile' }, async () => {
+test('voucherDiscount khớp app với mọi voucher của app và nhiều mức tạm tính', { skip: !appData && 'không tìm thấy fixture appmobile/src/constants/data.js' }, async () => {
   const app = await loadAppData();
   // App không còn danh sách voucher cứng: voucher lấy từ backend (bảng hrmss.voucher, database/schema.sql),
   // đã đổi sang dạng app dùng {discount, percent, max, min} như syncService.mapWalletVoucher.
@@ -55,7 +58,7 @@ test('voucherDiscount khớp app với mọi voucher của app và nhiều mức
   assert.equal(voucherDiscount({ min_order_amount: '150000.00', discount_amount: '20000.00' }, 200000), 20000);
 });
 
-test('comboDiscount khớp app (comboDiscountFor) với các giỏ 1..6 thiết bị', { skip: !hasApp && 'không có thư mục appmobile' }, async () => {
+test('comboDiscount khớp app (comboDiscountFor) với các giỏ 1..6 thiết bị', { skip: !appData && 'không tìm thấy fixture appmobile/src/constants/data.js' }, async () => {
   const app = await loadAppData();
   // Bản app mới không có danh mục cứng (nạp từ GET /customer/services): nạp vài dịch vụ mẫu bằng chính hàm của app.
   if (!app.ALL_SERVICES.length && typeof app.syncCatalogFromBackend === 'function') {

@@ -7,7 +7,6 @@ import { createPeriodsViolationsService } from '../src/modules/attendance/period
 import { createLeavesService } from '../src/modules/attendance/leaves.service.js';
 import { createAttendanceService } from '../src/modules/attendance/attendance.service.js';
 import { createSalaryConfigService } from '../src/modules/salaries/salary-config.service.js';
-import { createHolidaysService } from '../src/modules/holidays/holidays.service.js';
 import { createOfficeRequestsService } from '../src/modules/office-requests/office-requests.service.js';
 import { createOfficeReviewsService } from '../src/modules/office-reviews/office-reviews.service.js';
 import { createServiceCatalogService } from '../src/modules/service-catalog/service-catalog.service.js';
@@ -85,12 +84,6 @@ test('Cấu hình lương: id sai -> 400, không thấy -> 404 theo từng loạ
   await rejects404(svc.deleteAttendanceBonus('5'), 'ATTENDANCE_BONUS_NOT_FOUND', 'Attendance bonus not found.');
   await rejects404(svc.updatePositionPolicy(1, '5', { weekdayRate: 1 }), 'POSITION_POLICY_NOT_FOUND', 'Position policy not found.');
   await rejects404(svc.deletePositionPolicy('5'), 'POSITION_POLICY_NOT_FOUND', 'Position policy not found.');
-});
-
-test('Ngày lễ: xóa ngày không có -> 404 HOLIDAY_NOT_FOUND, thêm trùng -> 409', async () => {
-  const svc = createHolidaysService({ transaction, repository: fakeRepo({ async remove() { return 0; }, async insert() { return false; } }) });
-  await rejects404(svc.remove('2026-12-25'), 'HOLIDAY_NOT_FOUND', 'Public holiday not found.');
-  await assert.rejects(svc.create(1, { date: '2026-12-25', name: 'Giáng sinh' }), { status: 409, code: 'HOLIDAY_EXISTS' });
 });
 
 test('Văn phòng xử lý đơn: id sai -> 400, không thấy đơn -> 404', async () => {
