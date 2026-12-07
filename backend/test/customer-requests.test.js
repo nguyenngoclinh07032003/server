@@ -158,7 +158,8 @@ function createFakeRepository() {
       return id;
     },
 
-    async listCustomerRequests({ customerId, status, page, limit }) {
+    async listCustomerRequests({ userId, status, page, limit }) {
+      const customerId = customers.get(String(userId))?.customer_id;
       let list = [...requests.values()].filter((r) => r.customer_id === String(customerId));
       if (status === 'ACTIVE') {
         list = list.filter((r) => ['RECEIVED', 'ASSIGNED', 'IN_PROGRESS'].includes(r.request_status));

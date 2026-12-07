@@ -7,6 +7,7 @@ const ATTACHMENT_FIELDS = [
   'attachment_id', 'request_id', 'visit_id', 'uploaded_by', 'evidence_type', 'original_file_name',
   'storage_reference', 'mime_type', 'file_size', 'description', 'uploaded_at', 'procedure_step_id',
 ];
+const CLOUDINARY_REFERENCE = { [Op.like]: 'cloudinary:%' };
 
 // Truy vấn bảng attachment và các bảng dùng để kiểm tra quyền sở hữu (đơn của khách, việc của thợ).
 // context: transaction (khi ghi ảnh) hoặc để trống khi chỉ đọc.
@@ -87,7 +88,7 @@ export function createUploadsRepository(context) {
       await attachments.update(attachmentId, { description }, { reread: false });
     },
 
-    // Xóa bản ghi ảnh trong DB (file trên Cloudinary do service xóa riêng).
+    // Xóa bản ghi ảnh trong DB. Service dọn file lưu trữ sau.
     async deleteAttachment(attachmentId) {
       await attachments.deleteById(attachmentId);
     },
@@ -114,6 +115,31 @@ export function createUploadsRepository(context) {
     // Lấy 1 ảnh theo ID; null nếu không có.
     findAttachmentById(attachmentId) {
       return attachments.findById(attachmentId);
+    },
+
+    listCloudinaryAttachments(afterId, limit) {
+      return Attachment.findAll({
+        ...options,
+        attributes: ['attachment_id', 'storage_reference'],
+        where: { attachment_id: { [Op.gt]: afterId }, storage_reference: CLOUDINARY_REFERENCE },
+        order: [['attachment_id', 'ASC']],
+        limit,
+        raw: true,
+      });
+    },
+
+    countCloudinaryAttachments() {
+      return Attachment.count({ ...options, where: { storage_reference: CLOUDINARY_REFERENCE } });
+    },
+
+    async replaceAttachmentStorage(row, stored) {
+      const [updated] = await Attachment.update({
+        storage_reference: stored.storage_key, mime_type: stored.mime_type, file_size: stored.file_size,
+      }, {
+        ...options,
+        where: { attachment_id: row.attachment_id, storage_reference: row.storage_reference },
+      });
+      return updated === 1;
     },
 
     // Theo đơn: ảnh khách gửi kèm đơn + ảnh thợ chụp ở mọi lần sửa của đơn đó. Theo lần sửa: chỉ ảnh lần sửa.

@@ -65,12 +65,8 @@ const schema = z.object({
   SMTP_PASS: z.string().optional().default(''),
   // Địa chỉ người gửi phải được nhà cung cấp SMTP cho phép; trống -> mailer dùng "HRMSS Support" <SMTP_USER>.
   SMTP_FROM: z.string().optional().default(''),
-  // Cloudinary (upload ảnh). Thiếu một trong ba -> API upload trả 503 UPLOAD_NOT_CONFIGURED.
-  CLOUDINARY_CLOUD_NAME: z.string().trim().regex(/^[a-z0-9_-]*$/i).optional().default(''),
-  CLOUDINARY_API_KEY: z.string().trim().regex(/^\d*$/).optional().default(''),
-  CLOUDINARY_API_SECRET: z.string().trim().optional().default(''),
   UPLOAD_MAX_BYTES: z.coerce.number().int().min(100 * 1024).max(10 * 1024 * 1024).default(5 * 1024 * 1024),
-  // Thư mục lưu ảnh dịch vụ trên VPS (đã nén WebP). Bỏ trống = backend/uploads; Docker gắn volume vào /app/uploads.
+  // Thư mục lưu ảnh WebP trên VPS. Bỏ trống = backend/uploads; Docker gắn volume vào /app/uploads.
   UPLOAD_DIR: z.string().trim().optional().default(''),
 });
 const result = schema.safeParse(process.env);

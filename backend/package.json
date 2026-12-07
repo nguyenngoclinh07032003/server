@@ -13,6 +13,7 @@
     "bootstrap:admin": "node scripts/bootstrap-admin.js",
     "seed:local": "node scripts/seed-local.js",
     "test:full": "node scripts/verify-isolated.js",
+    "test:perf": "node scripts/verify-isolated.js --performance",
     "sync:hanoi-wards": "node scripts/sync-hanoi-wards.js"
   },
   "dependencies": {

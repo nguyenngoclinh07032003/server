@@ -1,58 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import sharp from 'sharp';
 import { createApp } from '../src/app.js';
 import { createUploadsService } from '../src/modules/uploads/uploads.service.js';
-import {
-  signParams, signedDeliveryUrl, createCloudinaryStorage, parseStorageReference, toStorageReference,
-} from '../src/shared/utils/cloudinary.js';
+import { createImageStorage } from '../src/shared/utils/image-storage.js';
 
 const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(60, 1)]);
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(60, 2)]);
 const TEXT = Buffer.from('<script>alert(1)</script> day khong phai anh, chi la van ban');
-
-test('Cloudinary: chữ ký tham số đúng ví dụ trong tài liệu Cloudinary', () => {
-  const sig = signParams(
-    { eager: 'w_400,h_300,c_pad|w_260,h_200,c_crop', public_id: 'sample_image', timestamp: '1315060510' },
-    'abcd',
-  );
-  assert.equal(sig, 'bfd09f95f331f558cbd1320e67aa8d488770583e');
-  // Bỏ qua tham số rỗng, không phụ thuộc thứ tự khai báo.
-  assert.equal(signParams({ b: '2', a: '1', c: '' }, 's'), signParams({ a: '1', b: '2' }, 's'));
-});
-
-test('Cloudinary: URL xem ảnh có chữ ký và tham chiếu lưu trữ', () => {
-  const url = signedDeliveryUrl({ cloudName: 'demo', apiSecret: 'secret', publicId: 'hrmss/requests/5/abc', format: 'jpg', version: 123 });
-  assert.match(url, /^https:\/\/res\.cloudinary\.com\/demo\/image\/authenticated\/s--[A-Za-z0-9_-]{8}--\/v123\/hrmss\/requests\/5\/abc\.jpg$/);
-  assert.ok(!url.includes('secret'));
-  const ref = toStorageReference({ version: 123, public_id: 'hrmss/requests/5/abc', format: 'jpg' });
-  assert.deepEqual(parseStorageReference(ref), { version: '123', publicId: 'hrmss/requests/5/abc', format: 'jpg' });
-  assert.equal(parseStorageReference('https://evil.example/x.jpg'), null);
-});
-
-test('Cloudinary: upload gửi form có chữ ký, chế độ authenticated, không gửi API secret', async () => {
-  let sent;
-  const storage = createCloudinaryStorage({
-    cloudName: 'demo', apiKey: '123', apiSecret: 'topsecret', now: () => 1700000000000,
-    fetchImpl: async (url, init) => {
-      sent = { url, form: init.body };
-      return new Response(JSON.stringify({ public_id: 'hrmss/requests/1/x', version: 9, format: 'jpg', bytes: 64 }), { status: 200 });
-    },
-  });
-  const out = await storage.uploadImage({ buffer: JPEG, mimeType: 'image/jpeg', folder: 'hrmss/requests/1' });
-  assert.equal(sent.url, 'https://api.cloudinary.com/v1_1/demo/image/upload');
-  assert.equal(sent.form.get('type'), 'authenticated');
-  assert.equal(sent.form.get('folder'), 'hrmss/requests/1');
-  assert.equal(sent.form.get('timestamp'), '1700000000');
-  assert.equal(sent.form.get('api_key'), '123');
-  assert.equal(sent.form.get('signature'), signParams({ folder: 'hrmss/requests/1', timestamp: 1700000000, type: 'authenticated' }, 'topsecret'));
-  for (const [, v] of sent.form.entries()) assert.notEqual(v, 'topsecret');
-  assert.equal(out.public_id, 'hrmss/requests/1/x');
-
-  const failing = createCloudinaryStorage({ cloudName: 'demo', apiKey: '1', apiSecret: 's', fetchImpl: async () => new Response('{"error":{"message":"bad"}}', { status: 400 }) });
-  await assert.rejects(failing.uploadImage({ buffer: JPEG, mimeType: 'image/jpeg', folder: 'f' }), { code: 'UPLOAD_PROVIDER_ERROR' });
-  await assert.rejects(createCloudinaryStorage({}).uploadImage({ buffer: JPEG, mimeType: 'image/jpeg', folder: 'f' }), { code: 'UPLOAD_NOT_CONFIGURED' });
-});
 
 // ---------------- HTTP ----------------
 const tokens = { C1: 'c1'.repeat(32), C2: 'c2'.repeat(32), T1: 'b1'.repeat(32), T2: 'b2'.repeat(32), T3: 'b3'.repeat(32), STAFF: 'aa'.repeat(32) };
@@ -89,6 +48,7 @@ function fakeRepo() {
     async countAttachments({ requestId, visitId }) { return rows.filter((r) => (requestId ? r.request_id === requestId : r.visit_id === visitId)).length; },
     async insertAttachment(f) { const row = { attachment_id: String(rows.length + 1), uploaded_at: new Date(), ...f }; rows.push(row); return row; },
     async findAttachmentById(id) { return rows.find((r) => r.attachment_id === String(id)) || null; },
+    async deleteAttachment(id) { rows.splice(rows.findIndex((r) => r.attachment_id === String(id)), 1); },
     async listAttachments({ requestId, visitId, customerOnly }) {
       if (requestId && customerOnly) return rows.filter((r) => r.request_id === requestId);
       const visits = requestId ? requests[requestId].visits : [];
@@ -103,24 +63,28 @@ function fakeStorage() {
   return {
     calls,
     destroyed,
-    configured: true,
-    async uploadImage(args) { calls.push(args); return { public_id: `${args.folder}/img${calls.length}`, version: 1, format: 'jpg', bytes: args.buffer.length }; },
-    async destroyImage(publicId) { destroyed.push(publicId); },
-    deliveryUrl(ref) { const p = parseStorageReference(ref); return p ? `https://res.cloudinary.com/demo/image/authenticated/s--sig--/v${p.version}/${p.publicId}.${p.format}` : null; },
+    async saveImage(buffer, folder) {
+      calls.push({ buffer, folder });
+      const id = String(calls.length).padStart(12, '0');
+      return { storage_key: `${folder}/00000000-0000-4000-8000-${id}.webp`, mime_type: 'image/webp', file_size: buffer.length };
+    },
+    async remove(key) { destroyed.push(key); },
   };
 }
 
-async function start({ maxBytes } = {}) {
+async function start({ maxBytes, mediaDir, storage = fakeStorage(), legacyStorage } = {}) {
   const repo = fakeRepo();
-  const storage = fakeStorage();
-  const uploadsService = createUploadsService({ transaction: (w) => w({}), repository: () => repo, storage, ...(maxBytes ? { maxBytes } : {}) });
+  const uploadsService = createUploadsService({
+    transaction: (w) => w({}), repository: () => repo, storage, legacyStorage,
+    ...(maxBytes ? { maxBytes } : {}),
+  });
   const sessionService = {
     async authenticate(token) {
       if (accounts[token]) return accounts[token];
       throw Object.assign(new Error('Unauthorized'), { status: 401, code: 'UNAUTHENTICATED' });
     },
   };
-  const server = createApp({ sessionService, uploadsService }).listen(0, '127.0.0.1');
+  const server = createApp({ sessionService, uploadsService, mediaDir }).listen(0, '127.0.0.1');
   await once(server, 'listening');
   const base = `http://127.0.0.1:${server.address().port}/api/v1/uploads`;
   const upload = async (token, fields, file = JPEG, name = 'photo.jpg') => {
@@ -137,6 +101,53 @@ async function start({ maxBytes } = {}) {
   return { server, base, repo, storage, upload, get };
 }
 
+test('Uploads: API đang chạy chỉ trả URL cho ảnh lưu trên VPS', async (t) => {
+  const { server, repo, get } = await start({
+    legacyStorage: { deliveryUrl: () => 'https://legacy.example.test/photo.jpg' },
+  });
+  t.after(() => server.close());
+  await repo.insertAttachment({ request_id: '1', storage_reference: 'cloudinary:v123/hrmss/requests/1/old.jpg' });
+  const result = await get(tokens.C1, '/1');
+  assert.equal(result.status, 200);
+  assert.equal(result.body.data.attachment.image_url, null);
+});
+
+test('Uploads: lưu WebP đã thu nhỏ trên VPS và chỉ phục vụ ảnh qua URL có chữ ký', async (t) => {
+  const mediaDir = await mkdtemp(path.join(tmpdir(), 'hrmss-attachments-'));
+  t.after(() => rm(mediaDir, { recursive: true, force: true }));
+  const { server, base, repo, upload } = await start({ mediaDir, storage: createImageStorage({ rootDir: mediaDir }) });
+  t.after(() => server.close());
+  const source = await sharp({
+    create: { width: 2400, height: 1200, channels: 3, background: 'blue' },
+  }).png().toBuffer();
+  const result = await upload(tokens.C1, { request_id: '1' }, source, 'evidence.png');
+  assert.equal(result.status, 201);
+  const attachment = result.body.data.attachment;
+  const url = new URL(attachment.image_url);
+  assert.equal(url.origin, new URL(base).origin);
+  assert.equal(attachment.mime_type, 'image/webp');
+  const image = await fetch(url);
+  assert.equal(image.status, 200);
+  assert.match(image.headers.get('cache-control'), /no-store/);
+  const bytes = Buffer.from(await image.arrayBuffer());
+  const metadata = await sharp(bytes).metadata();
+  assert.deepEqual([metadata.format, metadata.width, metadata.height], ['webp', 1600, 800]);
+  assert.equal(attachment.file_size, bytes.length);
+  assert.equal(repo.rows[0].file_size, bytes.length);
+  assert.equal((await fetch(new URL('/api/v1/media/' + repo.rows[0].storage_reference, url))).status, 404);
+  const unsigned = new URL(url.pathname, url);
+  assert.equal((await fetch(unsigned)).status, 404);
+  const tampered = new URL(url);
+  tampered.searchParams.set('expires', String(Number(url.searchParams.get('expires')) + 60));
+  assert.equal((await fetch(tampered)).status, 404);
+
+  const deleted = await fetch(`${base}/${attachment.attachment_id}`, {
+    method: 'DELETE', headers: { Authorization: `Bearer ${tokens.C1}` },
+  });
+  assert.equal(deleted.status, 200);
+  assert.equal((await fetch(url)).status, 404);
+});
+
 test('Uploads: khách tải ảnh vào đơn của mình; nhận dạng ảnh theo nội dung, không theo đuôi file', async () => {
   const { server, storage, upload } = await start();
   try {
@@ -147,11 +158,11 @@ test('Uploads: khách tải ảnh vào đơn của mình; nhận dạng ảnh th
     assert.equal(a.request_id, 1);
     assert.equal(a.visit_id, null);
     assert.equal(a.evidence_type, null);
-    assert.equal(a.mime_type, 'image/png');
-    assert.match(a.image_url, /\/image\/authenticated\/s--/);
+    assert.equal(a.mime_type, 'image/webp');
+    assert.match(a.image_url, /\/api\/v1\/attachment-media\/attachments\/requests\/1\//);
     assert.ok(!('storage_reference' in a));
     assert.ok(!a.description.includes('<script>'));
-    assert.equal(storage.calls[0].folder, 'hrmss/requests/1');
+    assert.equal(storage.calls[0].folder, 'attachments/requests/1');
   } finally { server.close(); }
 });
 
@@ -174,7 +185,7 @@ test('Uploads: chặn đơn của khách khác, đơn đã hủy, evidence_type 
     assert.equal((await upload(tokens.C1, { request_id: '1', hacker: 'x' })).status, 400);
     const json = await fetch(base, { method: 'POST', headers: { Authorization: `Bearer ${tokens.C1}`, 'Content-Type': 'application/json' }, body: '{"request_id":"1"}' });
     assert.equal(json.status, 415);
-    assert.equal(storage.calls.length, 0, 'không file nào bị đẩy lên Cloudinary khi bị chặn');
+    assert.equal(storage.calls.length, 0, 'không lưu file của yêu cầu bị chặn');
   } finally { server.close(); }
 });
 
@@ -256,14 +267,14 @@ test('Uploads: thợ đang làm / đã làm xong đơn xem được ảnh khách
   } finally { server.close(); }
 });
 
-test('Uploads: ghi DB lỗi hoặc vượt giới hạn khi đếm lại dưới khóa -> xóa file vừa tải lên Cloudinary', async () => {
+test('Uploads: ghi DB lỗi hoặc vượt giới hạn khi đếm lại dưới khóa thì xóa file vừa lưu', async () => {
   const file = { buffer: JPEG, originalname: 'a.jpg' };
   const repo = fakeRepo();
   repo.insertAttachment = async () => { throw new Error('db down'); };
   const storage = fakeStorage();
   const service = createUploadsService({ transaction: (w) => w({}), repository: () => repo, storage });
   await assert.rejects(service.upload(accounts[tokens.C1], { request_id: '1' }, file), /db down/);
-  assert.deepEqual(storage.destroyed, ['hrmss/requests/1/img1']);
+  assert.deepEqual(storage.destroyed, ['attachments/requests/1/00000000-0000-4000-8000-000000000001.webp']);
 
   // Lần đếm trước còn chỗ; trong transaction (sau khi khóa) đã đủ 20 ảnh do lượt tải song song.
   const full = fakeRepo();
@@ -276,12 +287,14 @@ test('Uploads: ghi DB lỗi hoặc vượt giới hạn khi đếm lại dưới
   assert.equal(storage2.destroyed.length, 1);
 });
 
-test('Uploads: chưa cấu hình Cloudinary -> 503, không ghi DB', async () => {
+test('Uploads: ảnh hỏng dù có magic bytes hợp lệ bị từ chối trước khi ghi DB', async (t) => {
   const repo = fakeRepo();
-  const service = createUploadsService({ repository: () => repo, storage: createCloudinaryStorage({}) });
+  const mediaDir = await mkdtemp(path.join(tmpdir(), 'hrmss-corrupt-attachment-'));
+  t.after(() => rm(mediaDir, { recursive: true, force: true }));
+  const service = createUploadsService({ repository: () => repo, storage: createImageStorage({ rootDir: mediaDir }) });
   await assert.rejects(
     service.upload(accounts[tokens.C1], { request_id: '1' }, { buffer: JPEG, originalname: 'a.jpg' }),
-    { code: 'UPLOAD_NOT_CONFIGURED' },
+    { code: 'UNSUPPORTED_FILE_TYPE' },
   );
   assert.equal(repo.rows.length, 0);
 });

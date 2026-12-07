@@ -213,7 +213,7 @@ export function createRoutes(
   // Điểm + nhận xét của khách theo dịch vụ (công khai, tên khách đã che).
   router.use("/customer/services", createServiceReviewsRoutes());
 
-  // #4 Ảnh đính kèm (Khách & Thợ - Mobile App), lưu Cloudinary chế độ riêng tư
+  // #4 Ảnh đính kèm (Khách & Thợ - Mobile App), lưu trên VPS và xem qua URL có chữ ký
   router.use("/uploads", createUploadsRoutes(uploadsService, sessionService));
 
   // #5 Thông báo trong app & chat khách ↔ thợ theo đơn (Mobile App)

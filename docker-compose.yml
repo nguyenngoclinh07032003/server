@@ -74,9 +74,6 @@ services:
       - SMTP_USER=${SMTP_USER}
       - SMTP_PASS=${SMTP_PASS}
       - SMTP_FROM=${SMTP_FROM}
-      - CLOUDINARY_CLOUD_NAME=${CLOUDINARY_CLOUD_NAME:-}
-      - CLOUDINARY_API_KEY=${CLOUDINARY_API_KEY:-}
-      - CLOUDINARY_API_SECRET=${CLOUDINARY_API_SECRET:-}
       - UPLOAD_MAX_BYTES=${UPLOAD_MAX_BYTES:-5242880}
       - UPLOAD_DIR=/app/uploads
       # Thanh toán: phí kiểm tra, khóa payOS nhận biết chuyển khoản (trống -> API tạo QR / webhook trả 503).

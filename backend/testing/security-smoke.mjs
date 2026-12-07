@@ -350,8 +350,10 @@ async function main() {
         preferred_time: t2.start, preferred_time_end: t2.end, items: [{ service_id: 80 }],
       } });
       const id2 = findId(c2.json?.data);
-      // 1x1 PNG hợp lệ (magic bytes đúng).
-      const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+      const { default: sharp } = await import('sharp');
+      const png = await sharp({
+        create: { width: 32, height: 16, channels: 3, background: 'blue' },
+      }).png().toBuffer();
       const upload = async (rid) => {
         const fd = new FormData();
         fd.append('request_id', String(rid));
@@ -360,13 +362,18 @@ async function main() {
         return { status: res.status, json: await res.json().catch(() => ({})) };
       };
       const open = await upload(id2);
+      const attachment = open.json?.data?.attachment;
+      record('upload', 'upload to open request stores a WebP attachment', open.status === 201 && attachment?.mime_type === 'image/webp',
+        `got ${open.status} ${open.json?.code}`);
+      if (attachment?.attachment_id) {
+        await call('DELETE', `/uploads/${attachment.attachment_id}`, { token: custA.access_token });
+      }
       const { default: pg } = await import('pg');
       const db = new pg.Client({ connectionString: process.env.PG_URL });
       await db.connect();
       await db.query("UPDATE hrmss.service_request SET request_status = 'COMPLETED' WHERE request_id = $1", [id2]);
       await db.end();
       const closed = await upload(id2);
-      record('upload', 'upload to open request passes ownership check (503 when Cloudinary not configured, else 201)', [201, 503].includes(open.status), `got ${open.status} ${open.json?.code}`);
       record('upload', 'upload to COMPLETED request -> 409 REQUEST_CLOSED', closed.status === 409 && closed.json?.code === 'REQUEST_CLOSED', `got ${closed.status} ${closed.json?.code}`);
       const other = await (async () => {
         const fd = new FormData(); fd.append('request_id', String(id2));

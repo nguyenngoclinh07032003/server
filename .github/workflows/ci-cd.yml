@@ -95,8 +95,11 @@ jobs:
             # Áp dụng các chỉ mục đọc (đoạn deploy-indexes cuối database/schema.sql) cho DB đang chạy, không khóa ghi.
             # Lỗi chỉ cảnh báo để vẫn build lại backend; lần deploy sau tự thử lại.
             sh database/apply-read-indexes.sh || echo "WARN: read indexes not applied, will retry on next deploy"
+            docker compose build backend
+            # Kiểm tra ảnh cũ trước khi thay container đang phục vụ người dùng.
+            docker compose run --rm --no-deps backend node scripts/migrate-attachment-media.js --check
             # --wait: chờ healthcheck của container backend "healthy", lỗi thì job đỏ.
-            docker compose up -d --build --wait --wait-timeout 180 backend
+            docker compose up -d --no-build --wait --wait-timeout 180 backend
             docker image prune -f >/dev/null
             # Dọn build cache cũ hơn 7 ngày để ổ đĩa VPS không đầy dần; giữ cache gần đây cho lần build sau nhanh.
             # KHÔNG dùng "docker system prune --volumes": volume chứa dữ liệu PostgreSQL / Redis / ảnh upload.

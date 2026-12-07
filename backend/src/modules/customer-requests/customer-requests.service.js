@@ -587,18 +587,8 @@ export function createCustomerRequestsService({
           'query'
         );
 
-        const repo = repository();
-        const customer = repo.findCustomerByUserId
-          ? await repo.findCustomerByUserId(userId)
-          : await repo.findOrCreateCustomer(userId);
-        if (!customer) {
-          return {
-            items: [],
-            pagination: pageMeta(filters, 0),
-          };
-        }
-        const result = await repo.listCustomerRequests({
-          customerId: customer.customer_id,
+        const result = await repository().listCustomerRequests({
+          userId,
           status: filters.status,
           search: filters.search || null,
           from: filters.from,

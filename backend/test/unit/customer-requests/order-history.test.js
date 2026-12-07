@@ -10,6 +10,7 @@ import { createTechnicianJobsService } from '../../../src/modules/technician-job
 import { createCustomerRequestsRepository } from '../../../src/modules/customer-requests/customer-requests.repository.js';
 import { createTechnicianJobsRepository } from '../../../src/modules/technician-jobs/technician-jobs.repository.js';
 import { getModels } from '../../../src/db/sequelize.models.js';
+import { sequelize } from '../../../src/config/sequelize.js';
 
 // Thay tạm phương thức của model Sequelize thật để đọc điều kiện truy vấn mà không cần DB.
 async function withStubs(stubs, run) {
@@ -47,21 +48,25 @@ test('Lịch sử đơn khách: service chuyển bộ lọc xuống repository; 
   let args = null;
   const service = createCustomerRequestsService({
     repository: () => ({
-      async findCustomerByUserId() { return { customer_id: '5' }; },
       async listCustomerRequests(a) { args = a; return { items: [], total: 0 }; },
     }),
   });
   await service.listRequests('57', { status: 'ACTIVE', search: 'REQ-14', from: '2026-11-01', to: '2026-11-14' });
-  assert.deepEqual(args, { customerId: '5', status: 'ACTIVE', search: 'REQ-14', from: '2026-11-01', to: '2026-11-14', page: 1, limit: 10 });
+  assert.deepEqual(args, { userId: '57', status: 'ACTIVE', search: 'REQ-14', from: '2026-11-01', to: '2026-11-14', page: 1, limit: 10 });
 
-  const { service_request: Request } = getModels();
-  let where = null;
-  await withStubs([[Request, 'findAndCountAll', async (o) => { where = o.where; return { rows: [], count: 0 }; }]], () =>
-    createCustomerRequestsRepository().listCustomerRequests({ customerId: '5', ...args }));
-  assert.ok(where.request_status[Op.in].includes('WARRANTY_PENDING'));
-  assert.ok(where.request_status[Op.in].includes('OUT_OF_WARRANTY'));
-  assert.deepEqual(where.request_code, { [Op.iLike]: '%REQ-14%' });
-  assert.equal(where.created_at[Op.gte].toISOString(), '2026-10-31T17:00:00.000Z');
+  let bind;
+  const emptyPage = await withStubs([[sequelize, 'query', async (_sql, options) => {
+    bind = options.bind;
+    return [{ request_id: null, total: '4' }];
+  }]], () => createCustomerRequestsRepository().listCustomerRequests({ ...args, page: 2 }));
+  assert.deepEqual(emptyPage, { items: [], total: 4 });
+  assert.equal(bind.userId, '57');
+  assert.ok(bind.statuses.includes('WARRANTY_PENDING'));
+  assert.ok(bind.statuses.includes('OUT_OF_WARRANTY'));
+  assert.equal(bind.search, '%REQ-14%');
+  assert.equal(bind.from.toISOString(), '2026-10-31T17:00:00.000Z');
+  assert.equal(bind.to.toISOString(), '2026-11-14T17:00:00.000Z');
+  assert.equal(bind.offset, 10);
 });
 
 test('Lịch sử việc thợ: service chuyển bộ lọc xuống repository; tìm mã đơn lọc theo visit, ngày theo assigned_at', async () => {

@@ -8,6 +8,7 @@ import { countMissingAppFixtureSkips } from './isolated-test-skips.js';
 
 // Tạo DB test mới mỗi lần chạy; tuyệt đối không nạp baseline vào DB development.
 const root = fileURLToPath(new URL('../../', import.meta.url));
+const performanceOnly = process.argv.includes('--performance');
 const name = 'hrmss_test_' + randomBytes(8).toString('hex');
 const connection = { host: env.DB_HOST, port: env.DB_PORT, user: env.DB_USER,
   password: env.DB_PASSWORD, connectionTimeoutMillis: 3000 };
@@ -29,6 +30,9 @@ process.on('SIGTERM', stopTests);
 try {
   if (!['development', 'test'].includes(env.NODE_ENV) || env.DB_HOST !== '127.0.0.1'
     || !/^hrmss_test_[a-f0-9]{16}$/.test(name)) throw new Error('LOCAL_TEST_ONLY');
+  if (performanceOnly && new URL(env.REDIS_URL).hostname !== '127.0.0.1') {
+    throw new Error('LOCAL_REDIS_ONLY');
+  }
   admin = new pg.Client({ ...connection, database: 'postgres' });
   await admin.connect();
   await admin.query(`CREATE DATABASE "${name}"`);
@@ -48,10 +52,13 @@ try {
   let output = '';
   // --test-timeout: 1 test treo quá 2 phút thì báo lỗi kèm tên test (không treo cả lượt chạy);
   // --test-force-exit: file test xong thì tiến trình thoát dù còn kết nối mở (pg pool / Redis / server).
-  child = spawn(process.execPath, ['--test', '--test-reporter=tap', '--test-timeout=120000', '--test-force-exit'], {
+  const testArgs = ['--test', '--test-reporter=tap', '--test-timeout=120000'];
+  testArgs.push(performanceOnly ? 'testing/nfr-performance.mjs' : '--test-force-exit');
+  child = spawn(process.execPath, testArgs, {
     cwd: fileURLToPath(new URL('../', import.meta.url)), windowsHide: true,
     env: { ...process.env, NODE_ENV: 'test', DB_NAME: name,
-      PG_TEST_DATABASE_URL: url.href, REDIS_SESSION_TEST: '1' },
+      PG_TEST_DATABASE_URL: url.href, REDIS_SESSION_TEST: '1',
+      ...(performanceOnly && { UV_THREADPOOL_SIZE: process.env.UV_THREADPOOL_SIZE || '8' }) },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   child.stdout.on('data', chunk => { output += chunk.toString(); process.stdout.write(chunk); });
@@ -89,6 +96,7 @@ try {
   process.removeListener('SIGINT', stopTests); process.removeListener('SIGTERM', stopTests);
   report.finishedAt = new Date().toISOString();
   await fs.mkdir(root + '.local', { recursive: true });
-  await fs.writeFile(root + '.local/test-results.json', JSON.stringify(report, null, 2));
+  const reportFile = performanceOnly ? 'performance-results.json' : 'test-results.json';
+  await fs.writeFile(root + '.local/' + reportFile, JSON.stringify(report, null, 2));
   console.log(JSON.stringify(report));
 }

@@ -214,6 +214,7 @@ Tài liệu đầy đủ từng endpoint, quyền hạn và cơ chế phiên Red
 ```bash
 npm test             # unit + API tests (không cần DB thật)
 npm run test:full    # tạo DB test riêng trên PostgreSQL/Redis local, chạy toàn bộ, tự dọn
+npm run test:perf    # đo 100 lượt đọc danh sách và 20 lượt đăng nhập đồng thời trên PostgreSQL/Redis local
 ```
 
 - Integration test PostgreSQL chỉ chạy khi đặt `PG_TEST_DATABASE_URL` trỏ tới **DB test riêng**.

@@ -1,7 +1,7 @@
-import { Op } from 'sequelize';
+import { Op, QueryTypes } from 'sequelize';
 import { ormContext } from '../../db/orm-context.js';
 import { dateRangeWhere } from '../../shared/utils/history-filter.js';
-import { containsLike } from '../../shared/utils/sql-like.js';
+import { likePattern } from '../../shared/utils/sql-like.js';
 
 // Cột sổ địa chỉ trả về cho service (kèm tọa độ do app gửi - schema PHẦN 20).
 const ADDRESS_FIELDS = [
@@ -11,7 +11,7 @@ const ADDRESS_FIELDS = [
 // Repository đơn của khách: sổ địa chỉ, đặt / hủy / sửa đơn, báo giá, theo dõi thợ, đánh giá, điểm thưởng.
 // Lưu ý: context là client/transaction; các thao tác ghi nhiều bảng phải được service gọi trong withTransaction.
 export function createCustomerRequestsRepository(context) {
-  const { models, options } = ormContext(context);
+  const { models, database, options } = ormContext(context);
   const {
     customer: Customer,
     service_address: ServiceAddress,
@@ -86,18 +86,15 @@ export function createCustomerRequestsRepository(context) {
     })), { ...options });
   }
 
-  // Danh sách con của đơn (dùng chung cho danh sách đơn và chi tiết đơn). Mọi hasMany đọc bằng truy vấn riêng
+  // Danh sách con của đơn chi tiết. Mọi hasMany đọc bằng truy vấn riêng
   // (separate: 1 câu mỗi bảng con cho cả trang đơn, lọc theo id cha, có chỉ mục khóa ngoại) thay vì JOIN chung:
   // JOIN chung nhân dịch vụ x bước x lượt đến x lịch sử x báo giá x dòng báo giá -> 50 đơn ra hàng nghìn dòng.
-  // steps: kèm các bước quy trình của từng dịch vụ; warranties: kèm bảo hành linh kiện của từng dòng báo giá
-  // (cả dòng cũ REPLACED / VOID để xem lịch sử đổi linh kiện). Đánh giá (hasOne) vẫn JOIN.
-  function requestChildren({ steps, warranties }) {
+  // Kèm từng bước dịch vụ và cả bảo hành linh kiện cũ REPLACED / VOID. Đánh giá (hasOne) vẫn JOIN.
+  function requestChildren() {
     return [
       {
         model: RequestService, as: 'items', separate: true, order: [['request_service_id', 'ASC']],
-        ...(steps ? {
-          include: [{ model: ProcedureStep, as: 'procedure_steps', separate: true, order: [['step_no', 'ASC'], ['step_id', 'ASC']] }],
-        } : {}),
+        include: [{ model: ProcedureStep, as: 'procedure_steps', separate: true, order: [['step_no', 'ASC'], ['step_id', 'ASC']] }],
       },
       { model: RepairVisit, as: 'visits', separate: true, order: [['visit_number', 'ASC']] },
       { model: StatusHistory, as: 'status_history', separate: true, order: [['history_id', 'ASC']] },
@@ -108,9 +105,7 @@ export function createCustomerRequestsRepository(context) {
         order: [['quotation_id', 'ASC']],
         include: [{
           model: QuotationItem, as: 'items', separate: true, order: [['quotation_item_id', 'ASC']],
-          ...(warranties ? {
-            include: [{ model: MaterialWarranty, as: 'warranties', separate: true, order: [['material_warranty_id', 'ASC']] }],
-          } : {}),
+          include: [{ model: MaterialWarranty, as: 'warranties', separate: true, order: [['material_warranty_id', 'ASC']] }],
         }],
       },
       { model: CustomerReview, as: 'review', required: false },
@@ -325,45 +320,105 @@ export function createCustomerRequestsRepository(context) {
 
     // Danh sách đơn của khách có phân trang, lọc theo nhóm (ACTIVE/COMPLETED/CANCELLED) hoặc từng trạng thái,
     // tìm theo mã đơn, khoảng ngày tạo; mới nhất trước. Trả { items, total }.
-    async listCustomerRequests({ customerId, status, search, from, to, page, limit }) {
-      const where = { customer_id: customerId };
-      if (search) where.request_code = containsLike(search);
+    async listCustomerRequests({ userId, status, search, from, to, page, limit }) {
+      let statuses = null;
       const created = dateRangeWhere({ from, to });
-      if (created) where.created_at = created;
 
       if (status === 'ACTIVE') {
         // Mọi trạng thái chưa kết thúc, gồm cả đơn bảo hành đang chờ thẩm định / ngoài bảo hành.
-        where.request_status = {
-          [Op.in]: [
-            'RECEIVED', 'ASSIGNED', 'IN_PROGRESS',
-            'DIAGNOSED_PENDING_QUOTATION', 'READY_FOR_REPAIR', 'OUT_OF_WARRANTY', 'WARRANTY_PENDING',
-            'PENDING_REVIEW', 'READY_FOR_ACCEPTANCE', 'PENDING_PAYMENT', 'PARTIALLY_PAID_RECEIVABLE',
-          ],
-        };
-      } else if (status === 'COMPLETED') {
-        where.request_status = 'COMPLETED';
+        statuses = [
+          'RECEIVED', 'ASSIGNED', 'IN_PROGRESS',
+          'DIAGNOSED_PENDING_QUOTATION', 'READY_FOR_REPAIR', 'OUT_OF_WARRANTY', 'WARRANTY_PENDING',
+          'PENDING_REVIEW', 'READY_FOR_ACCEPTANCE', 'PENDING_PAYMENT', 'PARTIALLY_PAID_RECEIVABLE',
+        ];
       } else if (status === 'CANCELLED') {
-        where.request_status = {
-          [Op.in]: ['CANCELLED_BY_CUSTOMER', 'CANCELLED_BY_STAFF'],
-        };
+        statuses = ['CANCELLED_BY_CUSTOMER', 'CANCELLED_BY_STAFF'];
       } else if (status && status !== 'ALL') {
-        where.request_status = status;
+        statuses = [status];
       }
 
-      // Câu đếm (distinct) chỉ JOIN thêm bảng đánh giá; các danh sách con đọc riêng cho cả trang.
-      const { rows, count } = await ServiceRequest.findAndCountAll({
+      // Chỉ tổng hợp quan hệ cho các đơn trong trang. Đếm trong cùng snapshot,
+      // kể cả khi trang rỗng. Kiểu BIGINT và mốc UTC được giữ khi tạo JSON con.
+      const rows = await database.query(`
+        WITH filtered AS NOT MATERIALIZED (
+          SELECT r.* FROM hrmss.service_request r
+          WHERE r.customer_id = (SELECT customer_id FROM hrmss.customer WHERE user_id = $userId)
+            AND ($statuses::text[] IS NULL OR r.request_status = ANY($statuses))
+            AND ($search::text IS NULL OR r.request_code ILIKE $search)
+            AND ($from::timestamptz IS NULL OR r.created_at >= ($from AT TIME ZONE 'UTC'))
+            AND ($to::timestamptz IS NULL OR r.created_at < ($to AT TIME ZONE 'UTC'))
+        )
+        SELECT p.*, totals.total, services.items, visits.visits, history.status_history,
+          quotes.quotations, review.review
+        FROM (SELECT count(*) AS total FROM filtered) totals
+        LEFT JOIN LATERAL (
+          SELECT * FROM filtered ORDER BY request_id DESC LIMIT $limit OFFSET $offset
+        ) p ON true
+        LEFT JOIN LATERAL (
+          SELECT jsonb_agg(jsonb_build_object(
+            'service_id', s.service_id::text, 'service_name_snapshot', s.service_name_snapshot,
+            'selected_price', s.selected_price, 'quantity', s.quantity, 'notes', s.notes
+          ) ORDER BY s.request_service_id) AS items
+          FROM hrmss.service_request_service s WHERE s.request_id = p.request_id
+        ) services ON true
+        LEFT JOIN LATERAL (
+          SELECT jsonb_agg(jsonb_build_object(
+            'visit_number', v.visit_number::text, 'visit_status', v.visit_status,
+            'scheduled_start', v.scheduled_start AT TIME ZONE 'UTC',
+            'scheduled_end', v.scheduled_end AT TIME ZONE 'UTC',
+            'work_performed', v.work_performed, 'customer_signature', v.customer_signature,
+            'follow_up_reason', v.follow_up_reason
+          ) ORDER BY v.visit_number) AS visits
+          FROM hrmss.repair_visit v WHERE v.request_id = p.request_id
+        ) visits ON true
+        LEFT JOIN LATERAL (
+          SELECT jsonb_agg(jsonb_build_object(
+            'previous_status', h.previous_status, 'new_status', h.new_status,
+            'reason', h.reason, 'changed_at', h.changed_at AT TIME ZONE 'UTC'
+          ) ORDER BY h.history_id) AS status_history
+          FROM hrmss.request_status_history h WHERE h.request_id = p.request_id
+        ) history ON true
+        LEFT JOIN LATERAL (
+          SELECT jsonb_agg(jsonb_build_object(
+            'quotation_id', q.quotation_id::text, 'quotation_code', q.quotation_code,
+            'quotation_type', q.quotation_type, 'quotation_status', q.quotation_status,
+            'total_amount', q.total_amount, 'sent_at', q.sent_at AT TIME ZONE 'UTC',
+            'customer_decision', q.customer_decision, 'decided_at', q.decided_at AT TIME ZONE 'UTC',
+            'rejection_reason', q.rejection_reason, 'revision_note', q.revision_note, 'items', lines.items
+          ) ORDER BY q.quotation_id) AS quotations
+          FROM hrmss.quotation q
+          LEFT JOIN LATERAL (
+            SELECT jsonb_agg(jsonb_build_object(
+              'quotation_item_id', i.quotation_item_id::text, 'item_type', i.item_type,
+              'description_snapshot', i.description_snapshot, 'quantity', i.quantity, 'unit_price', i.unit_price,
+              'is_external_purchase', i.is_external_purchase, 'receipt_attachment_id', i.receipt_attachment_id::text
+            ) ORDER BY i.quotation_item_id) AS items
+            FROM hrmss.quotation_item i WHERE i.quotation_id = q.quotation_id
+          ) lines ON true
+          WHERE q.request_id = p.request_id
+        ) quotes ON true
+        LEFT JOIN LATERAL (
+          SELECT jsonb_build_object(
+            'rating', rv.rating, 'review_text', rv.review_text, 'punctuality_rating', rv.punctuality_rating,
+            'attitude_rating', rv.attitude_rating, 'expertise_rating', rv.expertise_rating,
+            'created_at', rv.created_at AT TIME ZONE 'UTC'
+          ) AS review
+          FROM hrmss.customer_review rv WHERE rv.request_id = p.request_id
+        ) review ON true
+        ORDER BY p.request_id DESC
+      `, {
         ...options,
-        where,
-        include: requestChildren({ steps: false, warranties: false }),
-        order: [['request_id', 'DESC']],
-        limit,
-        offset: (page - 1) * limit,
-        distinct: true,
+        type: QueryTypes.SELECT,
+        bind: {
+          userId, statuses, search: search ? likePattern(search) : null,
+          from: created?.[Op.gte] ?? null, to: created?.[Op.lt] ?? null,
+          limit, offset: (page - 1) * limit,
+        },
       });
 
       return {
-        items: rows.map((r) => r.get({ plain: true })),
-        total: count,
+        items: rows.filter(row => row.request_id !== null),
+        total: Number(rows[0].total),
       };
     },
 
@@ -422,7 +477,7 @@ export function createCustomerRequestsRepository(context) {
       const found = await ServiceRequest.findOne({
         ...options,
         where,
-        include: requestChildren({ steps: true, warranties: true }),
+        include: requestChildren(),
       });
 
       if (!found) return null;

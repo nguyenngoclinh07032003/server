@@ -291,4 +291,18 @@ Sửa hồ sơ/đổi mật khẩu, đổi role, audit quản trị, FE và các
 - Khóa/vô hiệu hóa tài khoản thu hồi phiên; mở lại cần login mới. Transaction bảo vệ ADMIN hoạt động cuối cùng kể cả có yêu cầu đồng thời.
 - Logger JSON dùng giờ Việt Nam (+07:00), sự kiện phiên; không ghi mật khẩu/token/body. LOG_LEVEL=debug để theo dõi service.
 - `npm run test:full`: PostgreSQL/Redis local; tạo DB test riêng từ database/schema.sql + seed.sql và tự dọn. Không chạy với DB production.
+
+### Kiểm thử hiệu năng NFR
+
+Chạy trong Docker từ thư mục gốc để API, PostgreSQL 16 và Redis 7 dùng chung mạng test. Stack này dùng dữ liệu giả lập và có thể chạy song song với stack development.
+
+```sh
+docker compose -f docker-compose.test.yml build runner
+docker compose -f docker-compose.test.yml run --rm runner
+docker compose -f docker-compose.test.yml down
+```
+
+`TC-PERF-028` gửi hai đợt 100 GET song song từ một phiên khách có 50 đơn. Runner công bố riêng đợt mở kết nối và đợt dùng lại kết nối HTTP. Ngưỡng p95 HTTP dưới 1 giây áp dụng cho đợt dùng lại kết nối, còn giới hạn 5 giây cho từng yêu cầu áp dụng cho cả hai đợt. `TC-PERF-013` gửi 20 lượt đăng nhập song song bằng 20 tài khoản Argon2id và yêu cầu p95 xử lý tại API dưới 500 ms. Runner in p95 HTTP, p95 phía API, max HTTP và số truy vấn SQL. Kết quả Pass/Fail được lưu tại `.local/performance-results.json`.
+
+Để chạy bằng Node trên máy đã có PostgreSQL và Redis local, dùng `npm run test:perf` từ thư mục gốc. Runner tạo và xóa DB riêng mỗi lần, dọn các khóa Redis của lượt chạy và trả mã lỗi nếu một ca vượt ngưỡng. Khi so sánh các lần chạy, dùng cùng cấu hình Docker và tránh chạy suite khác cùng thời điểm.
 - Hướng dẫn Postman: backend/docs/POSTMAN.md; collection 44 request. Không export mật khẩu/token thật.

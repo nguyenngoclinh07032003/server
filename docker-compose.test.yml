@@ -1,0 +1,56 @@
+name: hrmss-test
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    command: ["postgres", "-c", "listen_addresses=127.0.0.1"]
+    environment:
+      POSTGRES_USER: hrmss_test
+      POSTGRES_DB: postgres
+      POSTGRES_HOST_AUTH_METHOD: trust
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "hrmss_test", "-d", "postgres"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    network_mode: service:postgres
+    command: ["redis-server", "--bind", "127.0.0.1", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  runner:
+    image: hrmss-test-backend:local
+    build:
+      context: ./backend
+    network_mode: service:postgres
+    working_dir: /app/backend
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      NODE_ENV: test
+      DB_HOST: 127.0.0.1
+      DB_USER: hrmss_test
+      REDIS_URL: redis://127.0.0.1:6379
+      TEST_FULL_TIMEOUT_MS: 420000
+    volumes:
+      - ./backend/src:/app/backend/src:ro
+      - ./backend/scripts:/app/backend/scripts:ro
+      - ./backend/testing:/app/backend/testing:ro
+      - ./database:/app/database:ro
+      - ./.local:/app/.local
+    command: ["node", "scripts/verify-isolated.js", "--performance"]
+
+networks:
+  default:
+    internal: true

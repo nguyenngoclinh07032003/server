@@ -94,7 +94,7 @@ export function createUserRepository(context) {
       return toOwnProfile(account);
     },
     // Tài khoản theo ID (mọi trạng thái), không có thì null.
-    findAccountById: (userId) => findAccount({ user_id: userId }),
+    findAccountById: (userId) => findAccount({ user_id: userId }, { raw: true, nest: true }),
     // Tìm theo username hoặc email (đã chuẩn hóa chữ thường), kèm password_hash, mọi trạng thái.
     // Bỏ default scope chỉ tại truy vấn nội bộ cần kiểm tra password_hash.
     async findCredentialsByIdentifier(identifier) {

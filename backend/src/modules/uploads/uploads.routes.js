@@ -7,6 +7,7 @@ import { PERMISSIONS, OFFICE_WORK_PERMISSIONS } from '../../shared/constants/per
 import { asyncHandler } from '../../shared/utils/async-handler.js';
 import { success } from '../../shared/utils/response.js';
 import { AppError } from '../../shared/utils/app-error.js';
+import { ATTACHMENT_MEDIA_PATH } from '../../shared/utils/attachment-media.js';
 import { env } from '../../config/env.js';
 
 // Nhận đúng 1 file ở trường "file", giữ trong bộ nhớ (không ghi đĩa), giới hạn số trường và kích thước.
@@ -33,6 +34,15 @@ function singleImage(maxBytes) {
   };
 }
 
+// Mobile renders image_url directly; preserve the absolute URL used by older uploads.
+function withMediaOrigin(req, result) {
+  const origin = `${req.protocol}://${req.get('host')}`;
+  const map = (attachment) => attachment.image_url?.startsWith(`${ATTACHMENT_MEDIA_PATH}/`)
+    ? { ...attachment, image_url: origin + attachment.image_url }
+    : attachment;
+  return result.items ? { ...result, items: result.items.map(map) } : { ...result, attachment: map(result.attachment) };
+}
+
 // POST /uploads          : tải 1 ảnh (khách: request_id; thợ: job_id + evidence_type)
 // GET  /uploads?request_id= | ?job_id= : danh sách ảnh
 // GET  /uploads/:id      : 1 ảnh (URL xem có chữ ký); văn phòng (request.manage) xem được để đối soát (biên lai linh kiện...)
@@ -47,18 +57,18 @@ export function createUploadsRoutes(service, sessionService, { maxBytes = env.UP
   router.post('/', own, limitUserAction(sessionService, 'upload'), singleImage(maxBytes), asyncHandler(async (req, res) =>
     success(res, {
       status: 201, code: 'ATTACHMENT_UPLOADED', message: 'Image uploaded.',
-      data: await service.upload(req.auth.account, req.body, req.file),
+      data: withMediaOrigin(req, await service.upload(req.auth.account, req.body, req.file)),
     })));
   // Danh sách ảnh theo đơn (request_id) hoặc theo việc (job_id).
   router.get('/', own, asyncHandler(async (req, res) =>
-    success(res, { code: 'ATTACHMENTS_RETRIEVED', message: 'Images retrieved.', data: await service.listAttachments(req.auth.account, req.query) })));
+    success(res, { code: 'ATTACHMENTS_RETRIEVED', message: 'Images retrieved.', data: withMediaOrigin(req, await service.listAttachments(req.auth.account, req.query)) })));
   // Xem 1 ảnh; nhân viên văn phòng (asStaff) bỏ qua kiểm tra sở hữu.
   router.get('/:id', viewer, asyncHandler(async (req, res) =>
     success(res, { code: 'ATTACHMENT_RETRIEVED', message: 'Image retrieved.',
-      data: await service.getAttachment(req.auth.account, req.params.id, { asStaff: hasPermission(req, ...OFFICE_WORK_PERMISSIONS) }) })));
+      data: withMediaOrigin(req, await service.getAttachment(req.auth.account, req.params.id, { asStaff: hasPermission(req, ...OFFICE_WORK_PERMISSIONS) })) })));
   // Sửa ghi chú ảnh của chính mình.
   router.patch('/:id', own, asyncHandler(async (req, res) =>
-    success(res, { code: 'ATTACHMENT_UPDATED', message: 'Image note updated.', data: await service.updateAttachment(req.auth.account, req.params.id, req.body) })));
+    success(res, { code: 'ATTACHMENT_UPDATED', message: 'Image note updated.', data: withMediaOrigin(req, await service.updateAttachment(req.auth.account, req.params.id, req.body)) })));
   // Xóa ảnh của chính mình.
   router.delete('/:id', own, asyncHandler(async (req, res) =>
     success(res, { code: 'ATTACHMENT_DELETED', message: 'Image deleted.', data: await service.deleteAttachment(req.auth.account, req.params.id) })));

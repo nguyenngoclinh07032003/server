@@ -1,7 +1,8 @@
 import { logger } from '../../shared/utils/logger.js';
 import { AppError } from '../../shared/utils/app-error.js';
 import { sanitizeRichText } from '../../shared/utils/security.js';
-import { createCloudinaryStorage, toStorageReference, parseStorageReference } from '../../shared/utils/cloudinary.js';
+import { createImageStorage } from '../../shared/utils/image-storage.js';
+import { attachmentMediaUrl, isAttachmentKey } from '../../shared/utils/attachment-media.js';
 import { env } from '../../config/env.js';
 import { withTransaction } from '../../db/transaction.js';
 import { createUploadsRepository } from './uploads.repository.js';
@@ -19,13 +20,11 @@ export const MAX_ATTACHMENTS_PER_OWNER = 20;
 // Parse Zod, lỗi trả 400 với vị trí 'body'.
 const parseOrThrow = (schema, input, message) => sharedParse(schema, input, message, 'body');
 
-// Tạo service ảnh đính kèm; các tham số có mặc định, test có thể truyền bản giả (không gọi Cloudinary thật).
+// Ảnh đính kèm được phục vụ từ vùng lưu trữ riêng trên VPS.
 export function createUploadsService({
   transaction = withTransaction,
   repository = createUploadsRepository,
-  storage = createCloudinaryStorage({
-    cloudName: env.CLOUDINARY_CLOUD_NAME, apiKey: env.CLOUDINARY_API_KEY, apiSecret: env.CLOUDINARY_API_SECRET,
-  }),
+  storage = createImageStorage({ rootDir: env.UPLOAD_DIR }),
   maxBytes = env.UPLOAD_MAX_BYTES,
 } = {}) {
   // DTO trả ra app: không lộ storage_reference nội bộ, chỉ URL xem ảnh có chữ ký.
@@ -36,7 +35,7 @@ export function createUploadsService({
     evidence_type: row.evidence_type ?? null,
     // Bước thực hiện mà ảnh được gắn vào (PATCH /technician/jobs/:id/procedure/:stepId); null = chưa gắn.
     procedure_step_id: toId(row.procedure_step_id),
-    image_url: storage.deliveryUrl(row.storage_reference),
+    image_url: isAttachmentKey(row.storage_reference) ? attachmentMediaUrl(row.storage_reference) : null,
     original_file_name: row.original_file_name,
     mime_type: row.mime_type,
     file_size: row.file_size == null ? null : Number(row.file_size),
@@ -51,13 +50,12 @@ export function createUploadsService({
     }
   }
 
-  // Xóa file trên Cloudinary; lỗi chỉ ghi log (không làm hỏng thao tác chính).
-  async function destroyStored(publicId) {
-    if (!publicId) return;
+  async function destroyStored(reference) {
+    if (!isAttachmentKey(reference)) return;
     try {
-      await storage.destroyImage(publicId);
+      await storage.remove(reference);
     } catch (error) {
-      log.warn('Could not delete image from storage', { publicId, error: error.message });
+      log.warn('Could not delete image from storage', { error: error.message });
     }
   }
 
@@ -79,7 +77,7 @@ export function createUploadsService({
       if (isClosedRequest(request.request_status)) {
         throw new AppError(409, 'REQUEST_CLOSED', 'The request is closed. Images cannot be added.');
       }
-      return { owner: { request_id: request.request_id }, folder: `hrmss/requests/${request.request_id}` };
+      return { owner: { request_id: request.request_id }, folder: `attachments/requests/${request.request_id}` };
     }
     if (role === 'TECHNICIAN') {
       if (!data.job_id) throw new AppError(400, 'VALIDATION_ERROR', 'Technicians attach images to a job using job_id.');
@@ -90,7 +88,7 @@ export function createUploadsService({
       }
       return {
         owner: { visit_id: job.visit_id, evidence_type: data.evidence_type ?? 'PROBLEM_PHOTO' },
-        folder: `hrmss/visits/${job.visit_id}`,
+        folder: `attachments/visits/${job.visit_id}`,
       };
     }
     throw new AppError(403, 'FORBIDDEN', 'You do not have permission to upload images.');
@@ -146,36 +144,32 @@ export function createUploadsService({
       return { attachment: toDto({ ...row, description }) };
     },
 
-    // Xóa bản ghi ảnh rồi xóa file trên Cloudinary (lỗi xóa file chỉ ghi log, bản ghi đã xóa).
+    // Xóa bản ghi trước khi dọn file lưu trữ.
     async deleteAttachment(account, rawId) {
       const repo = repository();
       const { id, row } = await findOwnEditable(repo, account, rawId);
       await repo.deleteAttachment(id);
       log.operation('DELETE', 'attachment', { attachmentId: id });
-      await destroyStored(parseStorageReference(row.storage_reference)?.publicId);
+      await destroyStored(row.storage_reference);
       return { attachment_id: toId(id), deleted: true };
     },
 
-    // Tải 1 ảnh: kiểm tra file + quyền gắn, đẩy lên Cloudinary rồi ghi bản ghi attachment.
-    // Lưu ý: ghi DB lỗi thì xóa file vừa tải để không để rác trên Cloudinary.
+    // Resize và lưu WebP trước khi mở transaction.
     async upload(account, fields, file) {
       const data = parseOrThrow(uploadFieldsSchema, fields || {}, 'Invalid image upload data.');
       if (!file?.buffer?.length) {
         throw new AppError(400, 'VALIDATION_ERROR', 'No image selected.', [{ field: 'file', message: 'Send the image in the "file" field.' }]);
       }
       if (file.buffer.length > maxBytes) throw new AppError(413, 'FILE_TOO_LARGE', `Images must be at most ${Math.round(maxBytes / 1048576)} MB.`);
-      const mimeType = detectImageMime(file.buffer);
-      if (!mimeType) {
+      if (!detectImageMime(file.buffer)) {
         throw new AppError(415, 'UNSUPPORTED_FILE_TYPE', 'Only JPEG, PNG or WebP images are accepted.');
       }
 
       const { owner, folder } = await resolveTarget(repository(), account, data);
       const ownerKey = { requestId: owner.request_id, visitId: owner.visit_id };
-      // Đếm trước để báo lỗi sớm, không đẩy file lên Cloudinary khi đã đủ ảnh.
       await assertBelowLimit(repository(), ownerKey);
 
-      // Tải lên Cloudinary NGOÀI transaction (không giữ khóa DB khi chờ mạng); khóa theo đơn / lượt sửa rồi đếm lại và ghi DB.
-      const stored = await storage.uploadImage({ buffer: file.buffer, mimeType, folder });
+      const stored = await storage.saveImage(file.buffer, folder);
       let row;
       try {
         row = await transaction(async (client) => {
@@ -188,18 +182,17 @@ export function createUploadsService({
             evidence_type: owner.evidence_type ?? null,
             uploaded_by: account.user_id,
             original_file_name: cleanFileName(file.originalname),
-            storage_reference: toStorageReference(stored),
-            mime_type: mimeType,
-            file_size: file.buffer.length,
+            storage_reference: stored.storage_key,
+            mime_type: stored.mime_type,
+            file_size: stored.file_size,
             description: data.description ? sanitizeRichText(data.description) : null,
           });
         });
       } catch (error) {
-        // File đã lên Cloudinary nhưng không có bản ghi DB tham chiếu -> xóa để không bỏ rác.
-        await destroyStored(stored.public_id);
+        await destroyStored(stored.storage_key);
         throw error;
       }
-      log.operation('CREATE', 'attachment', { attachmentId: row.attachment_id, serviceRequestId: owner.request_id, visitId: owner.visit_id, mimeType, bytes: file.buffer.length });
+      log.operation('CREATE', 'attachment', { attachmentId: row.attachment_id, serviceRequestId: owner.request_id, visitId: owner.visit_id, mimeType: stored.mime_type, bytes: stored.file_size });
       return { attachment: toDto(row) };
     },
 
