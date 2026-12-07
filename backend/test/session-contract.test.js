@@ -66,7 +66,9 @@ test('login contract, shared Bearer across endpoints and live role enforcement',
     // Sửa payload hoặc chữ ký thì chữ ký không khớp -> 401.
     const [h, p, s] = body.data.access_token.split('.');
     const forged = Buffer.from(JSON.stringify({ ...JSON.parse(Buffer.from(p, 'base64url')), sub: '12' })).toString('base64url');
-    for (const bad of [`${h}.${forged}.${s}`, `${h}.${p}.${s.slice(0, -2)}AA`, 'a'.repeat(64)]) {
+    // Đổi ký tự đầu của chữ ký để luôn khác chữ ký thật (tránh trường hợp hiếm 1/1024 chữ ký ngẫu nhiên kết thúc sẵn bằng "AA").
+    const tamperedSig = `${s[0] === 'A' ? 'B' : 'A'}${s.slice(1)}`;
+    for (const bad of [`${h}.${forged}.${s}`, `${h}.${p}.${tamperedSig}`, 'a'.repeat(64)]) {
       assert.equal((await fetch(base + '/auth/me', { headers: { Authorization: 'Bearer ' + bad } })).status, 401);
     }
     const me = await fetch(base + '/auth/me', { headers });
