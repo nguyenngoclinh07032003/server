@@ -752,7 +752,19 @@ test('Customer requests: Theo dõi thợ: chỉ lộ vị trí khi đang đến,
     fakeRepo.tracking.assignment.arrived_at = now;
     assert.equal((await request('/1/tracking')).body.data.location, null, 'đến nơi rồi thì không trả vị trí');
     fakeRepo.tracking.assignment.assignment_status = 'ENDED';
-    assert.equal((await request('/1/tracking')).body.data.technician.phone, null);
+    assert.equal((await request('/1/tracking')).body.data.technician.phone, null, 'thợ bị đổi/hủy (không có completed_at) thì ẩn SĐT');
+
+    // Thợ vừa nộp biên bản hoàn thành (assignment ENDED + có completed_at), đơn đang chờ thanh toán -> vẫn trả SĐT thợ.
+    fakeRepo.tracking.assignment.completed_at = now;
+    fakeRepo.requests.get('1').request_status = 'PENDING_PAYMENT';
+    assert.equal((await request('/1/tracking')).body.data.technician.phone, '0912000000', 'đơn PENDING_PAYMENT vẫn gọi được thợ');
+    fakeRepo.requests.get('1').request_status = 'PARTIALLY_PAID_RECEIVABLE';
+    assert.equal((await request('/1/tracking')).body.data.technician.phone, '0912000000', 'đơn trả một phần vẫn gọi được thợ');
+    fakeRepo.requests.get('1').request_status = 'READY_FOR_ACCEPTANCE';
+    assert.equal((await request('/1/tracking')).body.data.technician.phone, '0912000000', 'đơn chờ nghiệm thu vẫn gọi được thợ');
+    // Đơn đã đóng hoàn tất -> ẩn SĐT thợ.
+    fakeRepo.requests.get('1').request_status = 'COMPLETED';
+    assert.equal((await request('/1/tracking')).body.data.technician.phone, null, 'đơn COMPLETED phải ẩn SĐT thợ');
     assert.equal((await request('/1/tracking', { token: tokens.CUSTOMER_2 })).status, 404);
   } finally { server.close(); }
 });

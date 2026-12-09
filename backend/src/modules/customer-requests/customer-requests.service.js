@@ -909,6 +909,10 @@ export function createCustomerRequestsService({
 
         const a = t.assignment;
         const active = a.assignment_status === 'ACTIVE';
+        // Thợ vừa nộp biên bản (có completed_at) và đơn đang chờ thanh toán / nghiệm thu:
+        // vẫn cho khách gọi thợ để trao đổi thanh toán & bàn giao; đơn đã đóng (COMPLETED/CANCELLED) hoặc thợ bị đổi (không có completed_at) thì ẩn SĐT.
+        const awaitingSettlement = Boolean(a.completed_at)
+          && ['PENDING_PAYMENT', 'PARTIALLY_PAID_RECEIVABLE', 'READY_FOR_ACCEPTANCE'].includes(request.request_status);
         const onTheWay = active && Boolean(a.travel_started_at) && !a.arrived_at;
         const loc = t.location;
         const locationFresh = loc?.location_sharing_enabled && loc.latitude != null
@@ -922,8 +926,8 @@ export function createCustomerRequestsService({
           technician: {
             technician_id: toId(a.technician_id),
             full_name: t.profile?.full_name ?? null,
-            // Chỉ lộ SĐT thợ khi thợ còn đang phục vụ đơn này.
-            phone: active ? (t.profile?.phone ?? null) : null,
+            // Chỉ lộ SĐT thợ khi thợ còn đang phục vụ đơn hoặc đơn đang chờ thanh toán / nghiệm thu sau khi thợ hoàn thành.
+            phone: (active || awaitingSettlement) ? (t.profile?.phone ?? null) : null,
             avatar_url: avatar,
             rating_average: t.rating?.avg != null ? Math.round(Number(t.rating.avg) * 10) / 10 : null,
             rating_count: ratingCount,
