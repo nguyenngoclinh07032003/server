@@ -16,8 +16,9 @@ export const SENSITIVE_KEYS = Object.freeze([
   'token', 'accesstoken', 'refreshtoken', 'idtoken', 'jwt', 'authorization', 'cookie', 'setcookie',
   'apikey', 'apisecret', 'secret', 'otp', 'resetcode', 'qrtoken',
   // PII theo AGENTS.md §5 và §12.2: không ghi email, SĐT, CCCD, địa chỉ, tài khoản ngân hàng
-  'email', 'phone', 'phonenumber', 'citizenid', 'idcardnumber', 'nationalid', 'dateofbirth',
-  'address', 'fulladdress', 'addressline', 'bankaccount', 'bankname', 'cardnumber',
+  'email', 'phone', 'phonenumber', 'contactphone', 'contactphonesnapshot', 'citizenid', 'idcardnumber', 'nationalid', 'dateofbirth',
+  'address', 'fulladdress', 'addressline', 'addresstext', 'serviceaddress', 'serviceaddresssnapshot', 'contactaddress', 'newaddress',
+  'bankaccount', 'bankname', 'cardnumber',
 ]);
 
 // MAX_DEPTH: chỉ đi sâu tối đa 8 tầng object lồng nhau, tránh tốn thời gian / lặp vô hạn.
