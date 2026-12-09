@@ -124,9 +124,11 @@ export function createReportsService({ repository = createReportsRepository, now
     // Chi tiết một việc (SUC-113): GET /office/requests/:id.
     async jobs(query) {
       const q = parseQuery(jobsQuerySchema, query);
+      const period = q.from || q.to ? resolvePeriod({ from: q.from, to: q.to }).range : null;
       const { items, total } = await repository().listJobs({
         view: q.view, status: q.status ?? null, technicianId: q.technician_id ?? null,
         limit: q.limit, offset: (q.page - 1) * q.limit,
+        ...(period && { period }),
       });
       return {
         view: q.view,

@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
-import { Agent, request as sendHttp } from 'node:http';
 import { performance } from 'node:perf_hooks';
 import { after, before, test } from 'node:test';
+import { Worker } from 'node:worker_threads';
 import { createApp } from '../src/app.js';
 import { pool } from '../src/config/connections.js';
 import { env } from '../src/config/env.js';
@@ -21,9 +21,8 @@ assert.equal(new URL(process.env.PG_TEST_DATABASE_URL).pathname, '/' + env.DB_NA
 
 const namespace = `nfr:${randomBytes(8).toString('hex')}:`;
 const password = randomBytes(24).toString('hex');
-const agent = new Agent({ keepAlive: true, maxSockets: 100, maxFreeSockets: 100 });
 let server;
-let baseUrl;
+let loadClient;
 let names;
 let listToken;
 let sqlQueries = 0;
@@ -74,13 +73,15 @@ before(async () => {
     res.once('finish', () => serverTimes.push(performance.now() - started));
   });
   await once(server, 'listening');
-  baseUrl = `http://127.0.0.1:${server.address().port}/api/v1`;
+  loadClient = new Worker(new URL('./nfr-load-client.mjs', import.meta.url), {
+    workerData: `http://127.0.0.1:${server.address().port}/api/v1`,
+  });
   listToken = (await login(names[0])).body.data.access_token;
   sequelize.addHook('afterQuery', () => { sqlQueries += 1; });
 });
 
 after(async () => {
-  agent.destroy();
+  await loadClient?.terminate();
   if (server?.listening) {
     server.closeAllConnections();
     await new Promise(resolve => server.close(resolve));
@@ -94,39 +95,34 @@ after(async () => {
   }
 });
 
-function request(path, { body, ...options }) {
-  const start = performance.now();
-  return new Promise((resolve, reject) => {
-    const req = sendHttp(baseUrl + path, { agent, ...options }, res => {
-      const chunks = [];
-      res.on('data', chunk => chunks.push(chunk));
-      res.on('error', reject);
-      res.on('end', () => {
-        try {
-          const responseBody = JSON.parse(Buffer.concat(chunks).toString());
-          assert.equal(res.statusCode, 200, responseBody.code);
-          resolve({ body: responseBody, elapsed: performance.now() - start });
-        } catch (error) {
-          reject(error);
-        }
-      });
-    });
-    req.on('error', reject);
-    req.setTimeout(15000, () => req.destroy(new Error('Benchmark HTTP request timed out')));
-    req.end(body);
-  });
+async function requestBatch(requests) {
+  const response = once(loadClient, 'message');
+  loadClient.postMessage(requests);
+  const [{ results, error }] = await response;
+  assert.equal(error, undefined);
+  for (const result of results) assert.equal(result.status, 200, result.body.code);
+  return results;
 }
 
-function login(identifier) {
-  return request('/auth/login', {
+function loginRequest(identifier) {
+  return {
+    path: '/auth/login',
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ identifier, password }),
-  });
+  };
 }
 
-function list(query = '', token = listToken) {
-  return request('/customer/requests' + query, { headers: { Authorization: 'Bearer ' + token } });
+function listRequest(query = '', token = listToken) {
+  return { path: '/customer/requests' + query, headers: { Authorization: 'Bearer ' + token } };
+}
+
+async function login(identifier) {
+  return (await requestBatch([loginRequest(identifier)]))[0];
+}
+
+async function list(query, token) {
+  return (await requestBatch([listRequest(query, token)]))[0];
 }
 
 function measure(results, queries, serverStarted) {
@@ -149,12 +145,11 @@ test('TC-PERF-028: 100 concurrent customer request lists', async t => {
   async function burst() {
     const before = sqlQueries;
     const firstTiming = serverTimes.length;
-    const results = await Promise.all(Array.from({ length: 100 }, () => list()));
+    const results = await requestBatch(Array.from({ length: 100 }, () => listRequest()));
     assert.ok(results.every(result => result.body.data.pagination.total === 50));
     return measure(results, sqlQueries - before, firstTiming);
   }
   const firstBurst = await burst();
-  await new Promise(setImmediate);
   const keepAlive = await burst();
   t.diagnostic(JSON.stringify({ firstBurst, keepAlive }));
   for (const metrics of [firstBurst, keepAlive]) {
@@ -186,7 +181,7 @@ test('customer list keeps UTC times, large IDs and totals on empty pages', async
 test('TC-PERF-013: 20 concurrent logins with Argon2id accounts', async t => {
   const before = sqlQueries;
   const firstTiming = serverTimes.length;
-  const results = await Promise.all(names.slice(1).map(login));
+  const results = await requestBatch(names.slice(1).map(loginRequest));
   assert.equal(new Set(results.map(result => result.body.data.account.user_id)).size, 20);
   const metrics = measure(results, sqlQueries - before, firstTiming);
   t.diagnostic(JSON.stringify(metrics));

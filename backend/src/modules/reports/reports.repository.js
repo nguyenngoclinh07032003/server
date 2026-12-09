@@ -145,9 +145,10 @@ export function createReportsRepository(context) {
 
     // Danh sách việc theo view (OPEN/PENDING/OVERDUE/FOLLOW_UP) có phân trang, kèm tổng số dòng.
     // Lưu ý: view phải là key của VIEWS (đã qua validator) vì where/order được ghép thẳng vào SQL.
-    async listJobs({ view, status = null, technicianId = null, limit, offset }) {
+    async listJobs({ view, status = null, technicianId = null, limit, offset, period = null }) {
       const { where, order } = VIEWS[view];
-      const params = { closed: CLOSED_STATUSES, status, technicianId, limit, offset };
+      const filter = period ? `${where} AND ${IN_PERIOD('r.created_at')}` : where;
+      const params = { closed: CLOSED_STATUSES, status, technicianId, limit, offset, ...period };
       const [items, [{ total }]] = await Promise.all([
         select(`
           SELECT r.request_id, r.request_code, r.request_status, r.request_type, r.request_source,
@@ -157,10 +158,10 @@ export function createReportsRepository(context) {
                  cur.assignment_id, cur.technician_id, cur.travel_started_at, cur.arrived_at,
                  COALESCE(tp.full_name, tu.username) AS technician_name, tu.employee_code AS technician_code,
                  ${NOW_UTC} AS now_utc
-          ${JOBS_FROM} ${where}
+          ${JOBS_FROM} ${filter}
           ORDER BY ${order}
           LIMIT :limit OFFSET :offset`, params),
-        select(`SELECT count(*)::int AS total ${JOBS_FROM} ${where}`, params),
+        select(`SELECT count(*)::int AS total ${JOBS_FROM} ${filter}`, params),
       ]);
       return { items, total };
     },

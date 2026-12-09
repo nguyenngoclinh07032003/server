@@ -34,6 +34,7 @@ const OPEN_STATUSES = Object.entries(STATUS_GROUPS)
 export const CLOSED_STATUSES = Object.freeze([...STATUS_GROUPS.COMPLETED, ...STATUS_GROUPS.CANCELLED]);
 
 export const jobsQuerySchema = z.object({
+  ...periodSchema.shape,
   view: z.enum(JOB_VIEWS).default('OPEN'),
   status: z.enum(OPEN_STATUSES).optional(),
   technician_id: idParam.optional(),

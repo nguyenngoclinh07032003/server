@@ -106,6 +106,19 @@ test('Báo cáo việc: lọc truyền xuống repository, tính số phút quá
   }
 });
 
+test('Báo cáo việc dùng kỳ sáu tháng theo giờ Việt Nam và giữ bộ lọc phân trang', async () => {
+  const repo = fakeRepo();
+  const service = createReportsService({ repository: () => repo, now: () => NOW });
+  const result = await service.jobs({ from: '2026-06-01', to: '2026-11-30', view: 'PENDING', page: '2', limit: '1' });
+  assert.deepEqual(repo.calls[0][1], {
+    view: 'PENDING', status: null, technicianId: null, limit: 1, offset: 1,
+    period: { from: '2026-05-31 17:00:00.000', to: '2026-11-30 17:00:00.000' },
+  });
+  assert.equal(result.pagination.total, 2);
+  await assert.rejects(service.jobs({ from: '2026-12-01', to: '2026-11-30' }), { status: 400, code: 'VALIDATION_ERROR' });
+  await assert.rejects(service.jobs({ from: '2024-01-01', to: '2026-11-30' }), { status: 400, code: 'VALIDATION_ERROR' });
+});
+
 test('Báo cáo qua HTTP: cần đăng nhập và quyền report.read', async () => {
   const tokens = { MANAGER: 'a1'.repeat(32), TECH: 'b2'.repeat(32), CUSTOMER: 'c3'.repeat(32) };
   const accounts = {
@@ -136,6 +149,7 @@ test('Báo cáo qua HTTP: cần đăng nhập và quyền report.read', async ()
     assert.equal(summary.body.data.daily.length, 3);
     assert.equal((await get('/technicians', tokens.MANAGER)).body.code, 'TECHNICIAN_REPORT_RETRIEVED');
     assert.equal((await get('/jobs?view=PENDING', tokens.MANAGER)).body.code, 'JOB_REPORT_RETRIEVED');
+    assert.equal((await get('/jobs?from=2026-06-01&to=2026-11-30', tokens.MANAGER)).status, 200);
     const bad = await get('/jobs?view=LATE', tokens.MANAGER);
     assert.equal(bad.status, 400);
     assert.equal(bad.body.code, 'VALIDATION_ERROR');
