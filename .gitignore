@@ -51,3 +51,7 @@ frontend/
 
 # Ảnh dịch vụ upload lúc chạy local
 backend/uploads/
+
+# Cache tạm của PowerShell trên Windows & thư mục báo cáo xuất local
+Microsoft/
+outputs/
