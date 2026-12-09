@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import { randomBytes } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import express from 'express';
@@ -68,6 +69,7 @@ test('TC-SEC-039: Refresh cookie flags in production mode and SameSite=None/Secu
       DATABASE_URL: 'postgres://test:test@127.0.0.1:5432/test',
       REDIS_URL: 'redis://127.0.0.1:6379',
       CORS_ORIGIN: 'https://portal.hrmss.cyou',
+      JWT_SECRET: randomBytes(48).toString('base64url'),
       LOG_LEVEL: 'silent',
       ...extraEnv,
     };
@@ -581,6 +583,7 @@ test('TC-SEC-059: Server logs and activity logs contain no passwords, tokens, OT
         DATABASE_URL: 'postgres://test:test@127.0.0.1:5432/test',
         REDIS_URL: 'redis://127.0.0.1:6379',
         CORS_ORIGIN: 'https://portal.hrmss.cyou',
+        JWT_SECRET: randomBytes(48).toString('base64url'),
         LOG_LEVEL: 'debug',
         LOG_PRETTY: 'false',
       },
