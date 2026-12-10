@@ -1,5 +1,6 @@
 // Real PostgreSQL 16 + Redis 7 Performance NFR Benchmarks:
 // TC-PERF-004, TC-PERF-008, TC-PERF-011, TC-PERF-016, TC-PERF-025, TC-PERF-026
+// + (retest 10/12/2026) TC-PERF-003, TC-PERF-005, TC-PERF-015, TC-PERF-018, TC-PERF-021, TC-PERF-024
 // Runs strictly against throwaway local Docker containers (127.0.0.1:15433 / 127.0.0.1:16380).
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -10,6 +11,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { Agent, request as httpRequest } from 'node:http';
+import { Worker } from 'node:worker_threads';
 import pg from 'pg';
 
 import { createApp } from '../src/app.js';
@@ -22,8 +24,21 @@ import { createSessionService } from '../src/modules/auth/session.service.js';
 import { createAccessControl } from '../src/modules/roles/access-control.js';
 import { hashPassword } from '../src/shared/utils/password.js';
 import { signJwt } from '../src/shared/utils/jwt.js';
+import { addDaysYmd, vnYmd } from '../src/shared/utils/vn-date.js';
+import { createDashboardService } from '../src/modules/dashboard/dashboard.service.js';
+import { createReportsService } from '../src/modules/reports/reports.service.js';
+import { signPayosData } from '../src/modules/billing/payos-client.js';
 
 const execFileAsync = promisify(execFile);
+// docker stats: chạy trong container runner (không có docker CLI) thì ghi 'unavailable' — số liệu lấy bằng sampler phía host.
+async function dockerStats() {
+  try {
+    const { stdout } = await execFileAsync('docker', ['stats', '--no-stream', '--format', '{{.Name}}: CPU={{.CPUPerc}} MEM={{.MemUsage}}', 'hrmss-perf-pg', 'hrmss-perf-redis']);
+    return stdout.trim().split(/\r?\n/);
+  } catch {
+    return ['unavailable in runner (see host docker stats sampler log)'];
+  }
+}
 
 assert.equal(env.DB_HOST, '127.0.0.1', 'Must target local throwaway Postgres only');
 assert.equal(env.DB_PORT, 15433, 'Must target throwaway port 15433 only');
@@ -53,6 +68,13 @@ let officeToken;
 let customerTokens = [];
 let techTokens = [];
 let sampleRequestId;
+// Dùng cho các benchmark thêm ngày 10/12/2026.
+let sessionsRef;
+let sessionServiceRef;
+let adminId;
+let techIds = [];
+let customerIds = [];
+let serviceRow;
 const keepAliveAgent = new Agent({ keepAlive: true, maxSockets: 120, maxFreeSockets: 120 });
 
 function httpGetJson(url, headers) {
@@ -88,6 +110,10 @@ async function issueSession(sessions, userId, roleCode) {
 
 test.before(async () => {
   // 1. Initialize schema.sql & seed.sql on clean throwaway DB
+  // Chặn an toàn: bước sau DROP SCHEMA, nên chỉ chạy trên DB dùng một lần (hrmss_perf / hrmss_test_<16 hex>).
+  if (!/^(hrmss_perf|hrmss_test_[0-9a-f]{16})$/.test(env.DB_NAME)) {
+    throw new Error(`Refusing to reset schema on non-throwaway database "${env.DB_NAME}"`);
+  }
   const initClient = new pg.Client({
     host: env.DB_HOST, port: env.DB_PORT, user: env.DB_USER, password: env.DB_PASSWORD, database: env.DB_NAME,
   });
@@ -274,6 +300,12 @@ test.before(async () => {
   const sessions = createSessionRepository({ namespace });
   const accessControl = createAccessControl({ namespace });
   const sessionService = createSessionService({ sessions, accessControl });
+  sessionsRef = sessions;
+  sessionServiceRef = sessionService;
+  adminId = adminRow.user_id;
+  techIds = techRows.slice(0, 117).map((u) => String(u.user_id));
+  customerIds = custAcctRows.map((u) => String(u.user_id));
+  serviceRow = svcRows[0];
   server = createApp({ sessionService }).listen({ port: 0, host: '127.0.0.1', backlog: 1024 });
   await once(server, 'listening');
   baseUrl = `http://127.0.0.1:${server.address().port}/api/v1`;
@@ -288,6 +320,7 @@ test.before(async () => {
 
 test.after(async () => {
   keepAliveAgent.destroy();
+  await loadWorker?.terminate();
   if (server?.listening) {
     server.closeAllConnections();
     await new Promise((r) => server.close(r));
@@ -537,11 +570,9 @@ test('TC-PERF-008: 200 distinct active Redis sessions running mixed workload aga
     times.push(...chunk);
   }
 
-  const { stdout: statsOut } = await execFileAsync('docker', [
-    'stats', '--no-stream', '--format', '{{.Name}}: CPU={{.CPUPerc}} MEM={{.MemUsage}}', 'hrmss-perf-pg', 'hrmss-perf-redis',
-  ]);
+  const dockerStatsNow = await dockerStats();
   const stats = summarize(times);
-  console.log('PG_PERF TC-PERF-008', JSON.stringify({ activeSessions: 200, okCount, ...stats, dockerStats: statsOut.trim().split(/\r?\n/) }));
+  console.log('PG_PERF TC-PERF-008', JSON.stringify({ activeSessions: 200, okCount, ...stats, dockerStats: dockerStatsNow }));
   assert.equal(okCount, 200);
 });
 
@@ -576,4 +607,227 @@ test('TC-PERF-026: 300 concurrent mixed HTTP requests with PG pool max=10 produc
   console.log('PG_PERF TC-PERF-026', JSON.stringify({ concurrentVUs: 300, poolMax: 10, errors, poolTimeouts, ...stats }));
   assert.equal(errors, 0, `Expected 0 errors under 300-VU pool saturation, got ${errors}`);
   assert.equal(poolTimeouts, 0, 'Must have 0 pool acquire/query timeout errors');
+});
+
+// ============================================================================
+// Bổ sung retest 10/12/2026: đo trên PostgreSQL 16 + Redis 7 thật (thay số đo repository trong bộ nhớ ngày 09/12)
+// ============================================================================
+// Bộ tạo tải chạy trong worker thread (event loop riêng, như k6 là tiến trình riêng): client không chiếm event loop của API.
+const LOAD_WORKER = `
+const { parentPort } = require('node:worker_threads');
+parentPort.on('message', async ({ id, calls }) => {
+  const out = await Promise.all(calls.map(async (c) => {
+    const t0 = performance.now();
+    const res = await fetch(c.url, { method: c.method, headers: c.headers, body: c.body });
+    const text = await res.text();
+    let body = {}; try { body = JSON.parse(text); } catch {}
+    return { status: res.status, body, ms: performance.now() - t0 };
+  }));
+  parentPort.postMessage({ id, out });
+});`;
+let loadWorker;
+let burstSeq = 0;
+function burst(calls) {
+  loadWorker ??= new Worker(LOAD_WORKER, { eval: true });
+  const id = ++burstSeq;
+  const payload = calls.map(({ method, url, token, body }) => ({ method, url,
+    headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(body ? { 'Content-Type': 'application/json' } : {}) },
+    body: body ? JSON.stringify(body) : undefined }));
+  return new Promise((resolve, reject) => {
+    const onMessage = (m) => { if (m.id === id) { loadWorker.off('message', onMessage); resolve(m.out); } };
+    loadWorker.on('message', onMessage);
+    loadWorker.once('error', reject);
+    loadWorker.postMessage({ id, calls: payload });
+  });
+}
+const call = (method, url, token, body) => ({ method, url, token, body });
+
+const tokenOfTech = (userId) => techTokens[techIds.indexOf(String(userId))];
+const tokenOfCustomer = (userId) => customerTokens[customerIds.indexOf(String(userId))];
+// Ngày làm việc gần nhất từ ngày mai (bỏ Chủ nhật), giờ VN — nằm trong cửa sổ đặt lịch 7 ngày.
+function nextWorkingYmd() {
+  for (let d = 1; d <= 6; d++) {
+    const ymd = addDaysYmd(vnYmd(), d);
+    if (new Date(`${ymd}T12:00:00+07:00`).getUTCDay() !== 0) return ymd;
+  }
+  throw new Error('No working day found');
+}
+async function deadlockCount() {
+  const { rows: [r] } = await pool.query('SELECT deadlocks::int AS n FROM pg_stat_database WHERE datname = current_database()');
+  return r.n;
+}
+
+test('TC-PERF-003: customer & office request list/detail on 600 seeded PG requests p95 < 500 ms', async () => {
+  const { rows: owned } = await pool.query(
+    `SELECT c.user_id, r.request_id FROM hrmss.service_request r JOIN hrmss.customer c ON c.customer_id = r.customer_id
+     WHERE r.request_code LIKE 'PERF6M-%' ORDER BY r.request_id LIMIT 50`);
+  const run = async (calls) => {
+    const res = await burst(calls.map((c) => call('GET', baseUrl + c.path, c.token)));
+    assert.deepEqual([...new Set(res.map((r) => r.status))], [200]);
+    return summarize(res.map((r) => r.ms));
+  };
+  const customerList = await run(owned.map((o) => ({ token: tokenOfCustomer(o.user_id), path: '/customer/requests?page=1&limit=10' })));
+  const customerDetail = await run(owned.map((o) => ({ token: tokenOfCustomer(o.user_id), path: `/customer/requests/${o.request_id}` })));
+  const officeList = await run(Array.from({ length: 50 }, (_, i) => ({ token: officeToken, path: `/office/requests/all?page=${(i % 5) + 1}&limit=20` })));
+  const officeDetail = await run(owned.map((o) => ({ token: officeToken, path: `/office/requests/${o.request_id}` })));
+  console.log('PG_PERF TC-PERF-003', JSON.stringify({ seededRequests: 600, concurrent: 50, customerList, customerDetail, officeList, officeDetail }));
+  for (const s of [customerList, customerDetail, officeList, officeDetail]) assert.ok(s.p95 < 500, `p95 ${s.p95} ms`);
+});
+
+test('TC-PERF-005: 20 concurrent create-request + 20 concurrent submit-quotation on PG p95 < 1500 ms', async () => {
+  // Tắt tự phân công để chỉ đo phần ghi nhận đơn (TC-PERF-015 đo riêng có auto-dispatch).
+  await pool.query(`UPDATE hrmss.system_setting SET setting_value = 'false'::jsonb WHERE setting_key = 'dispatch.auto_assign_enabled'`);
+  const ymd = nextWorkingYmd();
+  try {
+    const creates = await burst(customerIds.slice(0, 20).map((uid, i) => call('POST', `${baseUrl}/customer/requests`, tokenOfCustomer(uid), {
+      new_address: { address_text: `${i + 1} Cau Giay, Ha Noi`, contact_name: 'Perf Khach', contact_phone: '0981234567' },
+      preferred_time: `${ymd}T09:00:00+07:00`, preferred_time_end: `${ymd}T11:00:00+07:00`,
+      items: [{ service_id: Number(serviceRow.service_id), quantity: 1 }],
+    })));
+    assert.deepEqual([...new Set(creates.map((r) => r.status))], [201], JSON.stringify(creates.find((r) => r.status !== 201)?.body));
+
+    const { rows: jobs } = await pool.query(
+      `SELECT DISTINCT ON (a.technician_id) a.assignment_id, a.technician_id
+       FROM hrmss.technician_assignment a JOIN hrmss.repair_visit v ON v.visit_id = a.visit_id
+       JOIN hrmss.service_request r ON r.request_id = v.request_id
+       WHERE r.request_code LIKE 'PERF6M-%' AND r.request_status = 'IN_PROGRESS' AND a.assignment_status = 'ACTIVE'
+         AND a.technician_id = ANY($1::bigint[])
+       ORDER BY a.technician_id, a.assignment_id LIMIT 20`, [techIds]);
+    assert.equal(jobs.length, 20);
+    const quotes = await burst(jobs.map((j) => call('POST', `${baseUrl}/technician/jobs/${j.assignment_id}/quotation`, tokenOfTech(j.technician_id), {
+      items: [{ item_type: 'LABOR', description_snapshot: 'Sua mach dien', quantity: 1, unit_price: 200000 }],
+    })));
+    assert.deepEqual([...new Set(quotes.map((r) => r.status))], [201], JSON.stringify(quotes.find((r) => r.status !== 201)?.body));
+    const createStats = summarize(creates.map((r) => r.ms));
+    const quoteStats = summarize(quotes.map((r) => r.ms));
+    console.log('PG_PERF TC-PERF-005', JSON.stringify({ createStats, quoteStats }));
+    assert.ok(createStats.p95 < 1500 && quoteStats.p95 < 1500);
+  } finally {
+    await pool.query(`UPDATE hrmss.system_setting SET setting_value = 'true'::jsonb WHERE setting_key = 'dispatch.auto_assign_enabled'`);
+  }
+});
+
+test('TC-PERF-015: 50 concurrent bookings with real auto-dispatch over 120 PG technicians p95 < 1500 ms', async () => {
+  const ymd = nextWorkingYmd();
+  // Ca thợ phủ ngày đặt lịch (ngày làm việc kế tiếp có thể > 48 giờ khi gặp Chủ nhật).
+  await pool.query(`UPDATE hrmss.technician_shift SET ends_at = (now() AT TIME ZONE 'UTC') + interval '6 days'
+    WHERE technician_id IN (SELECT user_id FROM hrmss.user_account WHERE username LIKE 'perf_tech_%')`);
+  await pool.query(`UPDATE hrmss.user_location_state SET location_recorded_at = (now() AT TIME ZONE 'UTC'), location_received_at = (now() AT TIME ZONE 'UTC')
+    WHERE user_id IN (SELECT user_id FROM hrmss.user_account WHERE username LIKE 'perf_tech_%')`);
+  const before = await deadlockCount();
+  const res = await burst(Array.from({ length: 50 }, (_, i) => {
+    const uid = customerIds[20 + (i % 60)];
+    return call('POST', `${baseUrl}/customer/requests`, tokenOfCustomer(uid), {
+      new_address: { address_text: `${i + 1} Xuan Thuy, Ha Noi`, contact_name: 'Perf Khach', contact_phone: '0981234567', latitude: 21.03, longitude: 105.81 },
+      preferred_time: `${ymd}T${String(14 + (i % 4)).padStart(2, '0')}:00:00+07:00`, preferred_time_end: `${ymd}T${String(15 + (i % 4)).padStart(2, '0')}:30:00+07:00`,
+      items: [{ service_id: Number(serviceRow.service_id), quantity: 1 }],
+    });
+  }));
+  assert.deepEqual([...new Set(res.map((r) => r.status))], [201], JSON.stringify(res.find((r) => r.status !== 201)?.body));
+  const ids = res.map((r) => r.body.data?.request_id ?? r.body.data?.request?.request_id).filter(Boolean);
+  const { rows: [assigned] } = await pool.query(
+    `SELECT count(DISTINCT v.request_id)::int AS n FROM hrmss.repair_visit v JOIN hrmss.technician_assignment a ON a.visit_id = v.visit_id
+     WHERE v.request_id = ANY($1::bigint[]) AND a.assignment_role = 'LEAD' AND a.assignment_status = 'ACTIVE'`, [ids]);
+  const stats = summarize(res.map((r) => r.ms));
+  const deadlocks = (await deadlockCount()) - before;
+  console.log('PG_PERF TC-PERF-015', JSON.stringify({ bookings: 50, technicians: 120, requestIds: ids.length, autoAssigned: assigned.n, deadlocks, ...stats }));
+  assert.equal(deadlocks, 0);
+  assert.ok(stats.p95 < 1500, `p95 ${stats.p95} ms`);
+});
+
+test('TC-PERF-018: 200 concurrent signed payOS webhooks (150 unique + 50 duplicates) on PG p95 < 500 ms, 0 duplicate, 0 deadlock', async () => {
+  const checksum = env.PAYOS_CHECKSUM_KEY;
+  assert.ok(checksum, 'PAYOS_CHECKSUM_KEY must be set on the command line (test value)');
+  const { rows: [cust] } = await pool.query(`SELECT customer_id, user_id FROM hrmss.customer WHERE customer_name LIKE 'Customer perf_cust_%' ORDER BY customer_id LIMIT 1`);
+  const { rows: reqs } = await pool.query(
+    `INSERT INTO hrmss.service_request (request_code, customer_id, created_by, request_type, request_source, request_status,
+       contact_name_snapshot, contact_phone_snapshot, service_address_snapshot, preferred_time, preferred_time_end, estimated_total, preferred_payment_method)
+     SELECT 'PERFPAY-' || lpad(n::text, 4, '0'), $1, $2, 'STANDARD', 'APP', 'PENDING_PAYMENT', 'Perf Customer', '0980000001', '100 Cau Giay, Ha Noi',
+            (now() AT TIME ZONE 'UTC') - interval '3 hours', (now() AT TIME ZONE 'UTC') - interval '1 hour', 300000.00, 'BANK_TRANSFER'
+     FROM generate_series(1, 150) n RETURNING request_id`, [cust.customer_id, cust.user_id]);
+  const reqIds = reqs.map((r) => r.request_id);
+  await pool.query(`INSERT INTO hrmss.service_request_service (request_id, service_id, service_name_snapshot, selected_price)
+    SELECT unnest($1::bigint[]), $2, $3, $4`, [reqIds, serviceRow.service_id, serviceRow.service_name, serviceRow.base_price]);
+  const { rows: pays } = await pool.query(
+    `INSERT INTO hrmss.payment (request_id, amount, payment_method, payment_channel, payment_status)
+     SELECT unnest($1::bigint[]), 300000.00, 'BANK_TRANSFER', 'ONLINE', 'PENDING' RETURNING payment_id, request_id`, [reqIds]);
+  await pool.query(
+    `INSERT INTO hrmss.online_payment_transaction (payment_id, request_id, provider, provider_transaction_reference, requested_amount, provider_payload)
+     SELECT p.payment_id, p.request_id, 'PAYOS', p.payment_id::text, 300000.00,
+            jsonb_build_object('paymentLinkId', 'pl-' || p.payment_id, 'description', 'HR' || p.payment_id, 'amount', 300000)
+     FROM hrmss.payment p WHERE p.payment_id = ANY($1::bigint[])`, [pays.map((p) => p.payment_id)]);
+
+  const hook = (p) => {
+    const data = { orderCode: Number(p.payment_id), amount: 300000, description: `HR${p.payment_id}`, reference: `FT${p.payment_id}`,
+      transactionDateTime: '2026-12-10 01:00:00', paymentLinkId: `pl-${p.payment_id}`, code: '00', desc: 'success' };
+    return { code: '00', desc: 'success', success: true, data, signature: signPayosData(data, checksum) };
+  };
+  const bodies = [...pays.map(hook), ...pays.slice(0, 50).map(hook)];
+  const before = await deadlockCount();
+  const res = await burst(bodies.map((b) => call('POST', `${baseUrl}/payments/payos/webhook`, null, b)));
+  const deadlocks = (await deadlockCount()) - before;
+  assert.deepEqual([...new Set(res.map((r) => r.status))], [200], JSON.stringify(res.find((r) => r.status !== 200)?.body));
+  const outcomes = res.reduce((acc, r) => ({ ...acc, [r.body.result]: (acc[r.body.result] || 0) + 1 }), {});
+  const { rows: [credit] } = await pool.query(
+    `SELECT count(*)::int AS rows, count(DISTINCT transaction_reference)::int AS refs FROM hrmss.payment
+     WHERE request_id = ANY($1::bigint[]) AND payment_status = 'CONFIRMED' AND transaction_reference LIKE 'PAYOS-%'`, [reqIds]);
+  const stats = summarize(res.map((r) => r.ms));
+  console.log('PG_PERF TC-PERF-018', JSON.stringify({ webhooks: 200, unique: 150, duplicates: 50, outcomes, creditedRows: credit.rows, distinctRefs: credit.refs, deadlocks, ...stats }));
+  assert.equal(credit.rows, 150);
+  assert.equal(credit.refs, 150);
+  assert.equal(deadlocks, 0);
+  assert.ok(stats.p95 < 500, `p95 ${stats.p95} ms`);
+});
+
+test('TC-PERF-021: 200 technicians PUT /technician/jobs/location on PG p95 < 300 ms + process/container CPU', async () => {
+  // 117 phiên thợ đã có + 83 thợ mới -> 200 thợ đang chia sẻ vị trí.
+  const pwHash = await hashPassword('PerfSeed#2026!');
+  const { rows: extra } = await pool.query(
+    `INSERT INTO hrmss.user_account (role_id, username, email, password_hash, employee_code, account_status, email_verified)
+     SELECT r.role_id, 'perf_gps_' || n, 'perf_gps_' || n || '@example.test', $1, 'GPS-' || lpad(n::text, 3, '0'), 'ACTIVE', true
+     FROM hrmss.role r CROSS JOIN generate_series(1, 83) AS n WHERE r.role_code = 'TECHNICIAN' RETURNING user_id`, [pwHash]);
+  await pool.query(`INSERT INTO hrmss.user_information (user_id, full_name, phone, employment_status, is_accepting_jobs)
+    SELECT user_id, 'GPS ' || user_id, '092' || lpad(user_id::text, 7, '0'), 'active', true FROM hrmss.user_account WHERE user_id = ANY($1::bigint[])`,
+  [extra.map((u) => u.user_id)]);
+  const extraTokens = await Promise.all(extra.map((u) => issueSession(sessionsRef, u.user_id, 'TECHNICIAN')));
+  const tokens = [...techTokens, ...extraTokens];
+  assert.equal(tokens.length, 200);
+  const cpu0 = process.cpuUsage();
+  const wall0 = performance.now();
+  const res = await burst(tokens.map((tok, i) => call('PUT', `${baseUrl}/technician/jobs/location`, tok, {
+    latitude: 21.02 + (i % 20) * 0.001, longitude: 105.80 + Math.floor(i / 20) * 0.001, location_accuracy: 12,
+  })));
+  const wallMs = performance.now() - wall0;
+  const cpu = process.cpuUsage(cpu0);
+  const dockerStatsAfter = await dockerStats();
+  assert.deepEqual([...new Set(res.map((r) => r.status))], [200], JSON.stringify(res.find((r) => r.status !== 200)?.body));
+  const stats = summarize(res.map((r) => r.ms));
+  // CPU tiến trình Node (API + client đo cùng tiến trình) trên tổng nhân trong thời gian đợt gửi.
+  const nodeCpuPercentOfOneCore = Number((((cpu.user + cpu.system) / 1000) / wallMs * 100).toFixed(1));
+  console.log('PG_PERF TC-PERF-021', JSON.stringify({ technicians: 200, ...stats, wallMs: Number(wallMs.toFixed(1)), nodeCpuPercentOfOneCore,
+    cores: (await import('node:os')).cpus().length, dockerStatsAfter }));
+  assert.ok(stats.p95 < 300, `p95 ${stats.p95} ms`);
+});
+
+test('TC-PERF-024: 100 concurrent GET /dashboard with real PG reports: shared 30 s cache hit ratio > 90 %, p95 < 500 ms', async () => {
+  // Dịch vụ dashboard thật + báo cáo thật trên PG; chỉ bọc bộ đếm số lần gọi xuống báo cáo (truy vấn DB).
+  const real = createReportsService();
+  const calls = { summary: 0, technicians: 0, jobs: 0, openNow: 0 };
+  const reports = Object.fromEntries(Object.keys(calls).map((k) => [k, (...a) => { calls[k] += 1; return real[k](...a); }]));
+  const dashboardService = createDashboardService({ reports });
+  const app = createApp({ sessionService: sessionServiceRef, dashboardService }).listen(0, '127.0.0.1');
+  await once(app, 'listening');
+  try {
+    const url = `http://127.0.0.1:${app.address().port}/api/v1/dashboard`;
+    const res = await burst(Array.from({ length: 100 }, () => call('GET', url, managerToken)));
+    assert.deepEqual([...new Set(res.map((r) => r.status))], [200]);
+    const stats = summarize(res.map((r) => r.ms));
+    const cacheHitRatio = Number((((100 - calls.summary) / 100) * 100).toFixed(1));
+    console.log('PG_PERF TC-PERF-024', JSON.stringify({ callers: 100, reportCalls: calls, cacheHitRatio, ...stats }));
+    assert.ok(cacheHitRatio > 90);
+    assert.ok(stats.p95 < 500, `p95 ${stats.p95} ms`);
+  } finally {
+    app.closeAllConnections();
+    await new Promise((r) => app.close(r));
+  }
 });
