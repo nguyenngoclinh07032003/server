@@ -87,7 +87,6 @@ jobs:
           port: ${{ secrets.VPS_PORT }}
           username: ${{ secrets.VPS_USER }}
           key: ${{ secrets.VPS_SSH_KEY }}
-          envs: CLOUDINARY_CLOUD_NAME,CLOUDINARY_API_SECRET
           command_timeout: 15m
           script: |
             set -e
@@ -97,28 +96,6 @@ jobs:
             # Lỗi chỉ cảnh báo để vẫn build lại backend; lần deploy sau tự thử lại.
             sh database/apply-read-indexes.sh || echo "WARN: read indexes not applied, will retry on next deploy"
             docker compose build backend
-            # Kiểm tra ảnh cũ trên Cloudinary trước khi thay container đang phục vụ người dùng.
-            # Nếu vẫn còn ảnh cần chuyển (remaining > 0), tự chạy script chuyển sang VPS bằng thông tin Cloudinary
-            # từ GitHub Secrets hoặc .env trên VPS; nếu lỗi thì khôi phục container backend cũ để không gián đoạn dịch vụ.
-            if ! docker compose run --rm --no-deps backend node scripts/migrate-attachment-media.js --check; then
-              CLOUD_NAME="${CLOUDINARY_CLOUD_NAME:-$(grep -E '^CLOUDINARY_CLOUD_NAME=' .env 2>/dev/null | head -n1 | cut -d= -f2- | tr -d '\r"' | xargs || true)}"
-              CLOUD_SECRET="${CLOUDINARY_API_SECRET:-$(grep -E '^CLOUDINARY_API_SECRET=' .env 2>/dev/null | head -n1 | cut -d= -f2- | tr -d '\r"' | xargs || true)}"
-              if [ -z "$CLOUD_NAME" ] || [ -z "$CLOUD_SECRET" ]; then
-                echo "ERROR: Còn ảnh Cloudinary cũ cần chuyển nhưng chưa có CLOUDINARY_CLOUD_NAME / CLOUDINARY_API_SECRET trong .env trên VPS hoặc GitHub Secrets."
-                echo "Xem hướng dẫn trong DEPLOY.md mục 'Chuyển ảnh đính kèm cũ sang VPS'."
-                exit 1
-              fi
-              echo "Migrating legacy Cloudinary attachments to local VPS storage..."
-              docker compose stop backend
-              if ! CLOUDINARY_CLOUD_NAME="$CLOUD_NAME" CLOUDINARY_API_SECRET="$CLOUD_SECRET" \
-                docker compose run --rm --no-deps -e CLOUDINARY_CLOUD_NAME -e CLOUDINARY_API_SECRET backend \
-                node scripts/migrate-attachment-media.js; then
-                echo "ERROR: Attachment migration failed; restarting previous backend container..."
-                docker compose start backend || true
-                exit 1
-              fi
-              docker compose run --rm --no-deps backend node scripts/migrate-attachment-media.js --check
-            fi
             # --wait: chờ healthcheck của container backend "healthy", lỗi thì job đỏ.
             docker compose up -d --no-build --wait --wait-timeout 180 backend
             docker image prune -f >/dev/null
@@ -126,9 +103,6 @@ jobs:
             # KHÔNG dùng "docker system prune --volumes": volume chứa dữ liệu PostgreSQL / Redis / ảnh upload.
             docker builder prune -f --filter until=168h >/dev/null || true
             git log --oneline -1
-        env:
-          CLOUDINARY_CLOUD_NAME: ${{ secrets.CLOUDINARY_CLOUD_NAME }}
-          CLOUDINARY_API_SECRET: ${{ secrets.CLOUDINARY_API_SECRET }}
 
   smoke:
     needs: deploy

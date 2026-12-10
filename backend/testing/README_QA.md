@@ -27,7 +27,7 @@ cat database/schema.sql database/seed.sql | docker exec -i hrmss-qa-pg psql -U p
 ```
 
 `backend/src/config/env.js` luôn đọc `backend/.env` (dotenv **không** ghi đè biến đã có), nên phải đặt **mọi** biến quan trọng
-trong shell để không dùng nhầm DB/Redis/SMTP/payOS/Cloudinary thật. Ví dụ (Git Bash):
+trong shell để không dùng nhầm DB/Redis/SMTP/payOS thật. Ví dụ (Git Bash):
 
 ```bash
 export NODE_ENV=development LOG_LEVEL=warn LOG_PRETTY=false PORT=5099
@@ -37,7 +37,6 @@ export JWT_SECRET=$(node -e "console.log(require('crypto').randomBytes(48).toStr
 export CORS_ORIGIN=http://localhost:5173 REFRESH_COOKIE_SECURE=false REFRESH_COOKIE_SAME_SITE=lax
 export SMTP_HOST=127.0.0.1 SMTP_PORT=1 SMTP_USER= SMTP_PASS= SMTP_FROM=
 export PAYOS_CLIENT_ID= PAYOS_API_KEY= PAYOS_CHECKSUM_KEY=
-export CLOUDINARY_CLOUD_NAME= CLOUDINARY_API_KEY= CLOUDINARY_API_SECRET=
 export UPLOAD_DIR=/tmp/hrmss-qa-uploads CHECKIN_RADIUS_M=0 SCHEDULER_ENABLED=false
 
 SEED_PASSWORD='QaTest#2026pw' npm run seed:local --workspace backend   # tài khoản seed_* theo vai trò

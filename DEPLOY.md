@@ -216,30 +216,6 @@ docker compose logs -f backend                          # xem log
 docker compose exec postgres pg_dump -U postgres hrmss > backup_$(date +%F).sql   # sao lưu DB
 ```
 
-## Chuyển ảnh đính kèm cũ sang VPS
-
-Trong lần triển khai bỏ Cloudinary khỏi API, sao lưu PostgreSQL và volume `uploads` trước khi chuyển dữ liệu. Từ thư mục dự án trên VPS, build image mới và đếm số bản ghi cần chuyển:
-
-```bash
-docker compose build backend
-docker compose run --rm --no-deps backend node scripts/migrate-attachment-media.js --check
-```
-
-`--check` chỉ đọc số bản ghi còn lại và trả mã thoát 1 khi còn ảnh cần chuyển. Nếu `remaining` lớn hơn 0, nạp `CLOUDINARY_CLOUD_NAME` và `CLOUDINARY_API_SECRET` vào môi trường shell trên VPS để cấp riêng cho container chuyển dữ liệu.
-
-GitHub Actions cũng chạy `--check` sau khi build image. Khi còn ảnh cần chuyển, bước deploy dừng trước khi thay container backend đang chạy.
-
-Trong thời gian bảo trì, dừng backend cũ để chặn upload đồng thời. Container chuyển dữ liệu dùng chung PostgreSQL và volume `uploads` với backend:
-
-```bash
-docker compose stop backend &&
-docker compose run --rm --no-deps -e CLOUDINARY_CLOUD_NAME -e CLOUDINARY_API_SECRET backend \
-  node scripts/migrate-attachment-media.js &&
-docker compose up -d --no-deps backend
-```
-
-Script đọc ảnh gốc, lưu WebP trên VPS, rồi cập nhật tham chiếu và kích thước theo bản ghi đính kèm hiện có. Khi gặp lỗi, sửa nguyên nhân và chạy lại. Script tiếp tục từ các bản ghi còn tham chiếu Cloudinary. Chỉ khởi động bản backend mới khi `remaining` bằng 0. Các file nguồn trên Cloudinary được giữ để đối chiếu sau khi chuyển.
-
 ## Email gửi OTP (SMTP)
 
 Mã OTP xác thực email (bắt buộc trước khi khách đặt đơn) được gửi tới **đúng email khách nhập** trong tài khoản, của bất kỳ nhà cung cấp nào (Gmail, Outlook, tên miền riêng...). Backend gửi qua SMTP của **một** nhà cung cấp email do bạn cấu hình; muốn gửi thật thì phải có tài khoản SMTP hợp lệ của nhà cung cấp đó. Code không vượt qua được lỗi sai tài khoản/mật khẩu, và không bảo đảm mọi hộp thư đều nhận (thư có thể vào spam, bị lọc, hoặc địa chỉ không tồn tại).

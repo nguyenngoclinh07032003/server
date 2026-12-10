@@ -179,26 +179,6 @@ test('Tích hợp PostgreSQL: khách xem chẩn đoán, chẩn đoán gửi lặ
     await db.query(`UPDATE hrmss.technician_assignment SET assignment_status = 'CANCELLED' WHERE assignment_id = $1`, [jobId]);
     assert.equal(await uploads.technicianOnRequest(tech, requestId), false, 'đã trả việc (CANCELLED) thì không');
 
-    await t.test('Chuyển tham chiếu biên lai sang VPS giữ nguyên liên kết báo giá', async () => {
-      const legacyRef = `cloudinary:v1/hrmss/visits/${visit2}/${tag}.jpg`;
-      await db.query('UPDATE hrmss.attachment SET storage_reference = $1 WHERE attachment_id = $2', [legacyRef, capReceipt]);
-      const rows = await uploads.listCloudinaryAttachments('0', 100);
-      const row = rows.find((entry) => String(entry.attachment_id) === capReceipt);
-      assert.equal(row?.storage_reference, legacyRef);
-
-      const stored = {
-        storage_key: `attachments/migrated/${capReceipt}/00000000-0000-4000-8000-000000000001.webp`,
-        mime_type: 'image/webp',
-        file_size: 123,
-      };
-      assert.equal(await uploads.replaceAttachmentStorage(row, stored), true);
-      assert.equal(await uploads.replaceAttachmentStorage(row, stored), false);
-      assert.ok(!(await uploads.listCloudinaryAttachments('0', 100)).some((entry) => String(entry.attachment_id) === capReceipt));
-      const replacement = await uploads.findAttachmentById(capReceipt);
-      assert.deepEqual([replacement.storage_reference, replacement.mime_type, Number(replacement.file_size)],
-        [stored.storage_key, 'image/webp', 123]);
-      assert.equal(await receiptOf(capLine), capReceipt);
-    });
   } finally {
     await db.end();
   }
