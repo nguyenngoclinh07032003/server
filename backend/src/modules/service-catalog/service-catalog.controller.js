@@ -96,6 +96,12 @@ export function createServiceCatalogController(service) {
       });
     }),
 
+    // Quy trình mẫu cho màn quản trị (gồm dịch vụ đã ẩn).
+    procedure: asyncHandler(async (req, res) => {
+      const result = await service.getProcedure(req.params.id);
+      return success(res, { code: 'SERVICE_PROCEDURE_RETRIEVED', message: 'Service procedure retrieved.', data: result });
+    }),
+
     // Thay toàn bộ quy trình mẫu (checklist) của dịch vụ.
     replaceProcedure: asyncHandler(async (req, res) => {
       const result = await service.replaceProcedure(req.params.id, req.body);

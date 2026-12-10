@@ -32,7 +32,10 @@ export function createServiceCatalogRoutes(service, sessionService, { maxImageBy
   router.post('/', ...manage, withImages, controller.create);
   router.patch('/:id', ...manage, withImages, controller.update);
   router.patch('/:id/status', ...manage, controller.updateStatus);
-  // Quy trình mẫu (các bước checklist): gửi cả danh sách, thay toàn bộ; xem qua GET /customer/services/:id/procedure.
+  // Quy trình mẫu (các bước checklist): xem bản quản trị (cả dịch vụ đã ẩn) cần service.read hoặc service.manage;
+  // ghi = gửi cả danh sách, thay toàn bộ.
+  router.get('/:id/procedure', authenticate(sessionService),
+    requireAnyPermission(PERMISSIONS.SERVICE_READ, PERMISSIONS.SERVICE_MANAGE), controller.procedure);
   router.put('/:id/procedure', ...manage, controller.replaceProcedure);
 
   // Quản lý gallery ảnh của dịch vụ.

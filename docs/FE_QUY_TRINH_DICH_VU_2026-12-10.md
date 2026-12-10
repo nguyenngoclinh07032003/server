@@ -42,8 +42,8 @@ Lỗi:
 
 ## Xem
 
-- Màn quản trị: `GET /api/v1/customer/services/:id/procedure` (công khai), trả `{ service_id, steps }`.
-- API công khai chỉ trả dịch vụ đang bật. Dịch vụ đang ẩn sẽ trả 404, nên màn sửa quy trình của dịch vụ ẩn phải giữ lại dữ liệu vừa lưu từ kết quả `PUT`.
+- Màn quản trị: `GET /api/v1/services/:id/procedure` (cũng có ở `/management/...`, `/admin/...`), cần `service.read` hoặc `service.manage`. Trả `{ service_id, steps }`, code `SERVICE_PROCEDURE_RETRIEVED`, xem được cả dịch vụ đang ẩn. Lỗi: 401, 403, 404 `SERVICE_NOT_FOUND`.
+- Khách: `GET /api/v1/customer/services/:id/procedure` (công khai), chỉ trả dịch vụ đang bật; dịch vụ ẩn trả 404.
 
 ## Ảnh hưởng tới đơn
 

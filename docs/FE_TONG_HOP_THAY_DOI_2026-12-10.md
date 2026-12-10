@@ -82,7 +82,7 @@ Trước đây chỉ có API xem, không có cách tạo các bước cho dịch
   - 400 `VALIDATION_ERROR` (dữ liệu sai; `errors[].field` chỉ ra trường lỗi);
   - 403 khi thiếu quyền;
   - 404 `SERVICE_NOT_FOUND`.
-- **Xem** quy trình: dùng `GET /customer/services/:id/procedure` (công khai). API này trả 404 với dịch vụ **đang ẩn**. Với dịch vụ ẩn, màn sửa nên giữ dữ liệu vừa nhận từ kết quả `PUT`.
+- **Xem** quy trình trên màn quản trị: `GET /services/:id/procedure` (quyền `service.read` hoặc `service.manage`), xem được cả dịch vụ **đang ẩn**. API công khai `GET /customer/services/:id/procedure` vẫn trả 404 với dịch vụ ẩn, chỉ dùng cho khách.
 - Gợi ý UI:
   - danh sách bước kéo thả để đổi thứ tự;
   - mỗi bước có tiêu đề, các mục con, và hai công tắc "Bắt buộc ảnh" / "Bắt buộc làm";
@@ -113,7 +113,8 @@ Xem mục chung C1. Trên web, mã này hiện ở chi tiết đơn của văn p
 
 ### B1. App khách: nhắc hết hạn bảo hành (không phải sửa)
 
-- Thông báo `WARRANTY_EXPIRING_SOON` vẫn giữ nguyên `type` và dạng nội dung.
+- Thông báo `WARRANTY_EXPIRING_SOON` vẫn giữ nguyên `type` và các trường (`icon`, `title`, `body`).
+- Đơn có giai đoạn 2: nội dung nói "hỗ trợ bảo hành" (kiểm tra tại nhà miễn phí, linh kiện tính phí theo ưu đãi hạng thành viên), không còn ghi "bảo hành miễn phí".
 - Thay đổi: mốc D-7 / D-3 / D-1 giờ tính theo **ngày hết bảo hành của dịch vụ** (hết giai đoạn 2, `membership_support_end_date`), không còn tính theo ngày hết 3 ngày bảo hành miễn phí đầu tiên.
 - Đơn không có dịch vụ được bảo hành vẫn nhắc theo mốc 3 ngày.
 - Vì vậy khách sẽ nhận nhắc gần cuối kỳ bảo hành thật (ví dụ ngày 83, 87, 89 của bảo hành 90 ngày).

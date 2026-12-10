@@ -104,9 +104,11 @@ export function createSchedulerRepository(context) {
     // Đơn sắp hết hạn bảo hành đúng mốc D-7, D-3, D-1 (giờ VN) chưa được gửi thông báo trong ngày hôm nay.
     // Chỉ đơn STANDARD đã xong / chờ nghiệm thu, khách có tài khoản app.
     // Mốc hết hạn = hết giai đoạn 2 (membership_support_end_date, theo warranty_days của dịch vụ); đơn không có
-    // dịch vụ bảo hành (không có giai đoạn 2) thì lấy hết giai đoạn 1 (warranty_end_date). Cột trả về vẫn tên warranty_end_date.
+    // dịch vụ bảo hành (không có giai đoạn 2) thì lấy hết giai đoạn 1 (warranty_end_date). Cột trả về vẫn tên warranty_end_date;
+    // membership_support = true khi mốc là hết giai đoạn 2 (để chọn nội dung thông báo).
     expiringWarranties({ daysList = [7, 3, 1], limit = 50 } = {}) {
       return select(`SELECT r.request_id, r.request_code, COALESCE(r.membership_support_end_date, r.warranty_end_date) AS warranty_end_date,
+          (r.membership_support_end_date IS NOT NULL) AS membership_support,
           (COALESCE(r.membership_support_end_date, r.warranty_end_date) - (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date)::int AS days_left,
           c.user_id AS customer_user_id,
           (SELECT s.service_name_snapshot FROM hrmss.service_request_service s

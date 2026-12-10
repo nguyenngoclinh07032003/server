@@ -21,15 +21,22 @@ export function createMaterialWarrantyRepository(context) {
     },
 
     // Sinh count mã bảo hành linh kiện tiếp theo của đơn (BHLK-<mã đơn>[-n]).
-    // Khóa dòng đơn trước khi đếm để hai lần báo giá cùng lúc không sinh trùng; dòng thay mới (replaces_id) giữ mã cũ nên không đếm.
+    // Khóa dòng đơn trước khi đọc để hai lần báo giá cùng lúc không sinh trùng. Lấy số đuôi lớn nhất đã cấp (không đếm số dòng):
+    // báo giá bị sửa lại thì dòng PENDING của nó bị xóa, đếm sẽ cấp lại số mà báo giá khác đang giữ.
     async nextPartCodes(requestId, count) {
       if (count <= 0) return [];
       const [request] = await database.query(
         'SELECT request_code FROM hrmss.service_request WHERE request_id = :requestId FOR UPDATE',
         { ...options, replacements: { requestId }, type: QueryTypes.SELECT });
-      const [{ used }] = await database.query(`SELECT count(*)::int AS used FROM hrmss.material_warranty
-        WHERE request_id = :requestId AND warranty_code IS NOT NULL AND replaces_id IS NULL`,
-      { ...options, replacements: { requestId }, type: QueryTypes.SELECT });
+      const prefix = partWarrantyCode(request.request_code, 1);
+      const [{ used }] = await database.query(`SELECT COALESCE(MAX(CASE
+          WHEN warranty_code = :prefix THEN 1
+          WHEN substring(warranty_code FROM char_length(:prefix) + 1) ~ '^-[0-9]{1,9}$'
+            THEN substring(warranty_code FROM char_length(:prefix) + 2)::int
+        END), 0)::int AS used
+        FROM hrmss.material_warranty
+        WHERE request_id = :requestId AND warranty_code LIKE :prefix || '%'`,
+      { ...options, replacements: { requestId, prefix }, type: QueryTypes.SELECT });
       return Array.from({ length: count }, (_, i) => partWarrantyCode(request.request_code, used + i + 1));
     },
 

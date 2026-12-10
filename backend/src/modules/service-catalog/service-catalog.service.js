@@ -207,6 +207,15 @@ export function createServiceCatalogService({
         return { service_id: toId(id), steps: steps.map(toProcedureTemplateStep) };
       },
 
+      // Quy trình mẫu cho màn quản trị: xem được cả dịch vụ đang ẩn / thuộc danh mục đã tắt.
+      async getProcedure(serviceId) {
+        const id = parseServiceId(serviceId);
+        const services = repository();
+        serviceFound(await services.findServiceById(id));
+        const steps = await services.listProcedureSteps(id);
+        return { service_id: toId(id), steps: steps.map(toProcedureTemplateStep) };
+      },
+
       // Thay toàn bộ quy trình mẫu của dịch vụ (kể cả dịch vụ đang ẩn); chỉ áp dụng cho đơn đặt sau đó.
       async replaceProcedure(serviceId, input) {
         const id = parseServiceId(serviceId);

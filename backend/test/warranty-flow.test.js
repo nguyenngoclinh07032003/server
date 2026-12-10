@@ -322,6 +322,32 @@ test('TC-08: scheduler.jobs.notifyExpiringWarranties skips before 08:30 VN and n
   assert.ok(sent[2].payload.title.includes('1 ngày'));
 });
 
+test('Nhắc hạn bảo hành: đơn có giai đoạn 2 không ghi "bảo hành miễn phí", nói rõ linh kiện tính phí; đơn chỉ có giai đoạn 1 giữ nội dung cũ', async () => {
+  const sent = [];
+  const scheduler = createSchedulerService({
+    transaction: async (w) => w({}),
+    repository: () => ({
+      async expiringWarranties() {
+        return [7, 3, 1].map((d) => ({ request_id: `20${d}`, request_code: `REQ-20${d}`, customer_user_id: '21',
+          warranty_end_date: '2026-11-25', days_left: d, membership_support: true }))
+          .concat({ request_id: '301', request_code: 'REQ-301', customer_user_id: '31', warranty_end_date: '2026-11-21', days_left: 3, membership_support: false });
+      },
+    }),
+    notifier: () => ({ async users(userIds, payload) { sent.push(payload); } }),
+  });
+
+  assert.equal(await scheduler.jobs.notifyExpiringWarranties(new Date('2026-11-18T02:00:00Z')), 4);
+  for (const payload of sent.slice(0, 3)) {
+    assert.equal(payload.type, 'WARRANTY_EXPIRING_SOON');
+    assert.ok(!`${payload.title} ${payload.body}`.includes('bảo hành miễn phí'), payload.body);
+    assert.ok(payload.body.includes('linh kiện tính phí'), payload.body);
+  }
+  assert.ok(sent[0].title.includes('7 ngày'));
+  assert.ok(sent[1].title.includes('3 ngày'));
+  assert.ok(sent[2].title.includes('1 ngày'));
+  assert.ok(sent[3].body.includes('bảo hành miễn phí'));
+});
+
 test('Bảo hành: danh sách ngày gợi ý bỏ Chủ nhật / ngày lễ (POST /warranty chặn các ngày này); hôm nay nghỉ -> không có ca hôm nay', async () => {
   const ymd = (n) => addDaysYmd(toVnClock(new Date()).ymd, n);
   const original = { request_id: '50', request_code: 'REQ-50', customer_id: '5', request_type: 'STANDARD', request_status: 'COMPLETED',

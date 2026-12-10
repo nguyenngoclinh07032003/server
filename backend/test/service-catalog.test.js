@@ -863,6 +863,20 @@ test('Quy trình mẫu: PUT /:id/procedure thay toàn bộ bước, chỉ servic
     assert.equal(pub.status, 200);
     assert.equal(pub.body.data.steps.length, 5);
 
+    // Màn quản trị: GET /:id/procedure xem được cả dịch vụ đang ẩn (id 2) mà API công khai trả 404.
+    const hiddenSaved = await request('/2/procedure', { method: 'PUT', role: 'MANAGER', body: { steps: [{ title: 'Nạp gas' }] } });
+    assert.equal(hiddenSaved.status, 200);
+    assert.equal((await request('/customer/services/2/procedure', { role: null, prefix: '' })).status, 404);
+    for (const role of ['MANAGER', 'OFFICE_STAFF']) {
+      const admin = await request('/2/procedure', { role });
+      assert.equal(admin.status, 200, role);
+      assert.equal(admin.body.code, 'SERVICE_PROCEDURE_RETRIEVED');
+      assert.deepEqual(admin.body.data, { service_id: 2, steps: hiddenSaved.body.data.steps });
+    }
+    assert.equal((await request('/2/procedure', { role: 'CUSTOMER' })).status, 403);
+    assert.equal((await request('/2/procedure', { role: null })).status, 401);
+    assert.equal((await request('/999/procedure', {})).status, 404);
+
     // Mảng rỗng = xóa quy trình.
     const cleared = await request('/1/procedure', { method: 'PUT', body: { steps: [] } });
     assert.equal(cleared.status, 200);

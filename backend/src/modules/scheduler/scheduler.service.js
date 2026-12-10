@@ -154,7 +154,27 @@ export function createSchedulerService({
         const endDate = String(row.warranty_end_date).slice(0, 10);
         const svc = row.service_name ? ` (${row.service_name})` : '';
         const d = Number(row.days_left);
-        const msg = d === 1
+        // Giai đoạn 2 (hỗ trợ thành viên): kiểm tra tại nhà miễn phí nhưng linh kiện có tính phí, không gọi là "bảo hành miễn phí".
+        const support = 'kiểm tra tại nhà miễn phí, linh kiện tính phí theo ưu đãi hạng thành viên';
+        const msg = row.membership_support
+          ? d === 1
+            ? {
+                icon: '🚨',
+                title: 'Còn 1 ngày hỗ trợ bảo hành',
+                body: `Ngày mai (${endDate}) là ngày cuối hỗ trợ bảo hành đơn ${row.request_code}${svc} (${support}). Đặt lịch ngay nếu thiết bị cần kiểm tra.`,
+              }
+            : d === 3
+              ? {
+                  icon: '⚠️',
+                  title: 'Hỗ trợ bảo hành sắp kết thúc (còn 3 ngày)',
+                  body: `Quyền hỗ trợ bảo hành cho đơn ${row.request_code}${svc} chỉ còn 3 ngày (hết hạn ${endDate}): ${support}.`,
+                }
+              : {
+                  icon: '🛡️',
+                  title: `Thiết bị của bạn còn ${d} ngày hỗ trợ bảo hành`,
+                  body: `Đơn ${row.request_code}${svc} hết hạn hỗ trợ bảo hành vào ${endDate}. Trong thời gian này bạn được ${support}.`,
+                }
+          : d === 1
           ? {
               icon: '🚨',
               title: 'Cơ hội cuối: Còn 1 ngày để yêu cầu bảo hành',

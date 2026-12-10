@@ -33,7 +33,7 @@ function groupOpen(rows) {
 }
 
 // Báo cáo vận hành cho Manager (chỉ đọc): tổng quan theo kỳ, tải việc của thợ, danh sách việc cần chú ý.
-// Không tính tiền ở đây (số liệu tài chính thuộc module billing).
+// Không tự tính tiền ở đây: revenue chỉ cộng final_bill_amount mà billing đã lưu (công thức tiền thuộc billing / shared/pricing).
 export function createReportsService({ repository = createReportsRepository, now = () => Date.now() } = {}) {
   // from/to (ngày Việt Nam, gồm cả hai đầu) -> mốc UTC [from, to) cho truy vấn.
   // Thiếu to = hôm nay (giờ VN); thiếu from = lùi DEFAULT_PERIOD_DAYS ngày tính cả ngày to.

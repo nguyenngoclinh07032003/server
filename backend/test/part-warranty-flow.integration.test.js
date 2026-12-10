@@ -83,6 +83,11 @@ test('Bảo hành linh kiện từ payload app đến PostgreSQL và DTO khách/
     assert.equal(legacy.material_warranty.warranty_code, null);
     detail = await getDetail();
     assert.ok(detail.quotations[0].items.some((item) => item.warranties.some((w) => w.warranty_code === null)));
+
+    // Báo giá bị sửa lại xóa dòng PENDING (mã -2): mã tiếp theo vẫn đi sau số lớn nhất (-3), không cấp lại -3.
+    await db.query('DELETE FROM hrmss.material_warranty WHERE request_id = $1 AND warranty_code = $2', [request.request_id, `BHLK-${requestCode}-2`]);
+    const [next] = await withTransaction((tx) => createMaterialWarrantyRepository(tx).nextPartCodes(request.request_id, 1));
+    assert.equal(next, `BHLK-${requestCode}-4`);
   } finally {
     await db.end();
   }
