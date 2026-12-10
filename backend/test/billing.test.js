@@ -453,6 +453,18 @@ test('Thanh toán tiền mặt: khách chỉ BÁO đã trả (chờ xác nhận)
   } finally { server.close(); }
 });
 
+test('Hoàn thành đơn: chốt số tiền cuối của hóa đơn (amount_due) vào final_bill_amount, gọi lại thì ghi đè', async () => {
+  const repo = fakeRepo();
+  const ops = createBillingOps(repo, { formulas: fakeFormulas, inspectionFee: 0 });
+  const bill = await ops.bill(repo.state.requests[0]);
+  await ops.onCompleted(5, 40);
+  assert.equal(repo.state.requests[0].final_bill_amount, bill.amount_due);
+  // Lần gọi sau (đơn đã cộng điểm) vẫn ghi lại số tiền lúc đó.
+  repo.state.requests[0].final_bill_amount = -1;
+  await ops.onCompleted(5, 40);
+  assert.equal(repo.state.requests[0].final_bill_amount, bill.amount_due);
+});
+
 test('Hoàn thành đơn: không tự ghi bảo hành (chờ biên bản PASSED), cộng điểm 1 lần; chưa có công thức vẫn hoàn thành', async () => {
   const repo = fakeRepo();
   const ops = createBillingOps(repo, { formulas: fakeFormulas, inspectionFee: 0 });

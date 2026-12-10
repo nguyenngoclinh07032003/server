@@ -2725,6 +2725,13 @@ COMMIT;
 ALTER TABLE hrmss.technician_assignment
   ADD COLUMN IF NOT EXISTS arrival_confirmation_requested_at TIMESTAMP(6) WITHOUT TIME ZONE;
 
+-- Số tiền cuối của hóa đơn (10/12/2026, báo cáo doanh thu): billing chốt amount_due của hóa đơn (buildBill, không có
+-- công thức mới) khi đơn được nghiệm thu hoàn tất (văn phòng hoặc payOS tự nghiệm thu). NULL = đơn hoàn tất trước
+-- khi có cột (chạy scripts/backfill-final-bill.js để điền). Chỉ thêm cột; chạy lại an toàn.
+BEGIN;
+ALTER TABLE hrmss.service_request ADD COLUMN IF NOT EXISTS final_bill_amount NUMERIC(15,2) NULL CHECK (final_bill_amount >= 0);
+COMMIT;
+
 -- ==============================================================================
 -- KIỂM TRA SAU KHI CHẠY (mong đợi 57 bảng)
 -- ==============================================================================

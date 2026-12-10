@@ -253,6 +253,15 @@ export function createSessionService({
           await sessionOperation(() => sessions.revokeAll(user.user_id));
         });
         log.auth('PASSWORD_RESET', user.user_id, 'all sessions revoked');
+        // Mở khóa giới hạn login sai của tài khoản này (mọi identifier: username, email) cho IP vừa đặt lại.
+        // Mật khẩu đã đổi xong nên Redis lỗi ở đây chỉ ghi cảnh báo, không trả lỗi.
+        const identifiers = [...new Set([identifier, user.username, user.email]
+          .filter(Boolean).map((v) => String(v).trim().toLowerCase()))];
+        try {
+          await sessions.clearLoginAttempts(identifiers.map(loginIdentifierHash), digest(ip));
+        } catch (error) {
+          log.warn('Could not clear login attempts after password reset', { userId: user.user_id, error: error.message });
+        }
       },
       // Kiểm tra lại tài khoản ACTIVE rồi yêu cầu Redis rotation nguyên tử.
       // TTL trả về là thời gian còn lại của nhóm; không gia hạn mốc 7 ngày.

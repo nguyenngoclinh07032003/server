@@ -51,6 +51,12 @@ export function createDashboardService({
       last_7_days: s.requests,
       open_now: s.open_now,
       daily: s.daily,
+      // Doanh thu hôm nay và 7 ngày (tổng hóa đơn đơn hoàn tất, xem reports.summary).
+      revenue: s.revenue ? {
+        today: s.revenue.daily[s.revenue.daily.length - 1]?.amount ?? 0,
+        last_7_days: s.revenue.total,
+        orders_missing_amount: s.revenue.orders_missing_amount,
+      } : null,
     };
   }
 

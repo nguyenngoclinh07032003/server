@@ -28,6 +28,7 @@ import {
   serviceStatusSchema,
   serviceImageParamSchema,
   updateServiceImageSchema,
+  procedureStepsSchema,
 } from './service-catalog.validator.js';
 
 const log = logger.child('ServiceCatalog');
@@ -204,6 +205,19 @@ export function createServiceCatalogService({
         serviceFound(await services.findPublicServiceById(id));
         const steps = await services.listProcedureSteps(id);
         return { service_id: toId(id), steps: steps.map(toProcedureTemplateStep) };
+      },
+
+      // Thay toàn bộ quy trình mẫu của dịch vụ (kể cả dịch vụ đang ẩn); chỉ áp dụng cho đơn đặt sau đó.
+      async replaceProcedure(serviceId, input) {
+        const id = parseServiceId(serviceId);
+        const { steps } = parseOrThrow(procedureStepsSchema, input, 'Invalid procedure data.', 'body');
+        const rows = await base.inTransaction(async (services) => {
+          await lockService(services, id);
+          await services.replaceProcedureSteps(id, steps.map((step, index) => ({ ...step, step_no: index + 1 })));
+          return services.listProcedureSteps(id);
+        });
+        log.operation('UPDATE', 'service_procedure_step', { serviceId: id, steps: rows.length });
+        return { service_id: toId(id), steps: rows.map(toProcedureTemplateStep) };
       },
 
       // Danh sách quản trị (kể cả dịch vụ đã ẩn), có phân trang.

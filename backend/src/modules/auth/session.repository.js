@@ -258,6 +258,14 @@ export function createSessionRepository({ client = redis, connect = connectRedis
         return 1`, [loginAttemptKey(ipHash), loginPairKey(idHash, ipHash), loginIdentifierKey(idHash)], []);
     },
 
+    // Đặt lại mật khẩu thành công (đã chứng minh là chủ tài khoản bằng mã OTP): xóa bộ đếm login sai theo tài khoản
+    // (từng identifier) và theo cặp tài khoản + IP này để đăng nhập lại ngay bằng mật khẩu mới.
+    // Bộ đếm theo IP giữ nguyên (chặn một nguồn thử nhiều tài khoản).
+    async clearLoginAttempts(identifierHashes, ipHash) {
+      const keys = identifierHashes.flatMap((idHash) => [loginPairKey(idHash, ipHash), loginIdentifierKey(idHash)]);
+      if (keys.length) await evaluate(`return redis.call('DEL', unpack(KEYS))`, keys, []);
+    },
+
     // Giới hạn 10 lần đăng ký/IP trong 1 giờ; mỗi lần đăng ký tốn scrypt (CPU/RAM).
     allowSignup(hash) {
       return allowAttempt(prefix + 'signup-attempt:' + hash, 10, 3600);

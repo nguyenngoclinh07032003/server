@@ -103,9 +103,11 @@ export function createSchedulerRepository(context) {
 
     // Đơn sắp hết hạn bảo hành đúng mốc D-7, D-3, D-1 (giờ VN) chưa được gửi thông báo trong ngày hôm nay.
     // Chỉ đơn STANDARD đã xong / chờ nghiệm thu, khách có tài khoản app.
+    // Mốc hết hạn = hết giai đoạn 2 (membership_support_end_date, theo warranty_days của dịch vụ); đơn không có
+    // dịch vụ bảo hành (không có giai đoạn 2) thì lấy hết giai đoạn 1 (warranty_end_date). Cột trả về vẫn tên warranty_end_date.
     expiringWarranties({ daysList = [7, 3, 1], limit = 50 } = {}) {
-      return select(`SELECT r.request_id, r.request_code, r.warranty_end_date,
-          (r.warranty_end_date - (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date)::int AS days_left,
+      return select(`SELECT r.request_id, r.request_code, COALESCE(r.membership_support_end_date, r.warranty_end_date) AS warranty_end_date,
+          (COALESCE(r.membership_support_end_date, r.warranty_end_date) - (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date)::int AS days_left,
           c.user_id AS customer_user_id,
           (SELECT s.service_name_snapshot FROM hrmss.service_request_service s
             WHERE s.request_id = r.request_id ORDER BY s.request_service_id LIMIT 1) AS service_name
@@ -115,7 +117,7 @@ export function createSchedulerRepository(context) {
           AND r.request_status IN ('COMPLETED', 'READY_FOR_ACCEPTANCE')
           AND r.warranty_end_date IS NOT NULL
           AND c.user_id IS NOT NULL
-          AND (r.warranty_end_date - (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date) IN (:daysList)
+          AND (COALESCE(r.membership_support_end_date, r.warranty_end_date) - (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date) IN (:daysList)
           AND NOT EXISTS (
             SELECT 1 FROM hrmss.notification n
             WHERE n.recipient_id = c.user_id
@@ -124,7 +126,7 @@ export function createSchedulerRepository(context) {
               AND ((n.created_at AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Ho_Chi_Minh')::date
                   = (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date
           )
-        ORDER BY r.warranty_end_date, r.request_id
+        ORDER BY 3, r.request_id
         LIMIT :limit`, { daysList, limit });
     },
   };

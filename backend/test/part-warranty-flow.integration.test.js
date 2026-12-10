@@ -61,7 +61,8 @@ test('Bảo hành linh kiện từ payload app đến PostgreSQL và DTO khách/
     assert.deepEqual(byName('Vật tư tiêu hao').warranties, []);
     const internal = byName('Linh kiện HRMSS').warranties[0];
     assert.equal(internal.warranty_days, 90);
-    assert.equal(internal.warranty_code, null);
+    // Từ 10/12/2026 vật tư kho cũng được cấp mã BHLK (đánh số tiếp theo thứ tự dòng báo giá).
+    assert.equal(internal.warranty_code, `BHLK-${requestCode}-3`);
     const office = (await createOfficeRequestsService().getRequest(request.request_id)).request;
     assert.deepEqual(office.quotations[0].items.map((item) => item.warranties), quotation.items.map((item) => item.warranties));
 
@@ -74,7 +75,7 @@ test('Bảo hành linh kiện từ payload app đến PostgreSQL và DTO khách/
     assert.equal(replaced.replaced.status, 'REPLACED');
     assert.equal(replaced.material_warranty.status, 'VALID');
     const stockReplaced = await replacements.replace(manager, request.request_id, internal.material_warranty_id, { reason: 'Đổi vật tư HRMSS' });
-    assert.equal(stockReplaced.material_warranty.warranty_code, null);
+    assert.equal(stockReplaced.material_warranty.warranty_code, internal.warranty_code);
 
     // Dữ liệu cũ chưa có mã vẫn đọc và thay thế được.
     await db.query('UPDATE hrmss.material_warranty SET warranty_code = NULL WHERE material_warranty_id = $1', [replaced.material_warranty.material_warranty_id]);

@@ -20,7 +20,7 @@ export function createMaterialWarrantyRepository(context) {
       await base.insertMany(rows.map((r) => ({ ...r, warranty_status: 'PENDING' })));
     },
 
-    // Sinh count mã bảo hành linh kiện mua ngoài tiếp theo của đơn (BHLK-<mã đơn>[-n]).
+    // Sinh count mã bảo hành linh kiện tiếp theo của đơn (BHLK-<mã đơn>[-n]).
     // Khóa dòng đơn trước khi đếm để hai lần báo giá cùng lúc không sinh trùng; dòng thay mới (replaces_id) giữ mã cũ nên không đếm.
     async nextPartCodes(requestId, count) {
       if (count <= 0) return [];

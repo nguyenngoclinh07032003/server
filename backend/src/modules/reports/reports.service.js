@@ -61,19 +61,24 @@ export function createReportsService({ repository = createReportsRepository, now
       const { label, range } = resolvePeriod(query);
       const repo = repository();
       const started = Date.now();
-      const [created, statuses, closed, daily, open] = await Promise.all([
+      const [created, statuses, closed, daily, open, revenueRows] = await Promise.all([
         repo.createdTotals(range), repo.statusBreakdown(range), repo.closedTotals(range), repo.daily(range), repo.openByStatus(),
+        repo.revenue(range),
       ]);
       log.performance('report summary', Date.now() - started);
 
       const byDay = (rows) => new Map(rows.map((r) => [r.day, Number(r.count)]));
       const createdByDay = byDay(daily.created);
       const completedByDay = byDay(daily.completed);
+      const revenueByDay = new Map(revenueRows.map((r) => [r.day, Number(r.amount)]));
       const series = [];
+      const revenueDaily = [];
       for (let i = 0; i < label.days; i += 1) {
         const date = vnDay(vnMidnightUtc(label.from) + i * DAY_MS);
         series.push({ date, created: createdByDay.get(date) ?? 0, completed: completedByDay.get(date) ?? 0 });
+        revenueDaily.push({ date, amount: revenueByDay.get(date) ?? 0 });
       }
+      const sumOf = (key) => revenueRows.reduce((acc, r) => acc + Number(r[key]), 0);
 
       return {
         period: label,
@@ -89,6 +94,14 @@ export function createReportsService({ repository = createReportsRepository, now
         // Đơn đang mở lúc gọi API (không phụ thuộc kỳ), theo nhóm trạng thái.
         open_now: groupOpen(open),
         daily: series,
+        // Doanh thu = tổng số tiền cuối của hóa đơn các đơn hoàn tất trong kỳ (theo ngày hoàn tất, giờ VN).
+        // orders_missing_amount: đơn hoàn tất trước khi có cột final_bill_amount (chưa backfill) nên không được cộng.
+        revenue: {
+          total: sumOf('amount'),
+          orders_counted: sumOf('counted'),
+          orders_missing_amount: sumOf('missing'),
+          daily: revenueDaily,
+        },
       };
     },
 

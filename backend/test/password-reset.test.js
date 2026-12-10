@@ -42,6 +42,8 @@ function createFakeSessions() {
       return 0;
     },
     async revokeAll(userId) { revoked.push(String(userId)); return 1; },
+    cleared: [],
+    async clearLoginAttempts(idHashes, ipHash) { this.cleared.push({ idHashes, ipHash }); },
   };
 }
 
@@ -161,6 +163,11 @@ test('Đặt lại mật khẩu: đúng mã thì đổi mật khẩu, thu hồi 
     assert.ok(await verifyPassword(strongPassword, accounts[0].password_hash));
     assert.deepEqual(sessions.revoked, ['7']);
 
+    // Mở giới hạn login sai cho cả username và email của tài khoản (identifier đã băm, không lưu dạng thô).
+    assert.equal(sessions.cleared.length, 1);
+    assert.equal(sessions.cleared[0].idHashes.length, 2);
+    assert.ok(sessions.cleared[0].idHashes.every((h) => /^[0-9a-f]{64}$/.test(h)));
+
     const reused = await post('/reset-password', body);
     assert.equal(reused.status, 400);
     assert.equal(reused.body.code, 'RESET_CODE_INVALID');
@@ -211,6 +218,22 @@ test('Đặt lại mật khẩu: Redis lỗi khi thu hồi phiên thì rollback,
     assert.equal(res.status, 503);
     assert.equal(res.body.code, 'SESSION_UNAVAILABLE');
     assert.equal(accounts[0].password_hash, 'old');
+  } finally {
+    server.close();
+  }
+});
+
+test('Đặt lại mật khẩu: không xóa được bộ đếm login sai thì vẫn trả 200 (mật khẩu đã đổi)', async () => {
+  const { server, post, emails, sessions, accounts, flush } = await startServer();
+  try {
+    await post('/forgot-password', { identifier: 'khach1' });
+    await flush();
+    sessions.clearLoginAttempts = async () => { throw new Error('redis down'); };
+    const res = await post('/reset-password', {
+      identifier: 'khach1', otp: emails[0].otp, new_password: strongPassword, confirm_password: strongPassword,
+    });
+    assert.equal(res.status, 200);
+    assert.ok(await verifyPassword(strongPassword, accounts[0].password_hash));
   } finally {
     server.close();
   }

@@ -81,3 +81,21 @@ export const updateServiceImageSchema = z
   })
   .strict()
   .refine((data) => Object.keys(data).length > 0, "Either is_primary or sort_order must be provided.");
+
+// PUT /services/:id/procedure — thay toàn bộ quy trình mẫu (tối đa 30 bước, step_no = thứ tự trong mảng).
+// Mảng rỗng = xóa quy trình. Giới hạn khớp ràng buộc bảng service_procedure_step và checklist của thợ (30 mục).
+const procedureStepSchema = z
+  .object({
+    title: z.string().trim().min(1, "Step title is required.").max(200, "Step title must be at most 200 characters."),
+    items: z
+      .array(z.string().trim().min(1, "Checklist item must not be empty.").max(200, "Checklist item must be at most 200 characters."))
+      .max(30, "At most 30 checklist items per step.")
+      .default([]),
+    require_photo: z.boolean().default(false),
+    is_required: z.boolean().default(true),
+  })
+  .strict();
+
+export const procedureStepsSchema = z
+  .object({ steps: z.array(procedureStepSchema).max(30, "A procedure can have at most 30 steps.") })
+  .strict();

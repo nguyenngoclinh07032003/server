@@ -102,9 +102,23 @@ test('Nhật ký thao tác: xem theo trang, lọc, kèm tên người thao tác;
   assert.equal((await service.list({ actor_id: '9' })).pagination.total, 1);
   assert.equal((await service.list({ action: 'login_success' })).pagination.total, 2, 'action không phân biệt hoa thường');
 
-  for (const query of [{ type: 'READ' }, { limit: '500' }, { actor_id: 'x' }, { entity: 'DROP TABLE' }, { foo: '1' }]) {
+  for (const query of [{ type: 'READ' }, { limit: '500' }, { actor_id: 'x' }, { entity: 'DROP TABLE' }, { foo: '1' },
+    { from: '17/11/2026' }, { from: '2026-11-18', to: '2026-11-17' }]) {
     await assert.rejects(service.list(query), (e) => e.status === 400, JSON.stringify(query));
   }
+});
+
+test('Nhật ký thao tác: lọc theo ngày VN from/to (gồm hai đầu), kết hợp actor_id', async () => {
+  const client = fakeRedis();
+  const service = createActivityLogService({ repository: memoryRepo(client, []), maxEntries: 100 });
+  // 16/11 23:30 UTC = 17/11 06:30 VN; 17/11 17:30 UTC = 18/11 00:30 VN.
+  const at = ['2026-11-16T16:59:59.000Z', '2026-11-16T23:30:00.000Z', '2026-11-17T16:59:59.000Z', '2026-11-17T17:30:00.000Z'];
+  at.forEach((t, i) => service.record({ type: 'OPERATION', action: 'UPDATE', entity: 'menu', actor_id: i === 2 ? 9 : 7, at: t, meta: { n: i } }));
+  await service.flush();
+  assert.deepEqual((await service.list({ from: '2026-11-17', to: '2026-11-17' })).items.map((e) => e.meta.n), [2, 1]);
+  assert.deepEqual((await service.list({ from: '2026-11-18' })).items.map((e) => e.meta.n), [3]);
+  assert.deepEqual((await service.list({ to: '2026-11-16' })).items.map((e) => e.meta.n), [0]);
+  assert.deepEqual((await service.list({ from: '2026-11-17', actor_id: '9' })).items.map((e) => e.meta.n), [2]);
 });
 
 // ---------------- Dashboard ----------------
@@ -116,7 +130,9 @@ function fakeReports() {
     async summary(q) {
       calls.summary += 1;
       return { period: { ...q, days: 7 }, requests: { created: 3 }, open_now: { total: 2 },
-        daily: [{ date: q.from, created: 1, completed: 0 }, { date: q.to, created: 2, completed: 1 }] };
+        daily: [{ date: q.from, created: 1, completed: 0 }, { date: q.to, created: 2, completed: 1 }],
+        revenue: { total: 800000, orders_counted: 2, orders_missing_amount: 0,
+          daily: [{ date: q.from, amount: 300000 }, { date: q.to, amount: 500000 }] } };
     },
     async technicians(q) {
       calls.technicians += 1;
@@ -145,6 +161,7 @@ test('Dashboard: trả khối theo quyền người xem; 7 ngày gần nhất th
   assert.deepEqual(Object.keys(manager.blocks).sort(), ['office_queue', 'operations', 'overdue_jobs', 'technicians']);
   assert.deepEqual(manager.blocks.operations.period, { from: '2026-11-11', to: '2026-11-17', days: 7 });
   assert.deepEqual(manager.blocks.operations.today, { date: '2026-11-17', created: 2, completed: 1 });
+  assert.deepEqual(manager.blocks.operations.revenue, { today: 500000, last_7_days: 800000, orders_missing_amount: 0 });
   assert.equal(manager.blocks.technicians.top_by_active_jobs.length, 5);
   assert.equal(manager.blocks.technicians.total, 7);
   assert.deepEqual(manager.blocks.office_queue, { waiting_technician: 1, in_service: 2, awaiting_payment: 1,

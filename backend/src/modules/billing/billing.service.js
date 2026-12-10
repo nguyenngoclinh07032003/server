@@ -248,9 +248,20 @@ export function createBillingOps(repo, {
         out.warranty_start_date = isoDate(new Date(request.warranty_start_date));
         out.warranty_end_date = request.warranty_end_date ? isoDate(new Date(request.warranty_end_date)) : null;
       }
+      // Chốt số tiền cuối của hóa đơn (amount_due của buildBill, không tính công thức mới) cho báo cáo doanh thu.
+      // Gọi lại (READY_FOR_ACCEPTANCE rồi COMPLETED) thì ghi đè bằng hóa đơn lúc đó. Công thức chưa có thì bỏ qua.
+      let finalBill = null;
+      try {
+        finalBill = await ops.bill(request);
+      } catch (error) {
+        if (!isFormulaNotImplemented(error)) throw error;
+      }
+      if (finalBill && typeof repo.updateRequest === 'function') {
+        await repo.updateRequest(requestId, { final_bill_amount: finalBill.amount_due });
+      }
       if (await repo.hasPointTransaction(requestId, 'ORDER_COMPLETED')) return out;
       try {
-        const bill = await ops.bill(request);
+        const bill = finalBill ?? await ops.bill(request);
         const points = formulas.pointsForCompletedOrder({ request_type: type, amount_due: bill.amount_due });
         if (!Number.isInteger(points) || points < 0) throw new Error('pointsForCompletedOrder must return an integer >= 0');
         if (points > 0) {

@@ -16,6 +16,7 @@ function fakeRepo() {
     async statusBreakdown() { return [{ status: 'COMPLETED', count: 2 }, { status: 'RECEIVED', count: 3 }]; },
     async closedTotals() { return { completed: 2, cancelled: 1 }; },
     async daily() { return { created: [{ day: '2026-11-16', count: 4 }, { day: '2026-11-17', count: 1 }], completed: [{ day: '2026-11-17', count: 2 }] }; },
+    async revenue() { return [{ day: '2026-11-16', amount: 1250000, counted: 2, missing: 0 }, { day: '2026-11-17', amount: 300000, counted: 1, missing: 1 }]; },
     async openByStatus() { return [{ status: 'RECEIVED', count: 3 }, { status: 'ASSIGNED', count: 1 }, { status: 'IN_PROGRESS', count: 2 }, { status: 'WARRANTY_PENDING', count: 1 }]; },
     async technicianStats(p) {
       calls.push(['technicianStats', p]);
@@ -84,6 +85,15 @@ test('Báo cáo tổng quan: chuỗi theo ngày đủ mọi ngày (ngày trống
   assert.deepEqual(r.open_now, { total: 7, by_group: { WAITING_TECHNICIAN: 3, IN_SERVICE: 3, AWAITING_PAYMENT: 0,
     AWAITING_ACCEPTANCE: 0, WARRANTY_REVIEW: 1 } });
   assert.deepEqual(r.status_breakdown, [{ status: 'COMPLETED', count: 2 }, { status: 'RECEIVED', count: 3 }]);
+});
+
+test('Báo cáo tổng quan: doanh thu = tổng hóa đơn đơn hoàn tất theo ngày VN, ngày trống = 0, đếm đơn thiếu số tiền', async () => {
+  const service = createReportsService({ repository: () => fakeRepo(), now: () => NOW });
+  const r = await service.summary({ from: '2026-11-15', to: '2026-11-17' });
+  assert.deepEqual(r.revenue, {
+    total: 1550000, orders_counted: 3, orders_missing_amount: 1,
+    daily: [{ date: '2026-11-15', amount: 0 }, { date: '2026-11-16', amount: 1250000 }, { date: '2026-11-17', amount: 300000 }],
+  });
 });
 
 test('Báo cáo việc: lọc truyền xuống repository, tính số phút quá giờ hẹn, thợ null khi chưa có', async () => {

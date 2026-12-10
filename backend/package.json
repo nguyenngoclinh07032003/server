@@ -14,7 +14,8 @@
     "seed:local": "node scripts/seed-local.js",
     "test:full": "node scripts/verify-isolated.js",
     "test:perf": "node scripts/verify-isolated.js --performance",
-    "sync:hanoi-wards": "node scripts/sync-hanoi-wards.js"
+    "sync:hanoi-wards": "node scripts/sync-hanoi-wards.js",
+    "backfill:final-bill": "node scripts/backfill-final-bill.js"
   },
   "dependencies": {
     "argon2": "^0.45.2",

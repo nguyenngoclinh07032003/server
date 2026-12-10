@@ -12,7 +12,7 @@ export function materialWarrantyDays(item, material) {
   return days > 0 ? days : null;
 }
 
-// Mã bảo hành linh kiện mua ngoài thứ n của đơn: BHLK-<mã đơn>, từ linh kiện thứ 2 thêm "-2", "-3"...
+// Mã bảo hành linh kiện thứ n của đơn (vật tư kho và linh kiện mua ngoài): BHLK-<mã đơn>, từ linh kiện thứ 2 thêm "-2", "-3"...
 // Tiền tố BHLK- để không trùng mã đơn bảo hành dịch vụ (BH-<mã đơn>-2).
 export const partWarrantyCode = (requestCode, n) => `BHLK-${requestCode}${n > 1 ? `-${n}` : ''}`;
 

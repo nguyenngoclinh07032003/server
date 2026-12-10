@@ -119,6 +119,23 @@ export function createReportsRepository(context) {
       return row;
     },
 
+    // Doanh thu theo ngày hoàn tất (giờ Việt Nam): đơn có mốc COMPLETED đầu tiên trong kỳ, cộng final_bill_amount
+    // (số tiền cuối của hóa đơn billing chốt khi nghiệm thu). missing = đơn hoàn tất chưa có số tiền (dữ liệu cũ).
+    revenue(period) {
+      return select(`
+        WITH done AS (
+          SELECT request_id, min(changed_at) AS done_at
+          FROM hrmss.request_status_history
+          WHERE new_status = 'COMPLETED' AND ${IN_PERIOD('changed_at')}
+          GROUP BY request_id)
+        SELECT ${VN_DAY('d.done_at')} AS day,
+               COALESCE(sum(r.final_bill_amount), 0)::float8 AS amount,
+               count(r.final_bill_amount)::int AS counted,
+               (count(*) - count(r.final_bill_amount))::int AS missing
+        FROM done d JOIN hrmss.service_request r ON r.request_id = d.request_id
+        GROUP BY 1`, period);
+    },
+
     // Theo từng ngày (giờ Việt Nam): số đơn tạo và số đơn hoàn thành.
     async daily(period) {
       const [created, completed] = await Promise.all([

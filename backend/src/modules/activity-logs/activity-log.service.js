@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { logger } from '../../shared/utils/logger.js';
-import { idParam, pageFields, parseQuery } from '../../shared/utils/validation.js';
+import { idParam, pageFields, parseQuery, ymdDate } from '../../shared/utils/validation.js';
+import { vnYmd } from '../../shared/utils/vn-date.js';
 import { toId } from '../../shared/utils/format.js';
 import { ActivitySink } from '../../shared/logger/activity-sink.js';
 import { createActivityLogRepository } from './activity-log.repository.js';
@@ -23,8 +24,11 @@ const listSchema = z.object({
   action: z.string().trim().toUpperCase().regex(/^[A-Z_]{1,40}$/, 'Invalid action.').optional(),
   entity: z.string().trim().regex(/^[a-z_]{1,60}$/, 'Invalid entity.').optional(),
   actor_id: idParam.optional(),
+  // Lọc theo ngày VN của thời điểm ghi (gồm cả hai đầu).
+  from: ymdDate.optional(),
+  to: ymdDate.optional(),
   ...pageFields({ defaultLimit: 50 }),
-}).strict();
+}).strict().refine((q) => !q.from || !q.to || q.from <= q.to, { message: 'from must not be after to.', path: ['to'] });
 
 /**
  * Nhật ký thao tác cho ADMIN: mọi log.operation (tạo / sửa / xóa thành công) và log.auth
@@ -91,17 +95,19 @@ export function createActivityLogService({
     },
 
     // GET /admin/activity-logs — mới nhất trước. Không lọc: đọc đúng trang (LRANGE);
-    // có lọc: quét tối đa maxEntries dòng trong RAM.
+    // có lọc (kể cả from/to theo ngày VN): quét tối đa maxEntries dòng trong RAM.
     async list(query) {
       const q = parseQuery(listSchema, query);
       const offset = (q.page - 1) * q.limit;
-      const filtered = q.type || q.action || q.entity || q.actor_id;
+      const filtered = q.type || q.action || q.entity || q.actor_id || q.from || q.to;
+      const dayOf = (e) => vnYmd(new Date(e.at));
       let items;
       let total;
       if (filtered) {
         const all = (await repository.range(0, maxEntries - 1)).filter((e) =>
           (!q.type || e.type === q.type) && (!q.action || e.action === q.action)
-          && (!q.entity || e.entity === q.entity) && (!q.actor_id || String(e.actor_id) === q.actor_id));
+          && (!q.entity || e.entity === q.entity) && (!q.actor_id || String(e.actor_id) === q.actor_id)
+          && (!q.from || dayOf(e) >= q.from) && (!q.to || dayOf(e) <= q.to));
         total = all.length;
         items = all.slice(offset, offset + q.limit);
       } else {

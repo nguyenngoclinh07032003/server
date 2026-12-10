@@ -828,3 +828,74 @@ test('Excel: export kèm ảnh, import tạo/sửa + ảnh cột new_images, l�
     rmSync(uploadDir, { recursive: true, force: true });
   }
 });
+
+test('Quy trình mẫu: PUT /:id/procedure thay toàn bộ bước, chỉ service.manage, dữ liệu sai 400, dịch vụ không có 404', async () => {
+  const { fake, service, uploadDir } = setup();
+  // Bảng service_procedure_step giả: service_id -> các bước theo step_no.
+  const procedures = new Map([['1', [{ step_no: 1, title: 'Cũ', items: [], require_photo: false, is_required: true }]]]);
+  const replaced = [];
+  fake.repository.listProcedureSteps = async (id) => procedures.get(String(id)) ?? [];
+  fake.repository.replaceProcedureSteps = async (id, steps) => {
+    replaced.push({ id: String(id), steps });
+    procedures.set(String(id), steps);
+  };
+  const { server, request } = await startServer(service);
+  try {
+    const steps = [
+      { title: '  Kiểm tra máy  ', items: ['Hỏi tình trạng', 'Chụp tem máy'], require_photo: true },
+      { title: 'Vệ sinh dàn lạnh', is_required: false },
+      { title: 'Chạy thử' },
+      { title: 'Đo nhiệt độ gió', items: ['Nhiệt độ đạt'] },
+      { title: 'Bàn giao' },
+    ];
+    const ok = await request('/1/procedure', { method: 'PUT', role: 'MANAGER', body: { steps } });
+    assert.equal(ok.status, 200);
+    assert.equal(ok.body.success, true);
+    assert.equal(ok.body.code, 'SERVICE_PROCEDURE_UPDATED');
+    assert.equal(ok.body.data.service_id, 1);
+    assert.equal(ok.body.data.steps.length, 5);
+    assert.deepEqual(ok.body.data.steps[0], { step_no: 1, title: 'Kiểm tra máy', items: ['Hỏi tình trạng', 'Chụp tem máy'], require_photo: true, is_required: true });
+    assert.deepEqual(ok.body.data.steps[1], { step_no: 2, title: 'Vệ sinh dàn lạnh', items: [], require_photo: false, is_required: false });
+    assert.deepEqual(ok.body.data.steps.map((s) => s.step_no), [1, 2, 3, 4, 5]);
+
+    // Khách xem lại qua API công khai: đúng 5 bước vừa lưu.
+    const pub = await request('/customer/services/1/procedure', { role: null, prefix: '' });
+    assert.equal(pub.status, 200);
+    assert.equal(pub.body.data.steps.length, 5);
+
+    // Mảng rỗng = xóa quy trình.
+    const cleared = await request('/1/procedure', { method: 'PUT', body: { steps: [] } });
+    assert.equal(cleared.status, 200);
+    assert.deepEqual(cleared.body.data.steps, []);
+
+    // Không có service.manage -> 403; chưa đăng nhập -> 401.
+    assert.equal((await request('/1/procedure', { method: 'PUT', role: 'OFFICE_STAFF', body: { steps } })).status, 403);
+    assert.equal((await request('/1/procedure', { method: 'PUT', role: 'CUSTOMER', body: { steps } })).status, 403);
+    assert.equal((await request('/1/procedure', { method: 'PUT', role: null, body: { steps } })).status, 401);
+
+    // Dữ liệu sai -> 400, không ghi gì.
+    const before = replaced.length;
+    for (const body of [
+      {},
+      { steps: [{ title: '' }] },
+      { steps: [{ title: 'a'.repeat(201) }] },
+      { steps: [{ title: 'Bước', items: [''] }] },
+      { steps: [{ title: 'Bước', extra: 1 }] },
+      { steps: Array.from({ length: 31 }, (_, i) => ({ title: `Bước ${i + 1}` })) },
+    ]) {
+      const bad = await request('/1/procedure', { method: 'PUT', body });
+      assert.equal(bad.status, 400, JSON.stringify(body).slice(0, 80));
+      assert.equal(bad.body.success, false);
+      assert.equal(bad.body.code, 'VALIDATION_ERROR');
+    }
+    assert.equal(replaced.length, before);
+
+    assert.equal((await request('/abc/procedure', { method: 'PUT', body: { steps } })).status, 400);
+    const missing = await request('/999/procedure', { method: 'PUT', body: { steps } });
+    assert.equal(missing.status, 404);
+    assert.equal(missing.body.code, 'SERVICE_NOT_FOUND');
+  } finally {
+    server.close();
+    rmSync(uploadDir, { recursive: true, force: true });
+  }
+});

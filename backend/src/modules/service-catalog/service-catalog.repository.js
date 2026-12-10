@@ -142,6 +142,17 @@ export function createServiceCatalogRepository(context) {
       return ProcedureTemplate.findAll({ ...options, where: { service_id: serviceId }, order: [['step_no', 'ASC']], raw: true });
     },
 
+    // Thay toàn bộ quy trình mẫu: xóa các bước cũ rồi chèn lại (gọi trong transaction đã khóa dịch vụ).
+    // Đơn đã đặt giữ bản chụp riêng (request_procedure_step) nên không bị ảnh hưởng.
+    async replaceProcedureSteps(serviceId, steps) {
+      await ProcedureTemplate.destroy({ ...options, where: { service_id: serviceId } });
+      if (steps.length > 0) {
+        await ProcedureTemplate.bulkCreate(steps.map((step) => ({ ...step, service_id: serviceId })), {
+          ...options, fields: ['service_id', 'step_no', 'title', 'items', 'require_photo', 'is_required'],
+        });
+      }
+    },
+
     // Ảnh của một hoặc nhiều dịch vụ, theo thứ tự hiển thị trong gallery.
     listImages(serviceIds) {
       return Image.findAll({

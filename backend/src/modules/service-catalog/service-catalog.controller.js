@@ -96,6 +96,12 @@ export function createServiceCatalogController(service) {
       });
     }),
 
+    // Thay toàn bộ quy trình mẫu (checklist) của dịch vụ.
+    replaceProcedure: asyncHandler(async (req, res) => {
+      const result = await service.replaceProcedure(req.params.id, req.body);
+      return success(res, { code: 'SERVICE_PROCEDURE_UPDATED', message: 'Service procedure updated.', data: result });
+    }),
+
     // Thêm ảnh vào gallery dịch vụ.
     addImages: asyncHandler(async (req, res) => {
       const result = await service.addServiceImages(req.params.id, req.files, req.auth.account);

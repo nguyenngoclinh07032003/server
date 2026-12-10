@@ -32,6 +32,8 @@ export function createServiceCatalogRoutes(service, sessionService, { maxImageBy
   router.post('/', ...manage, withImages, controller.create);
   router.patch('/:id', ...manage, withImages, controller.update);
   router.patch('/:id/status', ...manage, controller.updateStatus);
+  // Quy trình mẫu (các bước checklist): gửi cả danh sách, thay toàn bộ; xem qua GET /customer/services/:id/procedure.
+  router.put('/:id/procedure', ...manage, controller.replaceProcedure);
 
   // Quản lý gallery ảnh của dịch vụ.
   router.post('/:id/images', ...manage,

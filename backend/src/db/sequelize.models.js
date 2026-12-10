@@ -248,6 +248,8 @@ export function getModels(database = sequelize) {
     membership_support_days: DataTypes.INTEGER,
     membership_support_end_date: DataTypes.DATEONLY,
     warranty_kind: DataTypes.STRING(20),
+    // Số tiền cuối của hóa đơn, billing chốt khi nghiệm thu hoàn tất (schema 10/12/2026; báo cáo doanh thu).
+    final_bill_amount: DataTypes.DECIMAL(15, 2),
     // Tọa độ nhà khách chụp lúc đặt (schema PHẦN 20), dùng kiểm tra bán kính check-in.
     service_latitude: DataTypes.DECIMAL(10, 7),
     service_longitude: DataTypes.DECIMAL(10, 7),
