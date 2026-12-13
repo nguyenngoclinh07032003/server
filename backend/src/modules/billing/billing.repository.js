@@ -72,33 +72,38 @@ export function createBillingRepository(context) {
       return row?.user_id ?? null;
     },
 
-    // --- Bản gom nhiều đơn (danh sách công nợ): mỗi loại một truy vấn cho cả trang, cùng cột với bản một đơn.
-    async findRequests(requestIds) {
-      if (!requestIds.length) return [];
-      return Request.findAll({ ...options, where: { request_id: { [Op.in]: requestIds } }, attributes: REQUEST_BILL_COLUMNS, raw: true });
+    // --- Bản gom nhiều đơn (danh sách công nợ, nhãn thanh toán danh sách đơn văn phòng): mỗi loại một truy vấn cho cả trang,
+    // cùng cột với bản một đơn. SQL thuần thay cho findAll của ORM (đo TC-PERF-003 14/12/2026: ORM tốn CPU Node gấp nhiều lần);
+    // kiểu giá trị như cũ (pg trả BIGINT / NUMERIC dạng chuỗi), chỉ đọc dữ liệu, không đổi công thức tính tiền.
+    findRequests(requestIds) {
+      if (!requestIds.length) return Promise.resolve([]);
+      return select(`SELECT ${REQUEST_BILL_COLUMNS.join(', ')} FROM hrmss.service_request WHERE request_id IN (:ids)`, { ids: requestIds });
     },
 
     // Báo giá đã duyệt (kèm dòng) của nhiều đơn.
     async listApprovedQuotationsFor(requestIds) {
       if (!requestIds.length) return [];
-      const rows = await Quotation.findAll({
-        ...options,
-        where: { request_id: { [Op.in]: requestIds }, quotation_status: 'APPROVED' },
-        attributes: ['quotation_id', 'request_id', 'quotation_code', 'quotation_type', 'quotation_status', 'total_amount'],
-        include: [{ model: QuotationItem, as: 'items', required: false,
-          attributes: ['item_type', 'description_snapshot', 'quantity', 'unit_price', 'is_external_purchase'] }],
-        order: [['quotation_id', 'ASC']],
-      });
-      return rows.map((r) => r.get({ plain: true }));
+      const rows = await select(`
+        SELECT q.quotation_id, q.request_id, q.quotation_code, q.quotation_type, q.quotation_status, q.total_amount,
+               COALESCE((SELECT jsonb_agg(jsonb_build_object('item_type', i.item_type, 'description_snapshot', i.description_snapshot,
+                   'quantity', i.quantity::text, 'unit_price', i.unit_price::text, 'is_external_purchase', i.is_external_purchase)
+                   ORDER BY i.quotation_item_id)
+                 FROM hrmss.quotation_item i WHERE i.quotation_id = q.quotation_id), '[]'::jsonb) AS items
+          FROM hrmss.quotation q
+         WHERE q.request_id IN (:ids) AND q.quotation_status = 'APPROVED'
+         ORDER BY q.quotation_id`, { ids: requestIds });
+      return rows.map((q) => ({
+        ...q,
+        items: q.items.map((i) => ({ item_type: i.item_type, description_snapshot: i.description_snapshot, quantity: i.quantity,
+          unit_price: i.unit_price, is_external_purchase: i.is_external_purchase })),
+      }));
     },
 
     // Các khoản thanh toán CONFIRMED của nhiều đơn.
-    async listConfirmedPaymentsFor(requestIds) {
-      if (!requestIds.length) return [];
-      return Payment.findAll({
-        ...options, where: { request_id: { [Op.in]: requestIds }, payment_status: 'CONFIRMED' },
-        attributes: ['request_id', 'amount', 'payment_status'], raw: true,
-      });
+    listConfirmedPaymentsFor(requestIds) {
+      if (!requestIds.length) return Promise.resolve([]);
+      return select(`SELECT request_id, amount, payment_status FROM hrmss.payment
+        WHERE request_id IN (:ids) AND payment_status = 'CONFIRMED'`, { ids: requestIds });
     },
 
     // Báo giá đã duyệt kèm dòng (để ghép hóa đơn).
@@ -285,10 +290,8 @@ export function createBillingRepository(context) {
     // Đơn có biên bản nghiệm thu tự động payOS (để web gắn nhãn "Tự động hoàn thành").
     async autoAcceptedRequestIds(requestIds) {
       if (!requestIds.length) return new Set();
-      const rows = await Acceptance.findAll({
-        ...options, attributes: ['request_id'], raw: true,
-        where: { request_id: { [Op.in]: requestIds }, customer_confirmation_method: 'PAYOS_AUTO' },
-      });
+      const rows = await select(`SELECT request_id FROM hrmss.acceptance_record
+        WHERE request_id IN (:ids) AND customer_confirmation_method = 'PAYOS_AUTO'`, { ids: requestIds });
       return new Set(rows.map((r) => String(r.request_id)));
     },
 

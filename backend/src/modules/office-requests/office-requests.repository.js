@@ -1,4 +1,4 @@
-import { Op } from 'sequelize';
+import { Op, QueryTypes } from 'sequelize';
 import { ormContext } from '../../db/orm-context.js';
 import { createBaseRepository } from '../../db/base.repository.js';
 import { containsLike } from '../../shared/utils/sql-like.js';
@@ -8,46 +8,37 @@ const LIST_ATTRIBUTES = ['request_id', 'request_code', 'request_type', 'request_
   'contact_name_snapshot', 'contact_phone_snapshot', 'service_address_snapshot', 'preferred_time', 'preferred_time_end',
   'estimated_total', 'created_at', 'updated_at'];
 
-// Truy vấn cho văn phòng: danh sách / tìm đơn, khách hotline, hủy đơn (văn phòng hoặc hệ thống). Chỉ SQL qua ORM.
+// Truy vấn cho văn phòng: danh sách / tìm đơn, khách hotline, hủy đơn (văn phòng hoặc hệ thống). SQL qua ORM, riêng latestTechnicians dùng SQL thuần (tham số $).
 export function createOfficeRequestsRepository(context) {
   const { models, options, database } = ormContext(context);
   const {
     service_request: Request, customer: Customer, request_status_history: History, repair_visit: Visit,
     technician_assignment: Assignment, quotation: Quotation,
-    user_account: UserAccount, user_information: UserInformation,
   } = models;
   const requests = createBaseRepository(context, { model: 'service_request', idColumn: 'request_id' });
 
   return {
     // Thợ CHÍNH của các đơn trong trang danh sách (1 query cho cả trang): phân công không bị hủy mới nhất mỗi đơn
     // (ACTIVE khi đang làm, ENDED khi đã xong; bỏ qua thợ phụ). Trả Map request_id -> { technician_id, full_name, employee_code, assignment_status }.
+    // SQL thuần (DISTINCT ON lấy dòng mới nhất mỗi đơn): bản include ORM tốn CPU Node gấp nhiều lần (đo TC-PERF-003, 14/12/2026).
     async latestTechnicians(requestIds) {
       if (!requestIds.length) return new Map();
-      const rows = await Assignment.findAll({
-        ...options,
-        where: { assignment_role: 'LEAD', assignment_status: { [Op.ne]: 'CANCELLED' } },
-        attributes: ['assignment_id', 'technician_id', 'assignment_status'],
-        include: [
-          { model: Visit, as: 'visit', required: true, attributes: ['request_id'], where: { request_id: { [Op.in]: requestIds } } },
-          {
-            model: UserAccount, as: 'technician', required: false, attributes: ['user_id', 'username', 'employee_code'],
-            include: [{ model: UserInformation, as: 'profile', required: false, attributes: ['full_name'] }],
-          },
-        ],
-        order: [['assignment_id', 'DESC']],
-      });
-      const byRequest = new Map();
-      for (const row of rows.map((r) => r.get({ plain: true }))) {
-        const key = String(row.visit.request_id);
-        if (byRequest.has(key)) continue;
-        byRequest.set(key, {
-          technician_id: row.technician_id,
-          full_name: row.technician?.profile?.full_name ?? row.technician?.username ?? null,
-          employee_code: row.technician?.employee_code ?? null,
-          assignment_status: row.assignment_status,
-        });
-      }
-      return byRequest;
+      const rows = await database.query(`
+        SELECT DISTINCT ON (v.request_id) v.request_id, a.technician_id, a.assignment_status,
+               u.username, u.employee_code, p.full_name
+          FROM hrmss.technician_assignment a
+          JOIN hrmss.repair_visit v ON v.visit_id = a.visit_id
+          LEFT JOIN hrmss.user_account u ON u.user_id = a.technician_id
+          LEFT JOIN hrmss.user_information p ON p.user_id = u.user_id
+         WHERE v.request_id = ANY($ids::bigint[]) AND a.assignment_role = 'LEAD' AND a.assignment_status <> 'CANCELLED'
+         ORDER BY v.request_id, a.assignment_id DESC`,
+      { ...options, type: QueryTypes.SELECT, bind: { ids: requestIds.map(String) } });
+      return new Map(rows.map((row) => [String(row.request_id), {
+        technician_id: row.technician_id,
+        full_name: row.full_name ?? row.username ?? null,
+        employee_code: row.employee_code ?? null,
+        assignment_status: row.assignment_status,
+      }]));
     },
 
     // Danh sách đơn có lọc / tìm / phân trang; trả { rows, count }.

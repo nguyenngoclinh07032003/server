@@ -8,6 +8,56 @@ const ADDRESS_FIELDS = [
   'address_id', 'customer_id', 'address_text', 'contact_name', 'contact_phone', 'is_default', 'ward_code', 'latitude', 'longitude',
 ];
 
+// Đọc bảng con dạng JSON mà vẫn giữ đúng kiểu như truy vấn ORM thường (pg tự đổi kiểu):
+// BIGINT / DECIMAL ép ::text trong SQL (pg trả chuỗi), cột DATE (timestamp không múi giờ, lưu theo UTC) đổi lại thành Date.
+// Tên cột lấy từ model (định nghĩa trong code, không phải dữ liệu người dùng) nên ghép vào SQL được.
+const TEXT_TYPES = new Set(['BIGINT', 'DECIMAL']);
+const columnsOf = (model, alias) => Object.keys(model.rawAttributes).map((name) => `${alias}."${name}"`).join(', ');
+function rowJson(model, alias) {
+  const casts = Object.entries(model.rawAttributes).filter(([, a]) => TEXT_TYPES.has(a.type.key))
+    .map(([name]) => `'${name}', ${alias}."${name}"::text`);
+  return `(to_jsonb(${alias}) || jsonb_build_object(${casts.join(', ')}))`;
+}
+// Object thường đúng tập cột của model (như get({ plain: true })), kèm các danh sách con.
+function fromJson(model, json, children = {}) {
+  const row = {};
+  for (const [name, a] of Object.entries(model.rawAttributes)) {
+    const value = json[name] ?? null;
+    row[name] = value !== null && a.type.key === 'DATE' ? new Date(`${value}Z`) : value;
+  }
+  return Object.assign(row, children);
+}
+
+// Câu SQL chi tiết đơn: 1 lượt gọi DB thay vì 9 (đơn + 7 bảng con + chẩn đoán); PostgreSQL gom bảng con thành JSON.
+// Đo 14/12/2026 (TC-PERF-003): Node tốn CPU chủ yếu ở Sequelize dựng include, không phải ở PostgreSQL.
+// Thứ tự giống bản ORM cũ: dịch vụ -> bước, lượt đến, lịch sử, báo giá -> dòng -> bảo hành linh kiện (kể cả REPLACED / VOID).
+const detailSqlCache = new WeakMap();
+function detailSql(m) {
+  if (detailSqlCache.has(m)) return detailSqlCache.get(m);
+  const list = (json, from, order) => `(SELECT COALESCE(jsonb_agg(${json} ORDER BY ${order}), '[]'::jsonb) FROM ${from})`;
+  const sql = `
+    SELECT ${columnsOf(m.service_request, 'r')},
+      ${list(`${rowJson(m.service_request_service, 's')} || jsonb_build_object('procedure_steps', ${list(rowJson(m.request_procedure_step, 'p'),
+        'hrmss.request_procedure_step p WHERE p.request_service_id = s.request_service_id', 'p.step_no, p.step_id')})`,
+        'hrmss.service_request_service s WHERE s.request_id = r.request_id', 's.request_service_id')} AS items,
+      ${list(rowJson(m.repair_visit, 'v'), 'hrmss.repair_visit v WHERE v.request_id = r.request_id', 'v.visit_number')} AS visits,
+      ${list(rowJson(m.request_status_history, 'h'), 'hrmss.request_status_history h WHERE h.request_id = r.request_id', 'h.history_id')} AS status_history,
+      ${list(`${rowJson(m.quotation, 'q')} || jsonb_build_object('items', ${list(
+        `${rowJson(m.quotation_item, 'i')} || jsonb_build_object('warranties', ${list(rowJson(m.material_warranty, 'w'),
+          'hrmss.material_warranty w WHERE w.quotation_item_id = i.quotation_item_id', 'w.material_warranty_id')})`,
+        'hrmss.quotation_item i WHERE i.quotation_id = q.quotation_id', 'i.quotation_item_id')})`,
+        'hrmss.quotation q WHERE q.request_id = r.request_id', 'q.quotation_id')} AS quotations,
+      (SELECT ${rowJson(m.customer_review, 'rv')} FROM hrmss.customer_review rv WHERE rv.request_id = r.request_id) AS review,
+      ${list(`jsonb_build_object('diagnosis_id', d.diagnosis_id::text, 'symptoms', d.symptoms, 'findings', d.findings,
+        'repair_recommendation', d.repair_recommendation, 'recorded_at', d.recorded_at, 'visit', jsonb_build_object('visit_number', dv.visit_number::text))`,
+        'hrmss.diagnosis d JOIN hrmss.repair_visit dv ON dv.visit_id = d.visit_id WHERE dv.request_id = r.request_id',
+        'dv.visit_number, d.recorded_at, d.diagnosis_id')} AS diagnoses
+    FROM hrmss.service_request r
+    WHERE r.request_id = $requestId AND ($customerId::bigint IS NULL OR r.customer_id = $customerId)`;
+  detailSqlCache.set(m, sql);
+  return sql;
+}
+
 // Repository đơn của khách: sổ địa chỉ, đặt / hủy / sửa đơn, báo giá, theo dõi thợ, đánh giá, điểm thưởng.
 // Lưu ý: context là client/transaction; các thao tác ghi nhiều bảng phải được service gọi trong withTransaction.
 export function createCustomerRequestsRepository(context) {
@@ -34,26 +84,6 @@ export function createCustomerRequestsRepository(context) {
     request_procedure_step: ProcedureStep,
     diagnosis: Diagnosis,
   } = models;
-
-  // Chẩn đoán của thợ trên mọi lượt đến của đơn (triệu chứng, kết luận, hướng xử lý) cho app Khách.
-  // Truy vấn riêng, không include lồng vào findRequestById: include hasMany lồng sẽ nhân chéo số dòng
-  // với items/procedure_steps/quotations/status_history. Chỉ lấy cột khách được xem (không lấy recorded_by).
-  async function findRequestDiagnoses(requestId) {
-    return Diagnosis.findAll({
-      ...options,
-      attributes: ['diagnosis_id', 'symptoms', 'findings', 'repair_recommendation', 'recorded_at'],
-      include: [{
-        model: RepairVisit, as: 'visit', required: true, attributes: ['visit_number'], where: { request_id: requestId },
-      }],
-      order: [
-        [{ model: RepairVisit, as: 'visit' }, 'visit_number', 'ASC'],
-        ['recorded_at', 'ASC'],
-        ['diagnosis_id', 'ASC'],
-      ],
-      raw: true,
-      nest: true,
-    });
-  }
 
   // Đóng mọi phân công còn ACTIVE của đơn (khách hủy / từ chối báo giá) để thợ không thao tác tiếp.
   async function endActiveAssignments(requestId, reason) {
@@ -84,32 +114,6 @@ export function createCustomerRequestsRepository(context) {
       require_photo: t.require_photo,
       is_required: t.is_required,
     })), { ...options });
-  }
-
-  // Danh sách con của đơn chi tiết. Mọi hasMany đọc bằng truy vấn riêng
-  // (separate: 1 câu mỗi bảng con cho cả trang đơn, lọc theo id cha, có chỉ mục khóa ngoại) thay vì JOIN chung:
-  // JOIN chung nhân dịch vụ x bước x lượt đến x lịch sử x báo giá x dòng báo giá -> 50 đơn ra hàng nghìn dòng.
-  // Kèm từng bước dịch vụ và cả bảo hành linh kiện cũ REPLACED / VOID. Đánh giá (hasOne) vẫn JOIN.
-  function requestChildren() {
-    return [
-      {
-        model: RequestService, as: 'items', separate: true, order: [['request_service_id', 'ASC']],
-        include: [{ model: ProcedureStep, as: 'procedure_steps', separate: true, order: [['step_no', 'ASC'], ['step_id', 'ASC']] }],
-      },
-      { model: RepairVisit, as: 'visits', separate: true, order: [['visit_number', 'ASC']] },
-      { model: StatusHistory, as: 'status_history', separate: true, order: [['history_id', 'ASC']] },
-      {
-        model: Quotation,
-        as: 'quotations',
-        separate: true,
-        order: [['quotation_id', 'ASC']],
-        include: [{
-          model: QuotationItem, as: 'items', separate: true, order: [['quotation_item_id', 'ASC']],
-          include: [{ model: MaterialWarranty, as: 'warranties', separate: true, order: [['material_warranty_id', 'ASC']] }],
-        }],
-      },
-      { model: CustomerReview, as: 'review', required: false },
-    ];
   }
 
   return {
@@ -469,24 +473,29 @@ export function createCustomerRequestsRepository(context) {
     },
 
     // Đơn đầy đủ (dịch vụ + bước quy trình, lượt đến, lịch sử, báo giá, đánh giá, chẩn đoán); truyền customerId để chỉ lấy đơn của khách đó.
-    // Lưu ý: báo giá không được sắp thứ tự ở đây (mapper sortById lo việc này); không thấy -> null.
+    // Một câu SQL (detailSql); kết quả cùng dạng / kiểu với bản include ORM trước đây. Không thấy -> null.
+    // Chẩn đoán chỉ lấy cột khách được xem (không lấy recorded_by).
     async findRequestById(requestId, { customerId } = {}) {
-      const where = { request_id: requestId };
-      if (customerId) where.customer_id = customerId;
-
-      const found = await ServiceRequest.findOne({
-        ...options,
-        where,
-        include: requestChildren(),
+      const [row] = await database.query(detailSql(models), {
+        ...options, type: QueryTypes.SELECT, bind: { requestId, customerId: customerId || null },
       });
-
-      if (!found) return null;
-      const request = found.get({ plain: true });
-      request.diagnoses = await findRequestDiagnoses(request.request_id);
-      return request;
+      if (!row) return null;
+      const { items, visits, status_history, quotations, review, diagnoses, ...request } = row;
+      // Thứ tự khóa giữ như bản ORM cũ (JSON trả ra app / web không đổi).
+      return Object.assign(request, {
+        review: review ? fromJson(CustomerReview, review) : null,
+        visits: visits.map((v) => fromJson(RepairVisit, v)),
+        status_history: status_history.map((h) => fromJson(StatusHistory, h)),
+        items: items.map((s) => fromJson(RequestService, s, { procedure_steps: s.procedure_steps.map((p) => fromJson(ProcedureStep, p)) })),
+        quotations: quotations.map((q) => fromJson(Quotation, q, {
+          items: q.items.map((i) => fromJson(QuotationItem, i, { warranties: i.warranties.map((w) => fromJson(MaterialWarranty, w)) })),
+        })),
+        diagnoses: diagnoses.map((d) => ({
+          diagnosis_id: d.diagnosis_id, symptoms: d.symptoms, findings: d.findings, repair_recommendation: d.repair_recommendation,
+          recorded_at: d.recorded_at === null ? null : new Date(`${d.recorded_at}Z`), visit: d.visit,
+        })),
+      });
     },
-
-    findRequestDiagnoses,
 
     // Response sau khi tạo: lúc này chưa thể có báo giá, chẩn đoán hay đánh giá, nên không join các bảng đó.
     async findCreatedRequestById(requestId, { customerId } = {}) {
