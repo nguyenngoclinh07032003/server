@@ -809,6 +809,47 @@ test('TC-PERF-021: 200 technicians PUT /technician/jobs/location on PG p95 < 300
   assert.ok(stats.p95 < 300, `p95 ${stats.p95} ms`);
 });
 
+// Đúng nhịp thiết kế của TC-PERF-021 ("200 technicians PUT /technician/jobs/location every 3 min"): app gửi vị trí 3 phút / lần,
+// nên 200 thợ tạo ra 200 lần gửi rải đều trong 180 s (~1 lần / 0,9 s), không phải 200 lần cùng một lúc như test bên trên.
+test('TC-PERF-021 (paced as designed): 200 technicians each PUT /technician/jobs/location once within 3 min, p95 < 300 ms, CPU < 50 %', { timeout: 600000 }, async () => {
+  const pwHash = await hashPassword('PerfSeed#2026!');
+  const { rows: extra } = await pool.query(
+    `INSERT INTO hrmss.user_account (role_id, username, email, password_hash, employee_code, account_status, email_verified)
+     SELECT r.role_id, 'perf_gpsp_' || n, 'perf_gpsp_' || n || '@example.test', $1, 'GPSP-' || lpad(n::text, 3, '0'), 'ACTIVE', true
+     FROM hrmss.role r CROSS JOIN generate_series(1, 83) AS n WHERE r.role_code = 'TECHNICIAN' RETURNING user_id`, [pwHash]);
+  await pool.query(`INSERT INTO hrmss.user_information (user_id, full_name, phone, employment_status, is_accepting_jobs)
+    SELECT user_id, 'GPSP ' || user_id, '093' || lpad(user_id::text, 7, '0'), 'active', true FROM hrmss.user_account WHERE user_id = ANY($1::bigint[])`,
+  [extra.map((u) => u.user_id)]);
+  const extraTokens = await Promise.all(extra.map((u) => issueSession(sessionsRef, u.user_id, 'TECHNICIAN')));
+  const tokens = [...techTokens, ...extraTokens];
+  assert.equal(tokens.length, 200);
+  const windowMs = 180000;
+  const gap = windowMs / tokens.length;
+  const cpu0 = process.cpuUsage();
+  const wall0 = performance.now();
+  const pending = [];
+  for (const [i, tok] of tokens.entries()) {
+    // Mỗi thợ gửi 1 lần ở thời điểm riêng trong cửa sổ 3 phút (không chờ lần trước xong).
+    const due = wall0 + i * gap;
+    await new Promise((r) => setTimeout(r, Math.max(0, due - performance.now())));
+    pending.push(burst([call('PUT', `${baseUrl}/technician/jobs/location`, tok, {
+      latitude: 21.02 + (i % 20) * 0.001, longitude: 105.80 + Math.floor(i / 20) * 0.001, location_accuracy: 12,
+    })]).then(([r]) => r));
+  }
+  const res = await Promise.all(pending);
+  const wallMs = performance.now() - wall0;
+  const cpu = process.cpuUsage(cpu0);
+  assert.deepEqual([...new Set(res.map((r) => r.status))], [200], JSON.stringify(res.find((r) => r.status !== 200)?.body));
+  const stats = summarize(res.map((r) => r.ms));
+  const cores = (await import('node:os')).cpus().length;
+  // CPU của tiến trình Node (API + bộ tạo tải chạy chung) trong cả cửa sổ 3 phút.
+  const nodeCpuPercentOfOneCore = Number((((cpu.user + cpu.system) / 1000) / wallMs * 100).toFixed(2));
+  console.log('PG_PERF TC-PERF-021-PACED', JSON.stringify({ technicians: 200, windowMs, ...stats, wallMs: Number(wallMs.toFixed(1)),
+    nodeCpuPercentOfOneCore, nodeCpuPercentOfAllCores: Number((nodeCpuPercentOfOneCore / cores).toFixed(2)), cores }));
+  assert.ok(stats.p95 < 300, `p95 ${stats.p95} ms`);
+  assert.ok(nodeCpuPercentOfOneCore < 50, `CPU ${nodeCpuPercentOfOneCore} % of one core`);
+});
+
 test('TC-PERF-024: 100 concurrent GET /dashboard with real PG reports: shared 30 s cache hit ratio > 90 %, p95 < 500 ms', async () => {
   // Dịch vụ dashboard thật + báo cáo thật trên PG; chỉ bọc bộ đếm số lần gọi xuống báo cáo (truy vấn DB).
   const real = createReportsService();
