@@ -26,7 +26,7 @@ export const periodSchema = z.object({
 //   OPEN      mọi đơn chưa đóng (lọc theo trạng thái / thợ)
 //   PENDING   chưa có thợ, hoặc có thợ nhưng thợ chưa xuất phát
 //   OVERDUE   đã tới giờ hẹn mà thợ chưa check-in
-//   FOLLOW_UP thợ đã ghi cần tái khám (chờ linh kiện...)
+//   FOLLOW_UP thợ đã ghi cần tái khám (ví dụ: chờ linh kiện)
 export const JOB_VIEWS = Object.freeze(['OPEN', 'PENDING', 'OVERDUE', 'FOLLOW_UP']);
 const OPEN_STATUSES = Object.entries(STATUS_GROUPS)
   .filter(([group]) => !['COMPLETED', 'CANCELLED'].includes(group))
